@@ -83,6 +83,8 @@ object Storage {
 	class TiltSeriesPropStorageItem(id: String) : EnumStorageItem<TiltSeriesProp>(id, TiltSeriesProp.values())
 
 	var micrographSize by ImageSizeStorageItem("micrographSize")
+	/** Amyloid / fiber-analysis style panel in single-particle preprocessing (separate from main micrograph). */
+	var preprocessingFiberAnalysisSize by ImageSizeStorageItem("preprocessingFiberAnalysisSize")
 	var tiltSeriesSize by ImageSizeStorageItem("tiltSeriesSize")
 	var refinementsTabPanelSizeIndex by IntStorageItem("refinementsTabPanelSizeIndex")
 	var spriteAlignedTiltSeriesSize  by ImageSizeStorageItem("spriteAlignedTiltSeriesSize")

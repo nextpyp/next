@@ -313,8 +313,8 @@ class MicrographAmyloidImage(
 	val job: JobData,
 	val micrograph: MicrographMetadata,
 ) : ParticlesImage(
-	"Fiber analysis",
-	Storage::micrographSize,
+	"Amyloid",
+	Storage::preprocessingFiberAnalysisSize,
 	imageUrl = { size -> micrograph.amyloidImageUrl(job, size) },
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
