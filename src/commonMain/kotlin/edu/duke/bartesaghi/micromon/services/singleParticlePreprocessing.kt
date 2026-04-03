@@ -78,6 +78,12 @@ data class MicrographMetadata(
 
 	fun ctffindUrl(session: SessionData, size: ImageSize): String =
 		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}"
+
+	fun amyloidImageUrl(job: JobData, size: ImageSize): String =
+		"/kv/jobs/${job.jobId}/data/$id/amyloid/${size.id}"
+
+	fun amyloidImageUrl(session: SessionData, size: ImageSize): String =
+		"/kv/sessions/${session.sessionId}/data/$id/amyloid/${size.id}"
 }
 
 @Serializable

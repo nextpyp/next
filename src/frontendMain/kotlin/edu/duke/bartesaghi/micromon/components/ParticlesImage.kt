@@ -19,7 +19,7 @@ import kotlin.reflect.KMutableProperty0
 
 /**
  * Shows an image in a resizable panel,
- * with a checkbox to show the picked particles.
+ * optionally with a checkbox to show the picked particles.
  */
 open class ParticlesImage(
 	title: String,
@@ -30,8 +30,11 @@ open class ParticlesImage(
 	val datumId: String,
 	val imageDims: ImageDims,
 	val particleControls: ParticleControls,
-	val newParticleRadius: ValueA?
-) : SizedPanel(title, sizeStorage.get()) {
+	val newParticleRadius: ValueA?,
+	private val showParticlesCheckbox: Boolean = true,
+	includeXLarge: Boolean = false,
+	private val showMeasureTool: Boolean = true,
+) : SizedPanel(title, sizeStorage.get(), includeXLarge = includeXLarge) {
 
 	val scaleBar = ScaleBar(imageDims)
 	var measureTool: MeasureTool.ActivateButton? = null
@@ -55,10 +58,15 @@ open class ParticlesImage(
 	private var particles: MutableMap<Int,Particle2D>? = null
 	private val markersByParticleId = HashMap<Int,ParticleMarker>()
 
-	private val showParticlesCheck = CheckBox(
-		value = Storage.showParticles ?: true,
-		label = "particles"
-	)
+	private val showParticlesCheck: CheckBox? =
+		if (showParticlesCheckbox) {
+			CheckBox(
+				value = Storage.showParticles ?: true,
+				label = "particles"
+			)
+		} else {
+			null
+		}
 
 	// to avoid compiler warnings about open functions being called from constructors
 	final override fun add(child: Component) = super.add(child)
@@ -67,13 +75,13 @@ open class ParticlesImage(
 
 		// add all the components to the panel
 		add(imageContainerElem)
-		add(showParticlesCheck)
-
-		// wire up events
-		showParticlesCheck.onEvent {
-			change = {
-				Storage.showParticles = showParticlesCheck.value
-				updateParticles()
+		showParticlesCheck?.let { check ->
+			add(check)
+			check.onEvent {
+				change = {
+					Storage.showParticles = check.value
+					updateParticles()
+				}
 			}
 		}
 		imageContainerElem.onClick { event ->
@@ -107,9 +115,11 @@ open class ParticlesImage(
 		}
 
 		// add the measure tool
-		val measureTool = MeasureTool.ActivateButton(imageContainerElem, imageDims, MeasureTool.showIn(scaleBar))
-		rightDiv.add(0, measureTool)
-		this.measureTool = measureTool
+		if (showMeasureTool) {
+			val measureTool = MeasureTool.ActivateButton(imageContainerElem, imageDims, MeasureTool.showIn(scaleBar))
+			rightDiv.add(0, measureTool)
+			this.measureTool = measureTool
+		}
 	}
 
 	fun loadParticles() {
@@ -157,14 +167,17 @@ open class ParticlesImage(
 
 	private fun updateParticlesCheckbox() {
 
+		val check = showParticlesCheck
+			?: return
+
 		// count the particles, if any
 		val numParticles = particles?.size
 		if (numParticles != null) {
-			showParticlesCheck.label = "Show ${numParticles.formatWithDigitGroupsSeparator()} particles"
-			showParticlesCheck.enabled = true
+			check.label = "Show ${numParticles.formatWithDigitGroupsSeparator()} particles"
+			check.enabled = true
 		} else {
-			showParticlesCheck.label = "No particles to show"
-			showParticlesCheck.enabled = false
+			check.label = "No particles to show"
+			check.enabled = false
 		}
 	}
 
@@ -180,7 +193,7 @@ open class ParticlesImage(
 		markersByParticleId.clear()
 
 		// we're done already if we don't need to add any new markers
-		if (!showParticlesCheck.value) {
+		if (showParticlesCheck?.value != true) {
 			return
 		}
 
@@ -196,6 +209,9 @@ open class ParticlesImage(
 	}
 
 	private suspend fun onImageClick(event: MouseEvent) {
+
+		val check = showParticlesCheck
+			?: return
 
 		if (!particleControls.canWrite) {
 			return
@@ -218,7 +234,7 @@ open class ParticlesImage(
 			?: return
 
 		// we clicked in the particles area, turn on the particle markers
-		showParticlesCheck.value = true
+		check.value = true
 		Storage.showParticles = true
 
 		// convert mouse coords from screen space to unbinned pixels space
@@ -290,6 +306,25 @@ class MicrographImage(
 	micrograph.imageDims,
 	particleControls,
 	newParticleRadius
+)
+
+
+class MicrographAmyloidImage(
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Fiber analysis",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.amyloidImageUrl(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+	includeXLarge = true,
+	showMeasureTool = false,
 )
 
 

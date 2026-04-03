@@ -105,6 +105,7 @@ object Storage {
 	var filterTableRows by IntStorageItem("filterTableRows")
 	var filterTableExcludeColumnVisible by BoolStorageItem("filterTableExcludeColumnVisible")
 	var singleParticlePreprocessingTabIndex by IntStorageItem("singleParticlePreprocessingTabIndex")
+	var singleParticlePreprocessingMicrographsSubTabIndex by IntStorageItem("singleParticlePreprocessingMicrographsSubTabIndex")
 	var prismpypTotalLossSize by ImageSizeStorageItem("prismpypTotalLossSize")
 	var prismpypCollapseLevelSize by ImageSizeStorageItem("prismpypCollapseLevelSize")
 	var prismpypUmapSize by ImageSizeStorageItem("prismpypUmapSize")

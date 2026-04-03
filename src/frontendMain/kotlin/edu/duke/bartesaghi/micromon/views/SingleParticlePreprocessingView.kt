@@ -182,7 +182,12 @@ class SingleParticlePreprocessingView(val project: ProjectData, val job: SingleP
 					}
 				}
 
-				liveTab = LiveTab(job, micrographs, finshedValues?.detectRad)
+				val showAmyloidTab = try {
+					finshedValues?.detectMethod == DetectMethod.Amyloid
+				} catch (_: NoSuchElementException) {
+					false
+				}
+				liveTab = LiveTab(job, micrographs, finshedValues?.detectRad, showAmyloidTab)
 				liveTabId = addTab("Micrographs", "fas fa-desktop") {
 					liveTab?.show(it.elem)
 				}.id
@@ -296,7 +301,8 @@ class SingleParticlePreprocessingView(val project: ProjectData, val job: SingleP
 	private inner class LiveTab(
 		val job: SingleParticlePreprocessingData,
 		val micrographs: MutableList<MicrographMetadata>,
-		val newParticleRadiusA: ValueA?
+		val newParticleRadiusA: ValueA?,
+		val showAmyloidTab: Boolean
 	) {
 
 		private val micrographElem = Div()
@@ -325,35 +331,42 @@ class SingleParticlePreprocessingView(val project: ProjectData, val job: SingleP
 				}
 			}
 
-			// show the particle picking controls
-			micrographElem.add(particleControls)
+			fun addPreprocessingContent(container: Container) {
+				container.add(particleControls)
+				container.add(MicrographImage(
+					project,
+					job,
+					micrograph,
+					particleControls,
+					newParticleRadiusA
+				).apply {
+					loadParticles()
+					onParticlesChange = {
+						updateMicrographStats(micrographs)
+					}
+				})
+				container.add(MicrographMotionPlot(job, micrograph).apply {
+					loadData()
+				})
+				container.add(Micrograph1DPlot(job, micrograph).apply {
+					loadData()
+				})
+				container.add(Micrograph2DPlot(job, micrograph))
+			}
 
-			// show the micrograph image
-			micrographElem.add(MicrographImage(
-				project,
-				job,
-				micrograph,
-				particleControls,
-				newParticleRadiusA
-			).apply {
-				loadParticles()
-				onParticlesChange = {
-					updateMicrographStats(micrographs)
+			if (showAmyloidTab) {
+				micrographElem.flatLazyTabPanel {
+					persistence = Storage::singleParticlePreprocessingMicrographsSubTabIndex
+					addTab("Pre-processing") { lazyTab ->
+						addPreprocessingContent(lazyTab.elem)
+					}
+					addTab("Amyloid") { lazyTab ->
+						lazyTab.elem.add(MicrographAmyloidImage(job, micrograph))
+					}
 				}
-			})
-
-			// show the motion
-			micrographElem.add(MicrographMotionPlot(job, micrograph).apply {
-				loadData()
-			})
-
-			// show the 1D CTF profile
-			micrographElem.add(Micrograph1DPlot(job, micrograph).apply {
-				loadData()
-			})
-
-			// show the 2D CTF profile
-			micrographElem.add(Micrograph2DPlot(job, micrograph))
+			} else {
+				addPreprocessingContent(micrographElem)
+			}
 		}
 
 		fun show(elem: Container) {

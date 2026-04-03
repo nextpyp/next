@@ -200,6 +200,23 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("amyloid/{size}") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+							val size = parseSize()
+
+							if (job.baseConfig.jobInfo.dataType != JobInfo.DataType.Micrograph) {
+								throw BadRequestException("amyloid image is only available for micrograph data")
+							}
+							val imagePath = Micrograph.amyloidImagePath(job.dir, dataId)
+							val cacheKey = WebCacheDir.Keys.datum.parameterized("${dataId}_amyloid")
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+
 					get("alignedTiltSeriesMontage") {
 						call.respondExceptions {
 

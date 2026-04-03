@@ -206,7 +206,8 @@ enum class DetectMethod(
 	PYPTrain("pyp-train", { ParticlesList.manualParticles2D(it) }),
 	PYPEval("pyp-eval", { ParticlesList.autoParticles2D(it) }),
 	TopazTrain("topaz-train", { ParticlesList.manualParticles2D(it) }),
-	TopazEval("topaz-eval", { ParticlesList.autoParticles2D(it) });
+	TopazEval("topaz-eval", { ParticlesList.autoParticles2D(it) }),
+	Amyloid("amyloid", { ParticlesList.autoParticles2D(it) });
 
 	companion object {
 		operator fun get(id: String?): DetectMethod? =

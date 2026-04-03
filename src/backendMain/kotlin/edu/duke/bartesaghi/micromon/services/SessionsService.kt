@@ -80,6 +80,25 @@ actual class SessionsService : ISessionsService, Service {
 								?.respondPlaceholder(call, size)
 						}
 					}
+
+					get("amyloid/{size}") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val dataId = call.parameters.getOrFail("dataId")
+							val size = parseSize()
+
+							val imagePath = when (session) {
+								is SingleParticleSession ->
+									Micrograph.amyloidImagePath(session.dir, dataId)
+								is TomographySession ->
+									throw BadRequestException("amyloid image is only available for single particle sessions")
+							}
+							val cacheKey = WebCacheDir.Keys.datum.parameterized("${dataId}_amyloid")
+							ImageType.Webp.respondSized(call, imagePath, size.info(session.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
 				}
 
 				route("2dClasses/{twoDClassesId}") {
