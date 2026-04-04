@@ -624,6 +624,11 @@ div.threeD-controls button {
   color: white !important;
 }
 
+.flat-selector .file-download-badge {
+  margin-left: 12px;
+  margin-bottom: 8px;
+}
+
 /* RADIO SELECTION */
 
 label.radio-label {
@@ -4349,6 +4354,10 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	padding-right: 8px;
 	border-top-right-radius: 6px;
 	border-bottom-right-radius: 6px;
+	/* Prevent the badge from changing height between the loading spinner and the file-size text. */
+	min-height: 24px;
+	display: flex;
+	align-items: center;
 }
 
 .link-badge .link-badge-container .right.grey {

@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.loading
+import edu.duke.bartesaghi.micromon.pyp.ImageDims
 import edu.duke.bartesaghi.micromon.pyp.MontageSizes
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import io.kvision.core.*
@@ -91,8 +92,16 @@ class SpriteImage(
 }
 
 
+/**
+ * Playable sprite control bar (play/pause, loop, boomerang, speed, slider).
+ *
+ * The sprite image is added to [imageParent]; this div (the controls bar) is added to [controlsParent].
+ * Keeping image and controls in separate DOM parents prevents the controls from shifting
+ * vertically when the image area changes height after the montage decodes.
+ */
 class PlayableSprite(
-        parent: Container,
+        imageParent: Container,
+        controlsParent: Container,
         private val sprite: SpriteImage,
         loopByDefault: Boolean = true,
         boomerangByDefault: Boolean = true,
@@ -113,12 +122,13 @@ class PlayableSprite(
 
     init {
 
-        parent.add(this)
+		// Image goes into its own parent (reserved-aspect wrapper); controls (this div) go separately.
+		imageParent.add(sprite)
+        controlsParent.add(this)
 
         var pause = { }
         var play: (Boolean) -> Unit = { }
 
-        add(sprite)
         val controlsContainer = div(classes = setOf("sprite-controls-container"))
         controlsContainer.label("Image")
         currentFrameLabel = controlsContainer.label("${sprite.index + 1}", classes = setOf("current-frame-label"))
@@ -317,7 +327,8 @@ class SpritePanel (
     private val imageSrc: String,
     title: String,
     private val sizeStorage: KMutableProperty0<ImageSize?>,
-    private val onReadyText: String
+    private val onReadyText: String,
+    private val reserveAspectDims: ImageDims? = null
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
@@ -398,14 +409,37 @@ class PlayableSpritePanel (
     private val autoplay: Boolean = false,
     var onIndexChange: (Int?) -> Unit = {},
     var onImageSizeChange: (ImageSize) -> Unit = {},
-    private val placeholderOnError: Boolean = false
+    private val placeholderOnError: Boolean = false,
+    private val reserveAspectDims: ImageDims? = null
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
     var playable: PlayableSprite? = null
-    val container = div().apply {
+
+    /**
+     * Wrapper div that holds the sprite image.
+     * When [reserveAspectDims] is set, this div has a pre-reserved aspect-ratio so the controls bar
+     * below it never shifts when the montage loads.
+     */
+    val imageArea: Div = div(classes = setOf("sprite-image-area")).apply {
+        val dims = this@PlayableSpritePanel.reserveAspectDims
+        if (dims != null) {
+            val w = dims.width.v
+            val h = dims.height.v
+            if (w > 0 && h > 0) {
+                setStyle("aspect-ratio", "$w/$h")
+                setStyle("width", "100%")
+            }
+        }
         loading("Loading data...")
     }
+
+    /** Controls bar div (play/pause, slider, etc.) — always below [imageArea] in the DOM. */
+    val controlsArea: Div = div()
+
+    /** Alias kept for callers that add scale bars / particle markers to the image area. */
+    val container: Div get() = imageArea
+
     private var placeholderElem: Component? = null
 
     init {
@@ -426,8 +460,21 @@ class PlayableSpritePanel (
 	) {
         placeholderElem = null
         val mySprite = SpriteImage(imageSrc, length, index)
-        container.removeAll()
-        val loadingElem = container.loading("Loading data...", classes = setOf("no-height"))
+
+        // Clear only the image area; the controls bar is persistent.
+        imageArea.removeAll()
+        // Re-apply the reserved aspect so the image area holds its size while the new montage loads.
+        val dims = reserveAspectDims
+        if (dims != null) {
+            val w = dims.width.v
+            val h = dims.height.v
+            if (w > 0 && h > 0) {
+                imageArea.setStyle("aspect-ratio", "$w/$h")
+                imageArea.setStyle("width", "100%")
+            }
+        }
+
+        val loadingElem = imageArea.loading("Loading data...", classes = setOf("no-height"))
         var errorMessage: Container? = null
         mySprite.img.onEvent {
             load = {
@@ -437,27 +484,40 @@ class PlayableSpritePanel (
 				// So only run the post-image-load code once after the image actually loads,
 				// not every time the shadow DOM sneezes.
 				if (loadingElem.parent != null) {
-					container.remove(loadingElem)
-					errorMessage?.let { container.remove(it) }
+					imageArea.remove(loadingElem)
+					errorMessage?.let { imageArea.remove(it) }
 					onDone(mySprite)
 				}
             }
             error = err@ {
-                container.remove(loadingElem)
-				errorMessage?.let { container.remove(it) }
+                imageArea.remove(loadingElem)
+				errorMessage?.let { imageArea.remove(it) }
                 if (placeholderOnError) {
                     // Only add placeholder once; error can re-fire when tab is re-shown
                     if (placeholderElem != null) return@err
                     val placeholderSize = sizeStorage.get()?.id ?: ImageSize.Medium.id
                     val placeholder = image("/img/placeholder/$placeholderSize", classes = setOf("full-width-image"))
-                    container.add(placeholder)
+                    imageArea.add(placeholder)
                     placeholderElem = placeholder
                 } else {
-                    errorMessage = container.errorMessage("Failed to load image")
+                    errorMessage = imageArea.errorMessage("Failed to load image")
                 }
             }
         }
         sprite = mySprite
-        playable = PlayableSprite(container, mySprite, loopByDefault, boomerangByDefault, autoplay, onIndexChange = this@PlayableSpritePanel.onIndexChange)
+
+        // Rebuild the controls bar for each new sprite (PlayableSprite holds a fixed sprite ref).
+        // Because controlsArea is a sibling of imageArea (not a child), it sits at a stable DOM
+        // position below the reserved image area and does not shift when the montage decodes.
+        controlsArea.removeAll()
+        playable = PlayableSprite(
+            imageParent = imageArea,
+            controlsParent = controlsArea,
+            sprite = mySprite,
+            loopByDefault = loopByDefault,
+            boomerangByDefault = boomerangByDefault,
+            autoplay = autoplay,
+            onIndexChange = this@PlayableSpritePanel.onIndexChange
+        )
     }
 }

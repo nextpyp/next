@@ -145,7 +145,8 @@ class TomoParticlesImage(
         onImageSizeChange = {
 			updateParticles()
 		},
-        placeholderOnError = placeholderOnError
+        placeholderOnError = placeholderOnError,
+        reserveAspectDims = tiltSeries.imageDims
     )
 
     init {

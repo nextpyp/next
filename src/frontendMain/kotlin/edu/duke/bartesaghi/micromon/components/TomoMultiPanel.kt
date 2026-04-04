@@ -78,7 +78,8 @@ class TomoMultiPanel(
 	private val alignedTiltSeriesImage = PlayableSpritePanel(
 		"/kv/jobs/${job.jobId}/data/${tiltSeries.id}/alignedTiltSeriesMontage",
 		"Aligned Tilt Series",
-		Storage::spriteAlignedTiltSeriesSize
+		Storage::spriteAlignedTiltSeriesSize,
+		reserveAspectDims = tiltSeries.imageDims
 	)
 
 	val denoisedTomogramImage = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/denoisedTomogramMontage")
@@ -89,14 +90,16 @@ class TomoMultiPanel(
 		ctfMultiTiltPlot.ctf2dImageSource,
 		"2D CTF Profile",
 		Storage::spriteCtf2dPlotSize,
-		"Select a point or hover over chart to view CTF data"
+		"Select a point or hover over chart to view CTF data",
+		reserveAspectDims = tiltSeries.imageDims
 	)
 
 	private val rawTiltSeriesImage = SpritePanel(
 		driftBarPlot.rawTiltSeriesImageSource,
 		"Tilted Image",
 		Storage::spriteTiltSeriesMicrographSize,
-		"Select a bar or hover over chart to view micrograph"
+		"Select a bar or hover over chart to view micrograph",
+		reserveAspectDims = tiltSeries.imageDims
 	)
 
 	private val recDownloadBadge = FileDownloadBadge(

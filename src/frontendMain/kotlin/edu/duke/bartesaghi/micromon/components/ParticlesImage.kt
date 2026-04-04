@@ -47,6 +47,16 @@ open class ParticlesImage(
 		// position this container relatively, so the particle markers can be positioned absolutely
 		position = Position.RELATIVE
 
+		// Reserve space from known geometry (same for all micrographs in a job) so the layout
+		// does not collapse while each webp decodes — avoids flicker when stepping the navbar.
+		val dims = this@ParticlesImage.imageDims
+		val w = dims.width.v
+		val h = dims.height.v
+		if (w > 0 && h > 0) {
+			setStyle("aspect-ratio", "$w/$h")
+		}
+		setStyle("width", "100%")
+
 		// ugh, Kotlin DSLs make it hard to access outer scopes inside DSLs
 		val pi = this@ParticlesImage
 
@@ -100,6 +110,12 @@ open class ParticlesImage(
 				onParticlesChange?.invoke()
 			}
 		}
+
+		// Fill the aspect-ratio box; dataset images share dims so this matches the decoded webp.
+		imageElem.setStyle("width", "100%")
+		imageElem.setStyle("height", "100%")
+		imageElem.setStyle("object-fit", "contain")
+		imageElem.setStyle("display", "block")
 
 		// load the micrograph image
 		imageElem.src = imageUrl(size)

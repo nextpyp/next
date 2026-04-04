@@ -13,7 +13,7 @@ class FileDownloadBadge(
 	var url: String? = null,
 	var filename: String? = null,
 	var loader: (suspend () -> Option<FileDownloadData>)? = null
-) : Div() {
+) : Div(classes = setOf("file-download-badge")) {
 
 	data class Info(
 		val data: FileDownloadData,
