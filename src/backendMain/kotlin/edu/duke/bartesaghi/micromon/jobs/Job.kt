@@ -238,6 +238,11 @@ abstract class Job(
 		// nothing to do by default
 	}
 
+	/** called after wipeData(); override to send real-time notifications to connected clients */
+	open suspend fun afterWipeData() {
+		// nothing to do by default
+	}
+
 	open fun copyDataFrom(otherJobId: String) {
 		throw UnsupportedOperationException("not implemented")
 	}

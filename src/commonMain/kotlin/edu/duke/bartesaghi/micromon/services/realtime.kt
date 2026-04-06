@@ -360,6 +360,14 @@ sealed class RealTimeS2C {
 		val refinementBundle: RefinementBundleData
 	) : RealTimeS2C()
 
+	@Serializable
+	data class UpdatedTwoDClasses(
+		val twoDClasses: TwoDClassesData
+	) : RealTimeS2C()
+
+	@Serializable
+	class ClearedTwoDClasses : RealTimeS2C()
+
 
 	// streaming log messages
 

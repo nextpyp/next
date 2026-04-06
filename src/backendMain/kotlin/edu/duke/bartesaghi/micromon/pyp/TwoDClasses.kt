@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.TwoDClassesData
 import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession
@@ -42,6 +43,9 @@ class TwoDClasses(
 
 		fun imagePath(session: TomographySession, twoDClassesId: String): Path =
 			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
+
+		fun imagePath(job: Job, twoDClassesId: String): Path =
+			job.dir / "relion" / "Class2D" / "${twoDClassesId}.webp"
 	}
 
 	fun toDoc() = Document().apply {

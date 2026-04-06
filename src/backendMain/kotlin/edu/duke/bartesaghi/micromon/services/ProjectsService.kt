@@ -318,6 +318,7 @@ actual class ProjectsService : IProjectsService {
 		if (deleteFilesAndData) {
 
 			job.wipeData()
+			job.afterWipeData()
 			job.deleteFiles()
 			job.createFolder()
 

@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.pyp.ArgValues
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
+import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import org.slf4j.LoggerFactory
 
 
@@ -21,10 +22,12 @@ object RefinementJobs {
 
 		inner class Listener(val jobId: String) : AutoCloseable {
 
-			var onParams: (suspend (ArgValues) -> Unit)? = null
-			var onReconstruction: (suspend (Reconstruction) -> Unit)? = null
-			var onRefinement: (suspend (Refinement) -> Unit)? = null
-			var onRefinementBundle: (suspend (RefinementBundle) -> Unit)? = null
+		var onParams: (suspend (ArgValues) -> Unit)? = null
+		var onReconstruction: (suspend (Reconstruction) -> Unit)? = null
+		var onRefinement: (suspend (Refinement) -> Unit)? = null
+		var onRefinementBundle: (suspend (RefinementBundle) -> Unit)? = null
+		var onTwoDClasses: (suspend (TwoDClasses) -> Unit)? = null
+		var onCleared: (suspend () -> Unit)? = null
 
 			override fun close() {
 				listenersByJob[jobId]?.remove(this)
@@ -76,6 +79,26 @@ object RefinementJobs {
 					listener.onRefinementBundle?.invoke(refinementBundle)
 				} catch (ex: Throwable) {
 					log.error("refinement bundle listener failed", ex)
+				}
+			}
+		}
+
+		suspend fun sendTwoDClasses(jobId: String, twoDClasses: TwoDClasses) {
+			listenersByJob[jobId]?.forEach { listener ->
+				try {
+					listener.onTwoDClasses?.invoke(twoDClasses)
+				} catch (ex: Throwable) {
+					log.error("two-d classes listener failed", ex)
+				}
+			}
+		}
+
+		suspend fun sendCleared(jobId: String) {
+			listenersByJob[jobId]?.forEach { listener ->
+				try {
+					listener.onCleared?.invoke()
+				} catch (ex: Throwable) {
+					log.error("cleared listener failed", ex)
 				}
 			}
 		}

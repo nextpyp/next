@@ -142,4 +142,7 @@ data class TwoDClassesData(
 
 	fun imageUrlSession(imageSize: ImageSize): String =
 		"/kv/sessions/$ownerId/2dClasses/$twoDClassesId/image/${imageSize.id}"
+
+	fun imageUrlJob(imageSize: ImageSize): String =
+		"/kv/jobs/$ownerId/2dClasses/$twoDClassesId/image/${imageSize.id}"
 }

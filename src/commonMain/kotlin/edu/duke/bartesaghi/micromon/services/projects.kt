@@ -397,6 +397,7 @@ interface JobData {
 					subclass(SingleParticlePickingData::class)
 					subclass(SingleParticleDrgnData::class)
 					subclass(SingleParticleCoarseRefinementData::class)
+					subclass(SingleParticleClass2dRefinementData::class)
 					subclass(SingleParticleFineRefinementData::class)
 					subclass(SingleParticleFlexibleRefinementData::class)
 					subclass(SingleParticlePostprocessingData::class)

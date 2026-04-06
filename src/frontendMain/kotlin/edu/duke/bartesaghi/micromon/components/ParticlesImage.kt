@@ -34,6 +34,9 @@ open class ParticlesImage(
 	private val showParticlesCheckbox: Boolean = true,
 	includeXLarge: Boolean = false,
 	private val showMeasureTool: Boolean = true,
+	/** When true, reserves the image container height via aspect-ratio before the image loads.
+	 *  Set to false when the image has different dimensions than imageDims (e.g. analysis outputs). */
+	private val reserveAspectRatio: Boolean = true,
 ) : SizedPanel(title, sizeStorage.get(), includeXLarge = includeXLarge) {
 
 	val scaleBar = ScaleBar(imageDims)
@@ -49,11 +52,15 @@ open class ParticlesImage(
 
 		// Reserve space from known geometry (same for all micrographs in a job) so the layout
 		// does not collapse while each webp decodes — avoids flicker when stepping the navbar.
-		val dims = this@ParticlesImage.imageDims
-		val w = dims.width.v
-		val h = dims.height.v
-		if (w > 0 && h > 0) {
-			setStyle("aspect-ratio", "$w/$h")
+		// Only do this when reserveAspectRatio is true — analysis output images (e.g. amyloid)
+		// may have different dimensions than the source imageDims.
+		if (this@ParticlesImage.reserveAspectRatio) {
+			val dims = this@ParticlesImage.imageDims
+			val w = dims.width.v
+			val h = dims.height.v
+			if (w > 0 && h > 0) {
+				setStyle("aspect-ratio", "$w/$h")
+			}
 		}
 		setStyle("width", "100%")
 
@@ -329,7 +336,7 @@ class MicrographAmyloidImage(
 	val job: JobData,
 	val micrograph: MicrographMetadata,
 ) : ParticlesImage(
-	"Amyloid",
+	"Fiber analysis",
 	Storage::preprocessingFiberAnalysisSize,
 	imageUrl = { size -> micrograph.amyloidImageUrl(job, size) },
 	ownerType = OwnerType.Project,
@@ -341,6 +348,7 @@ class MicrographAmyloidImage(
 	showParticlesCheckbox = false,
 	includeXLarge = true,
 	showMeasureTool = false,
+	reserveAspectRatio = false,
 )
 
 

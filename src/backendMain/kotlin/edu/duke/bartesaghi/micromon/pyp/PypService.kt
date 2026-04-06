@@ -667,7 +667,20 @@ object PypService {
 		when (owner) {
 
 			is ClusterJobOwner.Job -> {
-				// not used in project/job mode, yet?
+
+				// store the latest classes ID
+				Database.instance.jobs.update(owner.id,
+					set("latestTwoDClassesId", twoDClasses.twoDClassesId)
+				)
+
+				// push a job-update so the diagram thumbnail refreshes
+				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
+				val jobData = job.data()
+				Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
+					.forEach { it.onJobUpdate(jobData) }
+
+				// notify any listening clients
+				RefinementJobs.eventListeners.sendTwoDClasses(owner.id, twoDClasses)
 			}
 
 			is ClusterJobOwner.Session -> {

@@ -3773,6 +3773,16 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	margin-left: 10px;
 }
 
+.class2d-view .controls {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.class2d-view .controls .description {
+	margin-left: 10px;
+}
+
 
 /* BIG LIST NAV */
 

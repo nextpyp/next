@@ -275,6 +275,12 @@ object RealTimeService {
 			listener.onRefinementBundle = { refinementBundle ->
 				outgoing.trySendMessage(RealTimeS2C.UpdatedRefinementBundle(refinementBundle.toData()))
 			}
+			listener.onTwoDClasses = { twoDClasses ->
+				outgoing.trySendMessage(RealTimeS2C.UpdatedTwoDClasses(twoDClasses.toData()))
+			}
+			listener.onCleared = {
+				outgoing.trySendMessage(RealTimeS2C.ClearedTwoDClasses())
+			}
 
 			// wait for the connection to close, then cleanup the listeners
 			incoming.waitForClose(outgoing)

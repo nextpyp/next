@@ -1,0 +1,193 @@
+package edu.duke.bartesaghi.micromon.views
+
+import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.*
+import edu.duke.bartesaghi.micromon.diagram.nodes.*
+import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.html.*
+import io.kvision.navbar.navLink
+import kotlin.js.Date
+
+
+class SingleParticleClass2dView(
+	val project: ProjectData,
+	val job: JobData
+) : View {
+
+	companion object : Routed {
+
+		override fun register(routing: Routing, viewport: Viewport) {
+			routing.registerParamsList(
+				"^/project/($urlToken)/($urlToken)/${SingleParticleClass2dRefinementNode.urlFragment}/($urlToken)$"
+			) { params ->
+				val userId = params[0]
+				val projectId = params[1]
+				val jobId = params[2]
+				AppScope.launch {
+					try {
+						val project = Services.projects.get(userId, projectId)
+						val job = SingleParticleClass2dRefinementNode.getJob(jobId)
+						viewport.setView(SingleParticleClass2dView(project, job))
+					} catch (t: Throwable) {
+						viewport.setView(ErrorView(t))
+					}
+				}
+			}
+		}
+
+		fun path(project: ProjectData, job: JobData): String =
+			"/project/${project.owner.id}/${project.projectId}/${SingleParticleClass2dRefinementNode.urlFragment}/${job.jobId}"
+
+		fun go(viewport: Viewport, project: ProjectData, job: JobData) {
+			routing.show(path(project, job))
+			viewport.setView(SingleParticleClass2dView(project, job))
+		}
+	}
+
+	override val routed = Companion
+	override val elem = Div(classes = setOf("dock-page", "class2d-view"))
+
+	private val list = ArrayList<TwoDClassesData>()
+	private val descriptionElem = Div(classes = setOf("description"))
+	private val panelElem = Div()
+
+	private val imagePanel = SizedPanel(
+		title = "2D Classes",
+		initialSize = Storage.twodClassesImageSize
+	).apply {
+		onResize = { newSize ->
+			Storage.twodClassesImageSize = newSize
+			updateImage()
+		}
+	}
+
+	private var nav: BigListNav? = null
+	private var connector: WebsocketConnector? = null
+	private var statsLine: PypStatsLine? = null
+
+	override fun init(viewport: Viewport) {
+
+		val nodeInfo = job.clientInfo
+
+		viewport.navbarElem.apply {
+			navex {
+				navLink("Dashboard", icon = "fas fa-tachometer-alt")
+					.onGoToDashboard()
+				navLink(project.numberedName, icon = "fas fa-project-diagram")
+					.onGoToProject(project)
+				navLink(job.numberedName, icon = nodeInfo.type.iconClass)
+					.onClick { go(viewport, project, job) }
+			}
+		}
+
+		val bar = elem.div(classes = setOf("block-view-bar"))
+		val content = elem.div(classes = setOf("block-view-content"))
+
+		AppScope.launch {
+
+			val loadingElem = content.loading("Fetching 2D class data ...")
+			val (twoDClasses, pypStats) = try {
+				delayAtLeast(200) {
+					Pair(
+						Services.singleParticleClass2dRefinement.getTwoDClasses(job.jobId)
+							.sortedBy { it.created },
+						Services.jobs.pypStats(job.jobId)
+					)
+				}
+			} catch (t: Throwable) {
+				content.errorMessage(t)
+				return@launch
+			} finally {
+				content.remove(loadingElem)
+			}
+
+			list.addAll(twoDClasses)
+
+			// populate the status bar — same two-line format as the pre-processing block
+			val d = job.asDynamic()
+			val numMicrographs = (d.numMicrographs as? Number)?.toLong() ?: 0L
+			val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
+			bar.div(
+				"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrographs, ${numParticles.formatWithDigitGroupsSeparator()} particles",
+				classes = setOf("micrograph-stats")
+			)
+			statsLine = PypStatsLine(pypStats).also { bar.add(it) }
+
+			// listen for live 2D class updates
+			val connector = WebsocketConnector(RealTimeServices.reconstruction) { signaler, input, output ->
+				output.send(RealTimeC2S.ListenToReconstruction(job.jobId).toJson())
+				signaler.connected()
+				for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						statsLine?.stats = msg.pypStats
+					}
+				is RealTimeS2C.UpdatedTwoDClasses -> {
+					list.add(msg.twoDClasses)
+					nav?.newItem()
+				}
+				is RealTimeS2C.ClearedTwoDClasses -> {
+					list.clear()
+					nav?.cleared()
+					updateImage()
+				}
+					else -> Unit
+				}
+				}
+			}
+			this@SingleParticleClass2dView.connector = connector
+			bar.add(WebsocketControl(connector))
+			connector.connect()
+
+			// navigation bar: one entry per iteration / classes set
+			val nav = BigListNav(
+				items = list,
+				initialIndex = list.indices.lastOrNull(),
+				initialLive = true,
+				has100 = false,
+				onShow = { updateImage() }
+			)
+			this@SingleParticleClass2dView.nav = nav
+
+			imagePanel.add(panelElem)
+
+			content.div(classes = setOf("controls")) {
+				add(nav)
+				add(descriptionElem)
+			}
+			content.add(imagePanel)
+
+			updateImage()
+		}
+	}
+
+	private fun updateImage() {
+
+		panelElem.removeAll()
+		descriptionElem.content = ""
+
+		if (list.isEmpty()) {
+			panelElem.div("No 2D classes available yet", classes = setOf("empty"))
+			return
+		}
+
+		val currentIndex = nav?.currentIndex
+			?: run {
+				panelElem.div("No iteration selected", classes = setOf("empty"))
+				return
+			}
+
+		val twoDClasses = list.getOrNull(currentIndex)
+			?: run {
+				panelElem.div("Selected iteration not found", classes = setOf("empty"))
+				return
+			}
+
+		descriptionElem.content = "Iteration ${currentIndex + 1} at ${Date(twoDClasses.created).toLocaleString()}"
+		panelElem.image(twoDClasses.imageUrlJob(imagePanel.size))
+	}
+
+	override fun close() {
+		connector?.disconnect()
+	}
+}

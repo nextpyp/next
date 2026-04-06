@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
+import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import io.ktor.application.*
 import io.ktor.features.*
 import io.ktor.http.*
@@ -153,6 +154,23 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 							ImageType.Svgz.respond(call, imagePath)
 								?.respondPlaceholder(call)
 						}
+					}
+				}
+			}
+
+			routing.route("kv/jobs/{jobId}/2dClasses/{twoDClassesId}") {
+
+				get("image/{size}") {
+					call.respondExceptions {
+
+						val job = authJob(ProjectPermission.Read).job
+						val twoDClassesId = call.parameters.getOrFail("twoDClassesId")
+						val size = parseSize()
+
+						val imagePath = TwoDClasses.imagePath(job, twoDClassesId)
+						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized(twoDClassesId)
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+							?.respondPlaceholder(call, size)
 					}
 				}
 			}

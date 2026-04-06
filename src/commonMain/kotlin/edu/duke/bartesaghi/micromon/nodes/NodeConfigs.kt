@@ -14,6 +14,7 @@ object NodeConfigs {
 		SingleParticlePickingNodeConfig,
 		SingleParticleDrgnNodeConfig,
 		SingleParticleCoarseRefinementNodeConfig,
+		SingleParticleClass2dRefinementNodeConfig,
 		SingleParticleFineRefinementNodeConfig,
 		SingleParticleFlexibleRefinementNodeConfig,
 		SingleParticlePostprocessingNodeConfig,
