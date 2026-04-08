@@ -180,7 +180,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 						}
 					}
 
-					get("referencesFiltered") {
+					get("referencesFiltered/mrc") {
 						call.respondExceptions {
 
 							// parse args

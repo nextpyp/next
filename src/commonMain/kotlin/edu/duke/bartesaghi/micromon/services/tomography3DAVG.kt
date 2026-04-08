@@ -31,19 +31,19 @@ interface ITomography3DAVGService {
 	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/pca/refinedClassMrcData")
 	suspend fun refinedClassMrcData(jobId: String, iter: Int, classNum: Int): Option<FileDownloadData>
 
-	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}average/averageMrcData")
+	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/average/averageMrcData")
 	suspend fun averageMrcData(jobId: String, iter: Int): Option<FileDownloadData>
 
-	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}average/averageSymmetrizedMrcData")
+	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/average/averageSymmetrizedMrcData")
 	suspend fun averageSymmetrizedMrcData(jobId: String, iter: Int): Option<FileDownloadData>
 
-	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}average/testMetricFilterMrcData")
+	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/average/testMetricFilterMrcData")
 	suspend fun testMetricFilterMrcData(jobId: String): Option<FileDownloadData>
 
-	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}average/referencesMrcData")
+	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/average/referencesMrcData")
 	suspend fun referencesMrcData(jobId: String, iter: Int): Option<FileDownloadData>
 
-	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}average/referencesFilteredMrcData")
+	@KVBindingRoute("node/${Tomography3DAVGNodeConfig.ID}/average/referencesFilteredMrcData")
 	suspend fun referencesFilteredMrcData(jobId: String, iter: Int): Option<FileDownloadData>
 
 	companion object {
