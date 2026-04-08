@@ -244,7 +244,7 @@ actual class TomographyDrgnEvalVolsService : ITomographyDrgnEvalVolsService, Ser
 
 	override suspend fun getParams(jobId: String): Option<TomographyDrgnEvalVolsParams> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Write).job
+		val job = jobId.authJob(ProjectPermission.Read).job
 
 		job.pypParameters()
 			?.let {

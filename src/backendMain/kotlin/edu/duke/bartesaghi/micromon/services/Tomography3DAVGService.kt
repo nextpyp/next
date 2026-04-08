@@ -322,7 +322,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun getParams(jobId: String): Option<Tomography3DAVGParams> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Write).job
+		val job = jobId.authJob(ProjectPermission.Read).job
 
 		job.pypParameters()
 			?.let {

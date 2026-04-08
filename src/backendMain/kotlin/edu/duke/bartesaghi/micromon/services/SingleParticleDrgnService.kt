@@ -246,7 +246,7 @@ actual class SingleParticleDrgnService : ISingleParticleDrgnService, Service {
 
 	override suspend fun getParams(jobId: String): Option<SingleParticleDrgnParams> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Write).job
+		val job = jobId.authJob(ProjectPermission.Read).job
 
 		job.pypParameters()
 			?.let {
