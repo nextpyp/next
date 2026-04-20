@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloTrainNodeConfig
 import io.ktor.application.*
 import io.ktor.routing.*
@@ -54,7 +55,13 @@ actual class TomographyMiloTrainService : ITomographyMiloTrainService, Service {
 		// make the job
 		val job = TomographyMiloTrainJob(userId, projectId)
 		job.args.next = args
-		job.inTomograms = inData
+		val upstreamOutputType = Job.fromIdOrThrow(inData.jobId).baseConfig
+			.outputs.find { it.id == inData.dataId }?.type
+		if (upstreamOutputType == NodeConfig.Data.Type.MovieRefinement) {
+			job.inMovieParticles = inData
+		} else {
+			job.inTomograms = inData
+		}
 		job.create()
 
 		return job.data()

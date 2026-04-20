@@ -12,8 +12,9 @@ object TomographyMiloTrainNodeConfig : NodeConfig {
 
 	val tomograms = NodeConfig.Data("tomograms", NodeConfig.Data.Type.Tomograms)
 	val particles = NodeConfig.Data("particles", NodeConfig.Data.Type.MiloCoordinates)
+	val movieParticles = NodeConfig.Data("movieParticles", NodeConfig.Data.Type.MovieRefinement)
 	val model = NodeConfig.Data("model", NodeConfig.Data.Type.MiloModel)
 
-	override val inputs = listOf(tomograms,particles)
+	override val inputs = listOf(tomograms, particles, movieParticles)
 	override val outputs = listOf(model)
 }

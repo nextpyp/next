@@ -18,6 +18,7 @@ class TomographyMiloTrainJob(
 	val args = JobArgs<TomographyMiloTrainArgs>()
 
 	var inTomograms: CommonJobData.DataId? by InputProp(config.tomograms)
+	var inMovieParticles: CommonJobData.DataId? by InputProp(config.movieParticles)
 
 	companion object : JobInfo {
 
@@ -78,8 +79,8 @@ class TomographyMiloTrainJob(
 		wwwDir.recreate()
 
 		// get the input jobs
-		val upstreamJob = inTomograms?.resolveJob<Job>()
-			?: throw IllegalStateException("no tomograms input configured")
+		val upstreamJob = (inTomograms ?: inMovieParticles)?.resolveJob<Job>()
+			?: throw IllegalStateException("no input configured")
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
