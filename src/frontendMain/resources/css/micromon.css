@@ -753,6 +753,10 @@ label.radio-selection .radio-selection-check:checked ~ span {
 	}
 
 	.stats {
+		margin-left: 4px;
+		margin-top: 10px;
+		margin-bottom: 6px;
+
 		.log-button {
 			margin-left: 20px;
 		}
@@ -765,6 +769,10 @@ label.radio-selection .radio-selection-check:checked ~ span {
 .tomography-milo-eval {
 
 	.stats {
+		margin-left: 4px;
+		margin-top: 10px;
+		margin-bottom: 6px;
+
 		.log-button {
 			margin-left: 20px;
 		}
