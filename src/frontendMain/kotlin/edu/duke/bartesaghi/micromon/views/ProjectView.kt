@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.Workflow
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
@@ -1074,21 +1075,28 @@ class ProjectView(val project: ProjectData) : View {
 					val outNode = nodes[parentInstanceId]
 						?: throw Error("no block instance found with instanceId=$parentInstanceId")
 
-					// Technically, blocks could have multiple inputs and outputs,
-					// but we seem to really only ever use one of each.
-					// Meaning, in practice, each block has exactly one parent that has exactly one output.
-					// So there's only ever one possible output/input pair for any block,
-					// and we can just pick it unambiguously without any extra configuration.
-					// If that assumption ever changes, this code will have to change too.
-					val outData = outNode.config.outputs
-						.takeIf { it.size == 1 }
-						?.firstOrNull()
-						?: throw Error("Block ${outNode.config.id} has multiple outputs, unsupported for workflows")
-					val inData = inNodeConfig.inputs
-						.filter { it.type == outData.type }
-						.takeIf { it.size == 1 }
-						?.firstOrNull()
-						?: throw Error("Block ${inNodeConfig.id} has multiple inputs with type=${outData.type}, unsupported for workflows")
+					// Pick the unique parent output / child input pair with matching data types.
+					// MiLoPYP (eval) has a single port typed as MiloCoordinates but also feeds MovieRefinement consumers.
+					fun inMatchesOut(outData: NodeConfig.Data, inData: NodeConfig.Data): Boolean =
+						inData.type == outData.type
+							|| (outNode.config.id == TomographyMiloEvalNodeConfig.ID
+								&& outData.id == TomographyMiloEvalNodeConfig.coordinates.id
+								&& inData.type == NodeConfig.Data.Type.MovieRefinement)
+					val candidates = outNode.config.outputs.flatMap { outData ->
+						inNodeConfig.inputs
+							.filter { inMatchesOut(outData, it) }
+							.map { inData -> outData to inData }
+					}
+					val (outData, inData) = when (candidates.size) {
+						0 -> throw Error(
+							"No compatible output from block ${outNode.config.id} for inputs of ${inNodeConfig.id}"
+						)
+						1 -> candidates.first()
+						else -> throw Error(
+							"Multiple compatible connections from ${outNode.config.id} to ${inNodeConfig.id}: "
+								+ candidates.joinToString { "${it.first.id}->${it.second.id}" }
+						)
+					}
 
 					val jobInput = CommonJobData.DataId(
 						jobId = outNode.jobId,
@@ -1152,11 +1160,8 @@ class ProjectView(val project: ProjectData) : View {
 
 			win.div(classes = setOf("use-data-popup")) {
 
-				fun Container.showNodes(nodes: List<Pair<NodeConfig,List<NodeConfig.Data>>>) {
-					for ((usingNode, usingInputs) in nodes) {
-
-						// just use the first input
-						val input = usingInputs.first()
+				fun Container.showNodes(rows: List<Pair<NodeConfig, NodeConfig.Data>>) {
+					for ((usingNode, input) in rows) {
 
 						div(classes = setOf("entry")) {
 
@@ -1179,9 +1184,25 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 
-				// what nodes can use this port?
-				val (legacyNodes, regularNodes, previewNodes) = NodeConfigs.findNodesUsing(data)
-					.groupBy { (config, _) -> config.status }
+				// What blocks can use this port? MiLoPYP (eval) exposes one connector (MiloCoordinates)
+				// but also lists every block that imports MovieRefinement, same as Particle picking (eval).
+				val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> = run {
+					val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, inputs) ->
+						inputs.map { inp -> cfg to inp }
+					}
+					val merged = if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
+						val movieRefinementRows = NodeConfigs.nodes.flatMap { cfg ->
+							cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
+						}
+						(primary + movieRefinementRows).distinctBy { "${it.first.id}:${it.second.id}" }
+					} else {
+						primary.distinctBy { "${it.first.id}:${it.second.id}" }
+					}
+					merged
+				}
+
+				val (legacyNodes, regularNodes, previewNodes) = consumerRows
+					.groupBy { (cfg, _) -> cfg.status }
 					.let {
 						listOf(
 							it[NodeConfig.NodeStatus.Legacy] ?: emptyList(),
