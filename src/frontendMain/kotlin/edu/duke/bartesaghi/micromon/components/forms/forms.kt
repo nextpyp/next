@@ -350,6 +350,40 @@ fun TextInput.copyToClipboard(): Boolean {
 	return true
 }
 
+/**
+ * Copy an arbitrary string to the clipboard without requiring a visible input element.
+ * Uses a transient, off-screen textarea so it works in browsers that don't allow
+ * non-user-initiated writes to the async Clipboard API.
+ */
+fun copyStringToClipboard(text: String): Boolean {
+
+	val body = document.body
+		?: return false
+
+	val textarea = document.createElement("textarea") as HTMLTextAreaElement
+	textarea.value = text
+	// keep it out of view but still focusable / selectable
+	textarea.style.position = "fixed"
+	textarea.style.top = "0"
+	textarea.style.left = "0"
+	textarea.style.width = "1px"
+	textarea.style.height = "1px"
+	textarea.style.opacity = "0"
+	textarea.setAttribute("readonly", "")
+
+	body.appendChild(textarea)
+	return try {
+		textarea.focus()
+		textarea.select()
+		textarea.setSelectionRange(0, text.length)
+		document.execCommand("copy")
+	} catch (t: Throwable) {
+		false
+	} finally {
+		body.removeChild(textarea)
+	}
+}
+
 fun TextInput.onEnter(block: () -> Unit) {
 	onEvent {
 		keypress = { event ->

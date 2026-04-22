@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.components.PathPopup
+import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.Diagram
@@ -20,6 +21,7 @@ import io.kvision.form.text.textInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import io.kvision.panel.tabPanel
+import io.kvision.toast.Toast
 import js.micromondiagrams.MicromonDiagrams
 import js.react.React
 import js.react.ReactBuilder
@@ -394,6 +396,18 @@ abstract class Node(
 					}) {
 						icon("fas fa-location-arrow", className = "icon")
 						text("Show filesystem location")
+					}
+
+					// copy folder link
+					dropdownItem(title = "Copies the filesystem location for this project block to the clipboard", onClick = {
+						if (copyStringToClipboard(baseJob.common.path)) {
+							Toast.info("Path copied to clipboard")
+						} else {
+							Toast.warning("Failed to copy path to clipboard")
+						}
+					}) {
+						icon("fas fa-copy", className = "icon")
+						text("Copy filesystem location")
 					}
 
 					dropdownDivider()
