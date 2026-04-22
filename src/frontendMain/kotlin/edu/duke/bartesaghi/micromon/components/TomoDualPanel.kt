@@ -110,7 +110,7 @@ class TomoDualPanel(
 				}
 				lazyTab.elem.add(self.segmentedTomogramImage)
 				if ( self.hideSideViews == false ){
-					lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims()))
+					lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 				}
 			}
 		}
@@ -122,7 +122,7 @@ class TomoDualPanel(
 				}
 				lazyTab.elem.add(self.denoisedTomogramImage)
 				if ( self.hideSideViews == false ){
-					lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims()))
+					lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 				}
 			}
 		}
@@ -169,7 +169,7 @@ class TomoDualPanel(
 		}
 		container.add(particlesImage)
 		if (hideSideViews == false) {
-			container.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.imageDims.sideViewDims()))
+			container.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
 		}
 	}
 

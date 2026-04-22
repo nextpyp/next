@@ -174,21 +174,21 @@ class TomoMultiPanel(
 			self.pickingControls?.let { lazyTab.elem.add(it) }
 			lazyTab.elem.add(self.recDownloadBadge)
 			lazyTab.elem.add(self.particlesImage)
-			lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims()))
+			lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 		}
 
 		if (self.half1Exists) {
 			addTab("Half 1") { lazyTab ->
 				lazyTab.elem.add(self.recDownloadBadgeHalf1)
 				lazyTab.elem.add(self.particlesImageHalf1)
-				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims(), pathSuffix = "Half1"))
+				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half1"))
 			}
 		}
 		if (self.half2Exists) {
 			addTab("Half 2") { lazyTab ->
 				lazyTab.elem.add(self.recDownloadBadgeHalf2)
 				lazyTab.elem.add(self.particlesImageHalf2)
-				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims(), pathSuffix = "Half2"))
+				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half2"))
 			}
 		}
 
@@ -205,7 +205,7 @@ class TomoMultiPanel(
 			addTab("Denoised") { lazyTab ->
 				lazyTab.elem.add(self.denoisedDownloadBadge)
 				lazyTab.elem.add(self.denoisedTomogramImage)
-				lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims()))
+				lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 			}
 		}
 
@@ -213,7 +213,7 @@ class TomoMultiPanel(
 			addTab("Segmentation") { lazyTab ->
 				lazyTab.elem.add(self.segmentedDownloadBadge)
 				lazyTab.elem.add(self.segmentedTomogramImage)
-				lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.imageDims.sideViewDims()))
+				lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 			}
 		}
 	}

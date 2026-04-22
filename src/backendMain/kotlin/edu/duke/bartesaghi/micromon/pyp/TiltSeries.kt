@@ -274,7 +274,7 @@ class TiltSeries(private val doc: Document) {
 	fun getLogs(session: Session) =
 		getLogs(session.pypDir(session.newestArgs().pypNamesOrThrow()))
 
-	fun getMetadata() =
+	fun getMetadata(argValues: ArgValues? = null) =
 		TiltSeriesData(
 			tiltSeriesId,
 			timestamp.toEpochMilli(),
@@ -286,7 +286,8 @@ class TiltSeries(private val doc: Document) {
 			xf.averageMotion(),
 			autoParticleCount,
 			autoVirionCount,
-			ctf.imageDims()
+			ctf.imageDims(),
+			dataBin = argValues?.dataBinOrDefault ?: 1L
 		)
 
 	fun getDriftMetadata(pypValues: ArgValues) =

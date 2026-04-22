@@ -37,9 +37,14 @@ open class ParticlesImage(
 	/** When true, reserves the image container height via aspect-ratio before the image loads.
 	 *  Set to false when the image has different dimensions than imageDims (e.g. analysis outputs). */
 	private val reserveAspectRatio: Boolean = true,
+	/** Optional dims used ONLY for the scale bar and measure tool (e.g. PYP `data.bin` applied).
+	 *  Defaults to [imageDims]. Internal logic (particle positions, clicks, etc.) always uses [imageDims]. */
+	measureDims: ImageDims? = null,
 ) : SizedPanel(title, sizeStorage.get(), includeXLarge = includeXLarge) {
 
-	val scaleBar = ScaleBar(imageDims)
+	private val scaleAndMeasureDims: ImageDims = measureDims ?: imageDims
+
+	val scaleBar = ScaleBar(scaleAndMeasureDims)
 	var measureTool: MeasureTool.ActivateButton? = null
 
 	var onParticlesChange: (() -> Unit)? = null
@@ -139,7 +144,7 @@ open class ParticlesImage(
 
 		// add the measure tool
 		if (showMeasureTool) {
-			val measureTool = MeasureTool.ActivateButton(imageContainerElem, imageDims, MeasureTool.showIn(scaleBar))
+			val measureTool = MeasureTool.ActivateButton(imageContainerElem, scaleAndMeasureDims, MeasureTool.showIn(scaleBar))
 			rightDiv.add(0, measureTool)
 			this.measureTool = measureTool
 		}
@@ -363,9 +368,10 @@ class TiltSeriesDenoisedImage(
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
 	datumId = tiltSeries.id,
-	tiltSeries.imageDims,
-	NoneParticleControls(),
-	null
+	imageDims = tiltSeries.imageDims,
+	particleControls = NoneParticleControls(),
+	newParticleRadius = null,
+	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
 class TiltSeriesSegmentedImage(
@@ -379,9 +385,10 @@ class TiltSeriesSegmentedImage(
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
 	datumId = tiltSeries.id,
-	tiltSeries.imageDims,
-	NoneParticleControls(),
-	null
+	imageDims = tiltSeries.imageDims,
+	particleControls = NoneParticleControls(),
+	newParticleRadius = null,
+	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
 class TiltSeriesImage(
@@ -395,9 +402,10 @@ class TiltSeriesImage(
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
 	datumId = tiltSeries.id,
-	tiltSeries.imageDims,
-	NoneParticleControls(),
-	null
+	imageDims = tiltSeries.imageDims,
+	particleControls = NoneParticleControls(),
+	newParticleRadius = null,
+	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
 
@@ -427,9 +435,10 @@ class SessionTiltSeriesImage(
 	ownerType = OwnerType.Session,
 	ownerId = session.sessionId,
 	datumId = tiltSeries.id,
-	tiltSeries.imageDims,
-	NoneParticleControls(),
-	null
+	imageDims = tiltSeries.imageDims,
+	particleControls = NoneParticleControls(),
+	newParticleRadius = null,
+	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
 

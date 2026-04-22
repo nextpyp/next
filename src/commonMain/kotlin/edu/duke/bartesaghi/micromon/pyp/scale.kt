@@ -54,6 +54,16 @@ data class ImageDims(
 		pixelA = pixelA,
 		binningFactorZ = 1
 	)
+
+	/**
+	 * Returns a copy with [pixelA] multiplied by [dataBin] (PYP's `data.bin`),
+	 * so lengths reported in Angstroms by the scale bar and measure tool are
+	 * scaled up by that factor. The on-screen pixel geometry is unchanged, so
+	 * particle positions, slice counts, and layout continue to work.
+	 */
+	fun withDataBinApplied(dataBin: Long): ImageDims =
+		if (dataBin == 1L) this
+		else copy(pixelA = ValueA(pixelA.v * dataBin))
 }
 
 

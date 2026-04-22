@@ -132,7 +132,7 @@ class TomoParticlesImage(
 	private val showSpikesCheck = ParticlesCheckBox("spikes", Storage::showSpikes)
     private val showParticlesCheck = ParticlesCheckBox("particles", Storage::showParticles)
 
-	private val scaleBar = ScaleBar(tiltSeries.imageDims)
+	private val scaleBar = ScaleBar(tiltSeries.imageDimsForMeasure())
 	private var measureTool: MeasureTool.ActivateButton? = null
 
     private val playableSprite = PlayableSpritePanel(
@@ -217,7 +217,7 @@ class TomoParticlesImage(
 				.filter { MeasureTool.isButton(it) }
 				.forEach { remove(it) }
 			// add the new one
-			val measureTool = MeasureTool.ActivateButton(sprite, tiltSeries.imageDims, MeasureTool.showIn(scaleBar))
+			val measureTool = MeasureTool.ActivateButton(sprite, tiltSeries.imageDimsForMeasure(), MeasureTool.showIn(scaleBar))
 			playableSprite.rightDiv.add(0, measureTool)
 			this.measureTool = measureTool
 

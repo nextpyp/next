@@ -91,6 +91,7 @@ object DebugService {
 					val response: String = when (session) {
 						is SingleParticleSession -> syntheticGenerateMicrographs(session.idOrThrow, size)
 						is TomographySession -> syntheticGenerateTiltSeries(session.idOrThrow, size, 30)
+						else -> throw IllegalArgumentException("unsupported session type: ${session::class.simpleName}")
 					}
 
 					call.respondText(response, ContentType.Text.Plain)

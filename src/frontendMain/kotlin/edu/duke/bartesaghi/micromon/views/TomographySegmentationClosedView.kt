@@ -279,7 +279,7 @@ class TomographySegmentationClosedView(val project: ProjectData, val job: Tomogr
 			tiltSeriesesElem.add(particlesImage)
 
 			// show the side view
-			tiltSeriesesElem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.imageDims.sideViewDims()))
+			tiltSeriesesElem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
 
 			AppScope.launch {
 				particlesImage.load()

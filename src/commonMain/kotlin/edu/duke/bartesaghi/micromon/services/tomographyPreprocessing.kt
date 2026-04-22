@@ -58,8 +58,22 @@ data class TiltSeriesData(
 	override val numAutoParticles: Int,
 	/** used only by older combined preprocessing blocks */
 	val numAutoVirions: Int,
-	override val imageDims: ImageDims
+	override val imageDims: ImageDims,
+	/**
+	 * PYP's `data.bin` (extra downsample applied on web export).
+	 * Only used to scale the values shown by the scale bar and measure tool;
+	 * never folded into [imageDims] itself.
+	 */
+	val dataBin: Long = 1
 ) : PreprocessingData {
+
+	/** [imageDims] with [dataBin] applied — for scale bar / measure tool display only. */
+	fun imageDimsForMeasure(): ImageDims =
+		imageDims.withDataBinApplied(dataBin)
+
+	/** Side view [imageDims] with [dataBin] applied — for scale bar / measure tool display only. */
+	fun sideViewDimsForMeasure(): ImageDims =
+		imageDimsForMeasure().sideViewDims()
 
 	fun imageUrl(job: JobData, imageSize: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/image/${imageSize.id}"

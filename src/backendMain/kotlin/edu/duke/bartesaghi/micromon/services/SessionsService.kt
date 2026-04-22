@@ -53,6 +53,7 @@ actual class SessionsService : ISessionsService, Service {
 							val imagePath = when (session) {
 								is SingleParticleSession -> Micrograph.outputImagePath(session.dir, dataId)
 								is TomographySession -> TiltSeries.outputImagePath(session.dir, dataId)
+								else -> throw BadRequestException("unsupported session type: ${session::class.simpleName}")
 							}
 							val cacheKey = WebCacheDir.Keys.datum.parameterized(dataId)
 							ImageType.Webp.respondSized(call, imagePath, size.info(session.wwwDir, cacheKey))
@@ -74,6 +75,7 @@ actual class SessionsService : ISessionsService, Service {
 									Micrograph.ctffitImagePath(session.dir, dataId) to null
 								is TomographySession ->
 									TiltSeries.twodCtfTiltMontagePath(session.dir, dataId) to TiltSeries.montageCenterTiler(session.idOrThrow, dataId)
+								else -> throw BadRequestException("unsupported session type: ${session::class.simpleName}")
 							}
 							val cacheKey = WebCacheDir.Keys.ctffit.parameterized(dataId)
 							ImageType.Webp.respondSized(call, imagePath, size.info(session.wwwDir, cacheKey, transformer))
@@ -93,6 +95,7 @@ actual class SessionsService : ISessionsService, Service {
 									Micrograph.amyloidImagePath(session.dir, dataId)
 								is TomographySession ->
 									throw BadRequestException("amyloid image is only available for single particle sessions")
+								else -> throw BadRequestException("unsupported session type: ${session::class.simpleName}")
 							}
 							val cacheKey = WebCacheDir.Keys.datum.parameterized("${dataId}_amyloid")
 							ImageType.Webp.respondSized(call, imagePath, size.info(session.wwwDir, cacheKey))
@@ -114,6 +117,7 @@ actual class SessionsService : ISessionsService, Service {
 							val imagePath = when (session) {
 								is SingleParticleSession -> TwoDClasses.imagePath(session, twoDClassesId)
 								is TomographySession -> TwoDClasses.imagePath(session, twoDClassesId)
+								else -> throw BadRequestException("unsupported session type: ${session::class.simpleName}")
 							}
 							val cacheKey = WebCacheDir.Keys.twodClasses.parameterized(twoDClassesId)
 							ImageType.Webp.respondSized(call, imagePath, size.info(session.wwwDir, cacheKey))
@@ -333,6 +337,7 @@ actual class SessionsService : ISessionsService, Service {
 		val avgrot = when (session) {
 			is SingleParticleSession -> getMicrographOrThrow(session, dataId).getAvgRot()
 			is TomographySession -> getTiltSeriesOrThrow(session, dataId).getAvgRot()
+			else -> throw ServiceException("unsupported session type: ${session::class.simpleName}")
 		}
 
 		return avgrot
@@ -347,6 +352,7 @@ actual class SessionsService : ISessionsService, Service {
 		val xf = when (session) {
 			is SingleParticleSession -> getMicrographOrThrow(session, dataId).xf
 			is TomographySession -> getTiltSeriesOrThrow(session, dataId).xf
+			else -> throw ServiceException("unsupported session type: ${session::class.simpleName}")
 		}
 
 		return xf
@@ -366,6 +372,7 @@ actual class SessionsService : ISessionsService, Service {
 		val logs = when (session) {
 			is SingleParticleSession -> getMicrographOrThrow(session, dataId).getLogs(session)
 			is TomographySession -> getTiltSeriesOrThrow(session, dataId).getLogs(session)
+			else -> throw ServiceException("unsupported session type: ${session::class.simpleName}")
 		}
 
 		return logs

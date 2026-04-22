@@ -84,6 +84,7 @@ actual class JobsService : IJobsService, Service {
 					call.respondExceptions {
 
 						val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+						val pypValues = job.pypParameters()
 
 						// NOTE: this needs to handle 10s of thousands of tilts efficiently
 						// this needs to stay simple and optimized!!
@@ -92,7 +93,7 @@ actual class JobsService : IJobsService, Service {
 							//       might need to build the top layer of JSON manually though
 							val tiltSerieses = TiltSeries.getAll(job.idOrThrow) { cursor ->
 								cursor
-									.map { it.getMetadata() }
+									.map { it.getMetadata(pypValues) }
 									.toList()
 							}
 							write(Json.encodeToString(tiltSerieses))
@@ -666,7 +667,7 @@ actual class JobsService : IJobsService, Service {
 
 	override suspend fun getTiltSeries(jobId: String, tiltSeriesId: String): TiltSeriesData = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
-		return getTiltSeriesOrThrow(job, tiltSeriesId).getMetadata()
+		return getTiltSeriesOrThrow(job, tiltSeriesId).getMetadata(job.pypParameters())
 	}
 
 	override suspend fun getAvgRot(jobId: String, dataId: String): List<AvgRotData> = sanitizeExceptions {

@@ -135,7 +135,7 @@ class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPic
 						}
 						lazyTab.elem.add(particlesImage)
 
-						lazyTab.elem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.imageDims.sideViewDims()))
+						lazyTab.elem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
 
 						AppScope.launch {
 							particlesImage.load()

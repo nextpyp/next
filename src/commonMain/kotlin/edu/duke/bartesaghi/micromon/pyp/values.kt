@@ -89,6 +89,13 @@ val ArgValues.scopeDoseRate: Double?
 val ArgValues.scopeDoseRateOrDefault: Double
 	get() = getOrDefault(args.scopeDoseRate) as Double
 
+val Args.dataBin: Arg
+	get() = argOrThrow("data", "bin")
+val ArgValues.dataBin: Long?
+	get() = get(args.dataBin) as Long?
+val ArgValues.dataBinOrDefault: Long
+	get() = getOrDefault(args.dataBin) as Long
+
 val Args.tomoRecBinning: Arg
 	get() = argOrThrow("tomo_rec", "binning")
 val ArgValues.tomoRecBinning: Double?

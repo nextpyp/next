@@ -264,7 +264,7 @@ class TomographyPickingClosedView(val project: ProjectData, val job: TomographyP
 			}
 			tiltSeriesesElem.add(particlesImage)
 
-			tiltSeriesesElem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.imageDims.sideViewDims()))
+			tiltSeriesesElem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
 
 			AppScope.launch {
 				particlesImage.load()

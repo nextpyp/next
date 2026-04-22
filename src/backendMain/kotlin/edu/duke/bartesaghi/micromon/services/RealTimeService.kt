@@ -186,7 +186,7 @@ object RealTimeService {
 
 					onTiltSeries = { tiltSeries ->
 						outgoing.trySendMessage(RealTimeS2C.UpdatedTiltSeries(
-							tiltSeries = tiltSeries.getMetadata()
+							tiltSeries = tiltSeries.getMetadata(job.pypParameters())
 						))
 					}
 				}
@@ -428,12 +428,13 @@ object RealTimeService {
 			outgoing.sendSessionStatus(session)
 
 			// send the large data (can take a while, so send it after the session status)
+			val sessionPypValues = session.pypParameters()
 			outgoing.sendMessage(RealTimeS2C.SessionLargeData(
 				autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
 				autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
 				tiltSerieses = TiltSeries.getAll(session.idOrThrow) { cursor ->
 					cursor
-						.map { it.getMetadata() }
+						.map { it.getMetadata(sessionPypValues) }
 						.toList()
 				},
 				twoDClasses = TwoDClasses.getAll(session.idOrThrow)
@@ -454,7 +455,7 @@ object RealTimeService {
 			listener.onTiltSeries = listener@{ tiltSeriesId ->
 				val tiltSeries = TiltSeries.get(session.idOrThrow, tiltSeriesId) ?: return@listener
 				outgoing.trySendMessage(RealTimeS2C.SessionTiltSeries(
-					tiltSeries = tiltSeries.getMetadata()
+					tiltSeries = tiltSeries.getMetadata(session.pypParameters())
 				))
 			}
 			listener.onTwoDClasses = listener@{ twoDClasses ->
