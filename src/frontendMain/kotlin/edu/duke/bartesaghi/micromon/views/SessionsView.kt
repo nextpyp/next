@@ -45,7 +45,7 @@ class SessionsView : View {
 	}
 
 	override val routed = Companion
-	override val elem = Div(classes = setOf("dock-page", "sessions"))
+	override val elem = Div(classes = setOf("dock-stage", "sessions"))
 
 	private val deletingSessionIds = HashSet<String>()
 
@@ -71,8 +71,21 @@ class SessionsView : View {
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val pageContent = elem.div(classes = setOf("block-view-content"))
+		// layout the page as floating panels (matching the Dashboard/Projects style):
+		//  - a top "selection" panel with start buttons first, then session counts (two lines), then filters
+		//  - a middle "table" panel with the sessions tabulator
+		//  - a bottom "running sessions" panel, shown only when sessions are running
+		val selectionPanel = elem.div(classes = setOf("selection", "dock-window"))
+		val startButtonsElem = selectionPanel.div(classes = setOf("start-buttons"))
+		val statsElem = selectionPanel.div(classes = setOf("stats"))
+		val filtersElem = selectionPanel.div(classes = setOf("filters"))
+
+		val tablePanel = elem.div(classes = setOf("table-panel", "dock-window"))
+
+		val runningPanel = Div(classes = setOf("running-sessions", "dock-window")).apply {
+			visible = false
+		}
+		elem.add(runningPanel)
 
 		var sessions: List<SessionData> = ArrayList()
 		val tabulator = TabulatorProxy<SessionData>()
@@ -252,6 +265,10 @@ class SessionsView : View {
 			}
 		}
 
+		// show the filters up-front so the selection panel isn't empty while we load
+		filtersElem.add(typeSelect)
+		filtersElem.add(groupSelect)
+
 		// make buttons to start new sessions
 		val startSpaButton = Button("Start Single-Particle", icon = "fas fa-plus").onClick {
 			SingleParticleSessionView.go()
@@ -268,7 +285,7 @@ class SessionsView : View {
 			var runningSessions: RunningSessions? = null
 
 			// load sessions list and running sessions in parallel for a consistent snapshot
-			val loadingElem = pageContent.loading("Fetching sessions ...")
+			val loadingElem = tablePanel.loading("Fetching sessions ...")
 			try {
 				coroutineScope {
 					val runningDeferred = async { Services.sessions.running() }
@@ -289,56 +306,48 @@ class SessionsView : View {
 					}
 				}
 			} catch (t: Throwable) {
-				pageContent.errorMessage(t)
+				tablePanel.errorMessage(t)
 				return@launch
 			} finally {
-				pageContent.remove(loadingElem)
+				tablePanel.remove(loadingElem)
 			}
 
-			// populate the bar with session counts and reveal it
+			// populate the selection panel with session counts
 			val spaCount = sessions.count { it is SingleParticleSessionData }.toLong()
 			val tomoCount = sessions.count { it is TomographySessionData }.toLong()
-			bar.div("${spaCount.formatWithDigitGroupsSeparator()} single-particle session(s)", classes = setOf("job-meta-info"))
-			bar.div("${tomoCount.formatWithDigitGroupsSeparator()} tomography session(s)", classes = setOf("job-meta-info"))
-			bar.visible = true
+			statsElem.div("${spaCount.formatWithDigitGroupsSeparator()} single-particle session(s)", classes = setOf("stat"))
+			statsElem.div("${tomoCount.formatWithDigitGroupsSeparator()} tomography session(s)", classes = setOf("stat"))
 
-			// layout the page
-			pageContent.div {
-				if (canStartSessions) {
-					div(classes = setOf("start-buttons"))  {
-						add(startSpaButton)
-						add(startTomoButton)
-					}
-				}
-				div(classes = setOf("filters")) {
-					add(typeSelect)
-					add(groupSelect)
-				}
-				add(tabulator.tabulatorOrThrow)
+			// populate the start buttons
+			if (canStartSessions) {
+				startButtonsElem.add(startSpaButton)
+				startButtonsElem.add(startTomoButton)
 			}
+
+			// populate the table panel
+			tablePanel.add(tabulator.tabulatorOrThrow)
 
 			updateTable()
 
 			// show the running sessions, if any
 			val running = runningSessions
 			if (running != null && (running.singleParticle.isNotEmpty() || running.tomography.isNotEmpty())) {
-				pageContent.div(classes = setOf("running-sessions")) {
-					h1("Currently running sessions")
-					div(classes = setOf("sessions-list")) {
-						(running.singleParticle + running.tomography)
-							.sortedBy { it.created }
-							.forEach { runningSession ->
-								div(classes = setOf("sessions-entry")) {
-									link(runningSession.numberedName).apply {
-										when (runningSession) {
-											is SingleParticleSessionData -> onGoToSingleParticleSession(viewport, runningSession)
-											is TomographySessionData -> onGoToTomographySession(viewport, runningSession)
-										}
+				runningPanel.visible = true
+				runningPanel.h1("Currently running sessions")
+				runningPanel.div(classes = setOf("sessions-list")) {
+					(running.singleParticle + running.tomography)
+						.sortedBy { it.created }
+						.forEach { runningSession ->
+							div(classes = setOf("sessions-entry")) {
+								link(runningSession.numberedName).apply {
+									when (runningSession) {
+										is SingleParticleSessionData -> onGoToSingleParticleSession(viewport, runningSession)
+										is TomographySessionData -> onGoToTomographySession(viewport, runningSession)
 									}
-									div("Started at " + Date(runningSession.created).toLocaleString())
 								}
+								div("Started at " + Date(runningSession.created).toLocaleString())
 							}
-					}
+						}
 				}
 			}
 		}

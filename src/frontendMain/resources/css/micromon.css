@@ -2433,6 +2433,12 @@ img.large-scale-down {
 	box-sizing: border-box;
 }
 
+/* Session pages: docked logs sit below .block-view-content, which already has a 7px bottom margin —
+   drop the pinned bar's top margin so the gap matches other gutters (7px), not 14px. */
+.session .cluster-job-logs-pinned {
+	margin-top: 0;
+}
+
 .cluster-job-logs-pinned .header {
 	display: flex;
 	flex-direction: row;
@@ -3514,21 +3520,98 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 /* SESSIONS VIEW */
 
-.sessions .table {
-	width: 1200px;
+/* Sessions list page: floating-panel layout matching the Dashboard/Projects style */
+div.sessions {
+	display: flex;
+	flex-direction: column;
 }
 
-.sessions .filters .form-group {
-	display: inline-block;
-	margin-right: 40px;
+div.sessions.dock-stage {
+	padding: 0;
 }
 
-.sessions .filters .form-group .dropdown {
-	margin-left: 10px;
+/* Stacked dock-windows share the global 7px margin; without this the gap between panels
+   doubles (14px). Match block-view bar→content and project toolbar→Jobs spacing (7px). */
+.sessions .table-panel.dock-window,
+.sessions .running-sessions.dock-window {
+	margin: 0 7px 7px 7px;
+}
+
+/* Top "selection" panel: same height/padding/font as .block-view-bar (individual session pages) */
+.sessions .selection {
+	padding: 4px 10px;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	row-gap: 8px;
+	column-gap: 24px;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	min-height: calc(2.25rem + 20px);
+	font-size: 0.85em;
+}
+
+.sessions .selection .stats {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 4px;
+	color: #444;
+}
+
+.sessions .selection .stats .stat {
+	white-space: nowrap;
+	line-height: 1.25;
+}
+
+.sessions .selection .start-buttons {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.sessions .selection .filters {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 16px;
+	margin-left: auto;
+}
+
+.sessions .selection .filters .form-group {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+}
+
+.sessions .selection .filters .form-group > label {
+	margin: 0;
+	white-space: nowrap;
+}
+
+.sessions .selection .filters .form-group .dropdown {
 	width: 200px;
 }
 
-.sessions .table .actionsColumn button {
+/* Middle "table" panel: grows to fill remaining space, scrolls when needed */
+.sessions .table-panel {
+	flex-grow: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 8px;
+}
+
+.sessions .table-panel .table {
+	min-width: 100%;
+}
+
+.sessions .table-panel .actionsColumn button {
 	width: 28px;
 	height: 28px;
 	padding: inherit;
@@ -3536,32 +3619,44 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	margin-right: 6px;
 }
 
-.sessions .table .tabulator-placeholder span {
+.sessions .table-panel .tabulator-placeholder span {
 	font-size: 100%;
 	color: #666666;
 	font-style: italic;
 }
 
-.sessions .start-buttons {
-	margin-top: 10px;
-	margin-bottom: 20px;
+/* Loading/error indicators inside the table panel should sit comfortably in the card */
+.sessions .table-panel > .loading,
+.sessions .table-panel > .error-message {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 20px 10px;
+	opacity: 0.7;
 }
 
-.sessions .start-buttons button {
-	margin-right: 20px;
+/* Bottom "running sessions" panel */
+.sessions .running-sessions {
+	padding: 10px 14px 14px;
+	flex-shrink: 0;
+}
+
+.sessions .running-sessions h1 {
+	font-size: 110%;
+	margin: 0 0 10px 0;
 }
 
 .sessions .running-sessions .sessions-list {
 	display: flex;
 	flex-direction: row;
-}
-
-.sessions .running-sessions .sessions-list .sessions-entry {
-	margin-right: 40px;
+	flex-wrap: wrap;
+	gap: 28px;
 }
 
 .sessions .running-sessions .sessions-list .sessions-entry > a {
-	font-size: 120%;
+	font-size: 115%;
 }
 
 .session-copy-form .modal-dialog {
@@ -3570,6 +3665,16 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 
 /* SESSION VIEW */
+
+/* Individual session pages use dock-stage as their root so the floating bar and
+   content panels match the Dashboard/Projects look. Make the stage a flex column
+   so the content panel can flex-grow to fill the remaining height. */
+div.session.dock-stage {
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
 
 /* In session views the bar uses the same two-column grid; place header (WS indicator)
    in the right column regardless of DOM order */

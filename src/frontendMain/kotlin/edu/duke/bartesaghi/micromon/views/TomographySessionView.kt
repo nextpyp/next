@@ -75,7 +75,7 @@ class TomographySessionView(
 	}
 
 	override val routed = Companion
-	override val elem = Div(classes = setOf("dock-page", "session"))
+	override val elem = Div(classes = setOf("dock-stage", "session"))
 
 	private var viewport: Viewport? = null
 	private val statsElem = Div(classes = setOf("stats"))
