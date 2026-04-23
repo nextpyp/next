@@ -1075,7 +1075,7 @@ class ProjectView(val project: ProjectData) : View {
 					val outNode = nodes[parentInstanceId]
 						?: throw Error("no block instance found with instanceId=$parentInstanceId")
 
-					// Pick the unique parent output / child input pair with matching data types.
+					// Pick a parent output / child input pair with matching data types; first match if several.
 					// MiLoPYP (eval) has a single port typed as MiloCoordinates but also feeds MovieRefinement consumers.
 					fun inMatchesOut(outData: NodeConfig.Data, inData: NodeConfig.Data): Boolean =
 						inData.type == outData.type
@@ -1091,11 +1091,7 @@ class ProjectView(val project: ProjectData) : View {
 						0 -> throw Error(
 							"No compatible output from block ${outNode.config.id} for inputs of ${inNodeConfig.id}"
 						)
-						1 -> candidates.first()
-						else -> throw Error(
-							"Multiple compatible connections from ${outNode.config.id} to ${inNodeConfig.id}: "
-								+ candidates.joinToString { "${it.first.id}->${it.second.id}" }
-						)
+						else -> candidates.first()
 					}
 
 					val jobInput = CommonJobData.DataId(
