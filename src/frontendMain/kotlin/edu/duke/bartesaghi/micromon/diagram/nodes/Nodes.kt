@@ -47,6 +47,7 @@ object Nodes {
 		TomographyMiloEvalNodeConfig to TomographyMiloEvalNode.Companion,
 		TomographyParticlesTrainNodeConfig to TomographyParticlesTrainNode.Companion,
 		TomographyParticlesEvalNodeConfig to TomographyParticlesEvalNode.Companion,
+		TomographyFulltiltEvalNodeConfig to TomographyFulltiltEvalNode.Companion,
 		TomographyDrgnTrainNodeConfig to TomographyDrgnTrainNode.Companion,
 		TomographyDrgnEvalNodeConfig to TomographyDrgnEvalNode.Companion,
 		TomographyDrgnEvalVolsNodeConfig to TomographyDrgnEvalVolsNode.Companion,

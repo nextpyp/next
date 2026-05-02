@@ -44,6 +44,7 @@ object Jobs {
 		TomographyMiloEvalNodeConfig to TomographyMiloEvalJob.Companion,
 		TomographyParticlesTrainNodeConfig to TomographyParticlesTrainJob.Companion,
 		TomographyParticlesEvalNodeConfig to TomographyParticlesEvalJob.Companion,
+		TomographyFulltiltEvalNodeConfig to TomographyFulltiltEvalJob.Companion,
 		TomographyDrgnTrainNodeConfig to TomographyDrgnTrainJob.Companion,
 		TomographyDrgnEvalNodeConfig to TomographyDrgnEvalJob.Companion,
 		TomographyDrgnEvalVolsNodeConfig to TomographyDrgnEvalVolsJob.Companion,

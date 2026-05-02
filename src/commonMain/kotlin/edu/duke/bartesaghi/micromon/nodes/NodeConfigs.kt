@@ -40,6 +40,7 @@ object NodeConfigs {
 		TomographyMiloEvalNodeConfig,
 		TomographyParticlesTrainNodeConfig,
 		TomographyParticlesEvalNodeConfig,
+		TomographyFulltiltEvalNodeConfig,
 		TomographyDrgnTrainNodeConfig,
 		TomographyDrgnEvalNodeConfig,
 		TomographyDrgnEvalVolsNodeConfig,

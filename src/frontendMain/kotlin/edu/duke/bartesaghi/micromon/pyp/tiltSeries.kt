@@ -45,6 +45,9 @@ data class TiltSeriesesData(
 			is TomographyParticlesEvalData ->
 				particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
 
+			is TomographyFulltiltEvalData ->
+				particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
+
 			is TomographySegmentationClosedData ->
 				particles = TiltSeriesesParticlesData.VirusMode(
 					virions = TiltSeriesesParticlesData.Data(

@@ -81,7 +81,7 @@ class Args(
 
 	fun argOrThrow(groupId: String, argId: String) =
 		arg(groupId, argId)
-			?: throw NoSuchElementException("no argument $groupId, $argId")
+			?: throw NoSuchElementException("no argument ${Arg.fullId(groupId, argId)}")
 
 	fun args(groupId: String): List<Arg> =
 		argsByGroup[groupId] ?: emptyList()

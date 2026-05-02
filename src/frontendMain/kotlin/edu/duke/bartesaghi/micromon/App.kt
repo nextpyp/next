@@ -45,6 +45,7 @@ class App : Application() {
 				TomographyDenoisingTrainingView.Companion,
 				TomographyImportDataView.Companion,
 				TomographyImportDataPureView.Companion,
+				TomographyFulltiltEvalView.Companion,
 				TomographyMiloEvalView.Companion,
 				TomographyMiloTrainView.Companion,
 				TomographyParticlesEvalView.Companion,

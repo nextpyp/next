@@ -240,6 +240,10 @@ object RealTimeService {
 			tiltSeriesesService()
 		}
 
+		routing.webSocket(RealTimeServices.tomographyFulltiltEval) {
+			tiltSeriesesService()
+		}
+
 		routing.webSocket(RealTimeServices.tomographyMiloEval) {
 			tiltSeriesesService()
 		}

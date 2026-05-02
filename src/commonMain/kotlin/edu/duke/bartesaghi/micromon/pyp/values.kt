@@ -182,6 +182,11 @@ val Args.detectNn3dUseDenoised: Arg
 val ArgValues.detectNn3dUseDenoised: Boolean?
 	get() = getOrDefault(args.detectNn3dUseDenoised) as Boolean
 
+val Args.detectFulltiltUseDenoised: Arg
+	get() = argOrThrow("detect_fulltilt", "use_denoised")
+val ArgValues.detectFulltiltUseDenoised: Boolean?
+	get() = getOrDefault(args.detectFulltiltUseDenoised) as Boolean
+
 val Args.detectMiloUseDenoised: Arg
 	get() = argOrThrow("detect_milo", "use_denoised")
 val ArgValues.detectMiloUseDenoised: Boolean?

@@ -423,6 +423,7 @@ interface JobData {
 					subclass(TomographyMiloEvalData::class)
 					subclass(TomographyParticlesTrainData::class)
 					subclass(TomographyParticlesEvalData::class)
+					subclass(TomographyFulltiltEvalData::class)
 					subclass(TomographyDrgnTrainData::class)
 					subclass(TomographyDrgnEvalData::class)
 					subclass(TomographyDrgnEvalVolsData::class)
