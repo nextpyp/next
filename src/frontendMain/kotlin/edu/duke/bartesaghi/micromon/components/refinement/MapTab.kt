@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.errorMessage
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleMaskingNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.MRCType
 import edu.duke.bartesaghi.micromon.services.ReconstructionData
@@ -15,10 +17,11 @@ import io.kvision.html.div
 import io.kvision.toast.Toast
 
 
-class MapTab(
+open class MapTab(
 	val job: JobData,
 	val state: IntegratedRefinementView.State,
-	val show_fsc: Boolean
+	val show_fsc: Boolean,
+	internal val maskTargets: Boolean = false
 ) : Div(), PathableTab {
 
 	companion object : RegisterableTab {
@@ -61,11 +64,18 @@ class MapTab(
 
 	private fun show(reconstruction: ReconstructionData) {
 
-		// Make the downloads button
-		add(MapDownloads(job, reconstruction, listOf(MRCType.CROP, MRCType.FULL, MRCType.RESMAP)))
+		val mrcDownloads = when {
+			maskTargets -> listOf(MRCType.FULL)
+			job.clientInfo == SingleParticleMaskingNode ->
+				listOf(MRCType.CROP, MRCType.FULL)
+			else ->
+				listOf(MRCType.CROP, MRCType.FULL, MRCType.RESMAP)
+		}
+
+		add(MapDownloads(job, reconstruction, mrcDownloads, maskTargets))
 
 		// show metadata
-		add(MapImage(job.jobId, reconstruction))
+		add(MapImage(job.jobId, reconstruction, maskTargets))
 
 		val fsc = if (show_fsc == true){
 			MaskedFSCPlot()

@@ -75,6 +75,28 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 					}
 				}
 
+				get("map_mask/{type}") {
+					call.respondExceptions {
+
+						val job = authJob(ProjectPermission.Read).job
+						val classNum = parseClass()
+						val iteration = parseIteration()
+
+						val type = call.parameters.getOrFail("type")
+							.let { MRCType[it] }
+							?: throw BadRequestException("unrecognized map type")
+
+						val fragment = Reconstruction.filenameFragment(job, classNum, iteration.takeIf { type.usesIteration })
+						val suffix = type.filenameFragment
+							?.let { "_$it" }
+							?: ""
+						val filename = "${fragment}_mask$suffix.mrc"
+						val path = job.mapsDir / filename
+
+						call.respondFileMrc(path, filename)
+					}
+				}
+
 				// parse args
 				get("plots") {
 					call.respondExceptions {
@@ -117,6 +139,23 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 							val fragment = Reconstruction.filenameFragment(job, classNum, iteration)
 							val imagePath = job.mapsDir / "${fragment}_map.webp"
 							val cacheKey = WebCacheDir.Keys.map.parameterized(fragment)
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+
+					get("map_mask/{size}") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val classNum = parseClass()
+							val iteration = parseIteration()
+							val size = parseSize()
+
+							val fragment = Reconstruction.filenameFragment(job, classNum, iteration)
+							val maskTarget = "${fragment}_mask"
+							val imagePath = job.mapsDir / "${maskTarget}.webp"
+							val cacheKey = WebCacheDir.Keys.map.parameterized(maskTarget)
 							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 								?.respondPlaceholder(call, size)
 						}

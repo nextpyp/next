@@ -13,11 +13,14 @@ import io.kvision.html.div
  */
 class MapImage(
 	val jobId: String,
-	private val reconstruction: ReconstructionData
+	private val reconstruction: ReconstructionData,
+	private val maskTargets: Boolean = false
 ) : SizedPanel("Projections/Slices", Storage.micrographSize) {
 
-	fun ImageSize.url() =
-		"/kv/reconstructions/${jobId}/${reconstruction.classNum}/${reconstruction.iteration}/images/map/$id"
+	fun ImageSize.url(): String {
+		val subpath = if (maskTargets) "map_mask" else "map"
+		return "/kv/reconstructions/${jobId}/${reconstruction.classNum}/${reconstruction.iteration}/images/$subpath/$id"
+	}
 
 	private val imageElem = Image("")
 

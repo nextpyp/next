@@ -108,6 +108,9 @@ class IntegratedRefinementView(
 			// also listen to urls for each tab
 			val registrationList = listOf<Pair<RegisterableTab,LazyTabSelector>>(
 				MapsTab to { it.maps },
+				// single-mode refinement (masking / post-processing) uses MapTab path "map"; MapsTab uses "maps"
+				MapTab to { it.maps },
+				MaskMapTab to { it.maskMaps },
 				ClassesTab to { it.classes },
 				ClassesMovieTab to { it.classesMovie },
 				RefinementsTab.ImageType.Particles to { it.particles },
@@ -190,6 +193,7 @@ class IntegratedRefinementView(
 	class LazyTabs(
 		val panel: LazyTabPanel,
 		val maps: LazyTabPanel.LazyTab,
+		val maskMaps: LazyTabPanel.LazyTab?,
 		val classes: LazyTabPanel.LazyTab?,
 		val particles: LazyTabPanel.LazyTab?,
 		val scores: LazyTabPanel.LazyTab?,
@@ -206,6 +210,7 @@ class IntegratedRefinementView(
 	private var particlesTab: RefinementsTab? = null
 	private var scoresTab: RefinementsTab? = null
 	private var weightsTab: RefinementsTab? = null
+	private var maskMapTab: MaskMapTab? = null
 	private var threeDeeTab: ThreeDeeTab? = null
 	private var classesMovieTab: ClassesMovieTab? = null
 	private var metadataTab: MetadataTab? = null
@@ -276,6 +281,7 @@ class IntegratedRefinementView(
 								mapsTab?.update()
 							}
 							mapTab?.update()
+							maskMapTab?.update()
 						}
 
 						is RealTimeS2C.UpdatedRefinement -> {
@@ -331,7 +337,23 @@ class IntegratedRefinementView(
 				SingleParticleMaskingNode
 			)
 
-			val mapsLazyTab = tabsPanel.addTab("Reconstruction", "fas fa-desktop") { lazyTab ->
+			val maskMapsLazyTab = if (nodeInfo == SingleParticleMaskingNode) {
+				tabsPanel.addTab("Mask", "fas fa-object-group") { lazyTab ->
+					maskMapTab = MaskMapTab(job, state, show_fsc = false)
+						.addAndTrack(lazyTab)
+				}
+			} else {
+				null
+			}
+
+			val mapsLazyTab = tabsPanel.addTab(
+				if (nodeInfo == SingleParticleMaskingNode) {
+					"Masked reconstruction"
+				} else {
+					"Reconstruction"
+				},
+				"fas fa-desktop"
+			) { lazyTab ->
 				if (singleMode) {
 					mapTab = MapTab(job, state, nodeInfo == SingleParticlePostprocessingNode)
 						.addAndTrack(lazyTab)
@@ -485,6 +507,7 @@ class IntegratedRefinementView(
 			val lazyTabs = LazyTabs(
 				tabsPanel,
 				mapsLazyTab,
+				maskMapsLazyTab,
 				classesLazyTab,
 				particlesLazyTab,
 				scoresLazyTab,

@@ -12,7 +12,8 @@ import kotlinx.browser.window
 class MapDownloads(
 	val job: JobData,
 	val reconstruction: ReconstructionData,
-	types: List<MRCType>
+	types: List<MRCType>,
+	private val maskTargets: Boolean = false
 ) : Div(classes = setOf("reconstruction-options")) {
 
 	companion object {
@@ -47,7 +48,8 @@ class MapDownloads(
 				value = nopValue
 
 				// download the MRC
-				val url = "/kv/reconstructions/${job.jobId}/${reconstruction.classNum}/${reconstruction.iteration}/map/${type.id}"
+				val segment = if (maskTargets) "map_mask" else "map"
+				val url = "/kv/reconstructions/${job.jobId}/${reconstruction.classNum}/${reconstruction.iteration}/$segment/${type.id}"
 				window.open(url, "_blank")
 			}
 		}
