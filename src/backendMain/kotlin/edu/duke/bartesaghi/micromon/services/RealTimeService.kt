@@ -185,8 +185,9 @@ object RealTimeService {
 					}
 
 					onTiltSeries = { tiltSeries ->
+						val fallback = tiltSeriesMotionXfFallback(job, tiltSeries.tiltSeriesId)
 						outgoing.trySendMessage(RealTimeS2C.UpdatedTiltSeries(
-							tiltSeries = tiltSeries.getMetadata(job.pypParameters())
+							tiltSeries = tiltSeries.getMetadata(job.pypParameters(), fallback)
 						))
 					}
 				}

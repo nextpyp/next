@@ -13,7 +13,7 @@ actual class TomographyDenoisingEvalService : ITomographyDenoisingEvalService, S
 	@Inject
 	override lateinit var call: ApplicationCall
 
-	override suspend fun addNode(userId: String, projectId: String, inModel: CommonJobData.DataId, args: TomographyDenoisingEvalArgs): TomographyDenoisingEvalData = sanitizeExceptions {
+	override suspend fun addNode(userId: String, projectId: String, inTomograms: CommonJobData.DataId, args: TomographyDenoisingEvalArgs): TomographyDenoisingEvalData = sanitizeExceptions {
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
@@ -21,7 +21,7 @@ actual class TomographyDenoisingEvalService : ITomographyDenoisingEvalService, S
 		// make the job
 		val job = TomographyDenoisingEvalJob(userId, projectId)
 		job.args.next = args
-		job.inModel = inModel
+		job.inTomograms = inTomograms
 		job.create()
 
 		return job.data()

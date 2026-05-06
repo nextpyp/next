@@ -93,7 +93,10 @@ actual class JobsService : IJobsService, Service {
 							//       might need to build the top layer of JSON manually though
 							val tiltSerieses = TiltSeries.getAll(job.idOrThrow) { cursor ->
 								cursor
-									.map { it.getMetadata(pypValues) }
+									.map {
+										val fallback = tiltSeriesMotionXfFallback(job, it.tiltSeriesId)
+										it.getMetadata(pypValues, fallback)
+									}
 									.toList()
 							}
 							write(Json.encodeToString(tiltSerieses))
@@ -667,7 +670,9 @@ actual class JobsService : IJobsService, Service {
 
 	override suspend fun getTiltSeries(jobId: String, tiltSeriesId: String): TiltSeriesData = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
-		return getTiltSeriesOrThrow(job, tiltSeriesId).getMetadata(job.pypParameters())
+		val ts = getTiltSeriesOrThrow(job, tiltSeriesId)
+		val fallback = tiltSeriesMotionXfFallback(job, tiltSeriesId)
+		return ts.getMetadata(job.pypParameters(), fallback)
 	}
 
 	override suspend fun getAvgRot(jobId: String, dataId: String): List<AvgRotData> = sanitizeExceptions {

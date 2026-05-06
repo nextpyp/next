@@ -137,7 +137,7 @@ enum class TiltSeriesProp(
 	Defocus1("Defocus 1"),
 	Defocus2("Defocus 2"),
 	AngleAstig("Angast"),
-	AverageMotion("Avg Motion"),
+	AverageMotion("Average Motion (pixels)"),
 	NumParticles("Particles");
 
 	override val id = "tiltSeries/${name.lowercase()}"

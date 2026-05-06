@@ -274,7 +274,7 @@ class TiltSeries(private val doc: Document) {
 	fun getLogs(session: Session) =
 		getLogs(session.pypDir(session.newestArgs().pypNamesOrThrow()))
 
-	fun getMetadata(argValues: ArgValues? = null) =
+	fun getMetadata(argValues: ArgValues? = null, motionXfFallback: XF? = null) =
 		TiltSeriesData(
 			tiltSeriesId,
 			timestamp.toEpochMilli(),
@@ -283,7 +283,12 @@ class TiltSeries(private val doc: Document) {
 			ctf.defocus1,
 			ctf.defocus2,
 			ctf.angast,
-			xf.averageMotion(),
+			averageMotion = when {
+				xf.samples.isNotEmpty() -> xf.averageMotion()
+				motionXfFallback != null && motionXfFallback.samples.isNotEmpty() ->
+					motionXfFallback.averageMotion()
+				else -> xf.averageMotion()
+			},
 			autoParticleCount,
 			autoVirionCount,
 			ctf.imageDims(),
