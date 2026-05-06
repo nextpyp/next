@@ -82,7 +82,11 @@ data class TiltSeriesData(
 		"/kv/sessions/${session.sessionId}/data/$id/image/${imageSize.id}"
 
 	fun denoisedUrl(job: JobData, size: ImageSize): String =
-		"/kv/jobs/${job.jobId}/data/$id/denoised/${size.id}"
+		denoisedUrl(job.jobId, size)
+
+	/** Denoised WebP thumbnails for tilt series `[id]` on a specific job workspace (often the upstream producer). */
+	fun denoisedUrl(jobId: String, imageSize: ImageSize): String =
+		"/kv/jobs/$jobId/data/$id/denoised/${imageSize.id}"
 
 	fun segmentedUrl(job: JobData, size: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/segmented/${size.id}"

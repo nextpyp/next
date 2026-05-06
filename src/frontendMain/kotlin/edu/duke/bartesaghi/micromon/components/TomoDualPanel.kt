@@ -90,6 +90,44 @@ class TomoDualPanel(
 		showSegmented || showDenoised || showScores || showHeatMap || showIsonetOutputs
 	private val showOriginalAsTab = !(hideOriginalTabWhenOnlyTab && !hasNonOriginalTabs)
 
+	/** Panels that edit the same 3D picking list ([pickingControls]); keep markers in sync when one updates. */
+	private fun pickingSyncedTomoOverlays(): List<TomoParticlesImage> = buildList {
+		add(particlesImage)
+		if (showDenoised) add(denoisedTomogramImage)
+		if (showScores) add(scoresTomogramImage)
+	}
+
+	/**
+	 * When one tomogram overlay adds/removes a particle or the list reloads,
+	 * the others must refetch markers or switching tabs looks like coordinates disappeared.
+	 */
+	fun bindPickingParticlesSync(onParticlesChange: (() -> Unit)?) {
+		if (pickingControls == null) return
+		val overlays = pickingSyncedTomoOverlays()
+		// One shared handler replaces per-widget installs so switching lists refreshes every overlay.
+		pickingControls.onListChange = {
+			AppScope.launch {
+				overlays.forEach { it.loadParticles() }
+				onParticlesChange?.invoke()
+			}
+		}
+		if (overlays.size <= 1) {
+			onParticlesChange?.let { cb ->
+				overlays.forEach { it.onParticlesChange = cb }
+			}
+			return
+		}
+		for (overlay in overlays) {
+			overlay.onParticlesChange = {
+				onParticlesChange?.invoke()
+				AppScope.launch {
+					overlays.forEach { it.loadParticles() }
+				}
+				Unit
+			}
+		}
+	}
+
 	val tabs = if (showOriginalAsTab || hasNonOriginalTabs) flatLazyTabPanel {
 
 		// DSLs make it super annoying to get to the outer scope
@@ -98,8 +136,15 @@ class TomoDualPanel(
 		persistence = Storage::tomographyPreprocessingMultiPanelTabIndex
 
 		if (self.showOriginalAsTab) {
-			addTab("Original") { lazyTab ->
+			val lzOriginal = addTab("Original") { lazyTab ->
 				self.addOriginalContent(lazyTab.elem)
+			}
+			if (self.pickingControls != null) {
+				lzOriginal.onActivate = {
+					AppScope.launch {
+						self.particlesImage.loadParticles()
+					}
+				}
 			}
 		}
 
@@ -116,7 +161,7 @@ class TomoDualPanel(
 		}
 
 		if ( self.showDenoised == true ) {
-			addTab("Denoised") { lazyTab ->
+			val lzDenoised = addTab("Denoised") { lazyTab ->
 				if ( self.hideDownloadBadges == false ){
 					lazyTab.elem.add(self.denoisedDownloadBadge)
 				}
@@ -125,10 +170,17 @@ class TomoDualPanel(
 					lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 				}
 			}
+			if (self.pickingControls != null) {
+				lzDenoised.onActivate = {
+					AppScope.launch {
+						self.denoisedTomogramImage.loadParticles()
+					}
+				}
+			}
 		}
 
 		if ( self.showScores == true ) {
-			addTab("Particle Picking Diagnostics") { lazyTab ->
+			val lzScores = addTab("Particle Picking Diagnostics") { lazyTab ->
 					if ( self.hideDownloadBadges == false ){
 						lazyTab.elem.add(self.scoresDownloadBadge)
 					}
@@ -138,6 +190,13 @@ class TomoDualPanel(
 						lazyTab.elem.add(TomoPytomImages("ROC Estimation", "pytomTiltSeriesRoc", self.job.jobId, self.tiltSeries.id))
 					}
 				}
+			if (self.pickingControls != null) {
+				lzScores.onActivate = {
+					AppScope.launch {
+						self.scoresTomogramImage.loadParticles()
+					}
+				}
+			}
 		}
 
 		if ( self.showHeatMap == true ) {

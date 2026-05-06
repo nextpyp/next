@@ -21,8 +21,13 @@ import kotlinx.html.dom.create
 class PreprocessingPlots<T:PreprocessingData>(
 	val data: List<T>,
 	val goto: (List<T>, Int) -> Unit,
-	val tooltipImageUrl: (T) -> String
+	val tooltipImageUrl: (T) -> String,
+	/** When non-null (e.g. picking view live counts), used for the particles plot + tooltip instead of [PreprocessingData.numAutoParticles]. */
+	val particlePlotValue: ((T) -> Double)? = null
 ) : Div(classes = setOf("preprocessing-plots")) {
+
+	private fun datumParticleY(datum: T): Double =
+		particlePlotValue?.invoke(datum) ?: datum.numAutoParticles.toDouble()
 
 	companion object {
 		private const val plotDefocusLabel = "Mean Defocus (A)"
@@ -134,7 +139,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				"plot-particles",
 				plotParticlesLabel
 			) {
-				it.numAutoParticles
+				datumParticleY(it)
 			}
 		}
 	}
@@ -170,7 +175,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 
 		// update particles info
 		plotParticles?.let { plot ->
-			updatePlotData(plot, data, plotParticlesLabel) { it.numAutoParticles }
+			updatePlotData(plot, data, plotParticlesLabel) { datumParticleY(it) }
 		}
 	}
 
@@ -589,7 +594,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				}
 				tr {
 					td { +"Number Particles" }
-					td { +(datum.numAutoParticles.toString()) }
+					td { +(self.datumParticleY(datum).toLong().toString()) }
 				}
 			}
 			div("doorstop")

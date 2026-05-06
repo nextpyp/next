@@ -391,14 +391,19 @@ class TiltSeriesSegmentedImage(
 	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
+// TiltSeriesImage: optional [denoisedThumbnailSourceJobId] reads denoised slice webp from that job's workspace (e.g. upstream Denoising eval).
 class TiltSeriesImage(
 	val project: ProjectData,
 	val job: JobData,
 	val tiltSeries: TiltSeriesData,
+	val denoisedThumbnailSourceJobId: String? = null,
 ) : ParticlesImage(
 	"Tilt Series",
 	Storage::tiltSeriesSize,
-	imageUrl = { size -> tiltSeries.imageUrl(job, size) },
+	imageUrl = { size ->
+		denoisedThumbnailSourceJobId?.let { jid -> tiltSeries.denoisedUrl(jid, size) }
+			?: tiltSeries.imageUrl(job, size)
+	},
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
 	datumId = tiltSeries.id,

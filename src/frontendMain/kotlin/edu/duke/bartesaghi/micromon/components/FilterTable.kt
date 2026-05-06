@@ -38,6 +38,7 @@ class FilterTable<T:PreprocessingData>(
 	val dataProps: List<PreprocessingDataProperty>,
 	val writable: Boolean,
 	val showDetail: (Container, Int, T) -> Unit,
+	val propValueOverride: ((PreprocessingDataProperty, T) -> Double?)? = null,
 	val filterer: Filterer? = null,
 	val filtersOnly: Boolean = false
 ) : Div(classes = setOf("filter-table") + if (filtersOnly) setOf("filters-only") else emptySet()) {
@@ -91,6 +92,9 @@ class FilterTable<T:PreprocessingData>(
 	private val excludedChecks = HashMap<String,ReverseCheck>()
 	private var currentRow: RowComponent? = null
 
+	private fun selectPropValue(prop: PreprocessingDataProperty, datum: T): Double? =
+		propValueOverride?.invoke(prop, datum) ?: prop.formatter.selector(datum)
+
 	private inner class FilterElem(initialRange: PreprocessingPropRange? = null) : Div(classes = setOf("filter")) {
 
 		val table = this@FilterTable
@@ -124,7 +128,7 @@ class FilterTable<T:PreprocessingData>(
 		}
 
 		private fun getRange(): Pair<Double,Double> {
-			val numbers = table.data.mapNotNull(prop.formatter.selector)
+			val numbers = table.data.mapNotNull { datum -> table.selectPropValue(prop, datum) }
 			val min = numbers.minOrNull() ?: 0.0
 			val max = (numbers.maxOrNull() ?: min)
 				.let { max ->
@@ -180,7 +184,7 @@ class FilterTable<T:PreprocessingData>(
 			val max = slider.getMulti()[1].toDouble()
 
 			return filter@{ (datum, _) ->
-				val value = prop.formatter.selector(datum) ?: return@filter false
+				val value = table.selectPropValue(prop, datum) ?: return@filter false
 				return@filter value in min .. max
 			}
 		}
@@ -346,11 +350,11 @@ class FilterTable<T:PreprocessingData>(
 				prop.label,
 				formatterComponentFunction = { _, _, p ->
 					val datum = data[p.i]
-					Span(formatter.selector(datum)?.let { formatter.formatter(it) } ?: "")
+					Span(selectPropValue(prop, datum)?.let { formatter.formatter(it) } ?: "")
 				},
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val aval = formatter.selector(aRow.datum)
-					val bval = formatter.selector(bRow.datum)
+					val aval = selectPropValue(prop, aRow.datum)
+					val bval = selectPropValue(prop, bRow.datum)
 					if (aval != null && bval != null) {
 						aval.compareTo(bval)
 					} else if (aval != null) {

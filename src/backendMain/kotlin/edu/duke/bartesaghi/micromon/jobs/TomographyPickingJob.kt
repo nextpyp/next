@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.jobs
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
+import edu.duke.bartesaghi.micromon.nodes.TomographyDenoisingEvalNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
@@ -116,14 +117,13 @@ class TomographyPickingJob(
 	fun diagramImageURL(): String {
 
 		val size = ImageSize.Small
-
-		// find an arbitrary (but deterministic) tilt series for this job
-		// like the newest tilt series written for this job
-		return latestTiltSeriesId
-			?.let { "/kv/jobs/$idOrThrow/data/$it/image/${size.id}" }
-
-			// or just use a placeholder
-			?: return "/img/placeholder/${size.id}"
+		val tiltId = latestTiltSeriesId ?: return "/img/placeholder/${size.id}"
+		val input = inTomograms
+		return if (input?.dataId == TomographyDenoisingEvalNodeConfig.outTomograms.id) {
+			"/kv/jobs/${input.jobId}/data/$tiltId/denoised/${size.id}"
+		} else {
+			"/kv/jobs/$idOrThrow/data/$tiltId/image/${size.id}"
+		}
 	}
 
 	override fun wipeData() {
