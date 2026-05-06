@@ -118,6 +118,22 @@ class SessionTomoMultiPanel(
 
 	private val particlesImageHalf2 = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf2", placeholderOnError = true)
 
+	/**
+	 * Keeps the z-slice slider in sync across tomogram views (reconstruction, denoised,
+	 * segmented, half-tomograms). Switching tabs preserves the user's chosen slice.
+	 */
+	private val sliceSync = SliceIndexSync()
+
+	init {
+		// Register tomogram slice views so their z-slice sliders stay in sync across tabs.
+		// All views are derived from the same volume, so they share numSlices.
+		sliceSync.add(particlesImage.playableSprite)
+		if (half1Exists) sliceSync.add(particlesImageHalf1.playableSprite)
+		if (half2Exists) sliceSync.add(particlesImageHalf2.playableSprite)
+		if (denoise) sliceSync.add(denoisedTomogramImage.playableSprite)
+		if (segmentation) sliceSync.add(segmentedTomogramImage.playableSprite)
+	}
+
 	val tabs = flatLazyTabPanel {
 
 		// DSLs make it super annoying to get to the outer scope

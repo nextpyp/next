@@ -75,6 +75,14 @@ class TomoMultiPanel(
 	val particlesImage = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, pickingControls)
 	val virionThresholds = TomoVirionThresholds(project, job, tiltSeries)
 
+	/**
+	 * Keeps the z-slice slider in sync across all tomogram views (original, denoised,
+	 * segmented, half-tomograms). Switching tabs preserves the user's chosen slice.
+	 * All views share the same number of z-slices since they're derived from the
+	 * same volume (see TomoParticlesImage.load uses tiltSeries.imageDims.numSlices).
+	 */
+	private val sliceSync = SliceIndexSync()
+
 	private val alignedTiltSeriesImage = PlayableSpritePanel(
 		"/kv/jobs/${job.jobId}/data/${tiltSeries.id}/alignedTiltSeriesMontage",
 		"Aligned Tilt Series",
@@ -140,6 +148,17 @@ class TomoMultiPanel(
 	private val particlesImageHalf1 = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, pickingControls, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf1")
 
 	private val particlesImageHalf2 = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, pickingControls, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf2")
+
+	init {
+		// Register tomogram slice views so their z-slice sliders stay in sync across tabs.
+		// All views are derived from the same volume, so they share numSlices and a slice
+		// index is meaningful across them.
+		sliceSync.add(particlesImage.playableSprite)
+		sliceSync.add(denoisedTomogramImage.playableSprite)
+		sliceSync.add(segmentedTomogramImage.playableSprite)
+		if (half1Exists) sliceSync.add(particlesImageHalf1.playableSprite)
+		if (half2Exists) sliceSync.add(particlesImageHalf2.playableSprite)
+	}
 
 	val tabs = flatLazyTabPanel {
 

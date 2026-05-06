@@ -109,7 +109,16 @@ class PlayableSprite(
         var onIndexChange: (Int?) -> Unit
 ) : Div() {
 
-    private var playing = autoplay
+    /**
+     * Reflects the play/pause button's UI state.
+     *
+     * - `true` + [interval] != null: this sprite is the actual playback driver.
+     * - `true` + [interval] == null: UI-only "playing" state, set externally via
+     *   [setPlayingUi]; another panel is the actual driver and broadcasting indices here.
+     * - `false`: paused.
+     */
+    var playing: Boolean = autoplay
+        private set
     private var interval: Int? = null
     private var looping = loopByDefault
     private var boomerang = boomerangByDefault
@@ -117,8 +126,16 @@ class PlayableSprite(
     private var frameLength = DEFAULT_FRAME_LENGTH
     private var userInterruptedPlaying = false
 
-	private val currentFrameLabel: Label
-	private val slider: HTMLInputElement
+    /**
+     * Fires after [play] or [pause] actually flips the playing state.
+     * Note: [setPlayingUi] does NOT fire this — that path is reserved for follower
+     * panels mirroring a leader's state (see [SliceIndexSync]).
+     */
+    var onPlayStateChange: (Boolean) -> Unit = {}
+
+    private val playPauseButton: Span
+    private val currentFrameLabel: Label
+    private val slider: HTMLInputElement
 
     init {
 
@@ -126,17 +143,14 @@ class PlayableSprite(
 		imageParent.add(sprite)
         controlsParent.add(this)
 
-        var pause = { }
-        var play: (Boolean) -> Unit = { }
-
         val controlsContainer = div(classes = setOf("sprite-controls-container"))
         controlsContainer.label("Image")
         currentFrameLabel = controlsContainer.label("${sprite.index + 1}", classes = setOf("current-frame-label"))
         controlsContainer.label("\u00a0of\u00a0${sprite.length}", classes = setOf("count-label"))
-        val playPauseButton = controlsContainer.span(classes = setOf("fas", "fa-play")).apply {
+        playPauseButton = controlsContainer.span(classes = setOf("fas", "fa-play")).apply {
             onClick {
                 val ps = this@PlayableSprite
-                if (ps.playing) pause() else play(/* immediately = */ true)
+                if (ps.playing) ps.pause() else ps.play(/* immediately = */ true)
             }
         }
 
@@ -155,14 +169,14 @@ class PlayableSprite(
             })
             addEventListener("mousedown", {
                 if (ps.playing) {
-                    pause()
+                    ps.pause()
                     ps.userInterruptedPlaying = true
                 }
             })
             addEventListener("mouseup", {
                 if (ps.userInterruptedPlaying) {
                     if (ps.sprite.index != ps.sprite.length - 1 || ps.looping) {
-                        play(/* immediately = */ false)
+                        ps.play(/* immediately = */ false)
                     }
                     ps.userInterruptedPlaying = false
                 }
@@ -205,10 +219,10 @@ class PlayableSprite(
             title = "change speed"
             addEventListener("change", {
                 val ps = this@PlayableSprite
-                val playing = ps.playing
-                if (playing) pause()
+                val wasPlaying = ps.playing
+                if (wasPlaying) ps.pause()
                 ps.frameLength = this.value.toInt()
-                if (playing) play(/* immediately = */ false)
+                if (wasPlaying) ps.play(/* immediately = */ false)
             })
             val widget = UnshadowedWidget()
             widget.elem.appendChild(this)
@@ -226,65 +240,102 @@ class PlayableSprite(
 
         SPEEDS.map { createOption(/* value = */ (DEFAULT_FRAME_LENGTH / it).toString(), /* label = */ it.toString() + "x\u00a0") }
 
-        pause = {
-            playPauseButton.addCssClass("fa-play")
-            playPauseButton.removeCssClass("fa-pause")
-            playing = false
-            val interval = this.interval
-            if (interval != null) window.clearInterval(interval)
+        if (autoplay) play(false)
+    }
+
+    private fun nextFrame() {
+        var newIndex = if (playingInReverse) sprite.index - 1 else sprite.index + 1
+        if (newIndex >= sprite.length) {
+            if (!boomerang) {
+                // Either jump to the start, or stop altogether
+                if (looping) {
+                    newIndex = 0
+                } else {
+                    pause()
+                    return
+                }
+            } else {
+                playingInReverse = true
+                newIndex = sprite.index - 1
+            }
+        }
+        if (newIndex == -1) {
+            // Can only happen if we were playing in reverse
+            playingInReverse = false
+            if (looping) {
+                newIndex = 1
+            } else {
+                pause()
+                return
+            }
+        }
+        sprite.index = newIndex
+        slider.value = (newIndex + 1).toString()
+        currentFrameLabel.content = (newIndex + 1).toString()
+        onIndexChange(newIndex)
+    }
+
+    /**
+     * Starts the playback interval on this sprite. Idempotent: a no-op if an
+     * interval is already running.
+     *
+     * Fires [onPlayStateChange] whenever the interval actually starts. This includes
+     * the "follower → leader" upgrade case: the panel's `playing` flag was already
+     * `true` (UI-only, set by [setPlayingUi]) but no interval was running, and now it is.
+     * The receiving sync needs to know about this so it can update its leader bookkeeping.
+     */
+    fun play(immediately: Boolean = true) {
+        if (interval != null) return
+        playPauseButton.removeCssClass("fa-play")
+        playPauseButton.addCssClass("fa-pause")
+        playing = true
+
+        if (sprite.index == sprite.length - 1) {
+            // Deal with pressing "Play" at the end of the line
+            if (!boomerang) {
+                sprite.index = -1
+            }
         }
 
-        play = { immediately ->
+        if (immediately) nextFrame()
+        interval = window.setInterval({ nextFrame() }, frameLength)
+
+        onPlayStateChange(true)
+    }
+
+    /**
+     * Stops the playback interval (if any) and switches the UI to the paused state.
+     * Fires [onPlayStateChange] iff the panel was previously in the "playing" state
+     * (real or UI-only); calling pause on an already-paused sprite is a silent no-op.
+     */
+    fun pause() {
+        val wasPlaying = playing
+        playPauseButton.addCssClass("fa-play")
+        playPauseButton.removeCssClass("fa-pause")
+        playing = false
+        interval?.let { window.clearInterval(it) }
+        interval = null
+
+        if (wasPlaying) onPlayStateChange(false)
+    }
+
+    /**
+     * Mirrors a remote panel's playing state on this sprite's UI WITHOUT starting or
+     * stopping the playback interval and WITHOUT firing [onPlayStateChange].
+     *
+     * Used by [SliceIndexSync] so all tabs' play/pause buttons reflect the same state
+     * while only the leader actually drives playback (avoids multiple intervals racing
+     * each other and doubling the effective playback rate).
+     */
+    fun setPlayingUi(uiPlaying: Boolean) {
+        if (uiPlaying) {
             playPauseButton.removeCssClass("fa-play")
             playPauseButton.addCssClass("fa-pause")
-            playing = true
-
-            if (sprite.index == sprite.length - 1) {
-                // Deal with pressing "Play" at the end of the line
-                if (!boomerang) {
-                    sprite.index = -1
-                }
-            }
-
-            val nextFrame = e@{
-                var newIndex = if (playingInReverse) sprite.index - 1 else sprite.index + 1
-                if (newIndex >= sprite.length) {
-                    if (!boomerang) {
-                        // Either jump to the start, or stop altogether
-                        if (looping) {
-                            newIndex = 0
-                        } else {
-                            pause()
-                            return@e
-                        }
-                    } else {
-                        playingInReverse = true
-                        newIndex = sprite.index - 1
-                    }
-                }
-                if (newIndex == -1) {
-                    // Can only happen if we were playing in reverse
-                    playingInReverse = false
-                    if (this.looping) {
-                        newIndex = 1
-                    } else {
-                        pause()
-                        return@e
-                    }
-                }
-                sprite.index = newIndex
-                slider.value = (newIndex + 1).toString()
-                currentFrameLabel.content = (newIndex + 1).toString()
-                // pass the new index
-                onIndexChange(newIndex)
-            }
-
-            if (immediately) nextFrame()
-            interval = window.setInterval(nextFrame, this.frameLength)
-
+        } else {
+            playPauseButton.addCssClass("fa-play")
+            playPauseButton.removeCssClass("fa-pause")
         }
-
-        if (autoplay) play(false)
+        playing = uiPlaying
     }
 
 	/**
@@ -317,8 +368,8 @@ class PlayableSprite(
 		sprite.index = index
 		currentFrameLabel.content = "${index + 1}"
 
-		// keep index when someone selects a new slice
-		onIndexChange(index + 1)
+		// emit a 0-based index to match the rest of the API (sprite.index, currentIndex, nextFrame)
+		onIndexChange(index)
 	}
 }
 
@@ -417,6 +468,71 @@ class PlayableSpritePanel (
     var playable: PlayableSprite? = null
 
     /**
+     * Index to apply to the playable sprite once it's been created by [load].
+     * Used so that callers can set a desired index before the panel is loaded
+     * (e.g., via [SliceIndexSync] when this panel lives in a tab that hasn't
+     * been rendered yet).
+     */
+    private var pendingIndex: Int? = null
+
+    /**
+     * UI playing state to apply to the playable sprite once it's been created by [load].
+     * Mirrors [pendingIndex] for play/pause UI.
+     */
+    private var pendingPlayingUi: Boolean? = null
+
+    /** Currently shown 0-based sprite index, or null if the playable sprite hasn't been created yet. */
+    val currentIndex: Int? get() = playable?.currentIndex
+
+    /**
+     * Sets the currently shown 0-based sprite index.
+     * If the playable sprite hasn't been created yet (i.e., [load] hasn't been called),
+     * the value is stored as pending and applied after [load].
+     */
+    fun setCurrentIndex(index: Int) {
+        val p = playable
+        if (p != null) {
+            p.currentIndex = index
+        } else {
+            pendingIndex = index
+        }
+    }
+
+    /**
+     * Fires after the underlying playable sprite's play/pause state changes (real transitions only,
+     * not UI-only updates from [setPlayingUi]). Reassign this freely; calls are forwarded through
+     * to the playable sprite via a stable lambda set up in [load].
+     */
+    var onPlayStateChange: (Boolean) -> Unit = {}
+
+    /** True iff the playable sprite is in the "playing" UI state (driver or follower). */
+    val playing: Boolean get() = playable?.playing ?: false
+
+    /** Starts playback on this panel. No-op if [load] hasn't been called yet. */
+    fun play(immediately: Boolean = true) {
+        playable?.play(immediately)
+    }
+
+    /** Pauses playback on this panel. No-op if [load] hasn't been called yet. */
+    fun pause() {
+        playable?.pause()
+    }
+
+    /**
+     * Updates only the play/pause UI state; doesn't start or stop the playback interval.
+     * Used by [SliceIndexSync] to mirror the leader's state on follower panels.
+     * If [load] hasn't run yet, the value is stored as pending and applied after [load].
+     */
+    fun setPlayingUi(uiPlaying: Boolean) {
+        val p = playable
+        if (p != null) {
+            p.setPlayingUi(uiPlaying)
+        } else {
+            pendingPlayingUi = uiPlaying
+        }
+    }
+
+    /**
      * Wrapper div that holds the sprite image.
      * When [reserveAspectDims] is set, this div has a pre-reserved aspect-ratio so the controls bar
      * below it never shifts when the montage loads.
@@ -510,7 +626,7 @@ class PlayableSpritePanel (
         // Because controlsArea is a sibling of imageArea (not a child), it sits at a stable DOM
         // position below the reserved image area and does not shift when the montage decodes.
         controlsArea.removeAll()
-        playable = PlayableSprite(
+        val newPlayable = PlayableSprite(
             imageParent = imageArea,
             controlsParent = controlsArea,
             sprite = mySprite,
@@ -519,5 +635,152 @@ class PlayableSpritePanel (
             autoplay = autoplay,
             onIndexChange = this@PlayableSpritePanel.onIndexChange
         )
+        // Forward play state changes through a stable lambda that re-reads [onPlayStateChange]
+        // each invocation, so callers (e.g., SliceIndexSync) that swap in their own handler
+        // _after_ [load] still get notified.
+        newPlayable.onPlayStateChange = { state -> this@PlayableSpritePanel.onPlayStateChange(state) }
+        playable = newPlayable
+
+        // If a caller asked us to navigate to a specific index before [load] ran,
+        // apply that index now that the playable sprite exists.
+        pendingIndex?.let { idx ->
+            pendingIndex = null
+            newPlayable.currentIndex = idx
+        }
+        // Same for any pending UI play state.
+        pendingPlayingUi?.let { state ->
+            pendingPlayingUi = null
+            newPlayable.setPlayingUi(state)
+        }
+    }
+}
+
+
+/**
+ * Keeps the slider position AND play/pause state of multiple [PlayableSpritePanel]s in sync.
+ *
+ * Useful when a UI shows several views of the same underlying tomographic volume
+ * across separate tabs (e.g., original / denoised / half-1 / half-2): the user
+ * picks a z-slice or hits play in one tab and expects the same state when switching
+ * tabs.
+ *
+ * Usage:
+ * ```
+ * val sync = SliceIndexSync()
+ * sync.add(panel1)
+ * sync.add(panel2)
+ * ```
+ *
+ * The sync chains each panel's existing `onIndexChange` and `onPlayStateChange`
+ * callbacks rather than replacing them, so any pre-existing handlers
+ * (e.g., particle marker refresh) still fire.
+ *
+ * Play/pause is coordinated using a "leader" pattern: only one panel actually runs
+ * its `setInterval` to drive playback; the others have their UI mirrored via
+ * [PlayableSpritePanel.setPlayingUi]. This avoids multiple intervals racing each
+ * other (which would double the effective frame rate) while still keeping every
+ * tab's button visually consistent. When the user clicks pause on _any_ tab — even
+ * a follower whose UI just mirrors the leader — the actual leader is paused.
+ *
+ * Panels added after a slider has already moved or playback has started will snap
+ * to the current shared state immediately (or as soon as [PlayableSpritePanel.load]
+ * runs, via the pending-index / pending-UI mechanism).
+ */
+class SliceIndexSync {
+
+    private val panels = mutableListOf<PlayableSpritePanel>()
+
+    // -- Slice index sync --
+
+    private var currentIndex: Int? = null
+    /** Re-entrancy guard: true while a slice-index broadcast is propagating to other panels. */
+    private var broadcasting = false
+
+    // -- Play/pause sync --
+
+    /**
+     * The panel currently driving playback (running the actual setInterval).
+     * `null` means the group is paused.
+     */
+    private var leader: PlayableSpritePanel? = null
+    /** Re-entrancy guard: true while a play-state broadcast is propagating to other panels. */
+    private var broadcastingPlay = false
+
+    fun add(panel: PlayableSpritePanel) {
+        panels.add(panel)
+
+        // -- Slice index sync --
+        // Wrap the existing onIndexChange so we don't clobber per-panel handlers
+        // (e.g., TomoParticlesImage uses it to refresh particle markers).
+        val existingIndex = panel.onIndexChange
+        panel.onIndexChange = { index ->
+            existingIndex(index)
+            if (!broadcasting && index != null) {
+                broadcastIndex(panel, index)
+            }
+        }
+
+        // If the group already has a shared position, snap the new panel to it.
+        currentIndex?.let { panel.setCurrentIndex(it) }
+
+        // -- Play/pause sync --
+        val existingPlay = panel.onPlayStateChange
+        panel.onPlayStateChange = { isPlaying ->
+            existingPlay(isPlaying)
+            if (!broadcastingPlay) {
+                broadcastPlayState(panel, isPlaying)
+            }
+        }
+
+        // If the group is already playing, mirror the playing state on the new panel.
+        if (leader != null && leader !== panel) {
+            panel.setPlayingUi(true)
+        }
+    }
+
+    private fun broadcastIndex(source: PlayableSpritePanel, index: Int) {
+        // Skip if we're already at this index — prevents redundant work and
+        // avoids re-triggering ourselves via the pending-index path during load.
+        if (currentIndex == index) return
+        currentIndex = index
+        broadcasting = true
+        try {
+            for (p in panels) {
+                if (p !== source) {
+                    p.setCurrentIndex(index)
+                }
+            }
+        } finally {
+            broadcasting = false
+        }
+    }
+
+    private fun broadcastPlayState(source: PlayableSpritePanel, isPlaying: Boolean) {
+        broadcastingPlay = true
+        try {
+            if (isPlaying) {
+                // [source] just started playing — make it the new leader, pause whoever was leader
+                // before (so we never have two intervals running simultaneously), and mirror
+                // the playing state on every other panel.
+                val prev = leader
+                if (prev != null && prev !== source) prev.pause()
+                leader = source
+                for (p in panels) {
+                    if (p !== source) p.setPlayingUi(true)
+                }
+            } else {
+                // Any pause request — from the leader itself or a follower whose synced UI
+                // was clicked — should stop the group. If it came from a follower, also
+                // pause the actual leader (since followers don't run intervals).
+                val prev = leader
+                if (prev != null && prev !== source) prev.pause()
+                leader = null
+                for (p in panels) {
+                    if (p !== source) p.setPlayingUi(false)
+                }
+            }
+        } finally {
+            broadcastingPlay = false
+        }
     }
 }

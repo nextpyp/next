@@ -58,6 +58,14 @@ class TomoDualPanel(
 
 	val isonetMaskedTomogramImage = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, panelName="Mask", spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/isonetMaskedTiltSeriesMontage")
 
+	/**
+	 * Keeps the z-slice slider in sync across tomogram views (original, denoised,
+	 * segmented, scores, heat map, isonet outputs). Switching tabs preserves the
+	 * user's chosen slice. All views share the same numSlices since they're derived
+	 * from the same tilt series volume.
+	 */
+	private val sliceSync = SliceIndexSync()
+
 	private val recDownloadBadge = FileDownloadBadge(
 		filetype = ".rec file",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/rec",
@@ -125,6 +133,21 @@ class TomoDualPanel(
 				}
 				Unit
 			}
+		}
+	}
+
+	init {
+		// Register tomogram slice views so their z-slice sliders stay in sync across tabs.
+		// Only register views that will actually be loaded (matching the conditions in [load]),
+		// so panels for hidden tabs don't accumulate pending indices for nothing.
+		sliceSync.add(particlesImage.playableSprite)
+		if (showSegmented) sliceSync.add(segmentedTomogramImage.playableSprite)
+		if (showDenoised) sliceSync.add(denoisedTomogramImage.playableSprite)
+		if (showScores) sliceSync.add(scoresTomogramImage.playableSprite)
+		if (showHeatMap) sliceSync.add(heatMapTomogramImage.playableSprite)
+		if (showIsonetOutputs) {
+			sliceSync.add(isonetDenoisedTomogramImage.playableSprite)
+			sliceSync.add(isonetMaskedTomogramImage.playableSprite)
 		}
 	}
 

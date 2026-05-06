@@ -135,7 +135,12 @@ class TomoParticlesImage(
 	private val scaleBar = ScaleBar(tiltSeries.imageDimsForMeasure())
 	private var measureTool: MeasureTool.ActivateButton? = null
 
-    private val playableSprite = PlayableSpritePanel(
+    /**
+     * Public so other components can wire it into a [SliceIndexSync] (e.g., to keep
+     * the slice slider in sync between tabs showing different views — original,
+     * denoised, half-tomograms, segmented — of the same tomogram).
+     */
+    val playableSprite = PlayableSpritePanel(
         spriteUrl,
         panelName,
         Storage::spriteReconstructionTiltSeriesSize,
