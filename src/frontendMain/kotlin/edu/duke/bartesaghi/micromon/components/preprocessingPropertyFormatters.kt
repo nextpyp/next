@@ -104,6 +104,12 @@ object PreprocessingDataPropertyFormatters {
 			doubleFormatter(2)
 		)
 
+		this[MicrographProp.MaxMotion] = formatter<MicrographMetadata>(
+			{ it.maxMotion },
+			{ it.toFixed(2) },
+			doubleFormatter(2)
+		)
+
 		this[MicrographProp.NumParticles] = formatter<MicrographMetadata>(
 			{ it.numAutoParticles?.toDouble() },
 			{ it.toString() },
@@ -151,6 +157,12 @@ object PreprocessingDataPropertyFormatters {
 
 		this[TiltSeriesProp.AverageMotion] = formatter<TiltSeriesData>(
 			{ it.averageMotion },
+			{ it.toFixed(2) },
+			doubleFormatter(2)
+		)
+
+		this[TiltSeriesProp.MaxMotion] = formatter<TiltSeriesData>(
+			{ it.maxMotion },
 			{ it.toFixed(2) },
 			doubleFormatter(2)
 		)

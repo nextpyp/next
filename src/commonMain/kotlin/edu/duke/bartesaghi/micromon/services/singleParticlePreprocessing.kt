@@ -63,6 +63,7 @@ data class MicrographMetadata(
 	override val defocus2: Double,
 	override val angleAstig: Double,
 	override val averageMotion: Double,
+	override val maxMotion: Double,
 	override val numAutoParticles: Int,
 	override val imageDims: ImageDims
 ) : PreprocessingData {
@@ -114,6 +115,7 @@ enum class MicrographProp(
 	Defocus2("Defocus 2"),
 	AngleAstig("Angast"),
 	AverageMotion("Average Motion"),
+	MaxMotion("Max Motion"),
 	NumParticles("Particles");
 
 	override val id = "micrograph/${name.lowercase()}"
@@ -127,7 +129,7 @@ enum class MicrographProp(
 
 			/** Columns for Table view: no Time, Defocus1/Defocus2 replaced by MeanDefocus. */
 			val tableColumns: List<MicrographProp> = listOf(
-				CCC, CCCC, Defocus1, Defocus2, AngleAstig, AverageMotion, NumParticles
+				CCC, CCCC, Defocus1, Defocus2, AngleAstig, AverageMotion, MaxMotion, NumParticles
 			)
 	}
 }

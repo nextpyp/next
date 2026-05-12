@@ -55,6 +55,7 @@ data class TiltSeriesData(
 	override val defocus2: Double,
 	override val angleAstig: Double,
 	override val averageMotion: Double,
+	override val maxMotion: Double,
 	override val numAutoParticles: Int,
 	/** used only by older combined preprocessing blocks */
 	val numAutoVirions: Int,
@@ -138,6 +139,7 @@ enum class TiltSeriesProp(
 	Defocus2("Defocus 2"),
 	AngleAstig("Angast"),
 	AverageMotion("Average Motion (pixels)"),
+	MaxMotion("Max Motion (pixels)"),
 	NumParticles("Particles");
 
 	override val id = "tiltSeries/${name.lowercase()}"
@@ -151,7 +153,7 @@ enum class TiltSeriesProp(
 
 		/** Columns for Table view: no Time, Defocus1/Defocus2 replaced by MeanDefocus. */
 		val tableColumns: List<TiltSeriesProp> = listOf(
-			CCC, Defocus1, Defocus2, AngleAstig, AverageMotion, NumParticles
+			CCC, Defocus1, Defocus2, AngleAstig, AverageMotion, MaxMotion, NumParticles
 		)
 	}
 }

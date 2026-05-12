@@ -102,6 +102,7 @@ class Micrograph(doc: Document) {
 			ctf.defocus2,
 			ctf.angast,
 			xf.averageMotion(),
+			xf.maxMotion(),
 			autoParticleCount,
 			ctf.imageDims()
 		)
@@ -122,5 +123,6 @@ fun Micrograph.propDouble(prop: MicrographProp): Double =
 		MicrographProp.Defocus2 -> ctf.defocus2
 		MicrographProp.AngleAstig -> ctf.angast
 		MicrographProp.AverageMotion -> xf.averageMotion()
+		MicrographProp.MaxMotion -> xf.maxMotion()
 		MicrographProp.NumParticles -> autoParticleCount.toDouble()
 	}

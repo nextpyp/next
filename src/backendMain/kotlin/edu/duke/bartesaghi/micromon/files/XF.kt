@@ -29,6 +29,13 @@ data class XF(
 			?.average()
 			?: 0.0
 
+	/** Maximum drift magnitude (Euclidean norm of (x, y)) across all frames. */
+	fun maxMotion() =
+		samples
+			.map { sqrt(it.x*it.x + it.y*it.y) }
+			.maxOrNull()
+			?: 0.0
+
 	companion object {
 
 		fun from(text: String) =

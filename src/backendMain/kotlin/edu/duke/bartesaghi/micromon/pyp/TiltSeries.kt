@@ -289,6 +289,12 @@ class TiltSeries(private val doc: Document) {
 					motionXfFallback.averageMotion()
 				else -> xf.averageMotion()
 			},
+			maxMotion = when {
+				xf.samples.isNotEmpty() -> xf.maxMotion()
+				motionXfFallback != null && motionXfFallback.samples.isNotEmpty() ->
+					motionXfFallback.maxMotion()
+				else -> xf.maxMotion()
+			},
 			autoParticleCount,
 			autoVirionCount,
 			ctf.imageDims(),
@@ -337,5 +343,6 @@ fun TiltSeries.propDouble(prop: TiltSeriesProp): Double =
 		TiltSeriesProp.Defocus2 -> ctf.defocus2
 		TiltSeriesProp.AngleAstig -> ctf.angast
 		TiltSeriesProp.AverageMotion -> xf.averageMotion()
+		TiltSeriesProp.MaxMotion -> xf.maxMotion()
 		TiltSeriesProp.NumParticles -> autoParticleCount.toDouble()
 	}

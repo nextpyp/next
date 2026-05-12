@@ -51,6 +51,7 @@ interface PreprocessingData : HasID {
 	val defocus2: Double
 	val angleAstig: Double
 	val averageMotion: Double
+	val maxMotion: Double
 	val numAutoParticles: Int
 	val imageDims: ImageDims
 }
