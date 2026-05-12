@@ -1,15 +1,19 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.MyJobsCache
+import edu.duke.bartesaghi.micromon.components.MyJobsTable
 import edu.duke.bartesaghi.micromon.components.flatLazyTabPanel
 import edu.duke.bartesaghi.micromon.components.lazyTabPanel
 import edu.duke.bartesaghi.micromon.services.AdminInfo
 import edu.duke.bartesaghi.micromon.services.ClusterMode
+import edu.duke.bartesaghi.micromon.services.MyJobInfo
 import edu.duke.bartesaghi.micromon.views.admin.*
 import io.kvision.core.Container
 import io.kvision.core.Widget
 import io.kvision.html.*
 import io.kvision.navbar.navLink
+import kotlin.js.Date
 
 
 fun Widget.onGoToYourAccount() {
@@ -64,8 +68,101 @@ class YourAccountView : View {
 			addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
 				lazyTab.elem.add(AppsPanel(session))
 			}
+			addTab("My Jobs", "fas fa-tasks") { lazyTab ->
+				lazyTab.elem.myJobsTab()
+			}
 			addTab("Administration", "fas fa-cogs") { lazyTab ->
 				lazyTab.elem.adminTab()
+			}
+		}
+	}
+
+	private fun Container.myJobsTab() {
+
+		// match the padding used by the other account tabs (.your-account div.tab)
+		val tab = div(classes = setOf("tab", "my-jobs-tab"))
+
+		val session = Session.get() ?: return
+
+		// refresh bar: last-refreshed timestamp + manual refresh button + status icon
+		val refreshBar = tab.div(classes = setOf("my-jobs-refresh-bar"))
+		val lastRefreshedSpan = refreshBar.span("", classes = setOf("last-refreshed"))
+		val statusElem = refreshBar.span(classes = setOf("refresh-status"))
+		val refreshButton = refreshBar.button("Refresh", icon = "fas fa-sync").apply {
+			title = "Reload the latest job data from the server"
+		}
+
+		// table host – swapped out on each refresh so KVision tears down the
+		// old Tabulator instance and we don't get duplicated rendering
+		val tableContainer = tab.div(classes = setOf("my-jobs-table-container"))
+
+		fun renderRows(rows: List<MyJobInfo>) {
+			tableContainer.removeAll()
+			if (rows.isEmpty()) {
+				tableContainer.div(
+					"You don't have any jobs yet. Create a project and add some blocks to get started.",
+					classes = setOf("empty")
+				)
+			} else {
+				tableContainer.add(MyJobsTable(rows))
+			}
+		}
+
+		fun setLastRefreshed(timestampMs: Long?) {
+			lastRefreshedSpan.content = timestampMs
+				?.let { "Last refreshed: ${Date(it).toLocaleTimeString()}" }
+				?: ""
+		}
+
+		fun showRefreshing(show: Boolean) {
+			statusElem.removeAll()
+			if (show) {
+				statusElem.span(classes = setOf("icon")) { iconStyled("fas fa-spinner fa-pulse") }
+				statusElem.span("Refreshing ...")
+			}
+		}
+
+		suspend fun fetchAndRender(showSpinner: Boolean) {
+			refreshButton.disabled = true
+			if (showSpinner) showRefreshing(true)
+			try {
+				val rows = MyJobsCache.load(session.id)
+				renderRows(rows)
+				setLastRefreshed(MyJobsCache.peek(session.id)?.timestampMs)
+			} catch (t: Throwable) {
+				tableContainer.removeAll()
+				tableContainer.errorMessage(t)
+			} finally {
+				refreshButton.disabled = false
+				showRefreshing(false)
+			}
+		}
+
+		refreshButton.onClick {
+			AppScope.launch { fetchAndRender(showSpinner = true) }
+		}
+
+		// Initial render: use the cache when we have one so the tab feels instant,
+		// and refresh in the background only when the cached snapshot is stale.
+		AppScope.launch {
+			val cached = MyJobsCache.peek(session.id)
+			if (cached != null) {
+				renderRows(cached.rows)
+				setLastRefreshed(cached.timestampMs)
+				if (MyJobsCache.isStale(session.id)) {
+					fetchAndRender(showSpinner = true)
+				}
+			} else {
+				val loadingElem = tableContainer.loading("Loading jobs ...")
+				try {
+					val rows = MyJobsCache.load(session.id)
+					tableContainer.remove(loadingElem)
+					renderRows(rows)
+					setLastRefreshed(MyJobsCache.peek(session.id)?.timestampMs)
+				} catch (t: Throwable) {
+					tableContainer.remove(loadingElem)
+					tableContainer.errorMessage(t)
+				}
 			}
 		}
 	}

@@ -5096,3 +5096,124 @@ div.project-view {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+/* MY JOBS TABLE (Your Account → My Jobs)
+   The .blocks-table styles in the project view add a "floating panel" treatment
+   (white card, border, shadow) which is right for the dark project canvas, but
+   inside the Your Account tab the surrounding .block-view-content is already a
+   white card. Flatten the inner panels so the table looks like the admin tables
+   on the same page. */
+.my-jobs-tab {
+	display: flex;
+	flex-direction: column;
+	min-height: 400px;
+}
+
+.my-jobs-tab > .empty {
+	margin: 40px auto;
+}
+
+/* Refresh bar above the table — flat row, no card chrome. */
+.my-jobs-tab .my-jobs-refresh-bar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+	font-size: 0.85em;
+	color: #495057;
+}
+
+.my-jobs-tab .my-jobs-refresh-bar .last-refreshed {
+	color: #6c757d;
+}
+
+.my-jobs-tab .my-jobs-refresh-bar .refresh-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: #6c757d;
+	font-style: italic;
+}
+
+.my-jobs-tab .my-jobs-refresh-bar .refresh-status .icon {
+	color: #6c757d;
+}
+
+.my-jobs-tab .my-jobs-refresh-bar .btn {
+	margin-left: auto;
+}
+
+.my-jobs-tab .my-jobs-table-container {
+	flex-grow: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Strip the .blocks-table floating-panel treatment for this view: the filter
+   bar and the table body should sit flat in the surrounding card, with no
+   inner borders, shadows, or rounded corners — matching the admin tables. */
+.my-jobs-table.blocks-table .selection,
+.my-jobs-table.blocks-table .blocks-table-body {
+	background-color: transparent;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	padding: 0;
+}
+
+/* Re-add a little breathing room between the filter row and the table. */
+.my-jobs-table.blocks-table .selection {
+	padding-bottom: 12px;
+}
+
+/* Project filter dropdown layout (matches sibling .sharing / .sort-order). */
+.my-jobs-table .selection .project-filter,
+.my-jobs-table .selection .type-filter {
+	flex: 1 1 140px;
+	min-width: 0;
+	max-width: 220px;
+	width: auto !important;
+	vertical-align: inherit;
+}
+
+.my-jobs-table .selection .project-filter .form-control,
+.my-jobs-table .selection .type-filter .form-control {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+/* Cross-project Project column: project label + optional owner chip. */
+.my-jobs-table .my-jobs-project-cell {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	min-width: 0;
+}
+
+.my-jobs-table .my-jobs-project-cell .project-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.my-jobs-table .my-jobs-project-cell .project-owner-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background-color: #eef1f6;
+	color: #495057;
+	font-size: 0.8em;
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.my-jobs-table .my-jobs-project-cell .project-owner-chip .icon {
+	font-size: 0.85em;
+}
+

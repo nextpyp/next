@@ -18,6 +18,7 @@ import edu.duke.bartesaghi.micromon.pyp.Workflows
 import io.ktor.application.ApplicationCall
 import io.kvision.remote.ServiceException
 import kotlinx.coroutines.launch
+import org.bson.Document
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
@@ -457,5 +458,91 @@ actual class ProjectsService : IProjectsService {
 		Backend.instance.pypArgsWithMicromon
 			.filterArgs(workflow.blocks.flatMap { it.askArgs })
 			.toJson()
+	}
+
+	override suspend fun listMyJobs(): List<MyJobInfo> = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+
+		// Gather all projects the user can read: their own + ones shared with them.
+		// We instantiate the full Project class here so we can compute the job dir paths,
+		// but we deliberately avoid going through the polymorphic Job hierarchy below —
+		// it's much cheaper to read the few fields we need straight from each job document.
+		val ownedProjects = Database.instance.projects.getAllOwnedBy(user.id) { docs ->
+			docs.map { Project(it) }.toList()
+		}
+		val readableProjects = Database.instance.projects.getAllReadableBy(user.id) { docs ->
+			docs.map { Project(it) }.toList()
+		}
+
+		// de-duplicate in case a project appears in both lists, keying on (userId, projectId)
+		val projects = (ownedProjects + readableProjects)
+			.distinctBy { it.userId to it.projectId }
+
+		// Cache owner display names so we don't hit the user collection repeatedly
+		val ownerNames = HashMap<String,String?>()
+		fun ownerName(userId: String): String? =
+			ownerNames.getOrPut(userId) {
+				Database.instance.users.getUser(userId)?.name
+			}
+
+		val out = ArrayList<MyJobInfo>()
+		for (project in projects) {
+
+			// Build a map of latest run per job for this project by reading the project
+			// `running` array directly — skipping `Project.getRuns()` skips constructing
+			// `ProjectRun` / `JobRun` objects we don't need.
+			data class LatestRun(val timestamp: Long, val status: RunStatus)
+			val latestRunByJobId = HashMap<String,LatestRun>()
+			val projectRunsDoc = Database.instance.projects.getWithOnlyRunning(project.userId, project.projectId)
+			projectRunsDoc?.getListOfNullables<Document>("running")?.forEach { runDoc ->
+				if (runDoc == null) return@forEach
+				val ts = runDoc.getLong("timestamp") ?: return@forEach
+				val jobDocs = runDoc.getListOfDocuments("jobs") ?: return@forEach
+				for (jobRunDoc in jobDocs) {
+					val jobId = jobRunDoc.getString("jobId") ?: continue
+					val statusId = jobRunDoc.getString("status") ?: continue
+					val status = try { RunStatus[statusId] } catch (_: Throwable) { continue }
+					val existing = latestRunByJobId[jobId]
+					if (existing == null || ts > existing.timestamp) {
+						latestRunByJobId[jobId] = LatestRun(ts, status)
+					}
+				}
+			}
+
+			val ownerDisplayName = ownerName(project.userId)
+
+			// Read job documents directly to avoid the cost of `Job.fromDoc` (per-subclass
+			// arg parsing) and `job.data()` (full polymorphic JobData construction).
+			// All concrete `isChanged()` implementations boil down to `args.next != null`,
+			// which on the wire is the `nextArgs` document field.
+			Database.instance.jobs.getAllInProject(project.userId, project.projectId) { docs ->
+				docs.forEach { doc ->
+					val configId = doc.getString("configId") ?: return@forEach
+					val config = NodeConfigs[configId] ?: return@forEach
+					val jobId = doc.getObjectId("_id").toStringId()
+					val latest = latestRunByJobId[jobId]
+					out.add(MyJobInfo(
+						projectOwnerId = project.userId,
+						projectOwnerName = ownerDisplayName,
+						projectId = project.projectId,
+						projectNumber = project.projectNumber,
+						projectName = project.name,
+						jobId = jobId,
+						jobName = doc.getString("name") ?: config.name,
+						jobNumber = doc.getInteger("jobNumber"),
+						jobConfigId = configId,
+						jobTypeName = config.name,
+						isChanged = doc.getDocument("nextArgs") != null,
+						isStale = doc.getBoolean("stale") ?: false,
+						lastRunTimestamp = latest?.timestamp,
+						lastRunStatus = latest?.status,
+						filesystemPath = Job.dir(project, config, jobId).toString()
+					))
+				}
+			}
+		}
+
+		return out
 	}
 }

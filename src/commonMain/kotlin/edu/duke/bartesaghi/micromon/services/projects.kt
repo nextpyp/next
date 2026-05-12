@@ -99,6 +99,57 @@ interface IProjectsService {
 
 	@KVBindingRoute("projects/workflow/args")
 	suspend fun workflowArgs(workflowId: Int): String /* Args but serialized */
+
+	@KVBindingRoute("projects/listMyJobs")
+	suspend fun listMyJobs(): List<MyJobInfo>
+}
+
+
+/**
+ * A flat, cross-project summary of one job (block), used by the
+ * "My Jobs" tab in the user's account page.
+ *
+ * The frontend resolves any non-serializable attributes (icon class, URL fragment)
+ * from `jobConfigId` via the local NodeConfigs / Nodes.clientInfo registries,
+ * so we don't need to send those over the wire.
+ */
+@Serializable
+data class MyJobInfo(
+	/** the owning user id of the project this job belongs to */
+	val projectOwnerId: String,
+	val projectOwnerName: String?,
+	val projectId: String,
+	val projectNumber: Int?,
+	val projectName: String,
+	val jobId: String,
+	val jobName: String,
+	val jobNumber: Int?,
+	/** the NodeConfig id, used by the client to look up icon/url-fragment/type-name */
+	val jobConfigId: String,
+	/** human-readable block type (NodeConfig.name) */
+	val jobTypeName: String,
+	val isChanged: Boolean,
+	val isStale: Boolean,
+	val lastRunTimestamp: Long?,
+	val lastRunStatus: RunStatus?,
+	val filesystemPath: String
+) {
+
+	@ExportServiceProperty(skip=true)
+	val projectNumberedName: String get() =
+		if (projectNumber != null) {
+			"P${projectNumber}-$projectName"
+		} else {
+			projectName
+		}
+
+	@ExportServiceProperty(skip=true)
+	val jobNumberedName: String get() =
+		if (jobNumber != null) {
+			"B${jobNumber}-$jobName"
+		} else {
+			jobName
+		}
 }
 
 
