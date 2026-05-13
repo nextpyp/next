@@ -13,6 +13,7 @@ import io.kvision.html.*
 import io.kvision.html.div
 import io.kvision.html.span
 import io.kvision.navbar.navLink
+import kotlinx.coroutines.Job
 import kotlinx.browser.document
 import kotlinx.html.dom.create
 import kotlinx.html.js.img
@@ -295,8 +296,11 @@ class TomographyPurePreprocessingView(val project: ProjectData, val job: Tomogra
 	) {
 
 		private val tiltSeriesesElem = Div()
+		private var tiltSeriesPanelLoadJob: Job? = null
 
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+
+			tiltSeriesPanelLoadJob?.cancel()
 
 			// clear the previous contents
 			tiltSeriesesElem.removeAll()
@@ -327,7 +331,7 @@ class TomographyPurePreprocessingView(val project: ProjectData, val job: Tomogra
 
 			val loadingElem = tiltSeriesesElem.loading("Loading…")
 			tiltSeriesesElem.add(loadingElem)
-			AppScope.launch {
+			tiltSeriesPanelLoadJob = AppScope.launch {
 				val half1Exists = Services.jobs.recDataHalf1(job.jobId, tiltSeries.id).isNotEmpty()
 				val half2Exists = Services.jobs.recDataHalf2(job.jobId, tiltSeries.id).isNotEmpty()
 				tiltSeriesesElem.remove(loadingElem)

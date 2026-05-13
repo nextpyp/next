@@ -15,6 +15,8 @@ import io.kvision.form.text.Text
 import io.kvision.html.*
 import io.kvision.navbar.navLink
 import io.kvision.toast.Toast
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.browser.document
 import kotlinx.html.dom.create
 import kotlinx.html.js.img
@@ -590,8 +592,11 @@ class TomographySessionView(
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
 		private val tiltSeriesElem = Div()
+		private var tiltSeriesPanelLoadJob: Job? = null
 
 		val listNav = BigListNav(tiltSeriesesData.tiltSerieses, onSearch=tiltSeriesesData::searchById) e@{ index ->
+
+			tiltSeriesPanelLoadJob?.cancel()
 
 			// clear the previous contents
 			tiltSeriesElem.removeAll()
@@ -619,7 +624,7 @@ class TomographySessionView(
 
 			// show loading while checking for denoising/segmentation/half-reconstruction data
 			val loadingElem = tiltSeriesElem.loading("Loading …")
-			AppScope.launch {
+			tiltSeriesPanelLoadJob = AppScope.launch {
 				try {
 					val hasDenoising = Services.tomographySessions.denData(session.sessionId, tiltSeries.id).isNotEmpty()
 					val hasSegmentation = Services.tomographySessions.segData(session.sessionId, tiltSeries.id).isNotEmpty()
@@ -630,6 +635,7 @@ class TomographySessionView(
 					tiltSeriesElem.add(tomoPanel)
 					tomoPanel.load()
 				} catch (t: Throwable) {
+					if (t is CancellationException) throw t
 					tiltSeriesElem.remove(loadingElem)
 					tiltSeriesElem.errorMessage(t)
 				}
