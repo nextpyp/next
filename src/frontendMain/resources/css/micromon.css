@@ -2455,6 +2455,7 @@ img.large-scale-down {
 	flex-grow: 1;
 	font-size: 130%;
 	margin: 0;
+	text-align: left;
 }
 
 .cluster-job-logs-pinned .header button {
