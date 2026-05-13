@@ -83,11 +83,79 @@ object MyJobsCache {
  * rendered as a sortable, filterable Tabulator-backed table.
  *
  * Layout and filter chrome mirror the per-project [BlocksTable] so the two
- * tables feel consistent.
+ * tables feel consistent. Call [replaceRows] when the server dataset changes
+ * so the Tabulator instance is reused; with [Layout.FITDATA], Tabulator keeps
+ * column widths after the first layout unless `layoutColumnsOnNewData` is enabled.
  */
 class MyJobsTable(
-	private val rows: List<MyJobInfo>
+	initialRows: List<MyJobInfo>
 ) : Div(classes = setOf("filter-table", "blocks-table", "my-jobs-table")) {
+
+	companion object {
+
+		/** Last filter bar state for the My Jobs table, keyed implicitly by [persistedUserId]. */
+		private var persistedUserId: String? = null
+		private var persistedProjectId: String = ""
+		private var persistedSharingId: String = Sharing.All.id
+		private var persistedJobType: String = ""
+		private var persistedStateLabel: String = ""
+		private var persistedSearch: String = ""
+
+		private fun clearPersistedFields() {
+			persistedProjectId = ""
+			persistedSharingId = Sharing.All.id
+			persistedJobType = ""
+			persistedStateLabel = ""
+			persistedSearch = ""
+		}
+
+		private fun persistFilters(
+			sessionUserId: String?,
+			projectId: String,
+			sharingId: String,
+			jobType: String,
+			stateLabel: String,
+			search: String
+		) {
+			val uid = sessionUserId ?: return
+			persistedUserId = uid
+			persistedProjectId = projectId
+			persistedSharingId = sharingId
+			persistedJobType = jobType
+			persistedStateLabel = stateLabel
+			persistedSearch = search
+		}
+
+		private fun applyPersistedFilters(
+			sessionUserId: String?,
+			projectOptions: List<Pair<String, String>>,
+			typeOptions: List<Pair<String, String>>,
+			projectSelect: SelectInput,
+			sharingSelect: SelectInput,
+			typeSelect: SelectInput,
+			stateSelect: SelectInput,
+			nameSearchInput: TextInput
+		) {
+			val uid = sessionUserId ?: return
+			if (persistedUserId != uid) {
+				persistedUserId = uid
+				clearPersistedFields()
+			}
+			projectSelect.value = persistedProjectId
+				.takeIf { it.isNotEmpty() && projectOptions.any { opt -> opt.first == it } }
+				?: ""
+			sharingSelect.value = persistedSharingId
+				.takeIf { Sharing[it] != null }
+				?: Sharing.All.id
+			typeSelect.value = persistedJobType
+				.takeIf { it.isNotEmpty() && typeOptions.any { opt -> opt.first == it } }
+				?: ""
+			stateSelect.value = persistedStateLabel
+				.takeIf { it.isNotEmpty() && State.values().any { s -> s.label == it } }
+				?: ""
+			nameSearchInput.value = persistedSearch
+		}
+	}
 
 	/** Pointer for Tabulator row data (same pattern as BlocksTable/FilterTable). */
 	class RowPointer(val i: Int)
@@ -139,17 +207,83 @@ class MyJobsTable(
 
 	private var tableRef: Tabulator<RowPointer>? = null
 
-	/** Pre-computed per-row state, indexed by row index. */
-	private val states: List<State> = rows.map { State.of(it) }
+	private lateinit var projectSelect: SelectInput
+	private lateinit var sharingSelect: SelectInput
+	private lateinit var typeSelect: SelectInput
+	private lateinit var stateSelect: SelectInput
+	private lateinit var nameSearchInput: TextInput
+	private lateinit var filterCountSpan: Span
 
-	/** Display label for the project column, used for searching/sorting. */
-	private val projectLabels: List<String> = rows.map { it.projectNumberedName }
-
-	/** Display label for the job column, used for searching/sorting. */
-	private val jobLabels: List<String> = rows.map { it.jobNumberedName }
+	private var currentRows: List<MyJobInfo> = initialRows
+	private var states: List<State> = initialRows.map { State.of(it) }
+	private var projectLabels: List<String> = initialRows.map { it.projectNumberedName }
+	private var jobLabels: List<String> = initialRows.map { it.jobNumberedName }
 
 	init {
 		load()
+	}
+
+	fun replaceRows(newRows: List<MyJobInfo>) {
+		currentRows = newRows
+		states = newRows.map { State.of(it) }
+		projectLabels = newRows.map { it.projectNumberedName }
+		jobLabels = newRows.map { it.jobNumberedName }
+
+		val projectOpts = listOf("" to "All Projects") +
+			newRows
+				.map { it.projectId to it.projectNumberedName }
+				.distinctBy { it.first }
+				.sortedBy { it.second.lowercase() }
+		projectSelect.options = projectOpts
+		val pv = projectSelect.value ?: ""
+		if (pv.isNotEmpty() && projectOpts.none { it.first == pv }) {
+			projectSelect.value = ""
+		}
+
+		val typeOpts = listOf("" to "All Types") +
+			newRows.map { it.jobTypeName }
+				.distinct()
+				.sortedBy { it.lowercase() }
+				.map { it to it }
+		typeSelect.options = typeOpts
+		val tv = typeSelect.value ?: ""
+		if (tv.isNotEmpty() && typeOpts.none { it.first == tv }) {
+			typeSelect.value = ""
+		}
+
+		updateFilter()
+	}
+
+	private fun pluralizeJobs(n: Int): String = if (n == 1) "job" else "jobs"
+
+	private fun updateFilter() {
+		val sessionUserId = Session.get()?.id
+		val projectVal = projectSelect.value ?: ""
+		val sharingVal = sharingSelect.value ?: Sharing.All.id
+		val typeVal = typeSelect.value ?: ""
+		val stateVal = stateSelect.value ?: ""
+		val query = (nameSearchInput.value ?: "").trim().lowercase()
+
+		val filtered = currentRows.indices.filter { i ->
+			val r = currentRows[i]
+			val sharing = Sharing[sharingVal] ?: Sharing.All
+			val sharingPass = when (sharing) {
+				Sharing.Mine -> sessionUserId != null && r.projectOwnerId == sessionUserId
+				Sharing.Shared -> sessionUserId != null && r.projectOwnerId != sessionUserId
+				Sharing.All -> true
+			}
+			val matchesQuery = query.isEmpty()
+				|| jobLabels[i].lowercase().contains(query)
+				|| projectLabels[i].lowercase().contains(query)
+			sharingPass &&
+				(projectVal.isEmpty() || r.projectId == projectVal) &&
+				(typeVal.isEmpty() || r.jobTypeName == typeVal) &&
+				(stateVal.isEmpty() || states[i].label == stateVal) &&
+				matchesQuery
+		}
+		tableRef?.setData(filtered.map { RowPointer(it) }.toTypedArray())
+		filterCountSpan.content = "Showing ${filtered.size} of ${currentRows.size} ${pluralizeJobs(filtered.size)}"
+		persistFilters(sessionUserId, projectVal, sharingVal, typeVal, stateVal, nameSearchInput.value ?: "")
 	}
 
 	private fun load() {
@@ -158,7 +292,7 @@ class MyJobsTable(
 
 		// build the filter dropdown contents from the dataset itself
 		val projectOptions = listOf("" to "All Projects") +
-			rows
+			currentRows
 				.map { it.projectId to it.projectNumberedName }
 				.distinctBy { it.first }
 				.sortedBy { it.second.lowercase() }
@@ -166,7 +300,7 @@ class MyJobsTable(
 		val sharingOptions = Sharing.values().map { it.id to it.label }
 
 		val typeOptions = listOf("" to "All Types") +
-			rows.map { it.jobTypeName }
+			currentRows.map { it.jobTypeName }
 				.distinct()
 				.sortedBy { it.lowercase() }
 				.map { it to it }
@@ -174,67 +308,48 @@ class MyJobsTable(
 		val stateOptions = listOf("" to "All States") +
 			State.values().map { it.label to it.label }
 
-		val projectSelect = SelectInput(projectOptions, classes = setOf("project-filter")).apply {
+		projectSelect = SelectInput(projectOptions, classes = setOf("project-filter")).apply {
 			value = ""
 		}
-		val sharingSelect = SelectInput(sharingOptions, classes = setOf("sharing")).apply {
+		sharingSelect = SelectInput(sharingOptions, classes = setOf("sharing")).apply {
 			value = Sharing.All.id
 		}
-		val typeSelect = SelectInput(typeOptions, classes = setOf("type-filter")).apply {
+		typeSelect = SelectInput(typeOptions, classes = setOf("type-filter")).apply {
 			value = ""
 		}
-		val stateSelect = SelectInput(stateOptions, classes = setOf("sort-order")).apply {
+		stateSelect = SelectInput(stateOptions, classes = setOf("sort-order")).apply {
 			value = ""
 		}
 
-		val nameSearchInput = TextInput(classes = setOf("search-box")).apply {
+		nameSearchInput = TextInput(classes = setOf("search-box")).apply {
 			placeholder = "Search jobs or projects..."
 		}
 
-		val filterCountSpan = Span("Showing ${rows.size} of ${rows.size} jobs", classes = setOf("search-results"))
+		applyPersistedFilters(
+			sessionUserId,
+			projectOptions,
+			typeOptions,
+			projectSelect,
+			sharingSelect,
+			typeSelect,
+			stateSelect,
+			nameSearchInput
+		)
 
-		fun pluralizeJobs(n: Int): String = if (n == 1) "job" else "jobs"
-
-		fun updateFilter() {
-			val projectVal = projectSelect.value ?: ""
-			val sharingVal = sharingSelect.value ?: Sharing.All.id
-			val typeVal = typeSelect.value ?: ""
-			val stateVal = stateSelect.value ?: ""
-			val query = (nameSearchInput.value ?: "").trim().lowercase()
-
-			val filtered = rows.indices.filter { i ->
-				val r = rows[i]
-				val sharing = Sharing[sharingVal] ?: Sharing.All
-				val sharingPass = when (sharing) {
-					Sharing.Mine -> sessionUserId != null && r.projectOwnerId == sessionUserId
-					Sharing.Shared -> sessionUserId != null && r.projectOwnerId != sessionUserId
-					Sharing.All -> true
-				}
-				val matchesQuery = query.isEmpty()
-					|| jobLabels[i].lowercase().contains(query)
-					|| projectLabels[i].lowercase().contains(query)
-				sharingPass &&
-					(projectVal.isEmpty() || r.projectId == projectVal) &&
-					(typeVal.isEmpty() || r.jobTypeName == typeVal) &&
-					(stateVal.isEmpty() || states[i].label == stateVal) &&
-					matchesQuery
-			}
-			tableRef?.setData(filtered.map { RowPointer(it) }.toTypedArray())
-			filterCountSpan.content = "Showing ${filtered.size} of ${rows.size} ${pluralizeJobs(filtered.size)}"
-		}
+		filterCountSpan = Span("Showing ${currentRows.size} of ${currentRows.size} jobs", classes = setOf("search-results"))
 
 		// filter bar layout matches dashboard / BlocksTable
 		val selectionBar = div(classes = setOf("selection")).apply {
 			div(classes = setOf("search-box-container")) {
-				add(nameSearchInput)
+				add(this@MyJobsTable.nameSearchInput)
 				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
 			}
 			div(classes = setOf("search-second-container")) {
-				add(projectSelect)
-				add(sharingSelect)
-				add(typeSelect)
-				add(stateSelect)
-				add(filterCountSpan)
+				add(this@MyJobsTable.projectSelect)
+				add(this@MyJobsTable.sharingSelect)
+				add(this@MyJobsTable.typeSelect)
+				add(this@MyJobsTable.stateSelect)
+				add(this@MyJobsTable.filterCountSpan)
 			}
 		}
 		add(selectionBar)
@@ -257,7 +372,7 @@ class MyJobsTable(
 				title = "Actions",
 				cssClass = "blocks-table-actions-col",
 				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
+					val row = currentRows[p.i]
 					Div(classes = setOf("blocks-table-actions")).apply {
 						add(PathPopup.button("${row.jobNumberedName} filesystem location", row.filesystemPath))
 					}
@@ -269,7 +384,7 @@ class MyJobsTable(
 			ColumnDefinition<RowPointer>(
 				title = "Project",
 				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
+					val row = currentRows[p.i]
 					Div(classes = setOf("my-jobs-project-cell")).apply {
 						span(row.projectNumberedName, classes = setOf("project-name"))
 						if (sessionUserId != null && row.projectOwnerId != sessionUserId) {
@@ -289,31 +404,31 @@ class MyJobsTable(
 			ColumnDefinition<RowPointer>(
 				title = "Number",
 				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
+					val row = currentRows[p.i]
 					Span(row.jobNumber?.toString() ?: "—")
 				},
 				field = "jobNumber",
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val a = rows[aRow.pointer.i].jobNumber ?: Int.MAX_VALUE
-					val b = rows[bRow.pointer.i].jobNumber ?: Int.MAX_VALUE
+					val a = currentRows[aRow.pointer.i].jobNumber ?: Int.MAX_VALUE
+					val b = currentRows[bRow.pointer.i].jobNumber ?: Int.MAX_VALUE
 					a.compareTo(b)
 				}
 			),
 			ColumnDefinition<RowPointer>(
 				title = "Name",
 				formatterComponentFunction = { _, _, p ->
-					Span(rows[p.i].jobName)
+					Span(currentRows[p.i].jobName)
 				},
 				field = "jobName",
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					rows[aRow.pointer.i].jobName.lowercase()
-						.compareTo(rows[bRow.pointer.i].jobName.lowercase())
+					currentRows[aRow.pointer.i].jobName.lowercase()
+						.compareTo(currentRows[bRow.pointer.i].jobName.lowercase())
 				}
 			),
 			ColumnDefinition<RowPointer>(
 				title = "Type",
 				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
+					val row = currentRows[p.i]
 					Div(classes = setOf("block-type-cell")).apply {
 						val icon = this@MyJobsTable.iconClassFor(row.jobConfigId)
 						if (icon != null) {
@@ -326,8 +441,8 @@ class MyJobsTable(
 				},
 				field = "jobTypeName",
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					rows[aRow.pointer.i].jobTypeName.lowercase()
-						.compareTo(rows[bRow.pointer.i].jobTypeName.lowercase())
+					currentRows[aRow.pointer.i].jobTypeName.lowercase()
+						.compareTo(currentRows[bRow.pointer.i].jobTypeName.lowercase())
 				}
 			),
 			ColumnDefinition<RowPointer>(
@@ -350,13 +465,13 @@ class MyJobsTable(
 			ColumnDefinition<RowPointer>(
 				title = "Last run",
 				formatterComponentFunction = { _, _, p ->
-					val ts = rows[p.i].lastRunTimestamp
+					val ts = currentRows[p.i].lastRunTimestamp
 					Span(ts?.let { Date(it).toLocaleString() } ?: "—")
 				},
 				field = "lastRun",
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val a = rows[aRow.pointer.i].lastRunTimestamp ?: 0L
-					val b = rows[bRow.pointer.i].lastRunTimestamp ?: 0L
+					val a = currentRows[aRow.pointer.i].lastRunTimestamp ?: 0L
+					val b = currentRows[bRow.pointer.i].lastRunTimestamp ?: 0L
 					a.compareTo(b)
 				}
 			)
@@ -381,7 +496,7 @@ class MyJobsTable(
 					}),
 					rowClick = { e, row ->
 						if (!shouldIgnoreRowClickForOpenBlock(e)) {
-							pathFor(rows[row.pointer.i])?.let { routing.go(it) }
+							pathFor(currentRows[row.pointer.i])?.let { routing.go(it) }
 						}
 					}
 				)

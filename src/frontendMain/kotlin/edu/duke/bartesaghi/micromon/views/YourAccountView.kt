@@ -92,19 +92,24 @@ class YourAccountView : View {
 			title = "Reload the latest job data from the server"
 		}
 
-		// table host – swapped out on each refresh so KVision tears down the
-		// old Tabulator instance and we don't get duplicated rendering
+		// Table host: reuse one [MyJobsTable] on refresh so Tabulator keeps the same
+		// column layout (fitData widths are not recomputed on setData unless layoutColumnsOnNewData is on).
 		val tableContainer = tab.div(classes = setOf("my-jobs-table-container"))
+		var jobsTable: MyJobsTable? = null
 
 		fun renderRows(rows: List<MyJobInfo>) {
-			tableContainer.removeAll()
 			if (rows.isEmpty()) {
+				tableContainer.removeAll()
+				jobsTable = null
 				tableContainer.div(
 					"You don't have any jobs yet. Create a project and add some blocks to get started.",
 					classes = setOf("empty")
 				)
+			} else if (jobsTable != null) {
+				jobsTable!!.replaceRows(rows)
 			} else {
-				tableContainer.add(MyJobsTable(rows))
+				tableContainer.removeAll()
+				jobsTable = MyJobsTable(rows).also { tableContainer.add(it) }
 			}
 		}
 
@@ -131,6 +136,7 @@ class YourAccountView : View {
 				setLastRefreshed(MyJobsCache.peek(session.id)?.timestampMs)
 			} catch (t: Throwable) {
 				tableContainer.removeAll()
+				jobsTable = null
 				tableContainer.errorMessage(t)
 			} finally {
 				refreshButton.disabled = false
