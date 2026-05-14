@@ -10,6 +10,7 @@ import io.kvision.html.div
 import io.kvision.modal.Modal
 import js.ansicolor.addAnsiContent
 import js.getHTMLElement
+import kotlinx.browser.window
 import kotlinx.coroutines.delay
 
 
@@ -253,18 +254,19 @@ class LogView : Div(classes = setOf("log-view")) {
 	}
 
 	fun scrollToBottom() {
-		scroller.getHTMLElement()
-			?.let { elem ->
-
-				// HACKHACK: do it a little later, since there seems to be some kind of race here
-				// sometimes the element exists, but has no height for some reason
-				// maybe the shadow DOM is taking too long to sync with the real DOM?
-				AppScope.launch {
-					delay(100)
-
-					elem.scroll(0.0, elem.scrollHeight.toDouble())
-				}
+		val elem = scroller.getHTMLElement() ?: return
+		fun apply() {
+			val max = (elem.scrollHeight - elem.clientHeight).toDouble()
+			elem.scrollTop = maxOf(0.0, max)
+		}
+		// Scroll immediately so streaming feels responsive; re-apply after layout (KVision / DOM).
+		apply()
+		window.requestAnimationFrame {
+			apply()
+			window.requestAnimationFrame {
+				apply()
 			}
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.onEvent
 import io.kvision.form.check.CheckBox
 import io.kvision.form.check.CheckBoxStyle
 import io.kvision.html.*
@@ -12,6 +13,7 @@ import js.ansicolor.addAnsiContent
 import js.ansicolor.stripAnsi
 import kotlinext.js.jsObject
 import kotlin.js.Date
+import kotlin.math.abs
 
 
 class LogStreamer(
@@ -64,6 +66,7 @@ class LogStreamer(
 	var onPin: (() -> Unit)? = null
 
 	private var lastScrollTop: Double? = null
+	private var lastMaxScrollTop: Double? = null
 
 	private val logView = LogView()
 	private var progressBar: TQDMProgressBar? = null
@@ -72,21 +75,35 @@ class LogStreamer(
 		setResultType(null)
 		setExitCode(null)
 
+		autoScroll.onEvent {
+			change = {
+				if (autoScroll.value) {
+					scrollToBottom()
+				}
+			}
+		}
+
 		logView.onScroll = { scrollTop, maxScrollTop ->
 
-			// where did we scroll from/to?
-			val isBottom = scrollTop == maxScrollTop
-			val wasBottom = lastScrollTop == maxScrollTop
+			val eps = 2.0
+			val prevTop = lastScrollTop
+			val prevMax = lastMaxScrollTop
+			val wasBottom = prevTop != null && prevMax != null && prevTop >= prevMax - eps
+			val isBottom = scrollTop >= maxScrollTop - eps
 
-			lastScrollTop = scrollTop
+			// Appending lines increases maxScrollTop while scrollTop can stay fixed — that must not
+			// count as the user scrolling away from the bottom (would disable auto-scroll mid-stream).
+			val maxGrew = prevMax != null && maxScrollTop > prevMax + eps
+			val scrollTopStable = prevTop != null && abs(scrollTop - prevTop) < eps
 
-			if (!wasBottom && isBottom) {
-				// we scrolled back to the bottom, turn auto scroll back on
-				autoScroll.value = true
-			} else if (wasBottom && !isBottom) {
-				// we scrolled away from the bottom, turn off auto scroll
+			// Scrolling away from the bottom turns auto-scroll off; reaching the bottom again does not
+			// turn it back on (only the checkbox does).
+			if (wasBottom && !isBottom && !(maxGrew && scrollTopStable)) {
 				autoScroll.value = false
 			}
+
+			lastScrollTop = scrollTop
+			lastMaxScrollTop = maxScrollTop
 		}
 	}
 
