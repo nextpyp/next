@@ -261,9 +261,29 @@ actual class SessionsService : ISessionsService, Service {
 
 	override suspend fun clear(sessionId: String, daemon: SessionDaemon) = sanitizeExceptions {
 		val session = auth(sessionId, SessionPermission.Write).session
-		if (session is TomographySession && daemon == SessionDaemon.Pypd) {
-			// Data pre-processing was cleared; drift/CTF metadata is now out of date
-			Database.instance.tiltSeriesDriftMetadata.deleteAll(session.idOrThrow)
+		val id = session.idOrThrow
+		when {
+			session is TomographySession && daemon == SessionDaemon.Pypd -> {
+				// Match TomographyPreprocessingJob / session-data wipe so reload and websocket large data stay empty.
+				Database.instance.tiltSeries.deleteAll(id)
+				Database.instance.tiltSeriesAvgRot.deleteAll(id)
+				Database.instance.tiltSeriesDriftMetadata.deleteAll(id)
+				Database.instance.tiltExclusions.delete(id)
+				Database.instance.jobPreprocessingFilters.deleteAll(id)
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.TABLE.name}")
+				Database.instance.particleLists.deleteAll(id)
+				Database.instance.particles.deleteAllParticles(id)
+			}
+			session is SingleParticleSession && daemon == SessionDaemon.Pypd -> {
+				// Match SingleParticlePreprocessingJob wipe so reload and websocket large data stay empty.
+				Database.instance.micrographs.deleteAll(id)
+				Database.instance.micrographsAvgRot.deleteAll(id)
+				Database.instance.jobPreprocessingFilters.deleteAll(id)
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.TABLE.name}")
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PRISMPYP.name}")
+				Database.instance.particleLists.deleteAll(id)
+				Database.instance.particles.deleteAllParticles(id)
+			}
 		}
 		session.clear(daemon)
 	}
