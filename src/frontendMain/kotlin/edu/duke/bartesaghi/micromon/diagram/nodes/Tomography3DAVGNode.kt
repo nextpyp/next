@@ -104,6 +104,18 @@ class Tomography3DAVGNode(
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName, width = 256)
 			}
+			if (job.jobInfoString.split(":").size > 1) {
+				div {
+					text(job.jobInfoString.split(":")[1])
+				}
+				div {
+					text(job.jobInfoString.split(":")[0])
+				}
+			} else if (job.jobInfoString.isNotBlank()) {
+				div {
+					text(job.jobInfoString)
+				}
+			}
 		}
 
 		if (refreshImages) {

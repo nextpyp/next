@@ -112,7 +112,8 @@ data class Tomography3DAVGArgs(
 data class Tomography3DAVGData(
 	override val common: CommonJobData,
 	val args: JobArgs<Tomography3DAVGArgs>,
-	val imageUrl: String
+	val imageUrl: String,
+	val jobInfoString: String = ""
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

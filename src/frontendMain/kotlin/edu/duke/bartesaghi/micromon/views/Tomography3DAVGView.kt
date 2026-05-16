@@ -91,7 +91,7 @@ class Tomography3DAVGView(val project: ProjectData, val job: Tomography3DAVGData
 		}
 
 		val bar = elem.div(classes = setOf("block-view-bar"))
-		bar.h1("Sub-tomogram averaging")
+		bar.addJobMetaInfo(job)
 		val content = elem.div(classes = setOf("block-view-content"))
 
 		AppScope.launch {

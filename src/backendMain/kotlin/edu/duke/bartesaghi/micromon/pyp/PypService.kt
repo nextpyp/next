@@ -223,6 +223,13 @@ object PypService {
 					is TomographyFlexibleRefinementJob,
 					is TomographyAfterFlexibleRefinementJob -> RefinementJobs.eventListeners.sendParams(owner.job.idOrThrow, values)
 
+					is Tomography3DAVGJob -> {
+						val job = owner.job
+						val jobData = job.data()
+						Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
+							.forEach { it.onJobUpdate(jobData) }
+					}
+
 					else -> Unit // ignore other jobs
 				}
 			}

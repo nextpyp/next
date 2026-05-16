@@ -492,6 +492,10 @@ var ArgValues.prismTrainFft: Boolean?
 	get() = get(args.prismTrainFft) as Boolean?
 	set(value) { set(args.prismTrainFft, value) }
 
+val Args.svaMode: Arg
+	get() = argOrThrow("sva", "mode")
+val ArgValues.svaMode: String?
+	get() = get(args.svaMode) as String?
 val Args.svaClassNum: Arg
 	get() = argOrThrow("sva_class", "num")
 val ArgValues.svaClassNum: Int
@@ -500,6 +504,8 @@ val Args.svaIterations: Arg
 	get() = argOrThrow("sva_refine", "iter")
 val ArgValues.svaIterations: Int
 	get() = (getOrDefault(args.svaIterations) as Long).toInt()
+val ArgValues.svaRefineIter: Int?
+	get() = (get(args.svaIterations) as Long?)?.toInt()
 val Args.svaCenteringIterations: Arg
 	get() = argOrThrow("sva_centering", "iterations")
 val ArgValues.svaCenteringIterations: Int
@@ -512,6 +518,13 @@ val Args.svaApplySymmetry: Arg
 	get() = argOrThrow("sva_centering", "symmetry")
 val ArgValues.svaApplySymmetry: Boolean
 	get() = getOrDefault(args.svaApplySymmetry) as Boolean
+
+fun ArgValues.svaJobInfoString(): String {
+	val parts = mutableListOf<String>()
+	svaMode?.let { parts.add("Mode $it") }
+	svaRefineIter?.let { parts.add("Iteration $it") }
+	return parts.joinToString(": ")
+}
 
 /**
  * arguments for micromon itself and not pyp

@@ -62,7 +62,8 @@ class Tomography3DAVGJob(
 		Tomography3DAVGData(
 			commonData(),
 			args,
-			diagramImageURL()
+			diagramImageURL(),
+			pypParametersOrNewestArgs().svaJobInfoString()
 		)
 
 	override suspend fun launch(runId: Int) {
