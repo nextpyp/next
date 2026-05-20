@@ -1181,20 +1181,25 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				// What blocks can use this port? MiLoPYP (eval) exposes one connector (MiloCoordinates)
-				// but also lists every block that imports MovieRefinement, same as Particle picking (eval).
+				// but also lists blocks that only import MovieRefinement (e.g. Particle picking eval).
+				// Train blocks accept both types; list them once via the MiloCoordinates input.
 				val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> = run {
 					val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, inputs) ->
 						inputs.map { inp -> cfg to inp }
 					}
-					val merged = if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
-						val movieRefinementRows = NodeConfigs.nodes.flatMap { cfg ->
-							cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
+					if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
+						val primaryConfigIds = primary.map { it.first.id }.toSet()
+						val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
+							if (cfg.id in primaryConfigIds) {
+								emptyList()
+							} else {
+								cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
+							}
 						}
-						(primary + movieRefinementRows).distinctBy { "${it.first.id}:${it.second.id}" }
+						(primary + movieRefinementOnly).distinctBy { it.first.id }
 					} else {
 						primary.distinctBy { "${it.first.id}:${it.second.id}" }
 					}
-					merged
 				}
 
 				val (legacyNodes, regularNodes, previewNodes) = consumerRows
