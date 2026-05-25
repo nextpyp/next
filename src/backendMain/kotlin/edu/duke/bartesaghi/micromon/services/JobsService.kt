@@ -578,6 +578,17 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("binAli") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+
+							val path = TiltSeries.binAliPath(job.dir, dataId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
+
 					get("tiltSeriesMetadata") {
 						call.respondExceptions {
 
@@ -782,6 +793,13 @@ actual class JobsService : IJobsService, Service {
 	override suspend fun scrData(jobId: String, tiltSeriesId: String): Option<FileDownloadData> = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
 		TiltSeries.scrPath(job.dir, tiltSeriesId)
+			.toFileDownloadData()
+			.toOption()
+	}
+
+	override suspend fun binAliData(jobId: String, tiltSeriesId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+		TiltSeries.binAliPath(job.dir, tiltSeriesId)
 			.toFileDownloadData()
 			.toOption()
 	}

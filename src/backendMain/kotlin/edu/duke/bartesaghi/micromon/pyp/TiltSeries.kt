@@ -48,6 +48,9 @@ class TiltSeries(private val doc: Document) {
 		fun recPath(dir: Path, tiltSeriesId: String): Path =
 			dir / "mrc" / "$tiltSeriesId.rec"
 
+		fun binAliPath(dir: Path, tiltSeriesId: String): Path =
+			dir / "mrc" / "${tiltSeriesId}_bin.ali"
+
 		fun denPath(dir: Path, tiltSeriesId: String): Path =
 			dir / "mrc" / "${tiltSeriesId}_den.rec"
 

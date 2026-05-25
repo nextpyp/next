@@ -54,6 +54,9 @@ interface IJobsService {
 	@KVBindingRoute("jobs/scr")
 	suspend fun scrData(jobId: String, tiltSeriesId: String): Option<FileDownloadData>
 
+	@KVBindingRoute("jobs/binAli")
+	suspend fun binAliData(jobId: String, tiltSeriesId: String): Option<FileDownloadData>
+
 	@KVBindingRoute("jobs/tiltSeriesMetadata")
 	suspend fun findTiltSeriesMetadataData(jobId: String, tiltSeriesId: String): Option<FileDownloadData>
 

@@ -110,6 +110,13 @@ class TomoMultiPanel(
 		reserveAspectDims = tiltSeries.imageDims
 	)
 
+	private val binAliDownloadBadge = FileDownloadBadge(
+		filetype = ".ali file",
+		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/binAli",
+		filename = "${tiltSeries.id}_bin.ali",
+		loader = { Services.jobs.binAliData(job.jobId, tiltSeries.id) }
+	)
+
 	private val recDownloadBadge = FileDownloadBadge(
 		filetype = ".rec file",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/rec",
@@ -176,6 +183,7 @@ class TomoMultiPanel(
 		}
 
 		addTab("Alignment") { lazyTab ->
+			lazyTab.elem.add(self.binAliDownloadBadge)
 			lazyTab.elem.add(TiltSeriesMotionPlot(self.job, self.tiltSeries).apply {
 				loadData()
 			})
@@ -345,6 +353,7 @@ class TomoMultiPanel(
 
 		val condition = true
 
+		binAliDownloadBadge.load()
 		recDownloadBadge.load()
 		if ( condition == true ) {
 			denoisedDownloadBadge.load()
