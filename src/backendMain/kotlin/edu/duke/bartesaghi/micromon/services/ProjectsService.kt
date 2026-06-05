@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.jobs.Job
+import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
 import edu.duke.bartesaghi.micromon.jobs.jobInfo
 import edu.duke.bartesaghi.micromon.linux.DU
@@ -247,8 +248,14 @@ actual class ProjectsService : IProjectsService {
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Read, userId, projectId)
 
-		return Job.allFromProject(userId, projectId)
-			.map { it.data().serialize() }
+		return JobDataLoadContext.use(skipFilesystemCounts = true) {
+			val jobs = Job.allFromProject(userId, projectId)
+			buildList {
+				for (job in jobs) {
+					add(job.data().serialize())
+				}
+			}
+		}
 	}
 
 	override suspend fun positionJobs(positions: List<JobPosition>) = sanitizeExceptions {

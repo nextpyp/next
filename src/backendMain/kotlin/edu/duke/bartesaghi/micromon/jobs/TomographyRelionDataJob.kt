@@ -72,6 +72,10 @@ class TomographyRelionDataJob(
 
 	private suspend fun TomographyRelionDataArgs.display(): TomographyRelionDataDisplay {
 
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return TomographyRelionDataDisplay(null)
+		}
+
 		val values = values.toArgValues(args())
 
 		// count the tilt series

@@ -441,11 +441,6 @@ fun Path.stat(): Stat.Response =
 	}
 
 
-data class GlobCount(
-	val matches: Int,
-	val total: Int
-)
-
 suspend fun Path.globCount(): GlobCount {
 	// query the filesystem for one folder
 	// NOTE: NFS filesystems can very VEEEERY slow!

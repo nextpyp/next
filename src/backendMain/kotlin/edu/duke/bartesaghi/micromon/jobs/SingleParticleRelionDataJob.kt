@@ -72,6 +72,10 @@ class SingleParticleRelionDataJob(
 
 	private suspend fun SingleParticleRelionDataArgs.display(): SingleParticleRelionDataDisplay {
 
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return SingleParticleRelionDataDisplay(null)
+		}
+
 		val values = values.toArgValues(args())
 
 		// count the movies

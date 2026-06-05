@@ -72,6 +72,10 @@ class SingleParticleRawDataJob(
 
 	private suspend fun SingleParticleRawDataArgs.display(): SingleParticleRawDataDisplay {
 
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return SingleParticleRawDataDisplay(null)
+		}
+
 		val values = values.toArgValues(args())
 
 		// count the movies

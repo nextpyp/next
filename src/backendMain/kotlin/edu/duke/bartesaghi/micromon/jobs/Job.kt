@@ -566,6 +566,26 @@ abstract class Job(
 	}
 }
 
+
+/**
+ * Scoped context for bulk-loading job data (e.g. getJobs).
+ * Skips slow filesystem glob counts during initial project load; counts are loaded lazily on the client.
+ */
+object JobDataLoadContext {
+
+	var skipFilesystemCounts = false
+		internal set
+
+	suspend fun <T> use(skipFilesystemCounts: Boolean, block: suspend () -> T): T {
+		this.skipFilesystemCounts = skipFilesystemCounts
+		try {
+			return block()
+		} finally {
+			this.skipFilesystemCounts = false
+		}
+	}
+}
+
 inline fun <reified T: Job> CommonJobData.DataId.resolveJob(): T =
 	Job.fromIdOrThrow(jobId) as T
 

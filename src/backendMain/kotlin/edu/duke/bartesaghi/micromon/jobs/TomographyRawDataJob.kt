@@ -72,6 +72,10 @@ class TomographyRawDataJob(
 
 	private suspend fun TomographyRawDataArgs.display(): TomographyRawDataDisplay {
 
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return TomographyRawDataDisplay(null)
+		}
+
 		val values = values.toArgValues(args())
 
 		// count the tilt series
