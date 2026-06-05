@@ -41,7 +41,7 @@ class TomographyFineRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyFineRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyFineRefinementArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -70,7 +70,7 @@ class TomographyFineRefinementNode(
 			Args.fromJson(Services.tomographyFineRefinement.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyFineRefinementArgs>?, enabled: Boolean, onDone: (TomographyFineRefinementArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyFineRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyFineRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -87,7 +87,7 @@ class TomographyFineRefinementNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -125,16 +125,6 @@ class TomographyFineRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyFineRefinement.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyFineRefinement::edit))
 	}
 }

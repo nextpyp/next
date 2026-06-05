@@ -72,7 +72,7 @@ class TomographyPickingNode(
 				jobArgs = JobArgs.fromNext(TomographyPickingArgs(newArgValues(project, input), null, null))
 			}
 
-			form(config.name, outNode, jobArgs, true) { args ->
+			form(config.name, outNode, jobArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -158,7 +158,7 @@ class TomographyPickingNode(
 			Args.fromJson(Services.tomographyPicking.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyPickingArgs>?, enabled: Boolean, onDone: (TomographyPickingArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyPickingArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyPickingArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -243,7 +243,7 @@ class TomographyPickingNode(
 			
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -276,16 +276,6 @@ class TomographyPickingNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyPicking.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyPicking::edit))
 	}
 }

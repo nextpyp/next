@@ -41,7 +41,7 @@ class SingleParticleRawDataNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleRawDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args ->
+			form(config.name, defaultArgs, true) { args, _ ->
 				AppScope.launch {
 
 					// import the data
@@ -66,7 +66,7 @@ class SingleParticleRawDataNode(
 			Args.fromJson(Services.singleParticleRawData.getArgs())
 		}
 
-		private fun form(caption: String, args: JobArgs<SingleParticleRawDataArgs>?, enabled: Boolean, onDone: (SingleParticleRawDataArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, args: JobArgs<SingleParticleRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleRawDataArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -83,7 +83,7 @@ class SingleParticleRawDataNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -145,17 +145,7 @@ class SingleParticleRawDataNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.singleParticleRawData.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleRawData::edit))
 	}
 
 	private fun popupDetail(refreshImages: Boolean) {

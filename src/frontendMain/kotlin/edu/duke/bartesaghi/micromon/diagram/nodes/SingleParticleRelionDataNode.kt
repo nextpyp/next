@@ -40,7 +40,7 @@ class SingleParticleRelionDataNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleRelionDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args ->
+			form(config.name, defaultArgs, true) { args, _ ->
 				AppScope.launch {
 
 					// import the data
@@ -65,7 +65,7 @@ class SingleParticleRelionDataNode(
 			Args.fromJson(Services.singleParticleRelionData.getArgs())
 		}
 
-		private fun form(caption: String, args: JobArgs<SingleParticleRelionDataArgs>?, enabled: Boolean, jobId: String? = null, onDone: (SingleParticleRelionDataArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, args: JobArgs<SingleParticleRelionDataArgs>?, enabled: Boolean, jobId: String? = null, saveAndRun: Boolean = false, onDone: suspend (SingleParticleRelionDataArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -82,7 +82,7 @@ class SingleParticleRelionDataNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -145,17 +145,7 @@ class SingleParticleRelionDataNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, job.args, enabled, job.jobId) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.singleParticleRelionData.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, job.args, enabled, job.jobId, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleRelionData::edit))
 	}
 
 	private fun popupDetail(refreshImages: Boolean) {

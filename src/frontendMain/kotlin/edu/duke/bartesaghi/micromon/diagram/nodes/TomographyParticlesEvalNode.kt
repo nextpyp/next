@@ -41,7 +41,7 @@ class TomographyParticlesEvalNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyParticlesEvalNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyParticlesEvalArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -71,7 +71,7 @@ class TomographyParticlesEvalNode(
 			Args.fromJson(Services.tomographyParticlesEval.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyParticlesEvalArgs>?, enabled: Boolean, onDone: (TomographyParticlesEvalArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyParticlesEvalArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyParticlesEvalArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -131,7 +131,7 @@ class TomographyParticlesEvalNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -164,16 +164,6 @@ class TomographyParticlesEvalNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyParticlesEval.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyParticlesEval::edit))
 	}
 }

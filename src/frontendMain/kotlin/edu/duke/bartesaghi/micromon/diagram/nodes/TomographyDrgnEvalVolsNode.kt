@@ -39,7 +39,7 @@ class TomographyDrgnEvalVolsNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyDrgnEvalVolsNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyDrgnEvalVolsArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -68,7 +68,7 @@ class TomographyDrgnEvalVolsNode(
 			Args.fromJson(Services.tomographyDrgnEvalVols.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyDrgnEvalVolsArgs>?, enabled: Boolean, onDone: (TomographyDrgnEvalVolsArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyDrgnEvalVolsArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyDrgnEvalVolsArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -85,7 +85,7 @@ class TomographyDrgnEvalVolsNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -116,16 +116,6 @@ class TomographyDrgnEvalVolsNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyDrgnEvalVols.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyDrgnEvalVols::edit))
 	}
 }

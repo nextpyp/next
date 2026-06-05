@@ -40,7 +40,7 @@ class TomographyNewCoarseRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyNewCoarseRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyNewCoarseRefinementArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -70,7 +70,7 @@ class TomographyNewCoarseRefinementNode(
 			Args.fromJson(Services.tomographyNewCoarseRefinement.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyNewCoarseRefinementArgs>?, enabled: Boolean, onDone: (TomographyNewCoarseRefinementArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyNewCoarseRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyNewCoarseRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -128,7 +128,7 @@ class TomographyNewCoarseRefinementNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -166,16 +166,6 @@ class TomographyNewCoarseRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyNewCoarseRefinement.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyNewCoarseRefinement::edit))
 	}
 }

@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.CommonJobData
+import edu.duke.bartesaghi.micromon.services.JobArgs
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
@@ -379,7 +380,6 @@ abstract class Node(
 						}
 						text(editMode.label)
 					}
-
 					dropdownDivider()
 
 					// show log link
@@ -473,6 +473,37 @@ abstract class Node(
 	abstract fun onRunInit()
 
 	abstract fun onEdit(enabled: Boolean = false)
+
+	protected suspend fun runBlock() {
+		try {
+			Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+		} catch (t: Throwable) {
+			Toast.error(t.message ?: "(Unknown error)")
+		}
+	}
+
+	protected suspend fun <T : Any> saveEditsAndMaybeRun(
+		currentArgs: JobArgs<T>,
+		newArgs: T,
+		edit: suspend (String, T?) -> JobData,
+		runAfterSave: Boolean
+	) {
+		val diff = currentArgs.diff(newArgs)
+		if (diff.shouldSave) {
+			baseJob = edit(baseJob.jobId, diff.newNextArgs(newArgs))
+			edited()
+		}
+		if (runAfterSave) {
+			runBlock()
+		}
+	}
+
+	protected fun <T : Any> makeEditOnDone(
+		currentArgs: JobArgs<T>,
+		edit: suspend (String, T?) -> JobData
+	): suspend (T, Boolean) -> Unit = { newArgs, runAfterSave ->
+		saveEditsAndMaybeRun(currentArgs, newArgs, edit, runAfterSave)
+	}
 
 	/**
 	 * called after onEdit() overrides have made changes to this node/job

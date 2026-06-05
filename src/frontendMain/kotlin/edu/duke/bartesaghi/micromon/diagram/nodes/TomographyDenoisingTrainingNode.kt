@@ -40,7 +40,7 @@ class TomographyDenoisingTrainingNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyDenoisingTrainingNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyDenoisingTrainingArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -70,7 +70,7 @@ class TomographyDenoisingTrainingNode(
 			Args.fromJson(Services.tomographyDenoisingTraining.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyDenoisingTrainingArgs>?, enabled: Boolean, onDone: (TomographyDenoisingTrainingArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyDenoisingTrainingArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyDenoisingTrainingArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -117,7 +117,7 @@ class TomographyDenoisingTrainingNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -147,16 +147,6 @@ class TomographyDenoisingTrainingNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyDenoisingTraining.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyDenoisingTraining::edit))
 	}
 }

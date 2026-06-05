@@ -41,7 +41,7 @@ class TomographyMovieCleaningNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyMovieCleaningNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyMovieCleaningArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -70,7 +70,7 @@ class TomographyMovieCleaningNode(
 			Args.fromJson(Services.tomographyMovieCleaning.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyMovieCleaningArgs>?, enabled: Boolean, onDone: (TomographyMovieCleaningArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyMovieCleaningArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyMovieCleaningArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -87,7 +87,7 @@ class TomographyMovieCleaningNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -125,16 +125,6 @@ class TomographyMovieCleaningNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyMovieCleaning.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyMovieCleaning::edit))
 	}
 }

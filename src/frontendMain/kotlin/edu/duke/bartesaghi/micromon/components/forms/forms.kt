@@ -198,14 +198,15 @@ class ArgsMapper<T:Any>(
 }
 
 
+typealias FormOnDone<T> = suspend (T, runAfterSave: Boolean) -> Unit
+
 fun <T:Any> Modal.addSaveButton(
 	form: FormPanel<T>,
 	mapper: ArgsMapper<T>,
 	onDone: (T) -> Unit
 ) {
-	addButton(saveButton(form, mapper) {
+	addButton(saveActionButton(form, mapper, onDone = { data, _ -> onDone(data) }, runAfterSave = false) {
 		hide()
-		onDone(it)
 	})
 }
 
@@ -219,14 +220,31 @@ fun <T:Any> Modal.addSaveResetButtons(
 	form: FormPanel<T>,
 	args: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
-	onDone: (T) -> Unit
+	saveAndRun: Boolean = false,
+	onDone: FormOnDone<T>
 ) {
 	addButton(resetButton(form, args, mapper))
-	addButton(saveButton(form, mapper) {
-		hide()
-		onDone(it)
-	})
+	addButton(saveActionButton(form, mapper, onDone, runAfterSave = false) { hide() })
+	if (saveAndRun) {
+		addButton(saveActionButton(form, mapper, onDone, runAfterSave = true) { hide() })
+	}
 }
+
+fun <T:Any> Modal.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	saveAndRun: Boolean = false,
+	onDone: FormOnDone<T>
+) =
+	addSaveResetButtons(form, args, ArgsMapper.nop(), saveAndRun, onDone)
+
+fun <T:Any> Modal.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(form, args, mapper, saveAndRun = false, onDone = { data, _ -> onDone(data) })
 
 fun <T:Any> Modal.addSaveResetButtons(
 	form: FormPanel<T>,
@@ -238,12 +256,16 @@ fun <T:Any> Modal.addSaveResetButtons(
 fun <T:Any> FormPanel<T>.addSaveResetButtons(
 	args: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
-	onDone: (T) -> Unit
+	saveAndRun: Boolean = false,
+	onDone: FormOnDone<T>
 ) {
 	val form = this
 	div(classes = setOf("buttons")) {
 		add(resetButton(form, args, mapper))
-		add(saveButton(form, mapper, onDone))
+		add(saveActionButton(form, mapper, onDone, runAfterSave = false))
+		if (saveAndRun) {
+			add(saveActionButton(form, mapper, onDone, runAfterSave = true))
+		}
 	}
 }
 
@@ -251,7 +273,14 @@ fun <T:Any> FormPanel<T>.addSaveResetButtons(
 	args: JobArgs<T>?,
 	onDone: (T) -> Unit
 ) =
-	addSaveResetButtons(args, ArgsMapper.nop(), onDone)
+	addSaveResetButtons(args, ArgsMapper.nop(), onDone = { data, _ -> onDone(data) })
+
+fun <T:Any> FormPanel<T>.addSaveResetButtons(
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(args, mapper, onDone = { data, _ -> onDone(data) })
 
 
 /**
@@ -296,19 +325,33 @@ private fun <T:Any> resetButton(
 /**
  * A button to validate the form and pass the results onto a save function
  */
-private fun <T:Any> saveButton(
+private fun <T:Any> saveActionButton(
 	form: FormPanel<T>,
 	mapper: ArgsMapper<T>,
-	onDone: (T) -> Unit
+	onDone: FormOnDone<T>,
+	runAfterSave: Boolean,
+	onSuccess: () -> Unit = {}
 ): Button =
-	Button("Save").onClick {
-		disabled = true
-		try {
-			if (form.validate()) {
-				onDone(mapper.fromForm(form.getData()))
+	Button(
+		if (runAfterSave) "Save and run" else "Save",
+		icon = if (runAfterSave) "fas fa-play" else null
+	).apply {
+		if (runAfterSave) {
+			addCssClass("btn-primary")
+			title = "Save changes and run this block immediately"
+		}
+		onClick {
+			disabled = true
+			AppScope.launch {
+				try {
+					if (form.validate()) {
+						onDone(mapper.fromForm(form.getData()), runAfterSave)
+						onSuccess()
+					}
+				} finally {
+					disabled = false
+				}
 			}
-		} finally {
-			disabled = false
 		}
 	}
 

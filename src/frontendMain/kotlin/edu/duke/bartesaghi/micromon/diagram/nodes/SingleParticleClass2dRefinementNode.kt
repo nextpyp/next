@@ -42,7 +42,7 @@ class SingleParticleClass2dRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleClass2dRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticleClass2dRefinementArgs(newArgValues(project, input), null, null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -73,7 +73,7 @@ class SingleParticleClass2dRefinementNode(
 		override suspend fun getJob(jobId: String): SingleParticleClass2dRefinementData =
 			Services.singleParticleClass2dRefinement.get(jobId)
 
-		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleClass2dRefinementArgs>?, enabled: Boolean, onDone: (SingleParticleClass2dRefinementArgs) -> Unit) = AppScope.launch {
+		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleClass2dRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleClass2dRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -136,7 +136,7 @@ class SingleParticleClass2dRefinementNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -174,16 +174,6 @@ class SingleParticleClass2dRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.singleParticleClass2dRefinement.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleClass2dRefinement::edit))
 	}
 }

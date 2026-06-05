@@ -37,7 +37,7 @@ class TomographyImportDataPureNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyImportDataPureNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args ->
+			form(config.name, defaultArgs, true) { args, _ ->
 				AppScope.launch {
 
 					// import the data
@@ -62,7 +62,7 @@ class TomographyImportDataPureNode(
 			Args.fromJson(Services.tomographyImportDataPure.getArgs())
 		}
 
-		private fun form(caption: String, args: JobArgs<TomographyImportDataPureArgs>?, enabled: Boolean, jobId: String? = null, onDone: (TomographyImportDataPureArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, args: JobArgs<TomographyImportDataPureArgs>?, enabled: Boolean, jobId: String? = null, saveAndRun: Boolean = false, onDone: suspend (TomographyImportDataPureArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -79,7 +79,7 @@ class TomographyImportDataPureNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -114,16 +114,6 @@ class TomographyImportDataPureNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, job.args, enabled, job.jobId) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyImportDataPure.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, job.args, enabled, job.jobId, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyImportDataPure::edit))
 	}
 }

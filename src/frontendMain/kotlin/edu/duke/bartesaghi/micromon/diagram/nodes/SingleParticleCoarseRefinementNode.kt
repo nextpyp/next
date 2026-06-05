@@ -41,7 +41,7 @@ class SingleParticleCoarseRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleCoarseRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticleCoarseRefinementArgs(newArgValues(project, input), null, null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -72,7 +72,7 @@ class SingleParticleCoarseRefinementNode(
 		override suspend fun getJob(jobId: String): SingleParticleCoarseRefinementData =
 			Services.singleParticleCoarseRefinement.get(jobId)
 
-		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleCoarseRefinementArgs>?, enabled: Boolean, onDone: (SingleParticleCoarseRefinementArgs) -> Unit) = AppScope.launch {
+		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleCoarseRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleCoarseRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -135,7 +135,7 @@ class SingleParticleCoarseRefinementNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -173,16 +173,6 @@ class SingleParticleCoarseRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.singleParticleCoarseRefinement.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleCoarseRefinement::edit))
 	}
 }

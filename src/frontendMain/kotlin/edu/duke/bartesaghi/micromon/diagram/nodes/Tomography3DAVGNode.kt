@@ -39,7 +39,7 @@ class Tomography3DAVGNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as Tomography3DAVGNode?)?.job?.args
 				?: JobArgs.fromNext(Tomography3DAVGArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -68,7 +68,7 @@ class Tomography3DAVGNode(
 			Args.fromJson(Services.tomography3DAVG.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<Tomography3DAVGArgs>?, enabled: Boolean, onDone: (Tomography3DAVGArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<Tomography3DAVGArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (Tomography3DAVGArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -85,7 +85,7 @@ class Tomography3DAVGNode(
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, onDone)
+				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -128,16 +128,6 @@ class Tomography3DAVGNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			// save the edits if needed
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomography3DAVG.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomography3DAVG::edit))
 	}
 }

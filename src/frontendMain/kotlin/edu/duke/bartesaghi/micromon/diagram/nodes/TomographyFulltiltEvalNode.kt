@@ -41,7 +41,7 @@ class TomographyFulltiltEvalNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyFulltiltEvalNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyFulltiltEvalArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args ->
+			form(config.name, outNode, defaultArgs, true) { args, _ ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -71,7 +71,7 @@ class TomographyFulltiltEvalNode(
 			Args.fromJson(Services.tomographyFulltiltEval.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyFulltiltEvalArgs>?, enabled: Boolean, onDone: (TomographyFulltiltEvalArgs) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyFulltiltEvalArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyFulltiltEvalArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -129,7 +129,7 @@ class TomographyFulltiltEvalNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, onDone)
+				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			win.show()
 		}
@@ -162,15 +162,6 @@ class TomographyFulltiltEvalNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled) { newArgs ->
-
-			val diff = job.args.diff(newArgs)
-			if (diff.shouldSave) {
-				AppScope.launch {
-					baseJob = Services.tomographyFulltiltEval.edit(baseJob.jobId, diff.newNextArgs(newArgs))
-					edited()
-				}
-			}
-		}
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyFulltiltEval::edit))
 	}
 }
