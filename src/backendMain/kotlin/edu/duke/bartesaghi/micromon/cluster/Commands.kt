@@ -1,11 +1,17 @@
 package edu.duke.bartesaghi.micromon.cluster
 
 import edu.duke.bartesaghi.micromon.cluster.slurm.Gres
+import edu.duke.bartesaghi.micromon.createDirsIfNeeded
+import edu.duke.bartesaghi.micromon.readString
+import edu.duke.bartesaghi.micromon.writeString
 import edu.duke.bartesaghi.micromon.linux.userprocessor.editPermissionsAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.getListOfStrings
 import org.bson.Document
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.nio.file.attribute.PosixFilePermission
 
 
@@ -54,9 +60,104 @@ sealed interface Commands {
 	suspend fun render(job: ClusterJob, config: Config): List<String>
 
 	fun filesToDelete(job: ClusterJob): List<Path> =
-		listOf(batchPath(job))
+		buildList {
+			add(batchPath(job))
+			val commandsDocPath = Commands.commandsDocPath(job.idOrThrow)
+			if (Files.exists(commandsDocPath)) {
+				add(commandsDocPath)
+			}
+		}
 
 	companion object {
+
+		private val log = LoggerFactory.getLogger(Commands::class.java)
+
+		/** Leave headroom in the 16 MiB MongoDB document limit for other launch fields. */
+		private const val MAX_INLINE_COMMANDS_BYTES = 12_000_000
+
+		const val EXTERNAL_ID = "external"
+
+		fun commandsDocPath(clusterJobId: String): Path =
+			ClusterJob.batchDir.resolve("commands-doc-$clusterJobId.json")
+
+		private fun clusterJobIdFromCommandsDocFileName(fileName: String): String? =
+			fileName
+				.removePrefix("commands-doc-")
+				.removeSuffix(".json")
+				.takeIf { it.isNotEmpty() }
+
+		private fun resolveExternalPath(doc: Document): Path {
+			val pathField = doc.getString("path")
+				?: throw NoSuchElementException("external commands document has no path")
+			val path = Paths.get(pathField)
+			if (path.isAbsolute) {
+				return path
+			}
+			val clusterJobId = doc.getString("clusterJobId")
+				?: clusterJobIdFromCommandsDocFileName(pathField)
+				?: throw NoSuchElementException("external commands document has no cluster job id")
+			return commandsDocPath(clusterJobId)
+		}
+
+		/**
+		 * Returns a MongoDB-safe commands field, writing the full payload to the shared filesystem when needed.
+		 */
+		fun toMongoField(clusterJobId: String, commands: Commands): Document {
+			val doc = commands.toDoc()
+			if (doc.toJson().toByteArray(Charsets.UTF_8).size <= MAX_INLINE_COMMANDS_BYTES) {
+				return doc
+			}
+			val path = commandsDocPath(clusterJobId)
+			path.parent.createDirsIfNeeded()
+			path.writeString(doc.toJson())
+			return Document().apply {
+				set("type", EXTERNAL_ID)
+				set("clusterJobId", clusterJobId)
+				// store a relative name so reads still work if sharedDir moves
+				set("path", path.fileName.toString())
+				set("commandType", commands.id)
+				commands.arraySize?.let { set("arraySize", it) }
+				commands.bundleSize?.let { set("bundleSize", it) }
+				set("representativeCommand", commands.representativeCommand())
+				commands.params()?.let { set("params", it) }
+			}
+		}
+
+		fun fromStored(value: Any?): Commands =
+			when (value) {
+				is Document -> fromStoredDoc(value)
+				is List<*> -> fromList(value, null)
+				else -> throw IllegalArgumentException("job has no commands")
+			}
+
+		private fun fromStoredDoc(doc: Document): Commands =
+			when (doc.getString("type")) {
+				EXTERNAL_ID -> loadExternal(doc)
+				else -> fromDoc(doc)
+			}
+
+		private fun loadExternal(doc: Document): Commands {
+			val path = resolveExternalPath(doc)
+			if (Files.exists(path)) {
+				return try {
+					fromDoc(Document.parse(path.readString()))
+				} catch (t: Throwable) {
+					log.warn("Failed to read external commands file {}, using stored metadata", path, t)
+					fromExternalMetadata(doc)
+				}
+			}
+			log.warn("External commands file missing: {}, using stored metadata", path)
+			return fromExternalMetadata(doc)
+		}
+
+		private fun fromExternalMetadata(doc: Document): Commands =
+			CommandsArchived(
+				commandType = doc.getString("commandType") ?: CommandsScript.ID,
+				arraySize = doc.getInteger("arraySize"),
+				bundleSize = doc.getInteger("bundleSize"),
+				representativeCommand = doc.getString("representativeCommand") ?: "(commands file missing)",
+				params = doc.getString("params")
+			)
 
 		fun fromDoc(doc: Document): Commands =
 			when (val id = doc.getString("type")) {
@@ -165,6 +266,38 @@ class CommandsScript(
 
 		return commands
 	}
+}
+
+
+/**
+ * Placeholder used when the full commands payload was spilled to the filesystem but that file is gone.
+ * Keeps array job metadata available for the UI without loading multi-megabyte command lists.
+ */
+class CommandsArchived(
+	val commandType: String,
+	override val arraySize: Int?,
+	override val bundleSize: Int?,
+	private val representativeCommand: String,
+	private val params: String?
+) : Commands {
+
+	override val id get() = commandType
+
+	override fun toDoc(): Document =
+		throw UnsupportedOperationException("archived commands cannot be written back to mongo")
+
+	override fun toDisplayLists(): List<List<String>> =
+		listOf(listOf(representativeCommand))
+
+	override fun representativeCommand(): String =
+		representativeCommand
+
+	override fun params() = params
+
+	override suspend fun render(job: ClusterJob, config: Commands.Config): List<String> =
+		throw IllegalStateException(
+			"Cluster job ${job.idOrThrow} commands file is missing; this job cannot be launched again"
+		)
 }
 
 

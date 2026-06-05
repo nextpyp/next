@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import kotlinx.coroutines.runBlocking
 import org.bson.Document
+import org.bson.types.ObjectId
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.time.Instant
@@ -285,12 +286,13 @@ class ClusterJob(
 	}
 
 	fun create(): String {
-		// create a database record of the submission
-		val dbid = Database.instance.cluster.launches.create {
+		// assign the id up front so large command payloads can be stored on the filesystem
+		val dbid = ObjectId().toStringId()
+		Database.instance.cluster.launches.create(dbid) {
 			set("osUsername", osUsername)
 			set("userProperties", userProperties)
 			set("container", containerId)
-			set("commands", commands.toDoc())
+			set("commands", Commands.toMongoField(dbid, commands))
 			set("dir", dir.toString())
 			set("env", env.map { it.toList() })
 			set("args", args)
@@ -541,11 +543,7 @@ class ClusterJob(
 				osUsername = doc.getString("osUsername"),
 				userProperties = doc.getMap<String>("userProperties"),
 				containerId = doc.getString("container"),
-				commands = when (val c = doc.get("commands")) {
-					is Document -> Commands.fromDoc(c)
-					is List<*> -> Commands.fromList(c, doc.getInteger("arraySize"))
-					else -> throw IllegalArgumentException("job has no commands")
-				},
+				commands = Commands.fromStored(doc.get("commands")),
 				dir = Paths.get(doc.getString("dir")),
 				env = doc.getList("env", List::class.java)
 					?.map { EnvVar(it[0] as String, it[1] as String) }

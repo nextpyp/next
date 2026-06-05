@@ -69,14 +69,22 @@ class ClusterJobs(db: MongoDatabase) {
 
 		/**
 		 * Creates a new SLURM launch record and returns the id.
+		 *
+		 * @param id if set, uses this id for the new document instead of letting MongoDB generate one
 		 */
-		fun create(doccer: Document.() -> Unit): String {
+		fun create(id: String? = null, doccer: Document.() -> Unit): String {
 
-			val result = collection.insertOne(
-				Document().apply { doccer() }
-			)
+			val doc = Document().apply {
+				if (id != null) {
+					set("_id", id.toObjectId())
+				}
+				doccer()
+			}
+
+			val result = collection.insertOne(doc)
 
 			return result.insertedId?.asObjectId()?.toStringId()
+				?: id
 				?: throw NoSuchElementException("inserted document had no id")
 		}
 
