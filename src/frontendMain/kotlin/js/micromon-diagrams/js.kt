@@ -27,6 +27,7 @@ external object MicromonDiagrams {
 		var inputsExclusive: Boolean
 		var onTitleMouseDown: () -> Unit
 		var onTitleMouseUp: () -> Unit
+		var onTitleDoubleClick: () -> Unit
 		fun onSize(listener: () -> Unit)
 		fun setButtons(vararg elems: React.Element)
 		fun setContent(vararg elems: React.Element)
@@ -37,6 +38,8 @@ external object MicromonDiagrams {
 
 	fun registerNodeFactory(engine: ReactDiagrams.DiagramEngine, type: NodeType)
 	fun registerAction(engine: ReactDiagrams.DiagramEngine, type: ReactCanvasCore.InputType, callback: (ReactCanvasCore.BaseModel?) -> Unit)
+	fun configureDiagramInteractions(engine: ReactDiagrams.DiagramEngine)
+	fun setSelectionChangedHandler(callback: () -> Unit)
 }
 
 

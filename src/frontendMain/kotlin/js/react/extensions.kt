@@ -72,10 +72,11 @@ class ReactBuilder {
 			it.className = "$className $name"
 		}
 
-	fun button(className: String? = null, onClick: (() -> Unit)? = null, enabled: Boolean = true, title: String? = null, block: (ReactBuilder.() -> Unit)? = null) =
+	fun button(className: String? = null, onClick: (() -> Unit)? = null, onDoubleClick: (() -> Unit)? = null, enabled: Boolean = true, title: String? = null, block: (ReactBuilder.() -> Unit)? = null) =
 		tag("button", block) {
 			it.className = className
 			it.onClick = onClick
+			it.onDoubleClick = onDoubleClick
 			it.disabled = !enabled
 			it.title = title
 		}
