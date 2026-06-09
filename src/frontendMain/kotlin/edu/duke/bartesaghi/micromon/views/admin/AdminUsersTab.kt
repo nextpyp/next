@@ -10,8 +10,8 @@ import edu.duke.bartesaghi.micromon.services.UserProcessorCheck
 import edu.duke.bartesaghi.micromon.services.UserProperties
 import io.kvision.core.Container
 import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.checkBox
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
+import edu.duke.bartesaghi.micromon.components.labeledToggle
 import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
 import io.kvision.form.text.textInput
@@ -75,33 +75,33 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 				User.Permission.values()
 					.toList()
 					.associateWith { perm ->
-						checkBox(
+						labeledToggle(
 							value = user != null && perm in user.permissions,
-							label = perm.name
+							label = perm.name,
 						) {
 
 							// HACKHACK: don't let administrators remove their own administrative permission
 							// this could lead to an unrecoverable state where no one is an administrator anywhere!
 							if (perm == User.Permission.Admin) {
 								if (myUserId == user?.id) {
-									disabled = true
-									title = "Can't remove own administrative permissions"
+									enabled = false
+									switch.title = "Can't remove own administrative permissions"
 								} else {
-									title = perm.description
+									switch.title = perm.description
 								}
 							} else {
 								if (user?.isAdmin == true) {
-									disabled = true
-									title = "Administrators have all permissions"
+									enabled = false
+									switch.title = "Administrators have all permissions"
 								} else {
-									title = perm.description
+									switch.title = perm.description
 								}
 							}
 						}
 					}
 			}
 
-			var groupChecks: Map<Group,CheckBox>? = null
+			var groupChecks: Map<Group, LabeledToggle>? = null
 			var properties: List<UserPropertyControls>? = null
 
 			val saveButton = Button("Save")
@@ -178,9 +178,9 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 					}
 
 					groupChecks = groups.associateWith { group ->
-						checkBox(
+						labeledToggle(
 							value = user?.hasGroup(group) ?: false,
-							label = group.name
+							label = group.name,
 						)
 					}
 
