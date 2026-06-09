@@ -15,7 +15,7 @@ import kotlin.reflect.KMutableProperty0
  * Useful for tabs that are expensive to create the first time, but may never be seen.
  */
 class LazyTabPanel(
-	classes: Set<String> = setOf()
+	classes: Set<String> = setOf("tabs")
 ) : Div(classes = classes) {
 
 	inner class LazyTab(val id: Int, val init: (LazyTab) -> Unit) {
@@ -43,6 +43,7 @@ class LazyTabPanel(
 	private val tabs = ArrayList<LazyTab>()
 	private val panel = TabPanel()
 	private var initialized = false
+	private val tabLinkClasses = mutableMapOf<Int, MutableSet<String>>()
 
 	init {
 
@@ -115,6 +116,43 @@ class LazyTabPanel(
 
 		return true
 	}
+
+	fun setTabLinkClass(tabId: Int, cssClass: String, enabled: Boolean) {
+		val classes = tabLinkClasses.getOrPut(tabId) { mutableSetOf() }
+		if (enabled) {
+			classes.add(cssClass)
+		} else {
+			classes.remove(cssClass)
+		}
+		applyTabLinkClass(tabId, cssClass, enabled)
+	}
+
+	/** Re-apply tab link classes after the panel is moved in the DOM (eg, docking logs). */
+	fun reapplyTabLinkClasses() {
+		AppScope.launch {
+			for ((tabId, classes) in tabLinkClasses) {
+				val link = tabLinkElement(tabId) ?: continue
+				for (cssClass in classes) {
+					link.classList.add(cssClass)
+				}
+			}
+		}
+	}
+
+	private fun tabLinkElement(tabId: Int): org.w3c.dom.HTMLElement? {
+		val root = getHTMLElement() ?: return null
+		return root.querySelector("ul.nav-tabs > li:nth-child(${tabId + 1}) a.nav-link")
+			as? org.w3c.dom.HTMLElement
+	}
+
+	private fun applyTabLinkClass(tabId: Int, cssClass: String, enabled: Boolean) {
+		val link = tabLinkElement(tabId) ?: return
+		if (enabled) {
+			link.classList.add(cssClass)
+		} else {
+			link.classList.remove(cssClass)
+		}
+	}
 }
 
 fun Container.lazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
@@ -125,13 +163,17 @@ fun Container.lazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
 	return panel
 }
 
-fun Container.flatLazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
-	val panel = LazyTabPanel(classes = setOf("flat-selector"))
+/** Secondary tab panel nested inside a primary tab (underline style). */
+fun Container.nestedLazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
+	val panel = LazyTabPanel(classes = setOf("tabs", "tabs-nested"))
 	add(panel)
 	block(panel)
 	panel.initWithDefaultTab()
 	return panel
 }
+
+fun Container.flatLazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel =
+	nestedLazyTabPanel(block)
 
 
 /**
@@ -147,6 +189,9 @@ class TabDataLoader<T> {
 	private var data: T? = null
 	private var loaded = false
 
+	/** True after [onData] has run (tab was activated and had data). */
+	val hasLoaded: Boolean get() = loaded
+
 	fun init(lazyTab: LazyTabPanel.LazyTab) {
 		this.lazyTab = lazyTab
 		lazyTab.onActivate = {
@@ -157,6 +202,18 @@ class TabDataLoader<T> {
 	fun setData(data: T) {
 		this.data = data
 		loadIfPossible()
+	}
+
+	/** Updates stored data and re-runs [onData] if this tab was already materialized (e.g. after a session clear). */
+	fun replaceData(data: T) {
+		this.data = data
+		if (!loaded) {
+			loadIfPossible()
+			return
+		}
+		// Always refresh logical/UI state when already loaded. The tab may be off-screen so
+		// [getHTMLElement] is null even though widgets still exist — skipping [onData] left stale data.
+		onData?.invoke(data)
 	}
 
 	private fun loadIfPossible() {
