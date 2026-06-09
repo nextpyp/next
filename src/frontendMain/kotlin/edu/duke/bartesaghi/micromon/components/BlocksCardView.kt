@@ -62,7 +62,7 @@ class BlocksCardView(
 		),
 		classes = setOf("sort-order")
 	).apply {
-		value = "number"
+		value = "lastrun"
 	}
 
 	private val filterCountSpan = Span(classes = setOf("search-results"))
