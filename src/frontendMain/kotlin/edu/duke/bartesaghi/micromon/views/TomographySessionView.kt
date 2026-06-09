@@ -77,7 +77,7 @@ class TomographySessionView(
 	}
 
 	override val routed = Companion
-	override val elem = Div(classes = setOf("dock-stage", "session"))
+	override val elem = Div(classes = setOf("dock-page", "session"))
 
 	private var viewport: Viewport? = null
 	private val statsElem = Div(classes = setOf("stats"))
@@ -94,8 +94,11 @@ class TomographySessionView(
 	private var connector: WebsocketConnector? = null
 	private val tiltSeriesesData = TiltSeriesesData()
 	private var twoDClassesTab: TwoDClassesTab? = null
+	/** Latest [RealTimeS2C.SessionLargeData] from the server; kept in sync so clears stay correct before reload. */
+	private var sessionLargeDataSnapshot: RealTimeS2C.SessionLargeData? = null
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
-	private val panelBottom = Div(classes = setOf("panel-project-bottom"))
+	private var jobsDock: SessionJobsDock? = null
+	private var jobsMonitor: SessionJobsMonitor? = null
 
 	override fun init(viewport: Viewport) {
 
@@ -111,13 +114,24 @@ class TomographySessionView(
 
 		this.viewport = viewport
 
-		// layout the view with floating bar (header + stats) and content panel (tabs)
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		bar.add(header)
-		bar.add(statsElem)
-		val content = elem.div(classes = setOf("block-view-content"))
-		content.add(tabs)
-		elem.add(panelBottom)
+		val session = session
+		if (session == null) {
+			val bar = elem.div(classes = setOf("block-view-bar"))
+			bar.add(header)
+			bar.add(statsElem)
+			val content = elem.div(classes = setOf("block-view-content"))
+			content.add(tabs)
+		} else {
+			val dock = SessionJobsDock(session)
+			jobsDock = dock
+			dock.attach(elem)
+			jobsMonitor = dock.jobsMonitor
+
+			val layout = dock.layout
+			layout.bar.add(header)
+			layout.bar.add(statsElem)
+			layout.content.add(tabs)
+		}
 
 		updateStatistics()
 
@@ -128,11 +142,10 @@ class TomographySessionView(
 		}
 		tabs.initWithDefaultTab()
 
-		val session = session
 		if (session == null) {
 			initNewSession()
 		} else {
-			initSession(session, panelBottom)
+			initSession(session, jobsDock!!.layout)
 		}
 	}
 
@@ -145,7 +158,7 @@ class TomographySessionView(
 			.onGoToNewTomographySession()
 	}
 
-	private fun initSession(session: TomographySessionData, panelBottom: Container) {
+	private fun initSession(session: TomographySessionData, layout: JobsDockLayout) {
 
 		// add the session link to the nav bar
 		val viewport = viewport ?: return
@@ -154,14 +167,16 @@ class TomographySessionView(
 			.onGoToTomographySession(viewport, session)
 
 		// add the extra tabs
-		opsTab = SessionOps(session, panelBottom).apply {
-			onClear = { daemon ->
-				if (daemon == SessionDaemon.Fypd) {
-					twoDClassesTab?.clearTwoDClasses()
-				}
+		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
+		jobsMonitor?.onClear = { daemon ->
+			when (daemon) {
+				SessionDaemon.Pypd ->
+					AppScope.launch { clearPreprocessingDaemonUi() }
+				SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
+				else -> Unit
 			}
 		}
-		val opsTabId = tabs.addTab("Operation", "fas fa-cogs") {
+		val opsTabId = tabs.addTab("Resources", "fas fa-cogs") {
 			opsTab?.show(it.elem)
 		}.id
 
@@ -209,6 +224,7 @@ class TomographySessionView(
 			val initMsg = input.receiveMessage<RealTimeS2C.SessionStatus>()
 			try {
 				opsTab?.init(initMsg)
+				jobsMonitor?.init(initMsg)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("An error occurred while loading the session status.")
@@ -221,6 +237,7 @@ class TomographySessionView(
 			// wait for the large data message from the server
 			val dataMsg = input.receiveMessage<RealTimeS2C.SessionLargeData>()
 			try {
+				sessionLargeDataSnapshot = dataMsg
 				tiltSeriesesData.loadForSession(session, pypArgs.get(), dataMsg)
 				tiltSeriesStats.set(
 					tiltSeriesesData,
@@ -245,12 +262,14 @@ class TomographySessionView(
 				AppScope.launch {
 					try {
 						when (val msg = RealTimeS2C.fromJson(msgstr)) {
-							is RealTimeS2C.SessionDaemonSubmitted -> opsTab?.daemonSubmitted(msg)
-							is RealTimeS2C.SessionDaemonStarted -> opsTab?.daemonStarted(msg)
-							is RealTimeS2C.SessionDaemonFinished -> opsTab?.daemonFinished(msg)
-							is RealTimeS2C.SessionJobSubmitted -> opsTab?.jobsMonitor?.submitted(msg)
-							is RealTimeS2C.SessionJobStarted -> opsTab?.jobsMonitor?.started(msg)
-							is RealTimeS2C.SessionJobFinished -> opsTab?.jobsMonitor?.finished(msg)
+							is RealTimeS2C.SessionDaemonSubmitted -> jobsMonitor?.daemonSubmitted(msg)
+							is RealTimeS2C.SessionDaemonStarted -> jobsMonitor?.daemonStarted(msg)
+							is RealTimeS2C.SessionDaemonFinished -> jobsMonitor?.daemonFinished(msg)
+							is RealTimeS2C.SessionJobSubmitted -> jobsMonitor?.submitted(msg)
+							is RealTimeS2C.SessionJobStarted -> jobsMonitor?.started(msg)
+							is RealTimeS2C.SessionJobArrayStart -> jobsMonitor?.arrayStarted(msg)
+							is RealTimeS2C.SessionJobArrayEnd -> jobsMonitor?.arrayFinished(msg)
+							is RealTimeS2C.SessionJobFinished -> jobsMonitor?.finished(msg)
 							is RealTimeS2C.SessionFilesystems -> opsTab?.filesystemMonitor?.update(msg)
 							is RealTimeS2C.SessionTransferInit -> opsTab?.transferMonitor?.init(msg)
 							is RealTimeS2C.SessionTransferWaiting -> opsTab?.transferMonitor?.waiting(msg)
@@ -270,6 +289,9 @@ class TomographySessionView(
 								galleryTab?.onTiltSeries()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
+								sessionLargeDataSnapshot = sessionLargeDataSnapshot?.let {
+									it.copy(twoDClasses = it.twoDClasses + listOf(msg.twoDClasses))
+								}
 								twoDClassesTab?.onTwoDClasses(msg)
 							}
 							is RealTimeS2C.SessionExport -> {
@@ -289,6 +311,28 @@ class TomographySessionView(
 		connector.connect()
 	}
 
+	private fun clearTwoDClassesSnapshotAndUi() {
+		val snap = sessionLargeDataSnapshot
+		if (snap != null) {
+			sessionLargeDataSnapshot = snap.copy(twoDClasses = emptyList())
+			twoDClassesTab?.loader?.replaceData(sessionLargeDataSnapshot!!)
+		} else {
+			twoDClassesTab?.clearTwoDClasses()
+		}
+	}
+
+	private suspend fun clearPreprocessingDaemonUi() {
+		val session = session ?: return
+		tiltSeriesesData.tiltSerieses.clear()
+		tiltSeriesesData.updateForSession(session, pypArgs.get())
+		tiltSeriesStats.set(tiltSeriesesData, virions = 0L, particles = 0L)
+		updateStatistics()
+		plotsTab?.reloadPlotsIfLoaded()
+		tableTab?.onTiltSeries()
+		galleryTab?.onTiltSeries()
+		tiltSeriesTab?.onPreprocessingDataCleared()
+	}
+
 	private fun showTiltSeries(index: Int, stopLive: Boolean) {
 
 		// make sure the tilt series tab is showing
@@ -304,6 +348,11 @@ class TomographySessionView(
 		fun show(elem: Container) {
 
 			elem.addCssClass("settings")
+
+			val body = Div(classes = setOf("settings-body"))
+			val footer = Div(classes = setOf("settings-footer"))
+			elem.add(body)
+			elem.add(footer)
 
 			val newSession = session == null
 			val writeable = session
@@ -368,7 +417,7 @@ class TomographySessionView(
 					add(groupSelect)
 				}
 
-				val form = elem.formPanel<TomographySessionArgs> {
+				val form = body.formPanel<TomographySessionArgs> {
 					add(TomographySessionArgs::name, nameText.proxy(), required = true)
 					add(TomographySessionArgs::path, folderChooser.proxy(), required = true)
 					add(TomographySessionArgs::groupId, groupSelect.proxy(), required = true)
@@ -389,7 +438,7 @@ class TomographySessionView(
 				}
 
 				if (writeable) {
-					form.addSaveResetButtons(session?.args) { args ->
+					footer.addSaveResetButtons(form, session?.args) { args ->
 
 						// save the changes
 						val session = this@TomographySessionView.session
@@ -415,18 +464,8 @@ class TomographySessionView(
 					return@launch
 				}
 
-				// remove the new session link from the nav
-				viewport?.navbarElem?.nav?.let { nav ->
-					nav.getChildren().lastOrNull()?.let { nav.remove(it) }
-				}
-
-				// update the route
-				routing.show(path(session.sessionId))
-
-				this@TomographySessionView.session = session
-				initSession(session, panelBottom)
-				updateStatistics()
-				tiltSeriesTab?.listNav?.reshow()
+				val vp = viewport ?: return@launch
+				go(vp, session)
 			}
 		}
 
@@ -485,7 +524,18 @@ class TomographySessionView(
 		}
 
 		fun onTiltSeries(msg: RealTimeS2C.SessionTiltSeries) {
+			if (!loader.hasLoaded) {
+				return
+			}
 			plots.update(msg.tiltSeries)
+		}
+
+		fun reloadPlotsIfLoaded() {
+			if (!loader.hasLoaded) {
+				return
+			}
+			plots.close()
+			plots.load()
 		}
 
 		fun close() {
@@ -545,6 +595,9 @@ class TomographySessionView(
 		}
 
 		fun onTiltSeries() {
+			if (!loader.hasLoaded) {
+				return
+			}
 			table.update()
 		}
 	}
@@ -583,6 +636,9 @@ class TomographySessionView(
 		}
 
 		fun onTiltSeries() {
+			if (!loader.hasLoaded) {
+				return
+			}
 			gallery.update()
 		}
 	}
@@ -652,9 +708,24 @@ class TomographySessionView(
 				add(listNav)
 				add(tiltSeriesElem)
 
-				// start with the newest tilt series
-				listNav.showItem(tiltSeriesesData.tiltSerieses.size - 1, false)
+				if (tiltSeriesesData.tiltSerieses.isNotEmpty()) {
+					listNav.showItem(tiltSeriesesData.tiltSerieses.size - 1, false)
+				} else {
+					listNav.cleared()
+					tiltSeriesElem.removeAll()
+					tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
+				}
 			}
+		}
+
+		fun onPreprocessingDataCleared() {
+			tiltSeriesPanelLoadJob?.cancel()
+			if (!loader.hasLoaded) {
+				return
+			}
+			listNav.cleared()
+			tiltSeriesElem.removeAll()
+			tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
@@ -710,7 +781,12 @@ class TomographySessionView(
 				// update the list nav
 				list.clear()
 				list.addAll(msg.twoDClasses.sortedBy { it.created })
-				nav.newItem()
+				if (list.isEmpty()) {
+					nav.cleared()
+				} else {
+					nav.showItem(list.size - 1, false)
+				}
+				update()
 			}
 		}
 
@@ -757,6 +833,9 @@ class TomographySessionView(
 	}
 
 	override fun close() {
+
+		jobsDock?.close()
+		jobsDock = null
 
 		// cleanup the websocket connection
 		connector?.disconnect()

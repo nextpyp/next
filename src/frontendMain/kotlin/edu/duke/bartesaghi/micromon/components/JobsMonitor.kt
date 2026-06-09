@@ -2,16 +2,20 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.IconStyled
+import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
+import io.kvision.core.Widget
 import io.kvision.html.*
-import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.moment.Moment
 import io.kvision.toast.Toast
+import io.kvision.utils.perc
 import kotlinext.js.jsObject
+import kotlinx.browser.localStorage
+import kotlinx.browser.window
 import kotlin.js.Date
 
 
@@ -22,18 +26,118 @@ class JobsMonitor(
 	val panelBottom: Container,
 	val project: ProjectData,
 	val elem: Container,
-	val getJobs: () -> Iterable<JobData>
+	val getJobs: () -> Iterable<JobData>,
+	/** When supplied, logs open filling this area (eg, the project area) instead of as a modal popup. */
+	var area: Container? = null,
+	/** When false, only the Jobs tab is shown (e.g. project block views). */
+	runTabEnabled: Boolean = true,
 ) {
 
+	/** Whether the Run tab is available; can be toggled at runtime. */
+	var runTabEnabled: Boolean = runTabEnabled
+		private set
+
 	companion object {
-		const val IconWaiting = "fas fa-clock"
-		const val IconRunning = "fas fa-cog fa-spin"
+		const val IconWaiting = "fas fa-circle"
+		const val IconRunning = "fas fa-dot-circle job-running-indicator"
 		const val IconSucceeded = "fas fa-check-circle"
-		const val IconFailed = "fas fa-exclamation-triangle"
-		const val IconCanceled = "fas fa-ban"
+		const val IconFailed = "fas fa-times-circle"
+		const val IconCanceled = "fas fa-minus-circle"
 		const val DefaultClusterJobName = "Job"
 		const val DeletedLabel = "(block was deleted)"
 		const val DeletedLogsText = "These logs are no longer available"
+
+		private fun applyStatusClass(elem: Widget, status: RunStatus) {
+			for (s in RunStatus.values()) {
+				elem.removeCssClass("status-${s.name.lowercase()}")
+			}
+			elem.addCssClass("status-${status.name.lowercase()}")
+		}
+
+		/** Compact duration like "45s", "1m 23s", "2h 5m" */
+		fun formatDurationMs(ms: Double): String {
+			val totalSec = (ms/1000.0).toLong().coerceAtLeast(0)
+			val h = totalSec/3600
+			val m = (totalSec%3600)/60
+			val s = totalSec%60
+			return when {
+				h > 0 -> "${h}h ${m}m"
+				m > 0 -> "${m}m ${s}s"
+				else -> "${s}s"
+			}
+		}
+	}
+
+	/** Per-status unit tally used to drive aggregate progress bars */
+	private class Counts {
+		var succeeded = 0
+		var running = 0
+		var failed = 0
+		var canceled = 0
+		var waiting = 0
+		val total: Int get() = succeeded + running + failed + canceled + waiting
+		val done: Int get() = succeeded + failed + canceled
+		operator fun plusAssign(other: Counts) {
+			succeeded += other.succeeded
+			running += other.running
+			failed += other.failed
+			canceled += other.canceled
+			waiting += other.waiting
+		}
+	}
+
+	/**
+	 * Render a terminal-state tally as icon chips, using the same status symbols as the
+	 * header filter badges, followed by the total count.
+	 */
+	private fun Container.addStatusBreakdown(numSucceeded: Int, numFailed: Int, numCanceled: Int, total: Int, hoverOnly: Boolean = false) {
+		div(classes = setOfNotNull("status-breakdown", "hover-only".takeIf { hoverOnly })) {
+
+			fun chip(num: Int, statusClass: String, icon: String, label: String) {
+				if (num <= 0) {
+					return
+				}
+				span(classes = setOf("breakdown-chip", statusClass)) {
+					title = "$num $label"
+					iconStyled(icon, classes = setOf("chip-icon"))
+					span("$num", classes = setOf("chip-count"))
+				}
+			}
+
+			// match the filter-bar ordering and symbols: total ("All") first, then the statuses
+			span(classes = setOf("breakdown-chip", "total")) {
+				title = "$total total"
+				iconStyled("fas fa-list", classes = setOf("chip-icon"))
+				span("$total", classes = setOf("chip-count"))
+			}
+			chip(numSucceeded, "status-succeeded", IconSucceeded, "succeeded")
+			chip(numFailed, "status-failed", IconFailed, "failed")
+			chip(numCanceled, "status-canceled", IconCanceled, "canceled")
+		}
+	}
+
+	/** Drives all running-job elapsed/ETA timers from a single 1s interval */
+	private val tickers = HashSet<() -> Unit>()
+	private var tickerInterval: Int? = null
+
+	private fun registerTicker(ticker: () -> Unit) {
+		tickers.add(ticker)
+		ticker()
+		if (tickerInterval == null) {
+			tickerInterval = window.setInterval({
+				for (t in tickers.toList()) {
+					t()
+				}
+			}, 1000)
+		}
+	}
+
+	private fun unregisterTicker(ticker: () -> Unit) {
+		tickers.remove(ticker)
+		if (tickers.isEmpty()) {
+			tickerInterval?.let { window.clearInterval(it) }
+			tickerInterval = null
+		}
 	}
 
 	private inner class RunEntry(
@@ -43,12 +147,20 @@ class JobsMonitor(
 
 		val jobEntries = HashMap<String,JobEntry>()
 
+		var status: RunStatus = RunStatus.Waiting
+			private set
+
 		val statusElem = IconStyled("", classes = setOf("status-icon"))
-		val labelElem = Span("Run", classes = setOf("label"))
+		val runIdElem = Span("Run", classes = setOf("run-id"))
+		val metaElem = Span("", classes = setOf("meta"))
+		val labelElem = Div(classes = setOf("label")) {
+			add(runIdElem)
+			add(metaElem)
+		}
+		val actionsElem = Div(classes = setOf("row-actions"))
 		val cancelButton = Button(
-			"",
-			icon = "fas fa-ban",
-			classes = setOf("cancel")
+			"Stop",
+			classes = setOf("stop", "jobs-action-btn")
 		).apply {
 			title = "Cancel this run"
 			enableClickIf(project.canWrite()) { event ->
@@ -57,19 +169,118 @@ class JobsMonitor(
 				event.stopPropagation()
 			}
 		}
+		val progressElem = Div(classes = setOf("run-progress"))
 		val jobsElem = Div()
 
 		val elem = Disclosure(
 			label = {
 				add(statusElem)
 				add(labelElem)
-				add(cancelButton)
+				add(progressElem)
+				add(actionsElem)
 			},
 			disclosed = {
 				add(jobsElem)
 			},
-			classes = setOf("run")
+			classes = setOf("run", "jobs-tree-row")
 		)
+
+		private fun setStatus(value: RunStatus) {
+			status = value
+			statusElem.icon = value.toIcon()
+			applyStatusClass(elem, value)
+			updateProgress()
+			if (value != RunStatus.Running) {
+				clearStoppingState()
+			}
+		}
+
+		private fun clearStoppingState() {
+			elem.removeCssClass("stopping")
+			cancelButton.removeCssClass("stopping")
+			cancelButton.text = "Stop"
+			cancelButton.title = "Cancel this run"
+		}
+
+		/** Aggregate progress across every cluster job (or the job itself if it has none yet) */
+		fun updateProgress() {
+
+			// once the run ends, replace the aggregate bar with a text tally of how many
+			// blocks ended in each category (mirrors the per-job summary)
+			if (status == RunStatus.Succeeded || status == RunStatus.Failed || status == RunStatus.Canceled) {
+
+				val total = jobEntries.size
+				progressElem.removeAll()
+				if (total <= 0) {
+					progressElem.visible = false
+					return
+				}
+
+				var numSucceeded = 0
+				var numFailed = 0
+				var numCanceled = 0
+				for (jobEntry in jobEntries.values) {
+					when (jobEntry.status) {
+						RunStatus.Succeeded -> numSucceeded++
+						RunStatus.Failed -> numFailed++
+						RunStatus.Canceled -> numCanceled++
+						else -> Unit
+					}
+				}
+
+				progressElem.visible = true
+				progressElem.addStatusBreakdown(numSucceeded, numFailed, numCanceled, total, hoverOnly = true)
+				return
+			}
+
+			// only show the aggregate bar while the run is actively running
+			if (status != RunStatus.Running) {
+				progressElem.removeAll()
+				progressElem.visible = false
+				return
+			}
+
+			val counts = Counts()
+			for (jobEntry in jobEntries.values) {
+				val cjobs = jobEntry.clusterJobEntries.values
+				if (cjobs.isEmpty()) {
+					counts += jobEntry.unitCount()
+				} else {
+					for (cjob in cjobs) {
+						counts += cjob.counts()
+					}
+				}
+			}
+
+			val total = counts.total
+			progressElem.visible = total > 0
+			progressElem.removeAll()
+			if (total <= 0) {
+				return
+			}
+
+			progressElem.div(classes = setOf("array-bar")) {
+
+				fun seg(num: Int, statusClass: String, label: String) {
+					if (num <= 0) {
+						return
+					}
+					div(classes = setOf("seg", statusClass)) {
+						width = (num.toDouble()/total*100.0).perc
+						title = "$label: $num"
+					}
+				}
+
+				seg(counts.succeeded, "status-succeeded", "Succeeded")
+				seg(counts.running, "status-running", "Running")
+				seg(counts.failed, "status-failed", "Failed")
+				seg(counts.canceled, "status-canceled", "Canceled")
+			}
+			progressElem.span(
+				"${counts.done}/$total",
+				classes = setOf("run-progress-count")
+			)
+		}
 
 		fun init(msg: RealTimeS2C.ProjectRunInit) {
 
@@ -87,7 +298,7 @@ class JobsMonitor(
 
 		fun init(data: ProjectRunData) {
 
-			statusElem.icon = data.status.toIcon()
+			setStatus(data.status)
 
 			val jobs = getJobs().associateBy { it.jobId }
 			for (jobData in data.jobs) {
@@ -100,15 +311,16 @@ class JobsMonitor(
 		}
 
 		init {
-			statusElem.icon = IconWaiting
+			actionsElem.add(cancelButton)
+			setStatus(RunStatus.Waiting)
 		}
 
-		fun start(msg: RealTimeS2C.ProjectRunStart) {
-			statusElem.icon = IconRunning
+		fun start(@Suppress("UNUSED_PARAMETER") msg: RealTimeS2C.ProjectRunStart) {
+			setStatus(RunStatus.Running)
 		}
 
 		fun finish(msg: RealTimeS2C.ProjectRunFinish) {
-			statusElem.icon = msg.status.toIcon()
+			setStatus(msg.status)
 			updateCancelable()
 		}
 
@@ -126,20 +338,15 @@ class JobsMonitor(
 				return
 			}
 
-			// confirm the cancelation
-			Confirm.show(
-				"Really cancel these jobs?",
-				"Are you sure you want to cancel these jobs?"
-			) {
+			// switch to the "stopping" state, but keep the button clickable so the
+			// user can re-issue the same cancel signal (eg, to nudge stuck jobs)
+			elem.addCssClass("stopping")
+			cancelButton.addCssClass("stopping")
+			cancelButton.text = "Stopping…"
+			cancelButton.title = "Click to send the stop signal again"
 
-				// disable the button
-				cancelButton.enabled = false
-				cancelButton.icon = "fas fa-spinner fa-pulse"
-
-				// cancel the run
-				AppScope.launch {
-					Services.projects.cancelRun(project.owner.id, project.projectId, runId)
-				}
+			AppScope.launch {
+				Services.projects.cancelRun(project.owner.id, project.projectId, runId)
 			}
 		}
 
@@ -163,23 +370,68 @@ class JobsMonitor(
 			var status: RunStatus = RunStatus.Waiting
 				private set
 
-			private val clusterJobEntries = HashMap<String,ClusterJobEntry>()
+			val clusterJobEntries = HashMap<String,ClusterJobEntry>()
 
 			val statusElem = IconStyled("", classes = setOf("status-icon"))
-			val clusterJobsElem = Div()
+			val clusterJobsElem = Div(classes = setOf("cluster-jobs"))
 
 			val nameElem = Span(job?.numberedName ?: DeletedLabel, classes = setOf("name"))
+			val timingElem = Span("", classes = setOf("timing")).apply {
+				visible = false
+				title = "Total component runtime"
+			}
 
 			val elem = Disclosure(
 				label = {
 					add(statusElem)
 					add(nameElem)
+					add(timingElem)
 				},
 				disclosed = {
 					add(clusterJobsElem)
 				},
-				classes = setOf("job")
+				classes = setOf("job", "jobs-tree-row")
 			)
+
+			/** Tally for a job with no cluster jobs yet: a single unit in its current state */
+			fun unitCount(): Counts =
+				Counts().apply {
+					when (status) {
+						RunStatus.Waiting -> waiting = 1
+						RunStatus.Running -> running = 1
+						RunStatus.Succeeded -> succeeded = 1
+						RunStatus.Failed -> failed = 1
+						RunStatus.Canceled -> canceled = 1
+					}
+				}
+
+			private fun setStatus(value: RunStatus) {
+				status = value
+				statusElem.icon = value.toIcon()
+				applyStatusClass(elem, value)
+				updateBlockTiming()
+				this@RunEntry.updateProgress()
+			}
+
+			/** Sum of constituent component runtimes; shown once the block has finished */
+			private fun updateBlockTiming() {
+				if (status == RunStatus.Waiting || status == RunStatus.Running) {
+					timingElem.visible = false
+					timingElem.content = ""
+					return
+				}
+
+				val totalMs = clusterJobEntries.values.sumOf { it.durationMs() ?: 0.0 }
+				if (totalMs <= 0.0) {
+					timingElem.visible = false
+					timingElem.content = ""
+					return
+				}
+
+				timingElem.addCssClass("ended")
+				timingElem.content = formatDurationMs(totalMs)
+				timingElem.visible = true
+			}
 
 			private fun updateDisclosureIcon() {
 
@@ -187,48 +439,78 @@ class JobsMonitor(
 				elem.iconVisible = clusterJobEntries.isNotEmpty()
 			}
 
+			fun updateJob(job: JobData) {
+				this.job = job
+				nameElem.content = job.numberedName
+			}
+
 			fun init(data: JobRunData) {
 
-				status = data.status
-				statusElem.icon = data.status.toIcon()
+				setStatus(data.status)
 
-				// init cluster jobs
+				clusterJobsElem.removeAll()
+				clusterJobEntries.clear()
+
 				for (cjob in data.clusterJobs) {
 					val entry = ClusterJobEntry(
 						cjob.clusterJobId,
 						cjob.webName ?: DefaultClusterJobName,
 						cjob.status,
-						cjob.arrayInfo?.size
+						cjob.arrayInfo?.size,
+						launchedMs = cjob.launchedTimestamp?.toDouble(),
+						finishedMs = cjob.finishedTimestamp?.toDouble()
 					)
 					if (cjob.arrayInfo != null) {
 						entry.numStarted = cjob.arrayInfo.started
 						entry.arrayFinished(cjob.arrayInfo.ended, cjob.arrayInfo.canceled, cjob.arrayInfo.failed)
 					}
-					clusterJobEntries[cjob.clusterJobId] = entry
-					clusterJobsElem.add(entry.elem)
+					if (cjob.status == RunStatus.Running && cjob.launchedTimestamp == null) {
+						entry.markStarted(this@RunEntry.timestamp.getTime())
+					}
+					addClusterJobEntry(entry)
 				}
 
 				updateDisclosureIcon()
+				updateBlockTiming()
+				this@RunEntry.updateProgress()
+			}
+
+			private fun addClusterJobEntry(entry: ClusterJobEntry) {
+				if (entry.clusterJobId in clusterJobEntries) {
+					return
+				}
+				clusterJobEntries[entry.clusterJobId] = entry
+				clusterJobsElem.add(entry.elem)
 			}
 
 			fun submitClusterJob(msg: RealTimeS2C.ClusterJobSubmit) {
-				val entry = ClusterJobEntry(
-					msg.clusterJobId,
-					msg.clusterJobName ?: DefaultClusterJobName,
-					RunStatus.Waiting,
-					msg.arraySize
+				if (msg.clusterJobId in clusterJobEntries) {
+					return
+				}
+				addClusterJobEntry(
+					ClusterJobEntry(
+						msg.clusterJobId,
+						msg.clusterJobName ?: DefaultClusterJobName,
+						RunStatus.Waiting,
+						msg.arraySize
+					)
 				)
-				clusterJobEntries[msg.clusterJobId] = entry
-				clusterJobsElem.add(entry.elem)
 				updateDisclosureIcon()
+				this@RunEntry.updateProgress()
 			}
 
 			fun startClusterJob(msg: RealTimeS2C.ClusterJobStart) {
-				clusterJobEntries[msg.clusterJobId]?.status = RunStatus.Running
+				clusterJobEntries[msg.clusterJobId]?.apply {
+					markStarted(Date.now())
+					status = RunStatus.Running
+				}
 			}
 
 			fun startClusterJobArray(msg: RealTimeS2C.ClusterJobArrayStart) {
-				clusterJobEntries[msg.clusterJobId]?.numStarted = msg.numStarted
+				clusterJobEntries[msg.clusterJobId]?.apply {
+					markStarted(Date.now())
+					numStarted = msg.numStarted
+				}
 			}
 
 			fun finishClusterJobArray(msg: RealTimeS2C.ClusterJobArrayEnd) {
@@ -251,21 +533,19 @@ class JobsMonitor(
 			}
 
 			init {
-				statusElem.icon = IconWaiting
+				setStatus(RunStatus.Waiting)
 			}
 
-			fun start(msg: RealTimeS2C.JobStart) {
-				status = RunStatus.Running
-				statusElem.icon = IconRunning
+			fun start(@Suppress("UNUSED_PARAMETER") msg: RealTimeS2C.JobStart) {
+				setStatus(RunStatus.Running)
 			}
 
 			fun finish(msg: RealTimeS2C.JobFinish) {
-				status = msg.status
-				statusElem.icon = msg.status.toIcon()
+				setStatus(msg.status)
 
 				if (msg.errorMessage != null) {
 					// add a button to show the error
-					elem.labelElem.button("", icon = IconFailed).apply {
+					elem.labelElem.button("", icon = IconFailed, classes = setOf("jobs-action-btn", "error")).apply {
 						title = "View job launch error message"
 						onClick {
 							val win = Modal(
@@ -298,7 +578,11 @@ class JobsMonitor(
 				val clusterJobId: String,
 				val name: String,
 				status: RunStatus,
-				val arraySize: Int?
+				val arraySize: Int?,
+				/** epoch millis the job started running, if known (e.g. loaded from history) */
+				launchedMs: Double? = null,
+				/** epoch millis the job finished, if known (e.g. loaded from history) */
+				finishedMs: Double? = null
 			) {
 
 				var status = status
@@ -324,21 +608,36 @@ class JobsMonitor(
 					this.numEnded = numEnded
 					this.numCanceled = numCanceled
 					this.numFailed = numFailed
+					// for split jobs, the span runs from the first element starting to the
+					// last element ending: capture the end as soon as every element has ended
+					val total = arraySize
+					if (total != null && startMs != null && endMs == null && numEnded >= total) {
+						endMs = Date.now()
+						unregisterTicker(ticker)
+					}
 					updateCount()
 				}
 
-				val statusElem = IconStyled("")
+				val statusElem = IconStyled("", classes = setOf("status-icon"))
 				val countElem = Div(null, classes = setOf("count"))
+				val timingElem = Span("", classes = setOf("timing")).apply { visible = false }
+
+				/** wall-clock start of this job (epoch ms); null until it starts */
+				private var startMs: Double? = launchedMs
+				/** wall-clock end of this job (epoch ms); null until it ends */
+				private var endMs: Double? = finishedMs
+				private val ticker: () -> Unit = { updateTiming() }
 
 				val logsButton = Button(
-					"",
-					icon = "far fa-file-alt"
+					"Logs",
+					icon = "far fa-file-alt",
+					classes = setOf("jobs-action-btn")
 				).apply {
 					val job = job
 					if (job != null) {
 						title = "Show the logs"
 						onClick {
-							ClusterJobLogViewer(clusterJobId, name, panelBottom)
+							ClusterJobLogViewer(clusterJobId, name, panelBottom, area, blockName = job.numberedName)
 						}
 					} else {
 						title = DeletedLogsText
@@ -346,65 +645,195 @@ class JobsMonitor(
 					}
 				}
 
-				val elem = Div(classes = setOf("cluster-job")) {
+				val elem = Div(classes = setOfNotNull("cluster-job", "jobs-tree-leaf", "array".takeIf { arraySize != null })) {
 					div(classes = setOf("label-row")) {
-						div(classes = setOf("label")) {
-							add(statusElem)
-							span(name, classes = setOf("name"))
-						}
+						add(statusElem)
+						span(name, classes = setOf("name"))
+						add(timingElem)
 						add(logsButton)
 					}
 					add(countElem)
 				}
 
+				fun markStarted(ms: Double) {
+					if (startMs == null) {
+						startMs = ms
+					}
+				}
+
+				/** Elapsed ms for this component; null if it never started */
+				fun durationMs(): Double? {
+					val start = startMs ?: return null
+					val end = endMs ?: when (status) {
+						RunStatus.Waiting -> return null
+						RunStatus.Running -> Date.now()
+						else -> Date.now()
+					}
+					return (end - start).coerceAtLeast(0.0)
+				}
+
+				/** Per-status unit tally for this cluster job (1 unit if not an array) */
+				fun counts(): Counts {
+					val c = Counts()
+					val total = arraySize
+					if (total == null) {
+						when (status) {
+							RunStatus.Waiting -> c.waiting = 1
+							RunStatus.Running -> c.running = 1
+							RunStatus.Succeeded -> c.succeeded = 1
+							RunStatus.Failed -> c.failed = 1
+							RunStatus.Canceled -> c.canceled = 1
+						}
+					} else {
+						c.running = (numStarted - numEnded).coerceAtLeast(0)
+						c.succeeded = (numEnded - numFailed - numCanceled).coerceAtLeast(0)
+						c.failed = numFailed
+						c.canceled = numCanceled
+						var waiting = (total - numStarted).coerceAtLeast(0)
+						if (status == RunStatus.Canceled) {
+							c.canceled += waiting
+							waiting = 0
+						}
+						c.waiting = waiting
+					}
+					return c
+				}
+
 				private fun updateStatus() {
+
 					statusElem.icon = status.toIcon()
+					applyStatusClass(elem, status)
+
+					// drive the elapsed/ETA timer while running, stop it otherwise
+					if (status == RunStatus.Running) {
+						markStarted(Date.now())
+						registerTicker(ticker)
+					} else {
+						unregisterTicker(ticker)
+						// capture the moment the job finished so we can show its total runtime
+						if (status != RunStatus.Waiting && startMs != null && endMs == null) {
+							endMs = Date.now()
+						}
+						updateTiming()
+					}
+
+					this@JobEntry.updateBlockTiming()
+					this@RunEntry.updateProgress()
+				}
+
+				private fun updateTiming() {
+
+					val start = startMs
+					if (start == null) {
+						// we never observed this job start, so we can't time it
+						timingElem.visible = false
+						timingElem.content = ""
+						return
+					}
+
+					// once we know the end (last element ended / job finished), freeze the
+					// total span: from the first element starting to the last element ending
+					val end = endMs
+					if (end != null) {
+						timingElem.addCssClass("ended")
+						timingElem.content = formatDurationMs(end - start)
+						timingElem.visible = true
+						return
+					}
+
+					when (status) {
+
+						RunStatus.Running -> {
+							timingElem.removeCssClass("ended")
+							timingElem.content = formatDurationMs(Date.now() - start)
+							timingElem.visible = true
+						}
+
+						RunStatus.Waiting -> {
+							timingElem.visible = false
+							timingElem.content = ""
+						}
+
+						// terminal but we never captured an end time: fall back to now
+						else -> {
+							timingElem.addCssClass("ended")
+							timingElem.content = formatDurationMs(Date.now() - start)
+							timingElem.visible = true
+						}
+					}
 				}
 
 				private fun updateCount() {
 
 					// only for array jobs
-					if (arraySize == null) {
+					val total = arraySize
+					if (total == null || total <= 0) {
+						countElem.visible = false
 						return
 					}
 
+					val numRunning = numStarted - numEnded
+					var numWaiting = total - numStarted
+					val numSucceeded = numEnded - numFailed - numCanceled
+					var numCanceled = numCanceled
+
+					// HACKHACK: if the job was canceled, then all the waiting jobs are canceled too
+					if (status == RunStatus.Canceled) {
+						numCanceled += numWaiting
+						numWaiting = 0
+					}
+
+					val numDone = numSucceeded + numFailed + numCanceled
+
+					// once the job has ended, drop the live progress bar and just show a text tally
+					val ended = status != RunStatus.Running && status != RunStatus.Waiting
+
+					countElem.visible = true
 					countElem.run {
 						removeAll()
 
-						fun group(num: Int, icon: String) {
-							span(classes = setOf("group")) {
-								iconStyled(icon)
-								span("$num", classes = setOf("label"))
+						if (ended) {
+
+							// once the job ends, show a tally using the same status symbols as the filters
+							addStatusBreakdown(numSucceeded, numFailed, numCanceled, total)
+
+						} else {
+
+							// inline segmented progress bar while the job is still active
+							div(classes = setOf("array-bar")) {
+
+								fun seg(num: Int, statusClass: String, label: String) {
+									if (num <= 0) {
+										return
+									}
+									div(classes = setOf("seg", statusClass)) {
+										width = (num.toDouble()/total*100.0).perc
+										title = "$label: $num"
+									}
+								}
+
+								seg(numSucceeded, "status-succeeded", "Succeeded")
+								seg(numRunning, "status-running", "Running")
+								seg(numFailed, "status-failed", "Failed")
+								seg(numCanceled, "status-canceled", "Canceled")
+							}
+
+							val countTitle = buildList {
+								if (numSucceeded > 0) add("$numSucceeded succeeded")
+								if (numRunning > 0) add("$numRunning running")
+								if (numWaiting > 0) add("$numWaiting waiting")
+								if (numFailed > 0) add("$numFailed failed")
+								if (numCanceled > 0) add("$numCanceled canceled")
+							}.joinToString(", ")
+							span("$numDone/$total", classes = setOf("array-progress-count")) {
+								title = countTitle
 							}
 						}
-
-						val numRunning = numStarted - numEnded
-						var numWaiting = arraySize - numStarted
-						val numSucceeded = numEnded - numFailed - numCanceled
-						var numCanceled = numCanceled
-
-						// HACKHACK: if the job was canceled, then all the waiting jobs are canceled too
-						if (status == RunStatus.Canceled) {
-							numCanceled += numWaiting
-							numWaiting = 0
-						}
-
-						if (numWaiting > 0) {
-							group(numWaiting, IconWaiting)
-						}
-						if (numRunning > 0) {
-							group(numRunning, IconRunning)
-						}
-						if (numSucceeded > 0) {
-							group(numSucceeded, IconSucceeded)
-						}
-						if (numCanceled > 0) {
-							group(numCanceled, IconCanceled)
-						}
-						if (numFailed > 0) {
-							group(numFailed, IconFailed)
-						}
 					}
+
+					// keep the elapsed/ETA and aggregate bar in sync with new counts
+					updateTiming()
+					this@RunEntry.updateProgress()
 				}
 
 				init {
@@ -418,33 +847,369 @@ class JobsMonitor(
 	} // RunEntry
 
 	private val runEntries = HashMap<Int,RunEntry>()
-	private val runsElem = Div(classes = setOf("runs"))
+	private val runFilterElem = Div(classes = setOf("job-stats", "jobs-run-filters"))
+	private val runBodyElem = Div(classes = setOf("jobs-panel-scroll", "runs"))
+	private val runFooterElem = Div(classes = setOf("jobs-run-panel-footer"))
+	private val runPanelElem = Div(classes = setOf("jobs-run-tab")).apply {
+		add(runFilterElem)
+		add(runBodyElem)
+		add(runFooterElem)
+	}
+	private val jobsTabElem = Div(classes = setOf("jobs-tab"))
+	private val runsElem = Div(classes = setOf("jobs-panel-scroll", "runs"))
+	private val panelContentElem = Div(classes = setOf("jobs-panel-content"))
+	private var activeTabIndex = 0
+	private lateinit var jobsTabHeader: Div
+	private lateinit var runTabHeader: Div
 	private val periodElems = HashMap<TimePeriod,Disclosure>()
-	private val emptyMessage = Div("no jobs to display", classes = setOf("empty"))
+	private lateinit var emptyIcon: IconStyled
+	private lateinit var emptyTextElem: Span
+	private val emptyMessage = Div(classes = setOf("empty", "jobs-empty-state")) {
+		emptyIcon = iconStyled("fas fa-inbox")
+		emptyTextElem = span("No jobs to display")
+	}
 	private val statsElem = Div(classes = setOf("job-stats"))
 
+	/** whether the panel is currently expanded */
+	private var panelOpen = true
+	/** whether the filter badges should be visible in the header */
+	private var statsHasBadges = false
+	/** older runs exist but haven't been fetched yet (and no recent runs are loaded) */
+	private var olderRunsPending = false
+	/** an older-runs fetch is in progress */
+	private var olderRunsLoading = false
+
+	/** active filters: null status = show all, null jobId = no job focus */
+	private var statusFilter: RunStatus? = RunStatus.Running
+	private var jobFilter: String? = null
+	/** the filter options offered by the header badges */
+	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
+	private val filterPills = LinkedHashMap<RunStatus?, Span>()
+	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
+	private val filterStorageKey = "jobsMonitor.statusFilter:${project.owner.id}/${project.projectId}"
+
+	private lateinit var headerElem: Div
+
+	var onRunTabActivated: (() -> Unit)? = null
+
+	private val panelDisclosure = Disclosure(
+		label = {
+			headerElem = div(classes = setOf("jobs-panel-header")) {
+				div(classes = setOf("jobs-panel-tab-bar")) {
+					jobsTabHeader = div(classes = setOf("jobs-panel-title", "jobs-panel-tab", "active")) {
+						span("Jobs", classes = setOf("title-text"))
+					}
+					runTabHeader = div(classes = setOf("jobs-panel-title", "jobs-panel-tab")) {
+						span("Run", classes = setOf("title-text"))
+					}
+				}
+				iconStyled("fas fa-chevron-right", classes = setOf("jobs-panel-collapse-hint"))
+			}
+		},
+		disclosed = {
+			add(panelContentElem)
+		},
+		classes = setOf("jobs-panel-disclosure")
+	)
+
+	/** Full-height strip shown when the panel is collapsed; click to expand. */
+	private val collapsedTab = Div(classes = setOf("jobs-collapsed-tab")).apply {
+		title = "Show jobs panel"
+		visible = false
+		onClick { setPanelOpen(true) }
+		iconStyled("fas fa-chevron-left", classes = setOf("jobs-collapsed-icon"))
+	}
+
 	init {
-		elem.add(
-			Disclosure(
-				label = { h1("Jobs") },
-				disclosed = {
-					add(runsElem)
-					add(statsElem)
-				},
-				classes = setOf("jobs-panel-disclosure")
-			)
-		)
+		elem.addCssClass("jobs-panel-v2")
+
+		jobsTabElem.add(statsElem)
+		jobsTabElem.add(runsElem)
+		panelContentElem.add(jobsTabElem)
+		panelContentElem.add(runPanelElem)
+		runPanelElem.visible = false
+
+		jobsTabHeader.onClick { e ->
+			e.stopPropagation()
+			selectTab(0)
+		}
+		runTabHeader.onClick { e ->
+			e.stopPropagation()
+			selectTab(1)
+		}
+
+		if (!runTabEnabled) {
+			runTabHeader.visible = false
+		}
+
+		loadPersistedFilter()
+		buildFilterBadges()
+
+		// Drive the panel collapse ourselves with a CSS class on the root element.
+		// We don't use the Disclosure's own visible-toggle because the panel's
+		// `disclosure-disclosed` has a `display: flex` rule that overrides KVision's
+		// hide, so toggling `visible` had no visual effect. Stop the click from
+		// bubbling so the Disclosure's label handler doesn't fight our class.
+		headerElem.onClick { e ->
+			e.stopPropagation()
+			setPanelOpen(!panelOpen)
+		}
+
+		elem.add(collapsedTab)
+		elem.add(panelDisclosure)
+	}
+
+	fun isRunTabActive(): Boolean = activeTabIndex == 1
+
+	fun runPanelContainer(): Container = runPanelElem
+
+	fun runFilterContainer(): Container = runFilterElem
+
+	fun runBodyContainer(): Container = runBodyElem
+
+	fun runFooterContainer(): Container = runFooterElem
+
+	private fun selectTab(index: Int) {
+		if (index == 1 && !runTabEnabled) {
+			return
+		}
+
+		if (activeTabIndex == index) {
+			if (index == 1) {
+				onRunTabActivated?.invoke()
+			}
+			return
+		}
+
+		activeTabIndex = index
+		if (index == 0) {
+			jobsTabElem.visible = true
+			runPanelElem.visible = false
+			jobsTabHeader.addCssClass("active")
+			runTabHeader.removeCssClass("active")
+		} else {
+			jobsTabElem.visible = false
+			runPanelElem.visible = true
+			jobsTabHeader.removeCssClass("active")
+			runTabHeader.addCssClass("active")
+			onRunTabActivated?.invoke()
+		}
+		syncStatsVisibility()
+	}
+
+	fun showRunTab() {
+		if (!runTabEnabled) {
+			return
+		}
+
+		activeTabIndex = 1
+		jobsTabElem.visible = false
+		runPanelElem.visible = true
+		jobsTabHeader.removeCssClass("active")
+		runTabHeader.addCssClass("active")
+		syncStatsVisibility()
+		setPanelOpen(true)
+		onRunTabActivated?.invoke()
+	}
+
+	fun showJobsTab(openPanel: Boolean = false) {
+		activeTabIndex = 0
+		jobsTabElem.visible = true
+		runPanelElem.visible = false
+		jobsTabHeader.addCssClass("active")
+		runTabHeader.removeCssClass("active")
+		syncStatsVisibility()
+		if (openPanel) {
+			setPanelOpen(true)
+		}
+	}
+
+	fun closeRunPanel() {
+		runFilterElem.removeAll()
+		runBodyElem.removeAll()
+		runFooterElem.removeAll()
+		showJobsTab()
+	}
+
+	fun setRunTabEnabled(enabled: Boolean) {
+		if (runTabEnabled == enabled) {
+			return
+		}
+		runTabEnabled = enabled
+		runTabHeader.visible = enabled
+		if (!enabled && isRunTabActive()) {
+			showJobsTab()
+		}
+	}
+
+	/** Build the clickable status badges in the Jobs tab that double as filters. */
+	private fun buildFilterBadges() {
+
+		statsElem.removeAll()
+		filterPills.clear()
+		filterPillCounts.clear()
+
+		statsElem.span(classes = setOf("jobs-filter-label")) {
+			title = "Filters"
+			iconStyled("fas fa-filter")
+		}
+
+		// Compact icon + count chips: with this many filters, full text labels
+		// are too wide for the header, so the status icon (matching the job tree
+		// rows) carries the meaning and the text label lives in the tooltip.
+		fun badge(status: RunStatus?, label: String, statusClass: String?, icon: String) {
+			val classes = mutableSetOf("jobs-stat-badge", "jobs-stat-filter")
+			if (statusClass != null) {
+				classes.add(statusClass)
+			}
+			val btn = statsElem.span(classes = classes) {
+				title = "Show $label jobs"
+				onClick { e ->
+					// don't let the click bubble up to the header and toggle the panel
+					e.stopPropagation()
+					setStatusFilter(status)
+				}
+				iconStyled(icon, classes = setOf("badge-icon"))
+				val countElem = span("0", classes = setOf("count"))
+				filterPillCounts[status] = countElem
+			}
+			filterPills[status] = btn
+		}
+
+		badge(null, "all", null, "fas fa-list")
+		badge(RunStatus.Waiting, "waiting", "status-waiting", "fas fa-circle")
+		badge(RunStatus.Running, "running", "status-running", "fas fa-dot-circle")
+		badge(RunStatus.Succeeded, "completed", "status-succeeded", "fas fa-check-circle")
+		badge(RunStatus.Failed, "failed", "status-failed", "fas fa-times-circle")
+		badge(RunStatus.Canceled, "canceled", "status-canceled", "fas fa-minus-circle")
+
+		updateFilterPills()
+		updateFilterCounts()
+	}
+
+	private fun setStatusFilter(status: RunStatus?) {
+		if (filtersDisabled()) {
+			return
+		}
+		statusFilter = status
+		persistFilter()
+		updateFilterPills()
+		applyFilters()
+	}
+
+	private fun hasLoadedJobs(): Boolean =
+		runEntries.values.any { it.jobEntries.isNotEmpty() }
+
+	private fun filtersDisabled(): Boolean =
+		!hasLoadedJobs() && (olderRunsPending || olderRunsLoading)
+
+	private fun filterPillTitle(status: RunStatus?): String =
+		when (status) {
+			null -> "Show all jobs"
+			RunStatus.Waiting -> "Show waiting jobs"
+			RunStatus.Running -> "Show running jobs"
+			RunStatus.Succeeded -> "Show completed jobs"
+			RunStatus.Failed -> "Show failed jobs"
+			RunStatus.Canceled -> "Show canceled jobs"
+		}
+
+	private fun updateFilterAvailability() {
+		val disabled = filtersDisabled()
+		for ((status, btn) in filterPills) {
+			if (disabled) {
+				btn.addCssClass("disabled")
+				btn.title = if (olderRunsLoading) {
+					"Loading job history ..."
+				} else {
+					"Load older runs to filter jobs"
+				}
+			} else {
+				btn.removeCssClass("disabled")
+				btn.title = filterPillTitle(status)
+			}
+		}
+	}
+
+	private fun updateFilterPills() {
+		for ((status, btn) in filterPills) {
+			if (status == statusFilter) {
+				btn.addCssClass("active")
+			} else {
+				btn.removeCssClass("active")
+			}
+		}
+	}
+
+	/** Show a per-status count on each filter badge (total on "All") */
+	private fun updateFilterCounts() {
+		val allJobs = runEntries.values.flatMap { it.jobEntries.values }
+		for ((status, countElem) in filterPillCounts) {
+			val count = if (status == null) allJobs.size else allJobs.count { it.status == status }
+			countElem.content = count.toString()
+		}
+	}
+
+	private fun loadPersistedFilter() {
+		val raw = localStorage.getItem(filterStorageKey) ?: return
+		val parsed = if (raw == "all") {
+			null
+		} else {
+			try {
+				RunStatus[raw]
+			} catch (t: Throwable) {
+				null
+			}
+		}
+		// only honor filters we still offer
+		statusFilter = parsed.takeIf { it in filterStatuses }
+	}
+
+	private fun persistFilter() {
+		try {
+			localStorage.setItem(filterStorageKey, statusFilter?.id ?: "all")
+		} catch (t: Throwable) {
+			// localStorage may be unavailable (e.g. private mode); ignore
+		}
+	}
+
+	private fun setJobsListPending(pending: Boolean) {
+		if (pending) {
+			runsElem.addCssClass("jobs-list-pending")
+		} else {
+			runsElem.removeCssClass("jobs-list-pending")
+		}
+	}
+
+	/** Expand or collapse the whole jobs panel. */
+	private fun setPanelOpen(open: Boolean) {
+		panelOpen = open
+		if (open) {
+			elem.removeCssClass("collapsed")
+			collapsedTab.visible = false
+			panelDisclosure.visible = true
+		} else {
+			elem.addCssClass("collapsed")
+			collapsedTab.visible = true
+			panelDisclosure.visible = false
+		}
+		syncStatsVisibility()
+	}
+
+	private fun syncStatsVisibility() {
+		statsElem.visible = statsHasBadges
 	}
 
 	private fun updateStats() {
-		val allJobs = runEntries.values.flatMap { it.jobEntries.values }
-		val totalRunning = allJobs.count { it.status == RunStatus.Running }
-		val totalWaiting = allJobs.count { it.status == RunStatus.Waiting }
-		val parts = mutableListOf<String>()
-		if (totalRunning > 0) parts.add("$totalRunning running")
-		if (totalWaiting > 0) parts.add("$totalWaiting queued")
-		statsElem.content = if (parts.isNotEmpty()) parts.joinToString(", ") else ""
-		statsElem.visible = parts.isNotEmpty()
+		val hasJobs = hasLoadedJobs()
+		statsHasBadges = hasJobs || olderRunsPending || olderRunsLoading
+		syncStatsVisibility()
+
+		// keep the filter badge counts and filter-driven visibility in sync
+		updateFilterCounts()
+		updateFilterAvailability()
+		if (!filtersDisabled()) {
+			applyFilters()
+		}
 	}
 
 	fun init(msg: RealTimeS2C.ProjectStatus) {
@@ -453,6 +1218,13 @@ class JobsMonitor(
 		runEntries.clear()
 		runsElem.removeAll()
 		periodElems.clear()
+		olderRunsPending = false
+		olderRunsLoading = false
+
+		// stop any running timers from the previous state
+		tickers.clear()
+		tickerInterval?.let { window.clearInterval(it) }
+		tickerInterval = null
 
 		val now = Date()
 
@@ -460,33 +1232,55 @@ class JobsMonitor(
 		if (msg.recentRuns.isNotEmpty() || msg.hasOlderRuns) {
 
 			// add a button to show any older runs
-			val olderElem = TimePeriod.Older.elem.disclosedElem
-			val loadOlderRunsButton = olderElem.button("Load older runs", classes = setOf("load-older-runs"))
-			loadOlderRunsButton.onClick {
-				AppScope.launch {
+			if (msg.hasOlderRuns) {
+				val olderElem = TimePeriod.Older.elem.disclosedElem
+				val loadOlderRunsButton = olderElem.button("Load older runs", classes = setOf("load-older-runs"))
+				loadOlderRunsButton.onClick {
+					AppScope.launch {
 
-					// load the runs
-					olderElem.remove(loadOlderRunsButton)
-					val loading = olderElem.loading("Loading ...")
-					val olderRuns = try {
-						Services.projects.olderRuns(project.owner.id, project.projectId)
-					} catch (t: Throwable) {
-						olderElem.errorMessage(t)
-						return@launch
-					} finally {
-						olderElem.remove(loading)
-					}
+						olderRunsPending = false
+						olderRunsLoading = true
+						updateStats()
 
-					// display them
-					if (olderRuns.isEmpty()) {
-						Toast.info("No older runs to show")
-					} else {
-						addRuns(olderRuns, now)
+						// load the runs
+						olderElem.remove(loadOlderRunsButton)
+						val loading = olderElem.loading("Loading ...")
+						val olderRuns = try {
+							Services.projects.olderRuns(project.owner.id, project.projectId)
+						} catch (t: Throwable) {
+							olderElem.errorMessage(t)
+							return@launch
+						} finally {
+							olderElem.remove(loading)
+							olderRunsLoading = false
+						}
+
+						// display them
+						if (olderRuns.isEmpty()) {
+							Toast.info("No older runs to show")
+						} else {
+							addRuns(olderRuns, now)
+
+							// open the most recent loaded run by default
+							olderRuns.lastOrNull()?.let { lastRun ->
+								runEntries[lastRun.runId]?.elem?.open = true
+							}
+						}
+
+						updateStats()
 					}
 				}
 			}
 
+			olderRunsPending = msg.hasOlderRuns && msg.recentRuns.isEmpty()
+
 			addRuns(msg.recentRuns, now)
+
+			// collapse all time-period sections except the most recent populated one
+			val mostRecentPeriod = periodElems.keys.minByOrNull { it.ordinal }
+			for ((period, periodElem) in periodElems) {
+				periodElem.open = period == mostRecentPeriod
+			}
 
 			// open the most recent run by default
 			msg.recentRuns.lastOrNull()?.let { lastRun ->
@@ -503,16 +1297,22 @@ class JobsMonitor(
 	}
 
 	private fun addRuns(runs: List<ProjectRunData>, now: Date) {
-		for (run in runs) {
+		setJobsListPending(true)
+		try {
+			for (run in runs) {
 
-			val entry = RunEntry(run.runId, Date(run.timestamp))
-			runEntries[run.runId] = entry
-			entry.init(run)
+				val entry = RunEntry(run.runId, Date(run.timestamp))
+				runEntries[run.runId] = entry
+				entry.init(run)
 
-			// open the run if it's still runnung
-			entry.elem.open = run.status in listOf(RunStatus.Waiting, RunStatus.Running)
+				// open the run if it's still runnung
+				entry.elem.open = run.status in listOf(RunStatus.Waiting, RunStatus.Running)
 
-			addRun(entry, now)
+				addRun(entry, now)
+			}
+			applyFilters()
+		} finally {
+			setJobsListPending(false)
 		}
 	}
 
@@ -527,7 +1327,44 @@ class JobsMonitor(
 		runEntries[msg.runId] = entry
 		entry.init(msg)
 		addRun(entry, Date())
+
+		if (BlockArgsForm.collapseJobsTreeOnNextRun) {
+			collapseJobsTreeExceptRun(msg.runId)
+			BlockArgsForm.collapseJobsTreeOnNextRun = false
+		} else {
+			// a brand-new run is the most recent: expand its section and the run itself
+			TimePeriod.from(Date(), entry.timestamp).elem.open = true
+			entry.elem.open = true
+		}
+
 		updateStats()
+	}
+
+	/** Collapse every time-period section and run in the jobs tree. */
+	fun collapseJobsTree() {
+		for (periodElem in periodElems.values) {
+			periodElem.open = false
+		}
+		for (entry in runEntries.values) {
+			entry.elem.open = false
+		}
+	}
+
+	/** Collapse the jobs tree to only the given run (and its time-period section). */
+	fun collapseJobsTreeExceptRun(runId: Int) {
+		val targetEntry = runEntries[runId]
+			?: return
+
+		val targetPeriod = periodElems.entries
+			.find { (_, periodElem) -> targetEntry.elem in periodElem.disclosedElem.getChildren() }
+			?.key
+
+		for ((period, periodElem) in periodElems) {
+			periodElem.open = period == targetPeriod
+		}
+		for ((id, entry) in runEntries) {
+			entry.elem.open = id == runId
+		}
 	}
 
 	private enum class TimePeriod(val display: String) {
@@ -570,9 +1407,11 @@ class JobsMonitor(
 
 	private val TimePeriod.elem: Disclosure get() =
 		periodElems.getOrPut(this) {
-			runsElem.disclosure(label = { span(this@elem.display) })
+			runsElem.disclosure(label = { span(this@elem.display, classes = setOf("jobs-period-label")) })
 			.apply {
-				open = this@elem != TimePeriod.Older
+				addCssClass("jobs-period")
+				// collapsed by default; init() opens just the most recent section
+				open = false
 			}
 		}
 
@@ -586,7 +1425,8 @@ class JobsMonitor(
 		val timeStr = entry.timestamp.toLocaleTimeString(options = jsObject {
 			asDynamic().timeStyle = "short"
 		})
-		entry.labelElem.content = "Run ${entry.runId} at " + when (period) {
+		entry.runIdElem.content = "Run ${entry.runId}"
+		entry.metaElem.content = when (period) {
 
 			TimePeriod.Today,
 			TimePeriod.Yesterday -> timeStr
@@ -625,7 +1465,7 @@ class JobsMonitor(
 
 		// if everything is empty, put the empty message back
 		if (runsElem.getChildren().isEmpty()) {
-			runsElem.add(emptyMessage)
+			showEmptyMessage("fas fa-inbox", "No jobs to display")
 		}
 	}
 
@@ -692,36 +1532,125 @@ class JobsMonitor(
 			?: Toast.error("No logs to highlight, job run is too old")
 	}
 
+	fun updateJobName(jobId: String, job: JobData) {
+		for (runEntry in runEntries.values) {
+			runEntry.jobEntries[jobId]?.updateJob(job)
+		}
+	}
+
 	/**
 	 * Filter the Jobs panel to only show entries for the given jobId.
 	 * Pass null to remove the filter and show all entries.
 	 */
 	fun filterByJob(jobId: String?) {
+		jobFilter = jobId
+		applyFilters()
+	}
+
+	/**
+	 * Apply both the status filter (from the filter bar) and the job focus filter
+	 * (from selecting a block), hiding individual jobs that do not match.
+	 */
+	private fun setEmptyMessage(icon: String, text: String) {
+		emptyIcon.icon = icon
+		emptyTextElem.content = text
+	}
+
+	private fun hasVisibleJobs(): Boolean {
 		for ((_, runEntry) in runEntries) {
-			if (jobId == null) {
-				runEntry.elem.visible = true
-				for ((_, jobEntry) in runEntry.jobEntries) {
-					jobEntry.elem.visible = true
-				}
-			} else {
-				var hasMatch = false
-				for ((jid, jobEntry) in runEntry.jobEntries) {
-					val matches = jid == jobId
-					jobEntry.elem.visible = matches
-					if (matches) hasMatch = true
-				}
-				runEntry.elem.visible = hasMatch
+			if (!runEntry.elem.visible) {
+				continue
 			}
+			for ((_, jobEntry) in runEntry.jobEntries) {
+				if (jobEntry.elem.visible) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	private fun filtersActive(): Boolean =
+		statusFilter != null || jobFilter != null
+
+	private fun statusFilterLabel(status: RunStatus): String =
+		when (status) {
+			RunStatus.Waiting -> "waiting"
+			RunStatus.Running -> "running"
+			RunStatus.Succeeded -> "completed"
+			RunStatus.Failed -> "failed"
+			RunStatus.Canceled -> "canceled"
+		}
+
+	private fun filteredEmptyMessage(): String {
+		val statusPart = statusFilter?.let { "No ${statusFilterLabel(it)} jobs" }
+		return when {
+			jobFilter != null && statusPart != null -> "$statusPart for this block"
+			jobFilter != null -> "No jobs for this block match the current filters"
+			statusPart != null -> statusPart
+			else -> "No jobs match the current filters"
+		}
+	}
+
+	private fun hideEmptyMessage() {
+		emptyMessage.parent?.let { runsElem.remove(emptyMessage) }
+	}
+
+	private fun showEmptyMessage(icon: String, text: String) {
+		setEmptyMessage(icon, text)
+		if (emptyMessage.parent != runsElem) {
+			runsElem.add(emptyMessage)
+		}
+		emptyMessage.visible = true
+	}
+
+	private fun updateEmptyMessage() {
+		if (runsElem.hasCssClass("jobs-list-pending")) {
+			return
+		}
+
+		if (!hasLoadedJobs()) {
+			return
+		}
+
+		if (hasVisibleJobs()) {
+			hideEmptyMessage()
+			return
+		}
+
+		if (filtersActive()) {
+			showEmptyMessage("fas fa-filter", filteredEmptyMessage())
+		} else {
+			showEmptyMessage("fas fa-inbox", "No jobs to display")
+		}
+	}
+
+	private fun applyFilters() {
+
+		val noFilters = statusFilter == null && jobFilter == null
+
+		for ((_, runEntry) in runEntries) {
+
+			var anyJobVisible = false
+			for ((jid, jobEntry) in runEntry.jobEntries) {
+				val matchesJob = jobFilter == null || jid == jobFilter
+				val matchesStatus = statusFilter == null || jobEntry.status == statusFilter
+				val visible = matchesJob && matchesStatus
+				jobEntry.elem.visible = visible
+				if (visible) {
+					anyJobVisible = true
+				}
+			}
+
+			// runs without any jobs only show when nothing is being filtered
+			runEntry.elem.visible = if (runEntry.jobEntries.isEmpty()) noFilters else anyJobVisible
 		}
 
 		for ((_, periodElem) in periodElems) {
-			if (jobId == null) {
-				periodElem.visible = true
-			} else {
-				val hasVisibleRun = periodElem.disclosedElem.getChildren().any { it.visible }
-				periodElem.visible = hasVisibleRun
-			}
+			periodElem.visible = periodElem.disclosedElem.getChildren().any { (it as Widget).visible }
 		}
+
+		updateEmptyMessage()
 	}
 }
 

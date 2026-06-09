@@ -1,10 +1,9 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
+import io.kvision.core.Component
 import io.kvision.core.Container
 import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
 import io.kvision.html.*
 import io.kvision.html.div
 import io.kvision.modal.Modal
@@ -88,86 +87,98 @@ class LogView : Div(classes = setOf("log-view")) {
 	}
 
 
-	private val wrapCheck = CheckBox(
+	private val wrapPill = LogFilterPill(
 		value = Storage.logWrapLines ?: true,
-		label = "Wrap lines"
+		label = "Wrap",
+		title = "Wrap long lines",
 	).apply {
-		style = CheckBoxStyle.PRIMARY
-		addCssClass("auto-scroll")
-		onEvent {
-			change = {
-				Storage.logWrapLines = value
-				if (value) {
-					lines.removeCssClass(nowrapClassname)
-				} else {
-					lines.addCssClass(nowrapClassname)
-				}
+		onChange = { value ->
+			Storage.logWrapLines = value
+			if (value) {
+				this@LogView.lines.removeCssClass(nowrapClassname)
+			} else {
+				this@LogView.lines.addCssClass(nowrapClassname)
 			}
 		}
 	}
 
-	private val showDebugCheck = CheckBox(
+	private val showDebugPill = LogFilterPill(
 		value = Storage.logShowDebugInfo ?: false,
-		label = "Show debug info"
+		label = "Debug",
+		title = "Show debug info on each line",
 	).apply {
-		style = CheckBoxStyle.PRIMARY
-		addCssClass("auto-scroll")
-		onEvent {
-			change = {
-				Storage.logShowDebugInfo = value
-				if (value) {
-					lines.addCssClass(showDebugClassname)
-				} else {
-					lines.removeCssClass(showDebugClassname)
-				}
+		onChange = { value ->
+			Storage.logShowDebugInfo = value
+			if (value) {
+				this@LogView.lines.addCssClass(showDebugClassname)
+			} else {
+				this@LogView.lines.removeCssClass(showDebugClassname)
 			}
 		}
 	}
 
-	private val showTimestampCheck = CheckBox(
+	private val showTimestampPill = LogFilterPill(
 		value = Storage.logShowTimestampInfo ?: false,
-		label = "Show date/time"
+		label = "Timestamps",
+		title = "Show date/time on each line",
 	).apply {
-		style = CheckBoxStyle.PRIMARY
-		addCssClass("auto-scroll")
-		onEvent {
-			change = {
-				Storage.logShowTimestampInfo = value
-				if (value) {
-					lines.addCssClass(showTimestampClassname)
-				} else {
-					lines.removeCssClass(showTimestampClassname)
-				}
+		onChange = { value ->
+			Storage.logShowTimestampInfo = value
+			if (value) {
+				this@LogView.lines.addCssClass(showTimestampClassname)
+			} else {
+				this@LogView.lines.removeCssClass(showTimestampClassname)
 			}
 		}
 	}
 
 	private val lines = Table()
 	private val scroller = Div(classes = setOf("log-scroller"))
+	private val controlsElem = Div(classes = setOf("controls"))
+	private val controlsSpacer = Span(classes = setOf("controls-spacer"))
+	private val controlsTrail = Span(classes = setOf("controls-trail"))
 
 	private var nextLineNum = 1
 	private var explainedRest = false
+
+	/** Add a pill at the start of the controls row, eg Follow on the Stream tab. */
+	fun addLeadingControl(control: Component) {
+		controlsElem.addBefore(control, wrapPill)
+	}
+
+	/** Add an extra pill on the controls row (before the spacer), eg Failures. */
+	fun addControl(control: Component) {
+		controlsElem.addBefore(control, controlsSpacer)
+	}
+
+	/** Add a trailing control on the right of the controls row, eg websocket status or array job selector. */
+	fun addTrailingControl(control: Component) {
+		controlsTrail.add(control)
+	}
 
 	init {
 
 		// the natural state (which comes from the CSS) is wrapping
 		// so if we're starting with norwap, we need to change the css here
-		if (!wrapCheck.value) {
+		if (!wrapPill.value) {
 			lines.addCssClass(nowrapClassname)
 		}
-		if (showTimestampCheck.value) {
+		if (showTimestampPill.value) {
 			lines.addCssClass(showTimestampClassname)
 		}
-		if (showDebugCheck.value) {
+		if (showDebugPill.value) {
 			lines.addCssClass(showDebugClassname)
 		}
 
 		// layout the elements
-		div(classes = setOf("controls")) {
-			add(this@LogView.wrapCheck)
-			add(this@LogView.showTimestampCheck)
-			add(this@LogView.showDebugCheck)
+		controlsElem.apply {
+			add(this@LogView.wrapPill)
+			add(this@LogView.showTimestampPill)
+			add(this@LogView.showDebugPill)
+			add(this@LogView.controlsSpacer)
+			add(this@LogView.controlsTrail)
 		}
+		add(controlsElem)
 		add(scroller)
 		scroller.add(lines)
 
@@ -186,6 +197,8 @@ class LogView : Div(classes = setOf("log-view")) {
 
 	fun setLog(log: String?) {
 		lines.removeAll()
+		nextLineNum = 1
+		explainedRest = false
 		when (log) {
 			null -> setPlaceholder("This log is not available")
 			"" -> setPlaceholder("The log exists, but is empty")

@@ -1,9 +1,6 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
-import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
 import io.kvision.html.*
 import io.kvision.html.div
 
@@ -34,20 +31,17 @@ class ScriptView : Div(classes = setOf("log-view")) {
 	}
 
 
-	private val wrapCheck = CheckBox(
+	private val wrapPill = LogFilterPill(
 		value = Storage.logWrapLines ?: true,
-		label = "Wrap lines"
+		label = "Wrap",
+		title = "Wrap long lines",
 	).apply {
-		style = CheckBoxStyle.PRIMARY
-		addCssClass("auto-scroll")
-		onEvent {
-			change = {
-				Storage.logWrapLines = value
-				if (value) {
-					lines.removeCssClass(nowrapClassname)
-				} else {
-					lines.addCssClass(nowrapClassname)
-				}
+		onChange = { value ->
+			Storage.logWrapLines = value
+			if (value) {
+				this@ScriptView.lines.removeCssClass(nowrapClassname)
+			} else {
+				this@ScriptView.lines.addCssClass(nowrapClassname)
 			}
 		}
 	}
@@ -60,13 +54,13 @@ class ScriptView : Div(classes = setOf("log-view")) {
 
 		// the natural state (which comes from the CSS) is wrapping
 		// so if we're starting with norwap, we need to change the css here
-		if (!wrapCheck.value) {
+		if (!wrapPill.value) {
 			lines.addCssClass(nowrapClassname)
 		}
 
 		// layout the elements
 		div(classes = setOf("controls")) {
-			add(this@ScriptView.wrapCheck)
+			add(this@ScriptView.wrapPill)
 		}
 		add(lines)
 	}

@@ -74,7 +74,7 @@ class SingleParticleSessionView(
 	}
 
 	override val routed = Companion
-	override val elem = Div(classes = setOf("dock-stage", "session"))
+	override val elem = Div(classes = setOf("dock-page", "session"))
 
 	private var viewport: Viewport? = null
 	private val statsElem = Div(classes = setOf("stats"))
@@ -90,8 +90,11 @@ class SingleParticleSessionView(
 	private var connector: WebsocketConnector? = null
 	private val micrographs = ArrayList<MicrographMetadata>()
 	private var twoDClassesTab: TwoDClassesTab? = null
+	/** Latest [RealTimeS2C.SessionLargeData] from the server; kept in sync so clears stay correct before reload. */
+	private var sessionLargeDataSnapshot: RealTimeS2C.SessionLargeData? = null
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
-	private val panelBottom = Div(classes = setOf("panel-project-bottom"))
+	private var jobsDock: SessionJobsDock? = null
+	private var jobsMonitor: SessionJobsMonitor? = null
 
 	override fun init(viewport: Viewport) {
 
@@ -107,13 +110,24 @@ class SingleParticleSessionView(
 
 		this.viewport = viewport
 
-		// layout the view with floating bar (header + stats) and content panel (tabs)
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		bar.add(header)
-		bar.add(statsElem)
-		val content = elem.div(classes = setOf("block-view-content"))
-		content.add(tabs)
-		elem.add(panelBottom)
+		val session = session
+		if (session == null) {
+			val bar = elem.div(classes = setOf("block-view-bar"))
+			bar.add(header)
+			bar.add(statsElem)
+			val content = elem.div(classes = setOf("block-view-content"))
+			content.add(tabs)
+		} else {
+			val dock = SessionJobsDock(session)
+			jobsDock = dock
+			dock.attach(elem)
+			jobsMonitor = dock.jobsMonitor
+
+			val layout = dock.layout
+			layout.bar.add(header)
+			layout.bar.add(statsElem)
+			layout.content.add(tabs)
+		}
 
 		updateStatistics()
 
@@ -124,11 +138,10 @@ class SingleParticleSessionView(
 		}
 		tabs.initWithDefaultTab()
 
-		val session = session
 		if (session == null) {
 			initNewSession()
 		} else {
-			initSession(session, panelBottom)
+			initSession(session, jobsDock!!.layout)
 		}
 	}
 
@@ -141,7 +154,7 @@ class SingleParticleSessionView(
 			.onGoToNewSingleParticleSession()
 	}
 
-	private fun initSession(session: SingleParticleSessionData, panelBottom: Container) {
+	private fun initSession(session: SingleParticleSessionData, layout: JobsDockLayout) {
 
 		// add the session link to the nav bar
 		val viewport = viewport ?: return
@@ -150,14 +163,16 @@ class SingleParticleSessionView(
 			.onGoToSingleParticleSession(viewport, session)
 
 		// add the extra tabs
-		opsTab = SessionOps(session, panelBottom).apply {
-			onClear = { daemon ->
-				if (daemon == SessionDaemon.Fypd) {
-					twoDClassesTab?.clearTwoDClasses()
-				}
+		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
+		jobsMonitor?.onClear = { daemon ->
+			when (daemon) {
+				SessionDaemon.Pypd ->
+					AppScope.launch { clearPreprocessingDaemonUi() }
+				SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
+				else -> Unit
 			}
 		}
-		val opsTabId = tabs.addTab("Operation", "fas fa-cogs") {
+		val opsTabId = tabs.addTab("Resources", "fas fa-cogs") {
 			opsTab?.show(it.elem)
 		}.id
 
@@ -205,6 +220,7 @@ class SingleParticleSessionView(
 			val initMsg = input.receiveMessage<RealTimeS2C.SessionStatus>()
 			try {
 				opsTab?.init(initMsg)
+				jobsMonitor?.init(initMsg)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("An error occurred while loading the session status.")
@@ -217,6 +233,7 @@ class SingleParticleSessionView(
 			// wait for the large data message from the server
 			val largeDataMsg = input.receiveMessage<RealTimeS2C.SessionLargeData>()
 			try {
+				sessionLargeDataSnapshot = largeDataMsg
 				micrographs.addAll(largeDataMsg.micrographs)
 				updateStatistics()
 				plotsTab?.loader?.setData(largeDataMsg)
@@ -236,12 +253,16 @@ class SingleParticleSessionView(
 				AppScope.launch {
 					try {
 						when (val msg = RealTimeS2C.fromJson(msgstr)) {
-							is RealTimeS2C.SessionDaemonSubmitted -> opsTab?.daemonSubmitted(msg)
-							is RealTimeS2C.SessionDaemonStarted -> opsTab?.daemonStarted(msg)
-							is RealTimeS2C.SessionDaemonFinished -> opsTab?.daemonFinished(msg)
-							is RealTimeS2C.SessionJobSubmitted -> opsTab?.jobsMonitor?.submitted(msg)
-							is RealTimeS2C.SessionJobStarted -> opsTab?.jobsMonitor?.started(msg)
-							is RealTimeS2C.SessionJobFinished -> opsTab?.jobsMonitor?.finished(msg)
+							is RealTimeS2C.SessionDaemonSubmitted -> jobsMonitor?.daemonSubmitted(msg)
+							is RealTimeS2C.SessionDaemonStarted -> {
+								jobsMonitor?.daemonStarted(msg)
+							}
+							is RealTimeS2C.SessionDaemonFinished -> jobsMonitor?.daemonFinished(msg)
+							is RealTimeS2C.SessionJobSubmitted -> jobsMonitor?.submitted(msg)
+							is RealTimeS2C.SessionJobStarted -> jobsMonitor?.started(msg)
+							is RealTimeS2C.SessionJobArrayStart -> jobsMonitor?.arrayStarted(msg)
+							is RealTimeS2C.SessionJobArrayEnd -> jobsMonitor?.arrayFinished(msg)
+							is RealTimeS2C.SessionJobFinished -> jobsMonitor?.finished(msg)
 							is RealTimeS2C.SessionFilesystems -> opsTab?.filesystemMonitor?.update(msg)
 							is RealTimeS2C.SessionTransferInit -> opsTab?.transferMonitor?.init(msg)
 							is RealTimeS2C.SessionTransferWaiting -> opsTab?.transferMonitor?.waiting(msg)
@@ -268,6 +289,9 @@ class SingleParticleSessionView(
 								galleryTab?.onMicrograph()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
+								sessionLargeDataSnapshot = sessionLargeDataSnapshot?.let {
+									it.copy(twoDClasses = it.twoDClasses + listOf(msg.twoDClasses))
+								}
 								twoDClassesTab?.onTwoDClasses(msg)
 							}
 							is RealTimeS2C.SessionExport -> {
@@ -287,6 +311,25 @@ class SingleParticleSessionView(
 		connector.connect()
 	}
 
+	private fun clearTwoDClassesSnapshotAndUi() {
+		val snap = sessionLargeDataSnapshot
+		if (snap != null) {
+			sessionLargeDataSnapshot = snap.copy(twoDClasses = emptyList())
+			twoDClassesTab?.loader?.replaceData(sessionLargeDataSnapshot!!)
+		} else {
+			twoDClassesTab?.clearTwoDClasses()
+		}
+	}
+
+	private suspend fun clearPreprocessingDaemonUi() {
+		micrographs.clear()
+		updateStatistics()
+		plotsTab?.reloadPlotsIfLoaded()
+		tableTab?.onMicrograph()
+		galleryTab?.onMicrograph()
+		micrographsTab?.onPreprocessingDataCleared()
+	}
+
 	private fun showMicrograph(index: Int, stopLive: Boolean) {
 
 		// make sure the micrographs tab is showing
@@ -302,6 +345,11 @@ class SingleParticleSessionView(
 		fun show(elem: Container) {
 
 			elem.addCssClass("settings")
+
+			val body = Div(classes = setOf("settings-body"))
+			val footer = Div(classes = setOf("settings-footer"))
+			elem.add(body)
+			elem.add(footer)
 
 			val newSession = session == null
 			val writeable = session
@@ -366,7 +414,7 @@ class SingleParticleSessionView(
 					add(groupSelect)
 				}
 
-				val form = elem.formPanel<SingleParticleSessionArgs> {
+				val form = body.formPanel<SingleParticleSessionArgs> {
 					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
 					add(SingleParticleSessionArgs::path, folderChooser.proxy(), required = true)
 					add(SingleParticleSessionArgs::groupId, groupSelect.proxy(), required = true)
@@ -387,7 +435,7 @@ class SingleParticleSessionView(
 				}
 
 				if (writeable) {
-					form.addSaveResetButtons(session?.args) { args ->
+					footer.addSaveResetButtons(form, session?.args) { args ->
 
 						// save the changes
 						val session = this@SingleParticleSessionView.session
@@ -413,18 +461,8 @@ class SingleParticleSessionView(
 					return@launch
 				}
 
-				// remove the new session link from the nav
-				viewport?.navbarElem?.nav?.let { nav ->
-					nav.getChildren().lastOrNull()?.let { nav.remove(it) }
-				}
-
-				// update the route
-				routing.show(path(session.sessionId))
-
-				initSession(session, panelBottom)
-
-				this@SingleParticleSessionView.session = session
-				updateStatistics()
+				val vp = viewport ?: return@launch
+				go(vp, session)
 			}
 		}
 
@@ -481,7 +519,18 @@ class SingleParticleSessionView(
 		}
 
 		fun onMicrograph(msg: RealTimeS2C.SessionMicrograph) {
+			if (!loader.hasLoaded) {
+				return
+			}
 			plots.update(msg.micrograph)
+		}
+
+		fun reloadPlotsIfLoaded() {
+			if (!loader.hasLoaded) {
+				return
+			}
+			plots.close()
+			plots.load()
 		}
 
 		fun close() {
@@ -541,6 +590,9 @@ class SingleParticleSessionView(
 		}
 
 		fun onMicrograph() {
+			if (!loader.hasLoaded) {
+				return
+			}
 			table.update()
 		}
 	}
@@ -579,6 +631,9 @@ class SingleParticleSessionView(
 		}
 
 		fun onMicrograph() {
+			if (!loader.hasLoaded) {
+				return
+			}
 			gallery.update()
 		}
 	}
@@ -644,9 +699,23 @@ class SingleParticleSessionView(
 				add(listNav)
 				add(micrographElem)
 
-				// start with the newest micrograph
-				listNav.showItem(micrographs.size - 1, false)
+				if (micrographs.isNotEmpty()) {
+					listNav.showItem(micrographs.size - 1, false)
+				} else {
+					listNav.cleared()
+					micrographElem.removeAll()
+					micrographElem.div("No micrographs to show", classes = setOf("empty"))
+				}
 			}
+		}
+
+		fun onPreprocessingDataCleared() {
+			if (!loader.hasLoaded) {
+				return
+			}
+			listNav.cleared()
+			micrographElem.removeAll()
+			micrographElem.div("No micrographs to show", classes = setOf("empty"))
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
@@ -702,7 +771,12 @@ class SingleParticleSessionView(
 				// update the list nav
 				list.clear()
 				list.addAll(msg.twoDClasses.sortedBy { it.created })
-				nav.newItem()
+				if (list.isEmpty()) {
+					nav.cleared()
+				} else {
+					nav.showItem(list.size - 1, false)
+				}
+				update()
 			}
 		}
 
@@ -749,6 +823,9 @@ class SingleParticleSessionView(
 	}
 
 	override fun close() {
+
+		jobsDock?.close()
+		jobsDock = null
 
 		// cleanup the websocket connection
 		connector?.disconnect()

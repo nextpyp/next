@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
+import edu.duke.bartesaghi.micromon.diagram.nodes.lazyLoadsDisplayCounts
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
@@ -30,19 +31,36 @@ import io.kvision.navbar.navLink
 import io.kvision.panel.Side
 import io.kvision.panel.dockPanel
 import io.kvision.panel.stackPanel
+import io.kvision.panel.tabPanel
 import io.kvision.toast.Toast
 import io.kvision.utils.px
+import io.kvision.window.Window
 import io.kvision.window.window
 import js.getHTMLElementOrThrow
 import js.micromondiagrams.allSized
 import js.values
 import kotlin.js.Date
+import kotlinx.browser.document
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.MouseEvent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 
 fun Widget.onGoToProject(project: ProjectData) {
 	onGo(ProjectView.path(project))
+}
+
+private data class UseDataPopupSource(
+	val jobId: String,
+	val dataId: String
+)
+
+private enum class RunBlockFilter {
+	All, Selected, Unselected, Invalid
 }
 
 class ProjectView(val project: ProjectData) : View {
@@ -87,19 +105,25 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		// layout the root elements
-		val toolbar = elem.div(classes = setOf("toolbar", "dock-window"))
+		// layout: project toolbar on the left, jobs panel on the right (same row at the top)
+		val mainRow = elem.div(classes = setOf("project-main-row"))
+		val leftColumn = mainRow.div(classes = setOf("project-main-left"))
+
+		val toolbar = leftColumn.div(classes = setOf("toolbar", "dock-window"))
 		val toolbarLeft = toolbar.div(classes = setOf("toolbar-left"))
 		toolbar.div(classes = setOf("toolbar-fill"))
 		val toolbarCenter = toolbar.div(classes = setOf("toolbar-center"))
-		toolbar.div(classes = setOf("toolbar-fill"))
 		val toolbarRight = toolbar.div(classes = setOf("toolbar-right"))
 
 		// Create the diagram dock panel directly in the view (not inside tabs)
 		// This ensures the diagram is in the DOM when it's created
-		val dock = elem.dockPanel(classes = setOf("panel-project"))
+		val dock = leftColumn.dockPanel(classes = setOf("panel-project"))
 		val panelLeft = Div(classes = setOf("panel-project-left")).also { dock.add(it, Side.CENTER) }
-		val panelRight = Div(classes = setOf("panel-project-right")).also { dock.add(it, Side.RIGHT) }
+
+		val panelRight = Div(classes = setOf("panel-project-right")).also { mainRow.add(it) }
+
+		// let the user resize the jobs panel with a vertical drag handle on its left edge
+		makeJobsPanelResizable(panelRight)
 
 		// Stack diagram and table in the same area; use CSS visibility (not display:none) so the
 		// diagram canvas keeps its dimensions and renders correctly when switching back
@@ -118,24 +142,37 @@ class ProjectView(val project: ProjectData) : View {
 		cardContainer.addCssClass("project-view-gallery-hidden")
 		cardStageContainer = cardContainer.div(classes = setOf("stage-container"))
 
+		// overlay container for showing logs filling the whole project area (instead of as a modal popup)
+		val logArea = viewSwitcherContainer.div(classes = setOf("project-log-area"))
+		BlockArgsForm.area = logArea
+
 		val panelBottom = Div(classes = setOf("panel-project-bottom")).also { panelLeft.add(it) }
 
 		// layout the toolbar
-		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope")
-		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward")
-		toolbarLeft.add(PathPopup.button("Project filesystem location", project.path))
+		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope").apply {
+			addCssClass("import-data-menu-anchor")
+		}
+		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward").apply {
+			addCssClass("import-workflow-menu-anchor")
+		}
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
-		
-		// Add view toggle buttons to toolbar
-		val diagramViewButton = toolbarLeft.button("Graph View", icon = "fas fa-project-diagram").apply {
+
+		// View toggle: right-aligned labeled control with icon-only buttons
+		val viewControl = toolbarRight.div(classes = setOf("project-view-control"))
+		viewControl.span("View", classes = setOf("project-view-control-label"))
+		val viewButtons = viewControl.div(classes = setOf("project-view-control-buttons"))
+		val diagramViewButton = viewButtons.button("", icon = "fas fa-project-diagram").apply {
 			title = "Graph View"
+			addCssClass("btn-primary-chip")
 			addCssClass("active")
 		}
-		val tableViewButton = toolbarLeft.button("List View", icon = "fas fa-table").apply {
+		val tableViewButton = viewButtons.button("", icon = "fas fa-table").apply {
 			title = "List View"
+			addCssClass("btn-primary-chip")
 		}
-		val galleryViewButton = toolbarLeft.button("Gallery View", icon = "fas fa-th-large").apply {
+		val galleryViewButton = viewButtons.button("", icon = "fas fa-th-large").apply {
 			title = "Gallery View"
+			addCssClass("btn-primary-chip")
 		}
 
 		// Function to switch views using CSS visibility so the diagram never loses layout/dimensions
@@ -178,9 +215,7 @@ class ProjectView(val project: ProjectData) : View {
 			2 -> showGalleryView()
 		}
 
-		val runButton = toolbarRight.button("Run")
-
-		val driver = DiagramDriver(viewport, diagram, runButton, panelRight, panelBottom)
+		val driver = DiagramDriver(viewport, diagram, panelRight, panelBottom, logArea)
 
 		// Wire up view toggle events (after driver: gallery selection filters the jobs panel)
 		diagramViewButton.onClick {
@@ -195,10 +230,10 @@ class ProjectView(val project: ProjectData) : View {
 
 		// wire up toolbar events
 		importDataButton.enableClickIf(project.canWrite()) {
-			driver.showImportDataPopup()
+			driver.toggleImportDataMenu(importDataButton)
 		}
 		importWorkflowButton.enableClickIf(project.canWrite()) {
-			driver.showImportWorkflowPopup()
+			driver.toggleImportWorkflowMenu(importWorkflowButton)
 		}
 		diagram.onSelectionChanged = { selectedNodes ->
 
@@ -206,6 +241,8 @@ class ProjectView(val project: ProjectData) : View {
 			selectionDropdown.removeAll()
 
 			selectionDropdown.ddLink("Select All").onClick {
+				ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
 				diagram.nodes().forEach { it.selected = true }
 				diagram.update()
 				diagram.onSelectionChanged(diagram.nodes().filter { it.selected })
@@ -217,22 +254,30 @@ class ProjectView(val project: ProjectData) : View {
 				selectionDropdown.separator()
 
 				selectionDropdown.ddLink("Deselect All").onClick {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
 					selectedNodes.forEach { it.selected = false }
 					diagram.update()
 					diagram.onSelectionChanged(emptyList())
 				}
 				selectionDropdown.separator()
 
-				selectionDropdown.ddLink("Run All").enableClickIf(project.canWrite()) {
+				selectionDropdown.ddLink("Run selected").enableClickIf(project.canWrite()) {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
 					driver.runSelectedNodes(selectedNodes)
 				}
 
-				selectionDropdown.ddLink("Copy All").enableClickIf(project.canWrite()) {
+				selectionDropdown.ddLink("Copy selected").enableClickIf(project.canWrite()) {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
 					AppScope.launch {
 						driver.copySelectedNodes(selectedNodes)
 					}
 				}
-				selectionDropdown.ddLink("Delete All ...").enableClickIf(project.canWrite()) {
+				selectionDropdown.ddLink("Delete selected ...").enableClickIf(project.canWrite()) {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
 					driver.showDeleteForm(selectedNodes)
 				}
 			}
@@ -273,6 +318,11 @@ class ProjectView(val project: ProjectData) : View {
 		this.connector = connector
 		toolbarCenter.add(WebsocketControl(connector))
 
+		toolbar.onClick {
+			ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
+		}
+
 		// load the jobs for this project
 		AppScope.launch {
 
@@ -304,7 +354,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			diagram.update()
-			driver.updateRunButton()
 
 			if (project.canWrite()) {
 				// save the node positions after drag'n'drop operations
@@ -340,10 +389,17 @@ class ProjectView(val project: ProjectData) : View {
 			driver.refreshBlocksCardView()
 
 			connector.connect()
+
+			loadDisplayCounts(diagram)
 		}
 	}
 
 	override fun close() {
+
+		BlockArgsForm.closeCurrent()
+		BlockArgsForm.onBlockActionsVisibilityChange = null
+		BlockArgsForm.onSaveAndRun = null
+		BlockArgsForm.area = null
 
 		// close the realtime connection, if any
 		// this will cancel the coroutine hosting the connection by throwing a CancellationException
@@ -353,9 +409,9 @@ class ProjectView(val project: ProjectData) : View {
 	inner class DiagramDriver(
 		val viewport: Viewport,
 		val diagram: Diagram,
-		val runButton: Button,
 		val panelRight: Container,
-		val panelBottom: Container
+		val panelBottom: Container,
+		val logArea: Container
 	) {
 
 		private val stackPanel = panelRight.stackPanel(activateLast = false)
@@ -363,18 +419,47 @@ class ProjectView(val project: ProjectData) : View {
 			panelBottom,
 			project,
 			elem = Div(classes = setOf("jobs-monitor")).also { stackPanel.add(it) },
-			getJobs = { diagram.nodes().map { it.baseJob } }
-		)
+			getJobs = { diagram.nodes().map { it.baseJob } },
+			area = logArea
+		).also {
+			it.onRunTabActivated = { activateRunTab() }
+		}
 		private val blocksByConfigId = HashMap<String,Block>()
 		/** Tracks the most recent run timestamp for each job */
 		private val lastRunTimestampByJobId = HashMap<String,Long>()
 		private var contextMenuBuildJob: Job? = null
+		private var useDataPopup: Window? = null
+		private var closeUseDataPopup: (() -> Unit)? = null
+		private var useDataPopupSource: UseDataPopupSource? = null
+		private var importDataMenu: Div? = null
+		private var closeImportDataMenu: (() -> Unit)? = null
+		private var importWorkflowMenu: Div? = null
+		private var closeImportWorkflowMenu: (() -> Unit)? = null
+		private var importWorkflows: List<Workflow>? = null
+		private var importWorkflowsError: Throwable? = null
+		private var runPanelGeneration = 0
 
 		init {
-			// wire up events
-			updateRunButton()
-			runButton.enableClickIf(project.canWrite()) {
-				runAll()
+			jobsMonitor.setRunTabEnabled(BlockArgsForm.currentHost == null)
+
+			BlockArgsForm.onBlockActionsVisibilityChange = { visible ->
+				jobsMonitor.setRunTabEnabled(visible)
+			}
+
+			BlockArgsForm.onSaveAndRun = {
+				BlockArgsForm.pendingSaveAndRun = false
+				if (BlockArgsForm.collapseJobsTreeOnNextRun) {
+					jobsMonitor.collapseJobsTree()
+				}
+				jobsMonitor.showJobsTab(openPanel = true)
+			}
+
+			AppScope.launch {
+				try {
+					importWorkflows = Services.projects.workflows()
+				} catch (t: Throwable) {
+					importWorkflowsError = t
+				}
 			}
 		}
 
@@ -455,16 +540,34 @@ class ProjectView(val project: ProjectData) : View {
 			}
 			diagram.update()
 
-			updateRunButton()
 			jobsMonitor.init(msg)
 
 			// Update all views with current data
 			refreshAllViews()
 		}
 
-		fun refreshAllViews() {
+		fun refreshAllViews(includeRunPanel: Boolean = false) {
 			refreshBlocksTable()
 			blocksCardView?.setNodes(diagram.nodes().toList())
+			if (includeRunPanel) {
+				refreshRunPanelIfActive()
+			}
+		}
+
+		private fun refreshRunPanelIfActive() {
+			if (jobsMonitor.isRunTabActive()) {
+				activateRunTab()
+			}
+		}
+
+		/** After Save on a new block form: refresh views and open the Run or Jobs tab. */
+		private fun onBlockCreated() {
+			refreshAllViews()
+			if (BlockArgsForm.pendingSaveAndRun) {
+				BlockArgsForm.pendingSaveAndRun = false
+			} else {
+				jobsMonitor.showRunTab()
+			}
 		}
 
 		/** Refreshes the blocks table with current node data */
@@ -564,96 +667,22 @@ class ProjectView(val project: ProjectData) : View {
 			contextMenuBuildJob = AppScope.launch {
 				val job = node.baseJob
 
-				// 1. Rename (icon only)
-				ctx.button("", icon = "fas fa-i-cursor").apply {
-					title = "Rename this block"
-					enableClickIf(project.canWrite()) {
-						val win = Modal(
-							caption = "Rename",
-							escape = true,
-							closeButton = true,
-							classes = setOf("dashboard-popup")
-						)
-						val nameText = TextInput(value = job.name)
-						win.add(nameText)
-						val renameButton = Button("Rename")
-						win.addButton(renameButton)
+				BlockActionsMenu.build(
+					container = ctx,
+					project = project,
+					node = node,
+					onRename = { name ->
+						BlockActionsMenu.defaultRename(node, name)
+						diagram.update()
+						cardView.refreshCards()
+					},
+					onRunnableStateChanged = {
+						cardView.refreshCards()
+						buildCardContextMenu(cardView, node)
+					},
+				)
 
-						fun submit() {
-							val name = nameText.value ?: return
-							win.hide()
-							AppScope.launch {
-								node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
-								diagram.update()
-								cardView.refreshCards()
-							}
-						}
-						renameButton.onClick { submit() }
-						nameText.onEnter { submit() }
-						win.show()
-					}
-				}
-
-				// 2. Copy (icon only)
-				ctx.button("", icon = "far fa-clone").apply {
-					title = "Make a copy of this block"
-					enableClickIf(project.canWrite() && node.onCopyClick != null) {
-						node.onCopyClick?.invoke()
-					}
-				}
-
-				// 3. Edit (icon only)
-				ctx.button("", icon = "fas fa-edit").apply {
-					title = "Edit this block's settings"
-					onClick { node.onEdit(enabled = project.canWrite()) }
-				}
-
-				// 4. Location (icon only)
-				ctx.add(PathPopup.button("", job.common.path))
-
-				// 5. Runnable
-				ctx.button("Runnable", icon = "fas fa-recycle").apply {
-					title = "Make this block runnable"
-					enableClickIf(project.canWrite() && !job.common.stale) {
-						node.onMakeRunnableClick?.invoke()
-						AppScope.launch {
-							delay(500)
-							cardView.refreshCards()
-							buildCardContextMenu(cardView, node)
-						}
-					}
-				}
-
-				// 6. Up-to-date
-				ctx.button("Up-to-date", icon = "fas fa-check-double").apply {
-					title = "Mark this block as up to date"
-					enableClickIf(project.canWrite() && job.common.stale) {
-						node.onMakeUpToDateClick?.invoke()
-						AppScope.launch {
-							delay(500)
-							cardView.refreshCards()
-							buildCardContextMenu(cardView, node)
-						}
-					}
-				}
-
-				// 7. Erase (icon only)
-				ctx.button("", icon = "fas fa-eraser").apply {
-					title = "Delete files and data produced by this block, but keep the block configuration"
-					enableClickIf(project.canWrite()) {
-						node.onDeleteFilesClick?.invoke()
-					}
-				}
-
-				// 8. Delete (icon only)
-				ctx.button("", icon = "fas fa-trash").apply {
-					title = "Delete this block"
-					enableClickIf(project.canWrite()) {
-						node.onDeleteClick?.invoke()
-					}
-				}
-
-				// 9. Run Block — compute up-to-date check lazily
+				// Run Block — compute up-to-date check lazily
 				val isUpToDate = node.status == Node.Status.Ended && !job.common.stale && node.getUpstreamNodesIteratively().none { it.baseJob.isChanged() }
 				ctx.button("Run Block", icon = "fas fa-play").apply {
 					title = if (isUpToDate) "Block is already up to date" else "Run this block immediately"
@@ -732,7 +761,6 @@ class ProjectView(val project: ProjectData) : View {
 
 			node.onEdited = {
 
-				updateRunButton()
 
 				// poke the downstream nodes to update their status indicators
 				for (n in node.getDownstreamNodesIteratively()) {
@@ -863,7 +891,6 @@ class ProjectView(val project: ProjectData) : View {
 				node.baseJob = newJob
 				node.renderButtons()
 				diagram.update()
-				updateRunButton()
 			}
 		}
 
@@ -887,88 +914,244 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 				diagram.update()
-				updateRunButton()
 			}
 		}
 
-		fun updateRunButton() {
-			runButton.apply {
+		fun toggleImportDataMenu(anchor: Widget) {
+			if (importDataMenu != null) {
+				closeImportDataMenu?.invoke()
+				return
+			}
+			showImportDataMenu(anchor)
+		}
 
-				if (project.canWrite()) {
-
-					// allow running if any nodes are runnable
-					enabled = diagram.nodes()
-						.any { it.isRunnable() }
-					title = if (enabled) {
-						"Ready to run pending jobs"
-					} else {
-						"No pending jobs to run"
-					}
-
-				} else {
-
-					enabled = false
-					title = "Can't run jobs, project is read-only"
+		private fun shouldIgnoreToolbarMenuOutsideDismiss(event: Event): Boolean {
+			var elem = event.target as? org.w3c.dom.Element ?: return false
+			while (true) {
+				if (elem.classList.contains("import-data-menu")
+					|| elem.classList.contains("import-workflow-menu")
+					|| elem.classList.contains("import-data-menu-anchor")
+					|| elem.classList.contains("import-workflow-menu-anchor")
+					|| elem.classList.contains("import-data-options")
+					|| elem.classList.contains("import-data-option")
+					|| elem.classList.contains("nav-tabs")
+					|| elem.classList.contains("nav-link")
+					|| elem.classList.contains("tab-pane")
+				) {
+					return true
 				}
-
-				icon = "fas fa-play"
+				elem = elem.parentElement ?: return false
 			}
 		}
 
-		fun showImportDataPopup() {
+		private fun dismissImportDataMenu() {
+			closeImportDataMenu?.invoke()
+		}
 
-			// show a popup with the all of the raw data buttons
-			val win = Modal(
-				caption = "Import Data",
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "import-data-popup")
+		private fun dismissImportWorkflowMenu() {
+			closeImportWorkflowMenu?.invoke()
+		}
+
+		private fun closeRunPanel() {
+			runPanelGeneration++
+			jobsMonitor.closeRunPanel()
+		}
+
+		private fun activateRunTab() {
+			val nodes = diagram.nodes().filter { it.isRunnable() }
+			if (nodes.isEmpty()) {
+				showRunPanelEmpty()
+				return
+			}
+			showRunPanel(nodes)
+		}
+
+		private fun showRunPanelEmpty() {
+			jobsMonitor.runFilterContainer().removeAll()
+			jobsMonitor.runFooterContainer().removeAll()
+			val body = jobsMonitor.runBodyContainer()
+			body.removeAll()
+			body.div(classes = setOf("empty", "jobs-empty-state")) {
+				iconStyled("fas fa-play")
+				span(
+					if (project.canWrite()) {
+						"No pending jobs to run"
+					} else {
+						"Can't run jobs, project is read-only"
+					}
+				)
+			}
+		}
+
+		fun showImportDataMenu(anchor: Widget) {
+			dismissImportDataMenu()
+			dismissImportWorkflowMenu()
+
+			val importableNodes = NodeConfigs.nodes
+				.filter { it.inputs.isEmpty() }
+
+			val menu = Div(classes = setOf("import-data-menu", "use-data-popup-tabs"))
+			elem.add(menu)
+
+			menu.tabPanel(classes = setOf("tabs")) {
+				addTab(
+					"Single Particle",
+					importDataOptionsElem(
+						{ closeImportDataMenu?.invoke() },
+						importableNodes.filter { it.type == NodeConfig.NodeType.SingleParticleRawData }
+					),
+					"fas fa-layer-group"
+				)
+				addTab(
+					"Tomography",
+					importDataOptionsElem(
+						{ closeImportDataMenu?.invoke() },
+						importableNodes.filter { it.type == NodeConfig.NodeType.TomographyRawData }
+					),
+					"fas fa-cubes"
+				)
+			}
+
+			val anchorElem = anchor.getHTMLElementOrThrow()
+			val menuElem = menu.getHTMLElementOrThrow()
+			positionMenuBelow(menuElem, anchorElem)
+
+			importDataMenu = menu
+			closeImportDataMenu = menuElem.closeOnClickOutside(
+				onDismiss = {
+					elem.remove(menu)
+					importDataMenu = null
+					closeImportDataMenu = null
+				},
+				ignoreClick = ::shouldIgnoreToolbarMenuOutsideDismiss
+			)
+		}
+
+		fun toggleImportWorkflowMenu(anchor: Widget) {
+			if (importWorkflowMenu != null) {
+				closeImportWorkflowMenu?.invoke()
+				return
+			}
+			showImportWorkflowMenu(anchor)
+		}
+
+		private fun importWorkflowOptionsElem(workflows: List<Workflow>): Div {
+			return Div(classes = setOf("import-data-options")).apply {
+				if (workflows.isNotEmpty()) {
+					workflows.forEachIndexed { i, workflow ->
+						workflowImportOptionCard(workflow, i + 1) {
+							closeImportWorkflowMenu?.invoke()
+							WorkflowImportDialog(workflow).show(::addWorkflow)
+						}
+					}
+				} else {
+					div("No workflows available.", classes = setOf("import-data-empty"))
+				}
+			}
+		}
+
+		private fun Div.importWorkflowTabs(workflows: List<Workflow>) {
+			val regularWorkflows = workflows.filter { !it.tile.contains("Testing", ignoreCase = true) }
+			val testingWorkflows = workflows.filter { it.tile.contains("Testing", ignoreCase = true) }
+
+			tabPanel(classes = setOf("tabs")) {
+				addTab(
+					"Workflows",
+					importWorkflowOptionsElem(regularWorkflows),
+					"fas fa-forward"
+				)
+				addTab(
+					"Testing",
+					importWorkflowOptionsElem(testingWorkflows),
+					"fas fa-flask"
+				)
+			}
+		}
+
+		fun showImportWorkflowMenu(anchor: Widget) {
+			dismissImportWorkflowMenu()
+			dismissImportDataMenu()
+
+			val menu = Div(classes = setOf("import-workflow-menu", "import-data-menu", "use-data-popup-tabs"))
+			elem.add(menu)
+
+			val anchorElem = anchor.getHTMLElementOrThrow()
+			val menuElem = menu.getHTMLElementOrThrow()
+			positionMenuBelow(menuElem, anchorElem)
+
+			importWorkflowMenu = menu
+			closeImportWorkflowMenu = menuElem.closeOnClickOutside(
+				onDismiss = {
+					elem.remove(menu)
+					importWorkflowMenu = null
+					closeImportWorkflowMenu = null
+				},
+				ignoreClick = ::shouldIgnoreToolbarMenuOutsideDismiss
 			)
 
-			win.batch {
-
-				// get the importable nodes, ie nodes that have no inputs
-				val nodes = NodeConfigs.nodes
-					.filter { it.inputs.isEmpty() }
-
-				// TODO: add toggle to show legacy nodes?
-
-				// show the changed nodes
-				win.h1 {
-					span("Single Particle:")
-					// show a button for each node
-					for (node in nodes.filter { it.type == NodeConfig.NodeType.SingleParticleRawData }) {
-						button(node.name, icon = node.clientInfo.type.iconClass).apply {
-							disabled = !node.enabled
-							onClick {
-								win.hide()
-
-								// show the node's import form
-								node.clientInfo.showImportForm(viewport, diagram, project, null, ::addSourceNode)
+			when {
+				importWorkflowsError != null -> menu.errorMessage(importWorkflowsError!!)
+				importWorkflows != null -> menu.importWorkflowTabs(importWorkflows!!)
+				else -> {
+					menu.loading("Loading workflows ...")
+					AppScope.launch {
+						val workflows = try {
+							Services.projects.workflows().also { importWorkflows = it }
+						} catch (t: Throwable) {
+							importWorkflowsError = t
+							if (importWorkflowMenu === menu) {
+								menu.removeAll()
+								menu.errorMessage(t)
 							}
+							return@launch
 						}
-					}
-				}
 
-				// show the downstream nodes
-				win.h1 {
-					span("Tomography:")
-					// show a button for each node
-					for (node in nodes.filter { it.type == NodeConfig.NodeType.TomographyRawData }) {
-						button(node.name, icon = node.clientInfo.type.iconClass).apply {
-							disabled = !node.enabled
-							onClick {
-								win.hide()
-
-								// show the node's import form
-								node.clientInfo.showImportForm(viewport, diagram, project, null, ::addSourceNode)
-							}
+						if (importWorkflowMenu === menu) {
+							menu.removeAll()
+							menu.importWorkflowTabs(workflows)
 						}
 					}
 				}
 			}
+		}
 
-			win.show()
+		private fun importDataOptionsElem(closePopup: () -> Unit, nodeConfigs: List<NodeConfig>): Div {
+			val legacyNodes = nodeConfigs.filter { it.status == NodeConfig.NodeStatus.Legacy }
+			val regularNodes = nodeConfigs.filter { it.status != NodeConfig.NodeStatus.Legacy }
+
+			return Div(classes = setOf("import-data-options")).apply {
+				if (nodeConfigs.isEmpty()) {
+					div("No import options available.", classes = setOf("import-data-empty"))
+				} else {
+					fun showOptions(container: Container, nodes: List<NodeConfig>) {
+						for (node in nodes) {
+							container.importDataOptionCard(node, node.enabled) {
+								closePopup()
+								node.clientInfo.showImportForm(viewport, diagram, project, null, ::addSourceNode)
+							}
+						}
+					}
+
+					showOptions(this, regularNodes)
+
+					if (legacyNodes.isNotEmpty()) {
+						val legacyDisclosure = disclosure(
+							label = {
+								div(classes = setOf("import-legacy-label-row")) {
+									iconStyled("fas fa-archive", classes = setOf("import-legacy-label-icon"))
+									span("Legacy import options", classes = setOf("import-legacy-label"))
+									span(legacyNodes.size.toString(), classes = setOf("import-legacy-count"))
+								}
+							},
+							disclosed = {
+								showOptions(this, legacyNodes)
+							}
+						)
+						legacyDisclosure.addCssClass("import-legacy-disclosure")
+						legacyDisclosure.open = false
+					}
+				}
+			}
 		}
 
 		private fun addSourceNode(node: Node) {
@@ -982,66 +1165,10 @@ class ProjectView(val project: ProjectData) : View {
 			diagram.addNode(node)
 
 			diagram.update()
-			updateRunButton()
 
 			diagram.place(node)
 
-			refreshAllViews()
-		}
-
-		fun showImportWorkflowPopup() {
-
-			// show a popup with the all of the raw data buttons
-			val win = Modal(
-				caption = "Import workflow",
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "import-workflows-popup", "max-height-dialog")
-			)
-
-			val loading = win.loading("Loading workflows ...")
-			win.show()
-
-			AppScope.launch {
-
-				// load workflows from the server
-				val workflows = try {
-					delayAtLeast(200) {
-						Services.projects.workflows()
-					}
-				} catch (t: Throwable) {
-					win.errorMessage(t)
-					return@launch
-				} finally {
-					win.remove(loading)
-				}
-
-				// show the workflows
-				win.div(classes = setOf("workflows")) {
-					if (workflows.isNotEmpty()) {
-						for (workflow in workflows) {
-
-							val importButton = Button("Import")
-								.onClick {
-									win.hide()
-									WorkflowImportDialog(workflow).show(::addWorkflow)
-								}
-
-							div(classes = setOf("workflow")) {
-								div(classes = setOf("header")) {
-									h1(workflow.name)
-									add(importButton)
-								}
-								div(classes = setOf("description")) {
-									content = workflow.description
-								}
-							}
-						}
-					} else {
-						div("No workflows available", classes = setOf("empty", "spaced"))
-					}
-				}
-			}
+			onBlockCreated()
 		}
 
 		private fun addWorkflow(workflow: Workflow, askArgValues: ArgValuesToml) = AppScope.launch {
@@ -1124,25 +1251,166 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			diagram.update()
-			updateRunButton()
 
-			refreshAllViews()
+			refreshAllViews(includeRunPanel = true)
+		}
+
+		private fun useDataOptionsElem(
+			closePopup: () -> Unit,
+			sourceNode: Node,
+			sourceData: NodeConfig.Data,
+			rows: List<Pair<NodeConfig, NodeConfig.Data>>
+		): Div = Div(classes = setOf("use-data-popup", "import-data-options")).apply {
+			if (rows.isEmpty()) {
+				div("No blocks available.", classes = setOf("import-data-empty"))
+			} else {
+				for ((usingNode, input) in rows) {
+					useDataOptionCard(
+						node = usingNode,
+						description = blocksByConfigId[usingNode.configId]?.description,
+						enabled = usingNode.enabled
+					) {
+						AppScope.launch {
+							closePopup()
+							showUseDataForm(sourceNode, sourceData, input, usingNode)
+						}
+					}
+				}
+			}
+		}
+
+		/** Place the use-data popup just to the right of the block, aligned with the clicked output row. */
+		private fun useDataPopupPosition(node: Node, outData: NodeConfig.Data): Pair<Int, Int> {
+			val margin = 8
+			val nodeBox = node.model.getBoundingBox()
+			val nodeOriginX = nodeBox.getTopLeft().x.toDouble()
+			val nodeOriginY = nodeBox.getTopLeft().y.toDouble()
+
+			val nodeElem = node.getHTMLElement()
+			val contentElem = nodeElem?.querySelector("div.content") as? org.w3c.dom.HTMLElement
+			if (nodeElem != null && nodeElem.offsetWidth > 0) {
+				val scale = nodeBox.getWidth().toDouble() / nodeElem.offsetWidth.toDouble()
+
+				val x = if (contentElem != null) {
+					nodeOriginX + (contentElem.offsetLeft + contentElem.offsetWidth) * scale + margin
+				} else {
+					nodeBox.getTopRight().x.toDouble() + margin
+				}
+
+				val portRow = findOutputPortRow(nodeElem, outData)
+				val y = if (portRow != null) {
+					nodeOriginY + offsetTopRelativeTo(portRow, nodeElem) * scale
+				} else if (contentElem != null) {
+					nodeOriginY + offsetTopRelativeTo(contentElem, nodeElem) * scale
+				} else {
+					nodeOriginY + 24.0
+				}
+
+				return x.toInt() to y.toInt()
+			}
+
+			return (nodeBox.getTopRight().x.toInt() + margin) to (nodeOriginY + 24).toInt()
+		}
+
+		private fun findOutputPortRow(nodeElem: org.w3c.dom.HTMLElement, outData: NodeConfig.Data): org.w3c.dom.HTMLElement? {
+			val ports = nodeElem.querySelectorAll("div.ports div.right-ports div.right-port")
+			for (i in 0 until ports.length) {
+				val row = ports.item(i) as? org.w3c.dom.HTMLElement ?: continue
+				val nameDiv = row.querySelector("div.name")
+				if (nameDiv?.textContent?.trim() == outData.name) {
+					return row
+				}
+			}
+			return ports.item(0) as? org.w3c.dom.HTMLElement
+		}
+
+		private fun offsetTopRelativeTo(elem: org.w3c.dom.HTMLElement, ancestor: org.w3c.dom.HTMLElement): Int {
+			var y = 0
+			var current: org.w3c.dom.Element? = elem
+			while (current != null && current != ancestor) {
+				y += (current as org.w3c.dom.HTMLElement).offsetTop
+				current = current.offsetParent
+			}
+			return y
+		}
+
+		private fun shouldIgnoreUseDataOutsideDismiss(event: org.w3c.dom.events.Event): Boolean {
+			var elem = event.target as? org.w3c.dom.Element ?: return false
+			while (true) {
+				if (elem.classList.contains("right-port")
+					|| elem.classList.contains("out-port")
+					|| elem.classList.contains("ports")
+					|| elem.classList.contains("use-data-window")
+					|| elem.classList.contains("use-data-popup")
+					|| elem.classList.contains("use-data-popup-tabs")
+					|| elem.classList.contains("use-data-option")
+					|| elem.classList.contains("import-data-option")
+					|| elem.classList.contains("import-data-options")
+					|| elem.classList.contains("nav-tabs")
+					|| elem.classList.contains("nav-link")
+					|| elem.classList.contains("tab-pane")
+				) {
+					return true
+				}
+				elem = elem.parentElement ?: return false
+			}
 		}
 
 		private fun showUseDataPopup(node: Node, data: NodeConfig.Data) {
 
-			val win = diagram.window(
-				caption = "Use Data",
-				isResizable = false,
-				isDraggable = false,
-				closeButton = true
-			).apply {
+			val source = UseDataPopupSource(node.jobId, data.id)
 
-				// position the popup next to the port
-				val port = node.getOutPortOrThrow(data)
-				val pos = port.getBoundingBox().getTopRight()
-				left = (pos.x.toInt() + port.width.toInt() + 20).px
-				top = pos.y.toInt().px
+			closeUseDataPopup?.invoke()
+			closeUseDataPopup = null
+			useDataPopup = null
+			useDataPopupSource = null
+
+			// What blocks can use this port? MiLoPYP (eval) exposes one connector (MiloCoordinates)
+			// but also lists blocks that only import MovieRefinement (e.g. Particle picking eval).
+			// Train blocks accept both types; list them once via the MiloCoordinates input.
+			val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> = run {
+				val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, inputs) ->
+					inputs.map { inp -> cfg to inp }
+				}
+				if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
+					val primaryConfigIds = primary.map { it.first.id }.toSet()
+					val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
+						if (cfg.id in primaryConfigIds) {
+							emptyList()
+						} else {
+							cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
+						}
+					}
+					(primary + movieRefinementOnly).distinctBy { it.first.id }
+				} else {
+					primary.distinctBy { "${it.first.id}:${it.second.id}" }
+				}
+			}
+
+			val (legacyNodes, regularNodes, previewNodes) = consumerRows
+				.groupBy { (cfg, _) -> cfg.status }
+				.let {
+					listOf(
+						it[NodeConfig.NodeStatus.Legacy] ?: emptyList(),
+						it[NodeConfig.NodeStatus.Regular] ?: emptyList(),
+						it[NodeConfig.NodeStatus.Preview] ?: emptyList()
+					)
+				}
+
+			if (regularNodes.isEmpty() && legacyNodes.isEmpty() && previewNodes.isEmpty()) {
+				return
+			}
+
+			val win = diagram.window(
+				isResizable = false,
+				isDraggable = false
+			).apply {
+				node.getOutPortOrThrow(data)
+				val (leftPx, topPx) = useDataPopupPosition(node, data)
+				left = leftPx.px
+				top = topPx.px
+
+				addCssClass("use-data-window")
 
 				// move the window elem onto the stage, so it inherits the spatial transforms of the node elements
 				getHTMLElementOrThrow().apply {
@@ -1150,113 +1418,46 @@ class ProjectView(val project: ProjectData) : View {
 					diagram.stageElem.appendChild(this)
 				}
 			}
-
-			win.div(classes = setOf("use-data-popup")) {
-
-				fun Container.showNodes(rows: List<Pair<NodeConfig, NodeConfig.Data>>) {
-					for ((usingNode, input) in rows) {
-
-						div(classes = setOf("entry")) {
-
-							button(usingNode.name, icon = usingNode.clientInfo.type.iconClass).apply {
-								disabled = !usingNode.enabled
-								onClick {
-									win.close()
-									AppScope.launch {
-										showUseDataForm(node, data, input, usingNode)
-									}
-								}
-							}
-
-							// show a short description
-							div(classes = setOf("description")) {
-								content = blocksByConfigId[usingNode.configId]?.description
-									?: "(no description)"
-							}
-						}
+			useDataPopup = win
+			useDataPopupSource = source
+			val closePopup = win.closeOnClickOutside(
+				onDismiss = {
+					if (useDataPopup === win) {
+						useDataPopup = null
 					}
-				}
+					closeUseDataPopup = null
+					useDataPopupSource = null
+				},
+				ignoreClick = ::shouldIgnoreUseDataOutsideDismiss
+			)
+			closeUseDataPopup = closePopup
 
-				// What blocks can use this port? MiLoPYP (eval) exposes one connector (MiloCoordinates)
-				// but also lists blocks that only import MovieRefinement (e.g. Particle picking eval).
-				// Train blocks accept both types; list them once via the MiloCoordinates input.
-				val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> = run {
-					val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, inputs) ->
-						inputs.map { inp -> cfg to inp }
-					}
-					if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
-						val primaryConfigIds = primary.map { it.first.id }.toSet()
-						val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
-							if (cfg.id in primaryConfigIds) {
-								emptyList()
-							} else {
-								cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
-							}
-						}
-						(primary + movieRefinementOnly).distinctBy { it.first.id }
-					} else {
-						primary.distinctBy { "${it.first.id}:${it.second.id}" }
-					}
-				}
-
-				val (legacyNodes, regularNodes, previewNodes) = consumerRows
-					.groupBy { (cfg, _) -> cfg.status }
-					.let {
-						listOf(
-							it[NodeConfig.NodeStatus.Legacy] ?: emptyList(),
-							it[NodeConfig.NodeStatus.Regular] ?: emptyList(),
-							it[NodeConfig.NodeStatus.Preview] ?: emptyList()
+			fun showTabs(showPreviewTab: Boolean) {
+				win.div(classes = setOf("use-data-popup-tabs")) {
+					tabPanel(classes = setOf("tabs")) {
+						addTab(
+							"Create new",
+							useDataOptionsElem(closePopup, node, data, regularNodes)
 						)
-					}
-
-				div {
-					showNodes(regularNodes)
-				}
-
-				// show the legacy,preview nodes, if needed
-				val legacyCheck = CheckBox(value = false, label = "Show legacy blocks")
-				val legacySection = Div()
-				val previewCheck = CheckBox(value = false, label = "Show preview blocks")
-				val previewSection = Div()
-
-				fun updateVisibility() {
-					legacySection.visible = legacyCheck.value
-					previewSection.visible = previewCheck.value
-				}
-
-				// also show legacy blocks
-				if (legacyNodes.isNotEmpty()) {
-
-					div {
-						add(legacyCheck)
-					}
-					legacyCheck.onClick {
-						updateVisibility()
-					}
-
-					add(legacySection)
-					legacySection.showNodes(legacyNodes)
-				}
-
-				// and if dev mode, show preview blocks too
-				AppScope.launch {
-					if (Admin.info.get().debug) {
-						if (previewNodes.isNotEmpty()) {
-							div {
-								add(previewCheck)
-							}
-							previewCheck.onClick {
-								updateVisibility()
-							}
-
-							add(previewSection)
-							previewSection.showNodes(previewNodes)
+						if (legacyNodes.isNotEmpty()) {
+							addTab(
+								"Legacy",
+								useDataOptionsElem(closePopup, node, data, legacyNodes)
+							)
+						}
+						if (showPreviewTab) {
+							addTab(
+								"Preview",
+								useDataOptionsElem(closePopup, node, data, previewNodes)
+							)
 						}
 					}
 				}
-
-				updateVisibility()
 			}
+
+			val showPreviewTab = previewNodes.isNotEmpty() && (Admin.info.peek()?.debug == true)
+			showTabs(showPreviewTab)
+			win.show()
 		}
 
 		fun showUseDataForm(
@@ -1287,12 +1488,11 @@ class ProjectView(val project: ProjectData) : View {
 					diagram.addLink(outPort.link(inPort))
 
 					diagram.update()
-					updateRunButton()
 
 					// automatically position the node somewhere useful (hopefully)
 					diagram.place(inNode)
 
-					refreshAllViews()
+					onBlockCreated()
 				}
 			}
 		}
@@ -1380,7 +1580,6 @@ class ProjectView(val project: ProjectData) : View {
 					lastRunTimestampByJobId.remove(node.jobId)
 				}
 				diagram.update()
-				updateRunButton()
 
 				// update the jobs monitor
 				nodesToDelete.forEach {
@@ -1392,7 +1591,7 @@ class ProjectView(val project: ProjectData) : View {
 					Services.projects.deleteJobs(nodesToDelete.map { it.jobId })
 				}
 
-				refreshAllViews()
+				refreshAllViews(includeRunPanel = true)
 			})
 
 			win.show()
@@ -1497,10 +1696,10 @@ class ProjectView(val project: ProjectData) : View {
 						diagram.addLink(outPort.link(inPort))
 					}
 
-					// place the copied node on top of the source one, but right/down a bit
-					nodeCopy.pos = Node.Pos(
-						x = node.x + 40.0,
-						y = node.y + 40.0
+					// place the copy near the source without overlapping it
+					diagram.placeNear(
+						nodeCopy,
+						Node.Pos(node.x + 40.0, node.y + 40.0)
 					)
 				}
 			}
@@ -1511,18 +1710,378 @@ class ProjectView(val project: ProjectData) : View {
 			diagram.onSelectionChanged(copiedNodes.values.toList())
 
 			diagram.update()
-			updateRunButton()
 
-			// save all the node positions
-			Services.projects.positionJobs(copiedNodes.values.map {
-				JobPosition(it.jobId, it.x, it.y)
-			})
-
-			refreshAllViews()
+			refreshAllViews(includeRunPanel = true)
 		}
 
-		private fun runAll() {
-			showRunPopup(diagram.nodes().filter { it.isRunnable() })
+		private fun Container.showRunConfigBlock(
+			node: Node,
+			nodeFlags: MutableMap<String, Boolean>,
+			pillElems: MutableMap<String, Span>,
+			blockElems: MutableMap<String, Div>,
+			invalid: Boolean,
+			onChange: () -> Unit,
+			onOnly: () -> Unit
+		) {
+			val selected = nodeFlags.getValue(node.jobId)
+			val block = div(
+				classes = setOf("run-config-block", "jobs-tree-leaf") +
+					(if (invalid) setOf("invalid") else emptySet()) +
+					(if (selected) setOf("selected") else emptySet())
+			) {
+				div(classes = setOf("label-row")) {
+					val pill = span(
+						classes = setOf("jobs-stat-badge", "jobs-run-pill") +
+							if (selected) setOf("active") else emptySet()
+					) {
+						title = if (selected) {
+							"Selected to run"
+						} else {
+							"Not selected"
+						}
+						iconStyled(node.type.iconClass, classes = setOf("badge-icon"))
+						span(node.baseJob.numberedName)
+						onClick {
+							nodeFlags[node.jobId] = !nodeFlags.getValue(node.jobId)
+							syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+							onChange()
+						}
+					}
+					pillElems[node.jobId] = pill
+					add(pill)
+					button("Only", classes = setOf("jobs-action-btn", "only")).onClick { onOnly() }
+				}
+			}
+			blockElems[node.jobId] = block
+		}
+
+		private fun syncRunBlockSelection(
+			pillElems: Map<String, Span>,
+			blockElems: Map<String, Div>,
+			nodeFlags: Map<String, Boolean>,
+			jobId: String
+		) {
+			val selected = nodeFlags.getValue(jobId)
+			pillElems[jobId]?.apply {
+				if (selected) {
+					addCssClass("active")
+					title = "Selected to run"
+				} else {
+					removeCssClass("active")
+					title = "Not selected"
+				}
+			}
+			blockElems[jobId]?.apply {
+				if (selected) {
+					addCssClass("selected")
+				} else {
+					removeCssClass("selected")
+				}
+			}
+		}
+
+		private fun syncRunBlockSelections(
+			pillElems: Map<String, Span>,
+			blockElems: Map<String, Div>,
+			nodeFlags: Map<String, Boolean>
+		) {
+			for (jobId in nodeFlags.keys) {
+				syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
+			}
+		}
+
+		private fun Container.showRunConfigGroup(
+			groupTitle: String,
+			nodes: List<Node>,
+			nodeFlags: MutableMap<String, Boolean>,
+			pillElems: MutableMap<String, Span>,
+			blockElems: MutableMap<String, Div>,
+			nodeValid: Map<String, Boolean>,
+			emptyMessage: String,
+			onChange: () -> Unit,
+			setAll: () -> Unit,
+			setNone: () -> Unit,
+			onOnly: (Node) -> Unit
+		) {
+			val group = Disclosure(
+				label = {
+					span(groupTitle, classes = setOf("jobs-period-label"))
+					div(classes = setOf("jobs-run-group-actions")) {
+						span(classes = setOf("jobs-stat-badge", "jobs-run-action-pill")) {
+							title = "Select all blocks in this group"
+							content = "All"
+							onClick { event ->
+								event.stopPropagation()
+								setAll()
+							}
+						}
+						span(classes = setOf("jobs-stat-badge", "jobs-run-action-pill")) {
+							title = "Select none in this group"
+							content = "None"
+							onClick { event ->
+								event.stopPropagation()
+								setNone()
+							}
+						}
+					}
+				},
+				disclosed = {
+					if (nodes.isEmpty()) {
+						div(classes = setOf("jobs-run-group-empty")) {
+							span(emptyMessage)
+						}
+					} else {
+						div(classes = setOf("run-config-blocks")) {
+							for (node in nodes.sortedBy { it.baseJob.common.jobNumber }) {
+								showRunConfigBlock(
+									node = node,
+									nodeFlags = nodeFlags,
+									pillElems = pillElems,
+									blockElems = blockElems,
+									invalid = !nodeValid.getValue(node.jobId),
+									onChange = onChange
+								) {
+									onOnly(node)
+								}
+							}
+						}
+					}
+				},
+				classes = setOf("jobs-period", "jobs-run-group")
+			)
+			add(group)
+			group.open = true
+		}
+
+		private fun showRunPanel(nodes: List<Node>) {
+			dismissImportDataMenu()
+			dismissImportWorkflowMenu()
+
+			val generation = runPanelGeneration
+			val filterContainer = jobsMonitor.runFilterContainer()
+			val bodyContainer = jobsMonitor.runBodyContainer()
+			val footerContainer = jobsMonitor.runFooterContainer()
+			filterContainer.removeAll()
+			bodyContainer.removeAll()
+			footerContainer.removeAll()
+
+			val (changedNodes, downstreamNodes) = nodes.partition { it.baseJob.isChanged() }
+			val validationMsg = Div(classes = setOf("validation-message"))
+			val startButton = Button("").apply {
+				addCssClass("jobs-run-start-btn")
+			}
+
+			AppScope.launch {
+
+				val nodeValid = try {
+					nodes.associate { it.jobId to it.validate() }
+				} catch (t: Throwable) {
+					if (jobsMonitor.isRunTabActive() && generation == runPanelGeneration) {
+						bodyContainer.errorMessage(t)
+					}
+					return@launch
+				}
+
+				if (!jobsMonitor.isRunTabActive() || generation != runPanelGeneration) {
+					return@launch
+				}
+
+				val nodeFlags = nodes.associate { it.jobId to true }.toMutableMap()
+				val pillElems = HashMap<String, Span>()
+				val blockElems = HashMap<String, Div>()
+				val runFilterPills = LinkedHashMap<RunBlockFilter, Span>()
+				val runFilterCounts = LinkedHashMap<RunBlockFilter, Span>()
+				var runFilter = RunBlockFilter.All
+
+				fun applyRunBlockFilter() {
+					for ((jobId, block) in blockElems) {
+						val selected = nodeFlags[jobId] == true
+						val invalid = !nodeValid.getValue(jobId)
+						block.visible = when (runFilter) {
+							RunBlockFilter.All -> true
+							RunBlockFilter.Selected -> selected
+							RunBlockFilter.Unselected -> !selected
+							RunBlockFilter.Invalid -> invalid
+						}
+					}
+				}
+
+				fun updateRunFilterPills() {
+					for ((filter, btn) in runFilterPills) {
+						if (filter == runFilter) {
+							btn.addCssClass("active")
+						} else {
+							btn.removeCssClass("active")
+						}
+					}
+				}
+
+				fun updateRunFilterCounts() {
+					runFilterCounts[RunBlockFilter.All]?.content = nodes.size.toString()
+					runFilterCounts[RunBlockFilter.Selected]?.content =
+						nodeFlags.count { it.value }.toString()
+					runFilterCounts[RunBlockFilter.Unselected]?.content =
+						nodeFlags.count { !it.value }.toString()
+					runFilterCounts[RunBlockFilter.Invalid]?.content =
+						nodes.count { !nodeValid.getValue(it.jobId) }.toString()
+				}
+
+				fun buildRunFilterBar() {
+					filterContainer.removeAll()
+					runFilterPills.clear()
+					runFilterCounts.clear()
+
+					filterContainer.span(classes = setOf("jobs-filter-label")) {
+						title = "Filters"
+						iconStyled("fas fa-filter")
+					}
+
+					fun badge(
+						filter: RunBlockFilter,
+						statusClass: String?,
+						icon: String,
+						tooltip: String
+					) {
+						val classes = mutableSetOf("jobs-stat-badge", "jobs-stat-filter", "jobs-run-filter")
+						if (statusClass != null) {
+							classes.add(statusClass)
+						}
+						val btn = filterContainer.span(classes = classes) {
+							title = tooltip
+							onClick { e ->
+								e.stopPropagation()
+								runFilter = filter
+								updateRunFilterPills()
+								applyRunBlockFilter()
+							}
+							iconStyled(icon, classes = setOf("badge-icon"))
+							runFilterCounts[filter] = span("0", classes = setOf("count"))
+						}
+						runFilterPills[filter] = btn
+					}
+
+					badge(RunBlockFilter.All, null, "fas fa-list", "Show all blocks")
+					badge(RunBlockFilter.Selected, "status-succeeded", "fas fa-check-circle", "Show selected blocks")
+					badge(RunBlockFilter.Unselected, "status-canceled", "fas fa-circle", "Show unselected blocks")
+					badge(RunBlockFilter.Invalid, "status-failed", "fas fa-times-circle", "Show blocks with validation issues")
+
+					updateRunFilterPills()
+					updateRunFilterCounts()
+				}
+
+				val jobIds = ArrayList<String>()
+				fun update() {
+
+					jobIds.clear()
+					jobIds.addAll(changedNodes
+						.filter { nodeFlags[it.jobId] == true }
+						.map { it.jobId }
+					)
+					jobIds.addAll(downstreamNodes
+						.filter { nodeFlags[it.jobId] == true }
+						.map { it.jobId }
+					)
+
+					val numInvalid = jobIds.count { !nodeValid.getValue(it) }
+					if (numInvalid > 0) {
+						validationMsg.content = "$numInvalid blocks have validation issues."
+					} else {
+						validationMsg.content = null
+					}
+
+					startButton.enabled = jobIds.isNotEmpty() && numInvalid <= 0
+					startButton.text = "Start Run for ${jobIds.size} ${if (jobIds.size == 1) "block" else "blocks"}"
+
+					updateRunFilterCounts()
+					applyRunBlockFilter()
+				}
+
+				buildRunFilterBar()
+				update()
+
+				bodyContainer.batch {
+					bodyContainer.showRunConfigGroup(
+						groupTitle = "New or Changed blocks",
+						nodes = changedNodes,
+						nodeFlags = nodeFlags,
+						pillElems = pillElems,
+						blockElems = blockElems,
+						nodeValid = nodeValid,
+						emptyMessage = "No blocks have been changed",
+						onChange = { update() },
+						setAll = {
+							changedNodes.forEach { nodeFlags[it.jobId] = true }
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						},
+						setNone = {
+							changedNodes.forEach { nodeFlags[it.jobId] = false }
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						},
+						onOnly = { node ->
+							for (jobId in nodeFlags.keys) {
+								nodeFlags[jobId] = jobId == node.jobId
+							}
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						}
+					)
+					bodyContainer.showRunConfigGroup(
+						groupTitle = "Runnable blocks",
+						nodes = downstreamNodes,
+						nodeFlags = nodeFlags,
+						pillElems = pillElems,
+						blockElems = blockElems,
+						nodeValid = nodeValid,
+						emptyMessage = "No other blocks are runnable",
+						onChange = { update() },
+						setAll = {
+							downstreamNodes.forEach { nodeFlags[it.jobId] = true }
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						},
+						setNone = {
+							downstreamNodes.forEach { nodeFlags[it.jobId] = false }
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						},
+						onOnly = { node ->
+							for (jobId in nodeFlags.keys) {
+								nodeFlags[jobId] = jobId == node.jobId
+							}
+							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
+							update()
+						}
+					)
+
+				}
+
+				footerContainer.batch {
+					footerContainer.add(validationMsg)
+					footerContainer.add(startButton)
+				}
+
+				startButton.onClick {
+
+					if (jobIds.isEmpty()) {
+						return@onClick
+					}
+
+					enabled = false
+					text = "Starting ..."
+					closeRunPanel()
+
+					AppScope.launch {
+						try {
+							Services.projects.run(project.owner.id, project.projectId, jobIds)
+						} catch (t: Throwable) {
+							t.reportError()
+							Toast.error(t.message ?: "(Unknown error)")
+						}
+					}
+				}
+			}
 		}
 
 		/** Runs [selectedNodes] that are runnable, without opening the run dialog (same job set as the dialog would allow). */
@@ -1539,216 +2098,6 @@ class ProjectView(val project: ProjectData) : View {
 				} catch (t: Throwable) {
 					t.reportError()
 					Toast.error(t.message ?: "(Unknown error)")
-				}
-			}
-		}
-
-		private fun showRunPopup(nodes: List<Node>) {
-
-			// disable the run button immediately, until we resolve the popup
-			runButton.run {
-				icon = "fas fa-spinner fa-pulse"
-				title = "Starting to run jobs ..."
-				disabled = true
-			}
-
-			// categorize the nodes
-			val (changedNodes, downstreamNodes) = nodes.partition { it.baseJob.isChanged() }
-
-			val changedSetAllButton = Button("", icon = "far fa-check-square").apply {
-				title = "Select All"
-			}
-			val changedSetNoneButton = Button("", icon = "far fa-square").apply {
-				title = "Select None"
-			}
-			val downstreamSetAllButton = Button("", icon = "far fa-check-square").apply {
-				title = "Select All"
-			}
-			val downstreamSetNoneButton = Button("", icon = "far fa-square").apply {
-				title = "Select None"
-			}
-			val validationMsg = Div(classes = setOf("validation-message"))
-			val startButton = Button("")
-
-			val win = Modal(
-				caption = "Run Jobs",
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "project-run-popup")
-			)
-			win.show()
-
-			AppScope.launch {
-
-				// validate the node args
-				val loading = win.loading("Validating block arguments ...")
-				val nodeValid = try {
-					nodes.associate { it.jobId to it.validate() }
-				} catch (t: Throwable) {
-					win.errorMessage(t)
-					return@launch
-				} finally {
-					win.remove(loading)
-				}
-
-				// make checkboxes for all the nodes
-				val nodeFlags = nodes.associate { it.jobId to CheckBoxInput(true) }
-
-				val jobIds = ArrayList<String>()
-				fun update() {
-
-					jobIds.clear()
-					jobIds.addAll(changedNodes
-						.filter { nodeFlags[it.jobId]?.value == true }
-						.map { it.jobId }
-					)
-					jobIds.addAll(downstreamNodes
-						.filter { nodeFlags[it.jobId]?.value == true }
-						.map { it.jobId }
-					)
-
-					val numInvalid = jobIds.count { !nodeValid.getValue(it) }
-					if (numInvalid > 0) {
-						validationMsg.content = "$numInvalid blocks have validation issues."
-					} else {
-						validationMsg.content = null
-					}
-
-					startButton.enabled = jobIds.isNotEmpty() && numInvalid <= 0
-					startButton.text = "Start Run for ${jobIds.size} ${if (jobIds.size == 1) "block" else "blocks"}"
-				}
-				update()
-
-				fun Container.showNodes(nodes: List<Node>) {
-					div(classes = setOf("nodes-list")) {
-						for (node in nodes.sortedBy { it.baseJob.common.jobNumber }) {
-							div(classes = setOf("node-line")) {
-
-								div(classes = setOf("node-entry")) {
-
-									add(nodeFlags.getValue(node.jobId))
-									span(classes = setOf("icon")) {
-										icon(node.type.iconClass)
-									}
-									span(node.baseJob.numberedName)
-									if (!nodeValid.getValue(node.jobId)) {
-										addCssClass("invalid")
-									}
-								}
-
-								div(classes = setOf("node-spacer"))
-
-								// when the line is hovered, show a button that selects only this node
-								val onlyButton = button("Only", classes = setOf("only")).apply {
-									onClick {
-										for ((k, v) in nodeFlags) {
-											v.value = k == node.jobId
-										}
-										update()
-									}
-								}
-								onEvent {
-									mouseover = {
-										onlyButton.addCssClass("show")
-									}
-									mouseout = {
-										onlyButton.removeCssClass("show")
-									}
-								}
-							}
-						}
-					}
-				}
-
-				win.batch {
-
-					// show the changed nodes
-					win.h1 {
-						span("New or Changed blocks:")
-						add(changedSetAllButton)
-						add(changedSetNoneButton)
-					}
-					win.div {
-						if (changedNodes.isNotEmpty()) {
-							showNodes(changedNodes)
-						} else {
-							div("No blocks have been changed", classes = setOf("empty"))
-						}
-					}
-
-					// show the downstream nodes
-					win.h1 {
-						span("Runnable blocks:")
-						add(downstreamSetAllButton)
-						add(downstreamSetNoneButton)
-					}
-					win.div {
-						if (downstreamNodes.isNotEmpty()) {
-							showNodes(downstreamNodes)
-						} else {
-							div("No other blocks are runnable", classes = setOf("empty"))
-						}
-					}
-
-					win.add(validationMsg)
-
-					win.addButton(startButton)
-				}
-
-				var started = false
-
-				// wire up events
-				nodeFlags.values.forEach {
-					it.onEvent {
-						change = {
-							update()
-						}
-					}
-				}
-				changedSetAllButton.onClick {
-					changedNodes.forEach { nodeFlags[it.jobId]?.value = true }
-					update()
-				}
-				changedSetNoneButton.onClick {
-					changedNodes.forEach { nodeFlags[it.jobId]?.value = false }
-					update()
-				}
-				downstreamSetAllButton.onClick {
-					downstreamNodes.forEach { nodeFlags[it.jobId]?.value = true }
-					update()
-				}
-				downstreamSetNoneButton.onClick {
-					downstreamNodes.forEach { nodeFlags[it.jobId]?.value = false }
-					update()
-				}
-				startButton.onClick {
-
-					if (jobIds.isEmpty()) {
-						return@onClick
-					}
-
-					enabled = false
-					text = "Starting ..."
-					win.hide()
-
-					AppScope.launch {
-						try {
-							Services.projects.run(project.owner.id, project.projectId, jobIds)
-							started = true
-						} catch (t: Throwable) {
-							t.reportError()
-							Toast.error(t.message ?: "(Unknown error)")
-						}
-					}
-				}
-				win.onEvent {
-					hideBsModal = {
-
-						// if we didn't start the run, put the run button back
-						if (!started) {
-							updateRunButton()
-						}
-					}
 				}
 			}
 		}
@@ -1770,7 +2119,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 			diagram.update()
 
-			updateRunButton()
 
 			jobsMonitor.initRun(msg)
 
@@ -1794,7 +2142,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 			diagram.update()
 
-			updateRunButton()
 
 			jobsMonitor.startJob(msg)
 
@@ -1823,7 +2170,6 @@ class ProjectView(val project: ProjectData) : View {
 			// TODO: change to waiting if another run/job is pending?
 			diagram.update()
 
-			updateRunButton()
 
 			jobsMonitor.finishJob(msg)
 
@@ -1854,4 +2200,29 @@ class ProjectView(val project: ProjectData) : View {
 			jobsMonitor.finishClusterJob(msg)
 		}
 	}
+}
+
+
+private suspend fun loadDisplayCounts(diagram: Diagram) {
+
+	val nodes = diagram.nodes()
+		.filter { it.config.lazyLoadsDisplayCounts() }
+		.toList()
+	if (nodes.isEmpty()) {
+		return
+	}
+
+	coroutineScope {
+		nodes.map { node ->
+			async {
+				try {
+					node.baseJob = node.config.clientInfo.getJob(node.jobId)
+				} catch (_: Throwable) {
+					// leave "??" counts in place if the lazy load fails
+				}
+			}
+		}.awaitAll()
+	}
+
+	diagram.update()
 }

@@ -21,96 +21,25 @@ import io.kvision.progress.Progress
 import io.kvision.progress.progress
 import io.kvision.progress.progressNumeric
 import io.kvision.toast.Toast
+import io.kvision.utils.perc
 import js.plotly.plot
 import kotlinext.js.jsObject
+import kotlinx.browser.localStorage
+import kotlinx.browser.window
 import kotlinx.coroutines.delay
 import kotlin.js.Date
 import kotlin.math.min
 import kotlin.reflect.KClass
 
 
-class SessionOps(val session: SessionData, val panelBottom: Container? = null) {
+class SessionOps(val session: SessionData, val panelBottom: Container? = null, val logArea: Container? = null) {
 
-	val jobsMonitor = SessionJobsMonitor(session, panelBottom)
 	val filesystemMonitor = SessionFilesystemMonitor()
 	val transferMonitor = SessionTransferMonitor()
 	val speedsMonitor = SessionSpeedsMonitor(session)
-	val exportsMonitor = SessionExportsMonitor(session, panelBottom)
+	val exportsMonitor = SessionExportsMonitor(session, panelBottom, logArea)
 
-	var onClear: (SessionDaemon) -> Unit = {}
-
-	private val daemonStatuses = SessionDaemon.values().associateWith {
-		Span("(loading ...)")
-	}
-
-	private val cancelButton = Button("Cancel").apply {
-		enabled = false
-		title = "Cancels all daemons"
-		onClick {
-			cancel()
-		}
-	}
-
-	private val startButtons = listOf(SessionDaemon.mainDaemon()).associateWith { daemon ->
-		Button("Start").apply {
-			enabled = false
-			onClick {
-				startDaemon(daemon)
-			}
-		}
-	}
-
-	private val stopButtons = SessionDaemon.values().associateWith { daemon ->
-		Button("Stop").apply {
-			enabled = false
-			onClick {
-				stopDaemon(daemon)
-			}
-		}
-	}
-
-	private val restartButtons = SessionDaemon.subDaemons().associateWith { daemon ->
-		Button("Restart").apply {
-			enabled = false
-			onClick {
-				restartDaemon(daemon)
-			}
-		}
-	}
-
-	private val clearButtons = SessionDaemon.subDaemons().associateWith { daemon ->
-		Button("Clear").apply {
-			enabled = false
-			onClick {
-				clearDaemon(daemon)
-			}
-		}
-	}
-
-	private val logsButtons = SessionDaemon.values().associateWith { daemon ->
-		Button("Logs").apply {
-			onClick {
-				showDaemonLogs(daemon)
-			}
-		}
-	}
-
-	fun init(msg: RealTimeS2C.SessionStatus) {
-
-		for (daemon in SessionDaemon.values()) {
-			daemonStatuses.getValue(daemon).content = when(msg.isRunning(daemon)) {
-				true -> "Running"
-				false -> "Not running"
-			}
-			stopButtons.getValue(daemon).enabled = msg.isRunning(daemon)
-			startButtons[daemon]?.enabled = !msg.isRunning(daemon)
-			restartButtons[daemon]?.enabled = msg.isRunning(daemon)
-			clearButtons[daemon]?.enabled = msg.isRunning(daemon)
-		}
-
-		updateCancelButton()
-
-		jobsMonitor.init(msg.jobsRunning)
+	fun init(@Suppress("UNUSED_PARAMETER") msg: RealTimeS2C.SessionStatus) {
 		speedsMonitor.update()
 	}
 
@@ -120,82 +49,6 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null) {
 
 		// layout the tab
 		elem.div {
-
-			table(classes = setOf("controls")) {
-				thead {
-					tr {
-						td("Daemon", classes = setOf("daemon"))
-						td("Status", classes = setOf("status"))
-						td(
-							if (SessionPermission.Write in session.permissions) {
-								"Controls"
-							} else if (SessionPermission.Read in session.permissions) {
-								"Logs"
-							} else {
-								"Nothing"
-							}
-						)
-						td()
-						td()
-						td()
-					}
-				}
-				tbody {
-					SessionDaemon.mainDaemon().let { daemon ->
-						tr {
-							td(daemon.label)
-							td {
-								add(daemonStatuses.getValue(daemon))
-							}
-							td(classes = setOf("buttons")) {
-								if (SessionPermission.Write in session.permissions) {
-									add(startButtons.getValue(daemon))
-								}
-							}
-							td {
-								if (SessionPermission.Write in session.permissions) {
-									add(stopButtons.getValue(daemon))
-								}
-							}
-							td {
-								add(logsButtons.getValue(daemon))
-							}
-							td {
-								if (SessionPermission.Write in session.permissions) {
-									add(cancelButton)
-								}
-							}
-						}
-					}
-					SessionDaemon.subDaemons().forEach { daemon ->
-						tr {
-							td(daemon.label)
-							td {
-								add(daemonStatuses.getValue(daemon))
-							}
-							td(classes = setOf("buttons")) {
-								if (SessionPermission.Write in session.permissions) {
-									add(restartButtons.getValue(daemon))
-									add(clearButtons.getValue(daemon))
-								}
-							}
-							td {
-								if (SessionPermission.Write in session.permissions) {
-									add(stopButtons.getValue(daemon))
-								}
-							}
-							td {
-								add(logsButtons.getValue(daemon))
-							}
-						}
-					}
-				}
-			}
-
-			div {
-				h1("Jobs")
-				add(jobsMonitor)
-			}
 
 			div {
 				h1("Exports")
@@ -216,240 +69,6 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null) {
 				h1("File Transfers")
 				add(transferMonitor)
 			}
-		}
-	}
-
-	fun daemonSubmitted(msg: RealTimeS2C.SessionDaemonSubmitted) {
-		daemonStatuses.getValue(msg.daemon).content = "Waiting to start ..."
-	}
-
-	fun daemonStarted(msg: RealTimeS2C.SessionDaemonStarted) {
-		daemonStatuses.getValue(msg.daemon).content = "Running"
-		stopButtons.getValue(msg.daemon).enabled = true
-		restartButtons[msg.daemon]?.enabled = true
-		clearButtons[msg.daemon]?.enabled = true
-		updateCancelButton()
-	}
-
-	fun daemonFinished(msg: RealTimeS2C.SessionDaemonFinished) {
-		daemonStatuses.getValue(msg.daemon).content = "Finished"
-		startButtons[msg.daemon]?.enabled = true
-		restartButtons[msg.daemon]?.enabled = false
-		clearButtons[msg.daemon]?.enabled = false
-		stopButtons.getValue(msg.daemon).enabled = false
-		updateCancelButton()
-	}
-
-	private fun updateCancelButton() {
-		cancelButton.enabled = SessionDaemon.values().any { daemon ->
-			stopButtons.getValue(daemon).enabled
-		}
-	}
-
-	fun cancel() {
-
-		// update the UI
-		cancelButton.enabled = false
-		for (daemon in SessionDaemon.values()) {
-			if (stopButtons.getValue(daemon).enabled) {
-				daemonStatuses.getValue(daemon).content = "Canceling ..."
-				startButtons[daemon]?.enabled = false
-				restartButtons[daemon]?.enabled = false
-				clearButtons[daemon]?.enabled = false
-				stopButtons.getValue(daemon).enabled = false
-			}
-		}
-
-		AppScope.launch {
-			try {
-				Services.sessions.cancel(session.sessionId)
-			} catch (t: Throwable) {
-				t.reportError()
-				Toast.error("Failed to cancel session: " + t.message)
-				return@launch
-			}
-		}
-	}
-
-	fun startDaemon(daemon: SessionDaemon) {
-
-		// can only start the main daemon
-		if (!daemon.isMainDaemon) {
-			return
-		}
-
-		AppScope.launch {
-
-			// validate the session arguments
-			val args = when (session) {
-				is SingleParticleSessionData -> SingleParticleSessionView.pypArgs.get()
-				is TomographySessionData -> TomographySessionView.pypArgs.get()
-			}
-			val argValues = session.newestArgs?.values?.toArgValues(args)
-
-			// just check for missing required values for now
-			val argsValid = argValues != null && args.args.none { arg ->
-				arg.required && argValues[arg] == null
-			}
-			if (!argsValid) {
-				Toast.error("Can't start session, missing some required arguments")
-				return@launch
-			}
-
-			// update the UI
-			daemonStatuses.getValue(daemon).content = "Starting ..."
-			startButtons.getValue(daemon).enabled = false
-			stopButtons.getValue(daemon).enabled = true
-
-			try {
-				Services.sessions.start(session.sessionId, daemon)
-			} catch (t: Throwable) {
-				t.reportError()
-				Toast.error("Failed to start session: " + t.message)
-				return@launch
-			}
-		}
-	}
-
-	fun restartDaemon(daemon: SessionDaemon) {
-
-		// can only restart the sub-daemons
-		if (!daemon.isSubDaemon) {
-			return
-		}
-
-		// show some kind of feedback to the user
-		AppScope.launch {
-			val button = restartButtons.getValue(daemon)
-			button.enabled = false
-			delay(2000)
-			button.enabled = true
-		}
-
-		AppScope.launch {
-			try {
-				Services.sessions.restart(session.sessionId, daemon)
-			} catch (t: Throwable) {
-				t.reportError()
-				Toast.error("Failed to restart session: " + t.message)
-				return@launch
-			}
-		}
-	}
-
-	fun clearDaemon(daemon: SessionDaemon) {
-
-		// can only clear the sub-daemons
-		if (!daemon.isSubDaemon) {
-			return
-		}
-
-		// show some kind of feedback to the user
-		AppScope.launch {
-			val button = clearButtons.getValue(daemon)
-			button.enabled = false
-			delay(2000)
-			button.enabled = true
-		}
-
-		AppScope.launch {
-			try {
-				Services.sessions.clear(session.sessionId, daemon)
-			} catch (t: Throwable) {
-				t.reportError()
-				Toast.error("Failed to clear session: " + t.message)
-				return@launch
-			}
-
-			// if that worked, bubble up the event
-			onClear(daemon)
-		}
-	}
-
-	fun stopDaemon(daemon: SessionDaemon) {
-
-		// update the UI
-		daemonStatuses.getValue(daemon).content = "Stopping ..."
-		startButtons[daemon]?.enabled = false
-		restartButtons[daemon]?.enabled = false
-		clearButtons[daemon]?.enabled = false
-		stopButtons.getValue(daemon).enabled = false
-
-		AppScope.launch {
-			try {
-				Services.sessions.stop(session.sessionId, daemon)
-			} catch (t: Throwable) {
-				t.reportError()
-				Toast.error("Failed to stop session: " + t.message)
-				return@launch
-			}
-		}
-	}
-
-	fun showDaemonLogs(daemon: SessionDaemon) {
-
-		// show the logs in a popup window
-		val win = Modal(
-			caption = "Logs for Session: ${session.numberedName}",
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "max-height-dialog", "session-logs-popup")
-		)
-
-		val showButton = Button("Show").apply {
-			enabled = false
-			win.addButton(this)
-		}
-
-		fun SessionLogData.label(): String =
-			Date(timestamp).toLocaleString()
-
-		win.show()
-
-		AppScope.launch {
-
-			val loading = win.loading("Loading logs ...")
-			val logs = try {
-				delayAtLeast(200) {
-					Services.sessions.logs(session.sessionId, daemon)
-						.logs
-						.sortedByDescending { it.timestamp }
-				}
-			} catch (t: Throwable) {
-				win.errorMessage(t)
-				return@launch
-			} finally {
-				win.remove(loading)
-			}
-
-			if (logs.isEmpty()) {
-				win.div("No logs to show", classes = setOf("empty"))
-				return@launch
-			}
-
-			// show a picker for the logs
-			val picker = win.radioGroup(
-				options = logs
-					.map { log ->
-						StringPair(log.clusterJobId, log.label())
-					},
-				label = "Started at"
-			)
-			win.div {
-				add(picker)
-			}
-
-			// wire up events
-			showButton.onClick e@{
-				win.hide()
-				val log = logs.find { it.clusterJobId == picker.value }
-					?: return@e
-				ClusterJobLogViewer(log.clusterJobId, "Session started at ${log.label()}", panelBottom)
-			}
-
-			// init form state
-			showButton.enabled = true
-			picker.value = logs.first().clusterJobId
 		}
 	}
 
@@ -488,7 +107,7 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null) {
 			win.removeAll()
 			win.removeAllButtons()
 			win.h2("Export started")
-			win.div("The export has started. You can track progress and view the results on the Ops tab.")
+			win.div("The export has started. You can track progress and view the results on the Resources tab.")
 			win.addButton(Button("Ok").apply {
 				onClick { win.hide() }
 			})
@@ -503,6 +122,245 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null) {
 	}
 }
 
+
+/** Start/stop/cancel controls for session daemons, shown in the Daemons panel. */
+class SessionDaemonControls(
+	private val session: SessionData,
+	private val onClear: (SessionDaemon) -> Unit = {},
+) {
+
+	private val canWrite = SessionPermission.Write in session.permissions
+
+	private val cancelButton = daemonButton("Cancel", classes = setOf("cancel")).apply {
+		enabled = false
+		title = "Cancels all daemons"
+		onClick { cancel() }
+	}
+
+	private val startButtons = listOf(SessionDaemon.mainDaemon()).associateWith { daemon ->
+		daemonButton("Start", classes = setOf("start")).apply {
+			enabled = false
+			onClick { startDaemon(daemon) }
+		}
+	}
+
+	private val stopButtons = SessionDaemon.values().associateWith { daemon ->
+		daemonButton("Stop", classes = setOf("stop")).apply {
+			enabled = false
+			onClick { stopDaemon(daemon) }
+		}
+	}
+
+	private val restartButtons = SessionDaemon.subDaemons().associateWith { daemon ->
+		daemonButton("Restart", classes = setOf("restart")).apply {
+			enabled = false
+			onClick { restartDaemon(daemon) }
+		}
+	}
+
+	private val clearButtons = SessionDaemon.subDaemons().associateWith { daemon ->
+		daemonButton("Clear", classes = setOf("clear")).apply {
+			enabled = false
+			onClick { clearDaemon(daemon) }
+		}
+	}
+
+	private val controlsByDaemon = SessionDaemon.values().associateWith { daemon ->
+		Div(classes = setOf("session-daemon-controls")).apply {
+			onClick { e -> e.stopPropagation() }
+			if (!canWrite) {
+				return@apply
+			}
+			if (daemon.isMainDaemon) {
+				add(startButtons.getValue(daemon))
+				add(stopButtons.getValue(daemon))
+				add(cancelButton)
+			} else {
+				add(restartButtons.getValue(daemon))
+				add(clearButtons.getValue(daemon))
+				add(stopButtons.getValue(daemon))
+			}
+		}
+	}
+
+	/** Daemons a stop was requested for but that have not yet reported finished. */
+	private val stoppingDaemons = mutableSetOf<SessionDaemon>()
+
+	fun controlsFor(daemon: SessionDaemon): Div =
+		controlsByDaemon.getValue(daemon)
+
+	private fun updateMainStartButton() {
+		val main = SessionDaemon.mainDaemon()
+		val keepDisabled = stoppingDaemons.isNotEmpty() ||
+			SessionDaemon.values().any { stopButtons.getValue(it).enabled }
+		startButtons.getValue(main).enabled = !keepDisabled
+	}
+
+	fun init(msg: RealTimeS2C.SessionStatus) {
+		stoppingDaemons.clear()
+		for (daemon in SessionDaemon.values()) {
+			stopButtons.getValue(daemon).enabled = msg.isRunning(daemon)
+			restartButtons[daemon]?.enabled = msg.isRunning(daemon)
+			clearButtons[daemon]?.enabled = msg.isRunning(daemon)
+		}
+		updateMainStartButton()
+		updateCancelButton()
+	}
+
+	fun daemonStarted(msg: RealTimeS2C.SessionDaemonStarted) {
+		stoppingDaemons.remove(msg.daemon)
+		stopButtons.getValue(msg.daemon).enabled = true
+		restartButtons[msg.daemon]?.enabled = true
+		clearButtons[msg.daemon]?.enabled = true
+		updateMainStartButton()
+		updateCancelButton()
+	}
+
+	fun daemonFinished(msg: RealTimeS2C.SessionDaemonFinished) {
+		stoppingDaemons.remove(msg.daemon)
+		restartButtons[msg.daemon]?.enabled = false
+		clearButtons[msg.daemon]?.enabled = false
+		stopButtons.getValue(msg.daemon).enabled = false
+		updateMainStartButton()
+		updateCancelButton()
+	}
+
+	private fun updateCancelButton() {
+		cancelButton.enabled = SessionDaemon.values().any { daemon ->
+			stopButtons.getValue(daemon).enabled
+		}
+	}
+
+	private fun daemonButton(label: String, classes: Set<String> = emptySet()): Button =
+		Button(label, classes = setOf("jobs-action-btn") + classes)
+
+	private fun cancel() {
+		cancelButton.enabled = false
+		for (daemon in SessionDaemon.values()) {
+			if (stopButtons.getValue(daemon).enabled) {
+				stoppingDaemons.add(daemon)
+				restartButtons[daemon]?.enabled = false
+				clearButtons[daemon]?.enabled = false
+				stopButtons.getValue(daemon).enabled = false
+			}
+		}
+		updateMainStartButton()
+
+		AppScope.launch {
+			try {
+				Services.sessions.cancel(session.sessionId)
+			} catch (t: Throwable) {
+				t.reportError()
+				Toast.error("Failed to cancel session: " + t.message)
+			}
+		}
+	}
+
+	private fun startDaemon(daemon: SessionDaemon) {
+		if (!daemon.isMainDaemon) {
+			return
+		}
+
+		AppScope.launch {
+			val args = when (session) {
+				is SingleParticleSessionData -> SingleParticleSessionView.pypArgs.get()
+				is TomographySessionData -> TomographySessionView.pypArgs.get()
+			}
+			val argValues = session.newestArgs?.values?.toArgValues(args)
+			val argsValid = argValues != null && args.args.none { arg ->
+				arg.required && argValues[arg] == null
+			}
+			if (!argsValid) {
+				Toast.error("Can't start session, missing some required arguments")
+				return@launch
+			}
+
+			startButtons.getValue(daemon).enabled = false
+			stopButtons.getValue(daemon).enabled = true
+			updateMainStartButton()
+			updateCancelButton()
+
+			try {
+				Services.sessions.start(session.sessionId, daemon)
+			} catch (t: Throwable) {
+				t.reportError()
+				Toast.error("Failed to start session: " + t.message)
+			}
+		}
+	}
+
+	private fun restartDaemon(daemon: SessionDaemon) {
+		if (!daemon.isSubDaemon) {
+			return
+		}
+
+		AppScope.launch {
+			val button = restartButtons.getValue(daemon)
+			button.enabled = false
+			delay(2000)
+			button.enabled = true
+		}
+
+		AppScope.launch {
+			try {
+				Services.sessions.restart(session.sessionId, daemon)
+			} catch (t: Throwable) {
+				t.reportError()
+				Toast.error("Failed to restart session: " + t.message)
+			}
+		}
+	}
+
+	private fun clearDaemon(daemon: SessionDaemon) {
+		if (!daemon.isSubDaemon) {
+			return
+		}
+
+		AppScope.launch {
+			val button = clearButtons.getValue(daemon)
+			button.enabled = false
+			delay(2000)
+			button.enabled = true
+		}
+
+		AppScope.launch {
+			try {
+				Services.sessions.clear(session.sessionId, daemon)
+			} catch (t: Throwable) {
+				t.reportError()
+				Toast.error("Failed to clear session: " + t.message)
+				return@launch
+			}
+			onClear(daemon)
+		}
+	}
+
+	private fun stopDaemon(daemon: SessionDaemon) {
+		stoppingDaemons.add(daemon)
+		restartButtons[daemon]?.enabled = false
+		clearButtons[daemon]?.enabled = false
+		stopButtons.getValue(daemon).enabled = false
+		updateMainStartButton()
+		updateCancelButton()
+
+		AppScope.launch {
+			try {
+				Services.sessions.stop(session.sessionId, daemon)
+			} catch (t: Throwable) {
+				stoppingDaemons.remove(daemon)
+				stopButtons.getValue(daemon).enabled = true
+				if (daemon.isSubDaemon) {
+					restartButtons.getValue(daemon).enabled = true
+					clearButtons.getValue(daemon).enabled = true
+				}
+				updateMainStartButton()
+				updateCancelButton()
+				t.reportError()
+				Toast.error("Failed to stop session: " + t.message)
+			}
+		}
+	}
+}
 
 
 class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor")) {
@@ -559,217 +417,971 @@ class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor
 	}
 }
 
-class SessionJobsMonitor(val session: SessionData, val panelBottom: Container? = null) : Div(classes = setOf("session-jobs-monitor")) {
+class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? = null, var logArea: Container? = null) : Div(classes = setOf("jobs-monitor", "session-jobs-monitor")) {
 
-	private class Info(
+	var onClear: (SessionDaemon) -> Unit = {}
+
+	private val daemonControls = SessionDaemonControls(session) { onClear(it) }
+
+	private fun arraySizeFor(size: Int): Int? =
+		size.takeIf { it > 1 }
+
+	private fun addStatusBreakdown(container: Container, numSucceeded: Int, numFailed: Int, numCanceled: Int, total: Int) {
+		container.div(classes = setOf("status-breakdown")) {
+
+			fun chip(num: Int, statusClass: String, icon: String, label: String) {
+				if (num <= 0) {
+					return
+				}
+				span(classes = setOf("breakdown-chip", statusClass)) {
+					title = "$num $label"
+					iconStyled(icon, classes = setOf("chip-icon"))
+					span("$num", classes = setOf("chip-count"))
+				}
+			}
+
+			span(classes = setOf("breakdown-chip", "total")) {
+				title = "$total total"
+				iconStyled("fas fa-list", classes = setOf("chip-icon"))
+				span("$total", classes = setOf("chip-count"))
+			}
+			chip(numSucceeded, "status-succeeded", JobsMonitor.IconSucceeded, "succeeded")
+			chip(numFailed, "status-failed", JobsMonitor.IconFailed, "failed")
+			chip(numCanceled, "status-canceled", JobsMonitor.IconCanceled, "canceled")
+		}
+	}
+
+	private enum class SessionJobsCategory(val label: String) {
+		FileTransfer("File transfer"),
+		DataPreprocessing("Data pre-processing"),
+		TwoDClassification("2D Classification"),
+		PreprocessingJobs("Processing");
+
+		val daemon: SessionDaemon? get() =
+			when (this) {
+				FileTransfer -> SessionDaemon.Streampyp
+				DataPreprocessing -> SessionDaemon.Pypd
+				TwoDClassification -> SessionDaemon.Fypd
+				PreprocessingJobs -> null
+			}
+
+		companion object {
+			fun forDaemon(daemon: SessionDaemon) =
+				when (daemon) {
+					SessionDaemon.Streampyp -> FileTransfer
+					SessionDaemon.Pypd -> DataPreprocessing
+					SessionDaemon.Fypd -> TwoDClassification
+				}
+		}
+	}
+
+	private inner class CategorySection(val category: SessionJobsCategory) {
+		val jobsContainer = Div()
+		private val countElem = Span("0", classes = setOf("jobs-category-count"))
+
+		val elem = Disclosure(
+			label = {
+				div(classes = setOf("session-jobs-category-header")) {
+					span(category.label, classes = setOf("jobs-period-label"))
+					add(countElem)
+					category.daemon?.let { add(this@SessionJobsMonitor.daemonControls.controlsFor(it)) }
+				}
+			},
+			disclosed = {
+				add(jobsContainer)
+			},
+			classes = setOf("jobs-period", "session-jobs-category")
+		).apply {
+			open = true
+		}
+
+		fun updateCount(count: Int) {
+			countElem.content = "($count)"
+			countElem.title = "$count ${if (count == 1) "job" else "jobs"}"
+		}
+	}
+
+	private inner class Info(
 		val jobId: String,
 		val name: String,
 		val size: Int,
-		initialStatus: RunStatus
+		val category: SessionJobsCategory,
+		initialStatus: RunStatus,
+		initialFinishedAt: Long? = null,
+		initialArrayInfo: ClusterJobData.ArrayInfo? = null,
+		initialLaunchedAt: Long? = null,
+		initialFinishedTimestamp: Long? = null,
+		initialSubmittedAt: Long? = null
 	) {
 
-		val statusElem = Span(initialStatus.name)
-		val elem = Div().apply {
-			span("Name: $name, Size: $size, Status: ")
-			add(statusElem)
+		private val arraySize = arraySizeFor(size)
+
+		private var submittedAt: Long? = initialSubmittedAt
+
+		var numStarted = initialArrayInfo?.started ?: 0
+			private set
+		var numEnded = initialArrayInfo?.ended ?: 0
+			private set
+		var numCanceled = initialArrayInfo?.canceled ?: 0
+			private set
+		var numFailed = initialArrayInfo?.failed ?: 0
+			private set
+
+		private var startMs: Double? = initialLaunchedAt?.toDouble()
+		private var endMs: Double? = initialFinishedTimestamp?.toDouble()
+		private val ticker: () -> Unit = { updateTiming() }
+
+		private val statusIcon = IconStyled(
+			statusIconClass(initialStatus),
+			classes = setOf("status-icon")
+		)
+		private val nameElem = Span(classes = setOf("name"))
+		private val metaElem = Span(classes = setOf("meta"))
+		private val timingElem = Span("", classes = setOf("timing")).apply {
+			visible = false
+			title = "Job runtime"
+		}
+		private val countElem = Div(classes = setOf("count"))
+
+		val logsButton = Button(
+			"Logs",
+			icon = "far fa-file-alt",
+			classes = setOf("jobs-action-btn")
+		).apply {
+			title = "Show the logs"
+			onClick { e ->
+				e.stopPropagation()
+				showLogs(this@Info)
+			}
+		}
+
+		val elem = Div(classes = setOfNotNull(
+			"cluster-job",
+			"jobs-tree-leaf",
+			statusClass(initialStatus),
+			"array".takeIf { arraySize != null }
+		)).apply {
+			div(classes = setOf("label-row")) {
+				add(statusIcon)
+				add(nameElem)
+				add(timingElem)
+				add(metaElem)
+				add(logsButton)
+			}
+			add(countElem)
 		}
 
 		var status: RunStatus = initialStatus
 			get() = field
 			set(value) {
 				field = value
-				statusElem.content = value.name
+				statusIcon.icon = statusIconClass(value)
+				for (s in RunStatus.values()) {
+					elem.removeCssClass(statusClass(s))
+				}
+				elem.addCssClass(statusClass(value))
+				updateTimingState()
+				updateCount()
 			}
+
+		var finishedAt: Long? = initialFinishedAt
+			set(value) {
+				field = value
+				if (value != null && endMs == null) {
+					endMs = value.toDouble()
+				}
+				updateRowLabels()
+				updateTiming()
+			}
+
+		init {
+			updateRowLabels()
+			updateCount()
+			updateTimingState()
+		}
+
+		private fun bundleDateMs(): Long? =
+			submittedAt ?: startMs?.toLong() ?: finishedAt
+
+		fun processingLogCaption(): String {
+			val dateLabel = bundleDateMs()?.let { Date(it).toLocaleString() } ?: "unknown date"
+			return "${category.label}: $dateLabel"
+		}
+
+		private fun updateRowLabels() {
+			if (category == SessionJobsCategory.PreprocessingJobs) {
+				val dateLabel = bundleDateMs()?.let { Date(it).toLocaleString() }
+				nameElem.content = dateLabel ?: "unknown date"
+				metaElem.content = ""
+				metaElem.visible = false
+				return
+			}
+
+			nameElem.content = name
+			metaElem.content = ""
+			metaElem.visible = false
+		}
+
+		private fun markStarted(ms: Double) {
+			if (startMs == null) {
+				startMs = ms
+				updateRowLabels()
+			}
+		}
+
+		private fun updateTimingState() {
+			when (status) {
+				RunStatus.Running -> {
+					markStarted(Date.now())
+					this@SessionJobsMonitor.registerTicker(ticker)
+				}
+				RunStatus.Waiting -> {
+					this@SessionJobsMonitor.unregisterTicker(ticker)
+					updateTiming()
+				}
+				else -> {
+					if (startMs != null && endMs == null) {
+						endMs = finishedAt?.toDouble() ?: Date.now()
+					}
+					this@SessionJobsMonitor.unregisterTicker(ticker)
+					updateTiming()
+				}
+			}
+		}
+
+		private fun updateTiming() {
+			val start = startMs
+			if (start == null) {
+				timingElem.visible = false
+				timingElem.content = ""
+				return
+			}
+
+			val end = endMs
+			if (end != null) {
+				timingElem.addCssClass("ended")
+				timingElem.content = JobsMonitor.formatDurationMs(end - start)
+				timingElem.visible = true
+				return
+			}
+
+			when (status) {
+				RunStatus.Running -> {
+					timingElem.removeCssClass("ended")
+					timingElem.content = JobsMonitor.formatDurationMs(Date.now() - start)
+					timingElem.visible = true
+				}
+				RunStatus.Waiting -> {
+					timingElem.visible = false
+					timingElem.content = ""
+				}
+				else -> {
+					timingElem.addCssClass("ended")
+					timingElem.content = JobsMonitor.formatDurationMs(Date.now() - start)
+					timingElem.visible = true
+				}
+			}
+		}
+
+		fun applyArrayProgress(numStarted: Int, numEnded: Int, numCanceled: Int, numFailed: Int) {
+			if (arraySize == null) {
+				return
+			}
+			this.numStarted = numStarted
+			this.numEnded = numEnded
+			this.numCanceled = numCanceled
+			this.numFailed = numFailed
+			val total = arraySize
+			if (startMs != null && endMs == null && numEnded >= total) {
+				endMs = Date.now()
+				this@SessionJobsMonitor.unregisterTicker(ticker)
+				updateTiming()
+			}
+			updateStatusFromArrayProgress()
+			updateCount()
+		}
+
+		private fun updateStatusFromArrayProgress() {
+			if (arraySize == null) {
+				return
+			}
+			if (status == RunStatus.Succeeded || status == RunStatus.Failed || status == RunStatus.Canceled) {
+				return
+			}
+			val derived = when {
+				numStarted <= 0 -> RunStatus.Waiting
+				numEnded < numStarted -> RunStatus.Running
+				numFailed > 0 -> RunStatus.Failed
+				else -> RunStatus.Succeeded
+			}
+			if (derived != status) {
+				status = derived
+			}
+		}
+
+		private fun updateCount() {
+			val total = arraySize
+			if (total == null || total <= 0 || category != SessionJobsCategory.PreprocessingJobs) {
+				countElem.visible = false
+				return
+			}
+
+			val numRunning = numStarted - numEnded
+			var numWaiting = total - numStarted
+			val numSucceeded = numEnded - numFailed - numCanceled
+			var numCanceledLocal = numCanceled
+
+			if (status == RunStatus.Canceled) {
+				numCanceledLocal += numWaiting
+				numWaiting = 0
+			}
+
+			val numDone = numSucceeded + numFailed + numCanceledLocal
+			val ended = status != RunStatus.Running && status != RunStatus.Waiting
+
+			countElem.visible = true
+			countElem.run {
+				removeAll()
+
+				if (ended) {
+					this@SessionJobsMonitor.addStatusBreakdown(this, numSucceeded, numFailed, numCanceledLocal, total)
+				} else {
+					div(classes = setOf("array-bar")) {
+
+						fun seg(num: Int, statusClass: String, label: String) {
+							if (num <= 0) {
+								return
+							}
+							div(classes = setOf("seg", statusClass)) {
+								width = (num.toDouble()/total*100.0).perc
+								title = "$label: $num"
+							}
+						}
+
+						seg(numSucceeded, "status-succeeded", "Succeeded")
+						seg(numRunning, "status-running", "Running")
+						seg(numFailed, "status-failed", "Failed")
+						seg(numCanceledLocal, "status-canceled", "Canceled")
+					}
+
+					val countTitle = buildList {
+						if (numSucceeded > 0) add("$numSucceeded succeeded")
+						if (numRunning > 0) add("$numRunning running")
+						if (numWaiting > 0) add("$numWaiting waiting")
+						if (numFailed > 0) add("$numFailed failed")
+						if (numCanceledLocal > 0) add("$numCanceledLocal canceled")
+					}.joinToString(", ")
+					span("$numDone/$total", classes = setOf("array-progress-count")) {
+						title = countTitle
+					}
+				}
+			}
+		}
+
+		private fun statusIconClass(status: RunStatus) =
+			when (status) {
+				RunStatus.Waiting -> JobsMonitor.IconWaiting
+				RunStatus.Running -> JobsMonitor.IconRunning
+				RunStatus.Succeeded -> JobsMonitor.IconSucceeded
+				RunStatus.Failed -> JobsMonitor.IconFailed
+				RunStatus.Canceled -> JobsMonitor.IconCanceled
+			}
+
+		private fun statusClass(status: RunStatus) =
+			"status-${status.name.lowercase()}"
 	}
 
-	private val infos = HashMap<String,Info>()
-	private val emptyElem = div("Initializing ...", classes = setOf("empty"))
-	private val jobsElem = div(classes = setOf("jobs"))
-	private val buttonsElem = div(classes = setOf("buttons"))
-	private val logsButton = buttonsElem.button("Logs")
-		.onClick {
-			showLogs()
+	private val infos = LinkedHashMap<String,Info>()
+	private var emptyElem: Div
+	private var emptyIcon: IconStyled
+	private var emptyTextElem: Span
+	private var jobsElem: Div
+	private val statsElem = Div(classes = setOf("job-stats"))
+	private val daemonsTabElem = Div(classes = setOf("jobs-tab"))
+	private val panelContentElem = Div(classes = setOf("jobs-panel-content"))
+	private val categorySections = SessionJobsCategory.values().associateWith { CategorySection(it) }
+
+	private val tickers = HashSet<() -> Unit>()
+	private var tickerInterval: Int? = null
+
+	private fun registerTicker(ticker: () -> Unit) {
+		tickers.add(ticker)
+		ticker()
+		if (tickerInterval == null) {
+			tickerInterval = window.setInterval({
+				for (t in tickers.toList()) {
+					t()
+				}
+			}, 1000)
+		}
+	}
+
+	private fun unregisterTicker(ticker: () -> Unit) {
+		tickers.remove(ticker)
+		if (tickers.isEmpty()) {
+			tickerInterval?.let { window.clearInterval(it) }
+			tickerInterval = null
+		}
+	}
+
+	private fun clearAllTickers() {
+		tickers.clear()
+		tickerInterval?.let { window.clearInterval(it) }
+		tickerInterval = null
+	}
+
+	private var panelOpen = true
+	private var jobsLoading = false
+	private val statusFilters = mutableSetOf(RunStatus.Waiting, RunStatus.Running)
+	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
+	private val filterPills = LinkedHashMap<RunStatus?, Span>()
+	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
+	private val filterStorageKey = "sessionJobsMonitor.statusFilter:${session.sessionId}"
+
+	private lateinit var headerElem: Div
+
+	private val collapsedTab = Div(classes = setOf("jobs-collapsed-tab")).apply {
+		title = "Show daemons panel"
+		visible = false
+		onClick { this@SessionJobsMonitor.setPanelOpen(true) }
+		iconStyled("fas fa-chevron-left", classes = setOf("jobs-collapsed-icon"))
+	}
+
+	private val panelDisclosure = Disclosure(
+		label = {
+			headerElem = div(classes = setOf("jobs-panel-header")) {
+				div(classes = setOf("jobs-panel-tab-bar")) {
+					div(classes = setOf("jobs-panel-title", "jobs-panel-tab", "active")) {
+						span("Daemons", classes = setOf("title-text"))
+					}
+				}
+				iconStyled("fas fa-chevron-right", classes = setOf("jobs-panel-collapse-hint"))
+			}
+		},
+		disclosed = {
+			add(panelContentElem)
+		},
+		classes = setOf("jobs-panel-disclosure")
+	)
+
+	init {
+		addCssClass("jobs-panel-v2")
+
+		emptyIcon = iconStyled("fas fa-inbox")
+		emptyTextElem = span("Loading jobs ...")
+		emptyElem = Div(classes = setOf("empty", "jobs-empty-state")) {
+			add(this@SessionJobsMonitor.emptyIcon)
+			add(this@SessionJobsMonitor.emptyTextElem)
+		}
+		jobsElem = div(classes = setOf("jobs-panel-scroll", "runs")) {
+			add(this@SessionJobsMonitor.emptyElem)
 		}
 
-	fun init(jobs: List<RealTimeS2C.SessionRunningJob>) {
+		loadPersistedFilter()
+		buildFilterBadges()
 
-		infos.clear()
-		jobsElem.removeAll()
+		daemonsTabElem.add(statsElem)
+		daemonsTabElem.add(jobsElem)
+		panelContentElem.add(daemonsTabElem)
 
-		for (job in jobs) {
-
-			val info = Info(
-				job.jobId,
-				job.name,
-				job.size,
-				job.status
-			)
-			infos[info.jobId] = info
-
-			jobsElem.add(info.elem)
+		headerElem.onClick { e ->
+			e.stopPropagation()
+			setPanelOpen(!panelOpen)
 		}
 
+		add(collapsedTab)
+		add(panelDisclosure)
+	}
+
+	private fun buildFilterBadges() {
+		this@SessionJobsMonitor.statsElem.removeAll()
+		filterPills.clear()
+		filterPillCounts.clear()
+
+		this@SessionJobsMonitor.statsElem.span(classes = setOf("jobs-filter-label")) {
+			title = "Filters"
+			iconStyled("fas fa-filter")
+		}
+
+		fun badge(status: RunStatus?, label: String, statusClass: String?, icon: String) {
+			val classes = mutableSetOf("jobs-stat-badge", "jobs-stat-filter")
+			if (statusClass != null) {
+				classes.add(statusClass)
+			}
+			val btn = this@SessionJobsMonitor.statsElem.span(classes = classes) {
+				title = "Show $label jobs"
+				onClick { e ->
+					e.stopPropagation()
+					this@SessionJobsMonitor.toggleStatusFilter(status)
+				}
+				iconStyled(icon, classes = setOf("badge-icon"))
+				val countElem = span("0", classes = setOf("count"))
+				this@SessionJobsMonitor.filterPillCounts[status] = countElem
+			}
+			this@SessionJobsMonitor.filterPills[status] = btn
+		}
+
+		badge(null, "all", null, "fas fa-list")
+		badge(RunStatus.Waiting, "waiting", "status-waiting", "fas fa-circle")
+		badge(RunStatus.Running, "running", "status-running", "fas fa-dot-circle")
+		badge(RunStatus.Succeeded, "completed", "status-succeeded", "fas fa-check-circle")
+		badge(RunStatus.Failed, "failed", "status-failed", "fas fa-times-circle")
+		badge(RunStatus.Canceled, "canceled", "status-canceled", "fas fa-minus-circle")
+
+		updateFilterPills()
+		updateFilterCounts()
+		updateFilterAvailability()
+	}
+
+	private fun toggleStatusFilter(status: RunStatus?) {
+		if (filtersDisabled()) {
+			return
+		}
+		if (status == null) {
+			statusFilters.clear()
+		} else if (status in statusFilters) {
+			statusFilters.remove(status)
+		} else {
+			statusFilters.add(status)
+		}
+		persistFilter()
+		updateFilterPills()
+		applyFilters()
+	}
+
+	private fun filtersDisabled(): Boolean =
+		jobsLoading || infos.isEmpty()
+
+	private fun filterPillTitle(status: RunStatus?): String =
+		when (status) {
+			null -> if (statusFilters.isEmpty()) {
+				"Showing all jobs"
+			} else {
+				"Show all jobs"
+			}
+			RunStatus.Waiting -> if (RunStatus.Waiting in statusFilters) {
+				"Hide waiting jobs"
+			} else {
+				"Show waiting jobs"
+			}
+			RunStatus.Running -> if (RunStatus.Running in statusFilters) {
+				"Hide running jobs"
+			} else {
+				"Show running jobs"
+			}
+			RunStatus.Succeeded -> if (RunStatus.Succeeded in statusFilters) {
+				"Hide completed jobs"
+			} else {
+				"Show completed jobs"
+			}
+			RunStatus.Failed -> if (RunStatus.Failed in statusFilters) {
+				"Hide failed jobs"
+			} else {
+				"Show failed jobs"
+			}
+			RunStatus.Canceled -> if (RunStatus.Canceled in statusFilters) {
+				"Hide canceled jobs"
+			} else {
+				"Show canceled jobs"
+			}
+		}
+
+	private fun updateFilterAvailability() {
+		val disabled = filtersDisabled()
+		for ((status, btn) in filterPills) {
+			if (disabled) {
+				btn.addCssClass("disabled")
+				btn.title = if (jobsLoading) {
+					"Loading jobs ..."
+				} else {
+					"No jobs to filter"
+				}
+			} else {
+				btn.removeCssClass("disabled")
+				btn.title = filterPillTitle(status)
+			}
+		}
+	}
+
+	private fun updateFilterPills() {
+		for ((status, btn) in filterPills) {
+			val active = when (status) {
+				null -> statusFilters.isEmpty()
+				else -> status in statusFilters
+			}
+			if (active) {
+				btn.addCssClass("active")
+			} else {
+				btn.removeCssClass("active")
+			}
+		}
+	}
+
+	private fun updateFilterCounts() {
+		val allJobs = infos.values.toList()
+		for ((status, countElem) in filterPillCounts) {
+			val count = if (status == null) {
+				allJobs.size
+			} else {
+				allJobs.count { it.status == status }
+			}
+			countElem.content = count.toString()
+		}
+	}
+
+	private fun loadPersistedFilter() {
+		val raw = try {
+			localStorage.getItem(filterStorageKey)
+		} catch (t: Throwable) {
+			null
+		} ?: return
+
+		statusFilters.clear()
+		if (raw == "all") {
+			return
+		}
+
+		val selectable = filterStatuses.filterNotNull().toSet()
+		for (part in raw.split(",")) {
+			val trimmed = part.trim()
+			if (trimmed.isEmpty()) {
+				continue
+			}
+			try {
+				val status = RunStatus[trimmed]
+				if (status in selectable) {
+					statusFilters.add(status)
+				}
+			} catch (t: Throwable) {
+				// ignore invalid segment
+			}
+		}
+	}
+
+	private fun persistFilter() {
+		try {
+			val value = if (statusFilters.isEmpty()) {
+				"all"
+			} else {
+				statusFilters.joinToString(",") { it.id }
+			}
+			localStorage.setItem(filterStorageKey, value)
+		} catch (t: Throwable) {
+			// localStorage may be unavailable; ignore
+		}
+	}
+
+	private fun applyFilters() {
+		for ((_, info) in infos) {
+			info.elem.visible = jobMatchesFilter(info.status)
+		}
+		updateCategoryCounts()
+	}
+
+	private fun updateCategoryCounts() {
+		for ((category, section) in categorySections) {
+			val count = infos.values.count { it.category == category }
+			section.updateCount(count)
+		}
+	}
+
+	private fun updateStats() {
+		statsElem.visible = panelOpen && !jobsLoading
+		updateFilterCounts()
+		updateFilterAvailability()
+		if (!filtersDisabled()) {
+			applyFilters()
+		}
 		updateEmpty()
+	}
+
+	private fun setPanelOpen(open: Boolean) {
+		panelOpen = open
+		if (open) {
+			removeCssClass("collapsed")
+			collapsedTab.visible = false
+			panelDisclosure.visible = true
+		} else {
+			addCssClass("collapsed")
+			collapsedTab.visible = true
+			panelDisclosure.visible = false
+		}
+		statsElem.visible = panelOpen && !jobsLoading
+	}
+
+	private fun showLogs(info: Info) {
+		val caption = when (info.category) {
+			SessionJobsCategory.PreprocessingJobs -> info.processingLogCaption()
+			else -> "${info.category.label}: started at ${info.name}"
+		}
+		ClusterJobLogViewer(info.jobId, caption, panelBottom, logArea)
+	}
+
+	private fun resetCategoryLayout() {
+		jobsElem.removeAll()
+		for (section in categorySections.values) {
+			section.jobsContainer.removeAll()
+			jobsElem.add(section.elem)
+		}
+	}
+
+	private fun showEmptyElem() {
+		emptyElem.parent?.remove(emptyElem)
+		jobsElem.add(emptyElem)
+		emptyElem.visible = true
+	}
+
+	private fun hideEmptyElem() {
+		emptyElem.parent?.remove(emptyElem)
+	}
+
+	private fun setJobsListPending(pending: Boolean) {
+		if (pending) {
+			jobsElem.addCssClass("jobs-list-pending")
+		} else {
+			jobsElem.removeCssClass("jobs-list-pending")
+		}
+	}
+
+	private fun jobMatchesFilter(status: RunStatus): Boolean =
+		statusFilters.isEmpty() || status in statusFilters
+
+	private fun setEmptyState(icon: String, text: String) {
+		emptyIcon.icon = icon
+		emptyTextElem.content = text
+	}
+
+	private fun addInfo(info: Info, prepend: Boolean = false) {
+		infos[info.jobId] = info
+		val container = categorySections.getValue(info.category).jobsContainer
+		if (prepend) {
+			val first = container.getChildren().firstOrNull()
+			if (first != null) {
+				container.addBefore(info.elem, first)
+			} else {
+				container.add(info.elem)
+			}
+		} else {
+			container.add(info.elem)
+		}
+		info.elem.visible = jobMatchesFilter(info.status)
+		updateCategoryCounts()
+	}
+
+	private fun resultStatus(resultType: ClusterJobResultType): RunStatus =
+		when (resultType) {
+			ClusterJobResultType.Success -> RunStatus.Succeeded
+			ClusterJobResultType.Failure -> RunStatus.Failed
+			ClusterJobResultType.Canceled -> RunStatus.Canceled
+		}
+
+	private suspend fun rebuildJobs(runningJobs: List<RealTimeS2C.SessionRunningJob>) {
+		setJobsListPending(true)
+		hideEmptyElem()
+
+		try {
+			val runningById = runningJobs.associateBy { it.jobId }
+
+			infos.clear()
+			clearAllTickers()
+			resetCategoryLayout()
+
+			for (daemon in SessionDaemon.values()) {
+				val logs = try {
+					Services.sessions.logs(session.sessionId, daemon).logs
+				} catch (t: Throwable) {
+					t.reportError()
+					emptyList()
+				}
+				for (log in logs) {
+					addInfo(
+						Info(
+							jobId = log.clusterJobId,
+							name = Date(log.timestamp).toLocaleString(),
+							size = 1,
+							category = SessionJobsCategory.forDaemon(daemon),
+							initialStatus = log.status,
+							initialFinishedAt = log.finishedTimestamp ?: log.timestamp,
+							initialLaunchedAt = log.launchedTimestamp,
+							initialFinishedTimestamp = log.finishedTimestamp
+						)
+					)
+				}
+			}
+
+			val finishedJobs = try {
+				Services.sessions.jobsLogs(session.sessionId).jobs
+			} catch (t: Throwable) {
+				t.reportError()
+				emptyList()
+			}
+
+			for (job in runningJobs) {
+				addInfo(
+					Info(
+						jobId = job.jobId,
+						name = job.name,
+						size = job.size,
+						category = SessionJobsCategory.PreprocessingJobs,
+						initialStatus = job.status,
+						initialArrayInfo = job.arrayInfo,
+						initialLaunchedAt = job.launchedTimestamp,
+						initialFinishedTimestamp = job.finishedTimestamp,
+						initialSubmittedAt = job.submittedTimestamp
+					),
+					prepend = true
+				)
+			}
+
+			for (job in finishedJobs) {
+				if (job.clusterJobId in runningById) {
+					continue
+				}
+				addInfo(
+					Info(
+						jobId = job.clusterJobId,
+						name = job.name,
+						size = job.size,
+						category = SessionJobsCategory.PreprocessingJobs,
+						initialStatus = job.status,
+						initialFinishedAt = job.timestamp,
+						initialArrayInfo = job.arrayInfo,
+						initialLaunchedAt = job.launchedTimestamp,
+						initialFinishedTimestamp = job.finishedTimestamp,
+						initialSubmittedAt = job.submittedTimestamp
+					)
+				)
+			}
+		} finally {
+			jobsLoading = false
+			updateStats()
+			setJobsListPending(false)
+		}
+	}
+
+	suspend fun init(status: RealTimeS2C.SessionStatus) {
+		daemonControls.init(status)
+		initJobs(status.jobsRunning)
+	}
+
+	private suspend fun initJobs(jobs: List<RealTimeS2C.SessionRunningJob>) {
+		jobsLoading = true
+		statsElem.visible = false
+		updateFilterAvailability()
+		setEmptyState("fas fa-inbox", "Loading jobs ...")
+		showEmptyElem()
+		rebuildJobs(jobs)
+	}
+
+	fun daemonSubmitted(msg: RealTimeS2C.SessionDaemonSubmitted) {
+		if (msg.jobId in infos) {
+			return
+		}
+		addInfo(
+			Info(
+				jobId = msg.jobId,
+				name = Date.now().toLong().let { Date(it).toLocaleString() },
+				size = 1,
+				category = SessionJobsCategory.forDaemon(msg.daemon),
+				initialStatus = RunStatus.Waiting
+			),
+			prepend = true
+		)
+		updateStats()
+	}
+
+	fun daemonStarted(msg: RealTimeS2C.SessionDaemonStarted) {
+		daemonControls.daemonStarted(msg)
+		val info = infos[msg.jobId]
+		if (info != null) {
+			info.status = RunStatus.Running
+			updateStats()
+		}
+	}
+
+	fun daemonFinished(msg: RealTimeS2C.SessionDaemonFinished) {
+		daemonControls.daemonFinished(msg)
+		val info = infos[msg.jobId]
+		if (info != null) {
+			info.status = RunStatus.Succeeded
+			info.finishedAt = Date.now().toLong()
+			updateStats()
+		}
 	}
 
 	fun submitted(job: RealTimeS2C.SessionJobSubmitted) {
-
-		val info = Info(
-			job.jobId,
-			job.name,
-			job.size,
-			RunStatus.Waiting
+		if (job.jobId in infos) {
+			return
+		}
+		addInfo(
+			Info(
+				jobId = job.jobId,
+				name = job.name,
+				size = job.size,
+				category = SessionJobsCategory.PreprocessingJobs,
+				initialStatus = RunStatus.Waiting,
+				initialSubmittedAt = Date.now().toLong()
+			),
+			prepend = true
 		)
-		infos[info.jobId] = info
-
-		jobsElem.add(info.elem)
-
-		updateEmpty()
+		updateStats()
 	}
 
 	fun started(job: RealTimeS2C.SessionJobStarted) {
-
 		val info = infos[job.jobId] ?: return
 		info.status = RunStatus.Running
+		updateStats()
+	}
+
+	fun arrayStarted(job: RealTimeS2C.SessionJobArrayStart) {
+		val info = infos[job.jobId] ?: return
+		info.applyArrayProgress(job.numStarted, info.numEnded, info.numCanceled, info.numFailed)
+		if (info.status == RunStatus.Waiting) {
+			info.status = RunStatus.Running
+		}
+		updateStats()
+	}
+
+	fun arrayFinished(job: RealTimeS2C.SessionJobArrayEnd) {
+		val info = infos[job.jobId] ?: return
+		info.applyArrayProgress(info.numStarted, job.numEnded, job.numCanceled, job.numFailed)
+		updateStats()
 	}
 
 	fun finished(job: RealTimeS2C.SessionJobFinished) {
+		val info = infos[job.jobId]
+		if (info != null) {
+			info.status = resultStatus(job.resultType)
+			info.finishedAt = Date.now().toLong()
+			updateStats()
+			return
+		}
 
-		val info = infos[job.jobId] ?: return
-
-		jobsElem.remove(info.elem)
-		infos.remove(job.jobId)
-
-		updateEmpty()
+		addInfo(
+			Info(
+				jobId = job.jobId,
+				name = "(unknown)",
+				size = 1,
+				category = SessionJobsCategory.PreprocessingJobs,
+				initialStatus = resultStatus(job.resultType),
+				initialFinishedAt = Date.now().toLong(),
+				initialSubmittedAt = Date.now().toLong()
+			),
+			prepend = true
+		)
+		updateStats()
 	}
 
 	private fun updateEmpty() {
-		emptyElem.content = if (infos.isEmpty()) {
-			"No jobs are currently running"
+		val showEmpty = jobsLoading || infos.isEmpty()
+		if (showEmpty) {
+			when {
+				jobsLoading -> setEmptyState("fas fa-inbox", "Loading jobs ...")
+				infos.isEmpty() -> setEmptyState("fas fa-inbox", "No jobs yet")
+			}
+			showEmptyElem()
 		} else {
-			""
-		}
-	}
-
-	private fun showLogs() {
-
-		// show the logs in a popup window
-		val win = Modal(
-			caption = "Session Job Logs",
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "max-height-dialog", "session-jobs-logs-popup")
-		)
-		win.show()
-
-		val showButton = Button("Show").apply {
-			enabled = false
-			win.addButton(this)
-		}
-
-		fun SessionJobLogData.label(): String =
-			Date(timestamp).toLocaleString()
-
-		AppScope.launch {
-
-			val loading = win.loading("Loading logs ...")
-			val jobsLogs = try {
-				Services.sessions.jobsLogs(session.sessionId)
-			} catch (t: Throwable) {
-				win.errorMessage(t)
-				return@launch
-			} finally {
-				win.remove(loading)
-			}
-
-			// If there are running jobs, offer to show the live stream for the first one
-			// (SessionRunningJob.jobId is the cluster job id on the backend)
-			val firstRunning = infos.values.firstOrNull()
-			if (firstRunning != null) {
-				win.div(classes = setOf("session-jobs-logs-running")) {
-					h2("Currently running")
-					div(classes = setOf("running-job")) {
-						span("${firstRunning.name}, size ${firstRunning.size}, ${firstRunning.status.name}")
-					}
-				val streamButton = Button("Show live stream").apply {
-					onClick {
-						win.hide()
-						ClusterJobLogViewer(
-							firstRunning.jobId,
-							"Session job: ${firstRunning.name}",
-							this@SessionJobsMonitor.panelBottom
-						)
-					}
-				}
-					add(streamButton)
-				}
-			}
-
-			if (jobsLogs.jobs.isEmpty()) {
-				if (firstRunning == null) {
-					win.div("No logs to show", classes = setOf("empty"))
-				}
-				// Show button is only for finished jobs; leave it disabled when none
-				return@launch
-			}
-
-			// show finished jobs picker
-			if (firstRunning != null) {
-				win.h2("Finished jobs")
-			}
-
-			// find the unique job names
-			val jobNames = jobsLogs.jobs
-				.map { it.name }
-				.toSet()
-				.toList()
-				.sorted()
-
-			val nameSelect = win.select(
-				options = jobNames.map { StringPair(it, it) },
-				label = "Job"
-			)
-
-			// show a picker for the logs
-			val picker = win.radioGroup(
-				label = "Started at"
-			)
-			win.div {
-				add(picker)
-			}
-
-			fun showOptions() {
-				val logs = jobsLogs.jobs
-					.filter { it.name == nameSelect.value }
-					.sortedByDescending { it.timestamp }
-				if (logs.isEmpty()) {
-					picker.options = emptyList()
-					return
-				}
-				picker.options = logs
-					.map { log ->
-						StringPair(log.clusterJobId, log.label())
-					}
-				picker.value = logs.first().clusterJobId
-			}
-
-			// wire up events
-			nameSelect.onEvent {
-				change = {
-					showOptions()
-				}
-			}
-			showButton.onClick e@{
-				win.hide()
-				val log = jobsLogs.jobs.find { it.clusterJobId == picker.value }
-					?: return@e
-				ClusterJobLogViewer(log.clusterJobId, "Session job started at ${log.label()}", panelBottom)
-			}
-
-			// init form state
-			showButton.enabled = true
-			nameSelect.value = jobNames.firstOrNull()
-			showOptions()
+			hideEmptyElem()
 		}
 	}
 }
@@ -1116,7 +1728,7 @@ private fun SessionExportRequest.display(): ExportRequestDisplay {
 }
 
 
-class SessionExportsMonitor(val session: SessionData, val panelBottom: Container? = null) : Div(classes = setOf("session-exports-monitor")) {
+class SessionExportsMonitor(val session: SessionData, val panelBottom: Container? = null, val logArea: Container? = null) : Div(classes = setOf("session-exports-monitor")) {
 
 	companion object {
 		const val TopSize = 3
@@ -1149,7 +1761,7 @@ class SessionExportsMonitor(val session: SessionData, val panelBottom: Container
 				button("", icon = "far fa-file-alt").apply {
 					title = "Show logs"
 					onClick {
-						ClusterJobLogViewer(clusterJobId, "Export", monitor.panelBottom)
+						ClusterJobLogViewer(clusterJobId, "Export", monitor.panelBottom, monitor.logArea)
 					}
 				}
 			} else {

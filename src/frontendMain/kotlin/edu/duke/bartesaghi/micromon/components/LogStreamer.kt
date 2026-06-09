@@ -1,11 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
-import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.services.*
-import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
 import io.kvision.html.*
 import io.kvision.utils.perc
 import js.Intl
@@ -18,68 +14,40 @@ import kotlin.math.abs
 
 class LogStreamer(
 	initialMsg: RealTimeC2S,
-	showPinButton: Boolean = false
 ) : Div(classes = setOf("log-streamer")) {
 
-	// add scroll lock button, to keep the bottom of the log in view
-	val autoScroll = CheckBox(
+	// keep the bottom of the log in view while streaming
+	val autoScroll = LogFilterPill(
 		value = true,
-		label = "Scroll to bottom on new messages"
-	).apply {
-		style = CheckBoxStyle.PRIMARY
-		addCssClass("auto-scroll")
-	}
-
-	private val resultType = Span(classes = setOf("result"))
-
-	private fun setResultType(value: ClusterJobResultType?) {
-		resultType.removeAll()
-		resultType.span("Result: ")
-		when (value) {
-			ClusterJobResultType.Success -> "fas fa-check-circle"
-			ClusterJobResultType.Failure -> "fas fa-exclamation-triangle"
-			ClusterJobResultType.Canceled -> "fas fa-ban"
-			null -> null
-		}?.let {
-			resultType.iconStyled(it, classes = setOf("icon"))
-		}
-		resultType.span(value?.name ?: "(none)")
-	}
-
-	private val exitCode = Span()
-
-	private fun setExitCode(value: Int?) {
-		exitCode.content = "Exit Code: ${value ?: "(none)"}"
-	}
-
-	val pinButton = Button(
-		"", "fas fa-thumbtack",
-		classes = setOf("pin-button")
-	).apply {
-		title = "Pin this log to keep it visible while also doing other things."
-		onClick {
-			onPin?.invoke()
-		}
-	}
+		label = "Follow",
+		title = "Scroll to bottom on new messages",
+	)
 
 	var onEnd: (() -> Unit)? = null
-	var onPin: (() -> Unit)? = null
+
+	/** Called when live streaming starts or stops. */
+	var onStreamLiveChange: ((Boolean) -> Unit)? = null
+
+	/** True once the stream has finished (job completed or was already done when opened). */
+	var streamEnded = false
+		private set
 
 	private var lastScrollTop: Double? = null
 	private var lastMaxScrollTop: Double? = null
 
 	private val logView = LogView()
 	private var progressBar: TQDMProgressBar? = null
+	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
+	private var websocketControl: WebsocketControl
+
+	private fun updateStreamStatus() {
+		onStreamLiveChange?.invoke(!streamEnded)
+	}
 
 	init {
-		setResultType(null)
-		setExitCode(null)
-
-		autoScroll.onEvent {
-			change = {
-				if (autoScroll.value) {
-					scrollToBottom()
-				}
+		autoScroll.onChange = { value ->
+			if (value) {
+				scrollToBottom()
 			}
 		}
 
@@ -97,7 +65,7 @@ class LogStreamer(
 			val scrollTopStable = prevTop != null && abs(scrollTop - prevTop) < eps
 
 			// Scrolling away from the bottom turns auto-scroll off; reaching the bottom again does not
-			// turn it back on (only the checkbox does).
+			// turn it back on (only the Follow toggle does).
 			if (wasBottom && !isBottom && !(maxGrew && scrollTopStable)) {
 				autoScroll.value = false
 			}
@@ -258,7 +226,13 @@ class LogStreamer(
 	}
 
 	private fun end() {
+		if (streamEnded) {
+			return
+		}
+		streamEnded = true
 		autoScroll.enabled = false
+		websocketControl.suppressDisconnectedIndicator = true
+		updateStreamStatus()
 		onEnd?.invoke()
 	}
 
@@ -270,19 +244,18 @@ class LogStreamer(
 		// wait for the initial status
 		val msgInit = input.receiveMessage<RealTimeS2C.StreamLogInit>()
 		addMsgs(msgInit.messages)
-		setResultType(msgInit.resultType)
-		setExitCode(msgInit.exitCode)
+		updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
 
 		signaler.connected()
 
 		// wait for responses from the server, if needed
 		if (msgInit.resultType == null) {
+			updateStreamStatus()
 			for (msg in input.messages()) {
 				when (msg) {
 					is RealTimeS2C.StreamLogMsgs -> addMsgs(msg.messages)
 					is RealTimeS2C.StreamLogEnd -> {
-						setResultType(msg.resultType)
-						setExitCode(msg.exitCode)
+						updateClusterJobResultGlyph(resultGlyphElem, msg.resultType, msg.exitCode)
 						end()
 						break
 					}
@@ -297,17 +270,10 @@ class LogStreamer(
 
 	init {
 
-		// layout the UI
-		div(classes = setOf("header")) {
-			add(this@LogStreamer.autoScroll)
-			add(this@LogStreamer.resultType)
-			add(this@LogStreamer.exitCode)
-			span(classes = setOf("spacer"))
-			add(WebsocketControl(this@LogStreamer.connector))
-			if (showPinButton) {
-				add(this@LogStreamer.pinButton)
-			}
-		}
+		websocketControl = WebsocketControl(connector)
+		logView.addControl(this@LogStreamer.autoScroll)
+		logView.addTrailingControl(this@LogStreamer.resultGlyphElem)
+		logView.addTrailingControl(this@LogStreamer.websocketControl)
 		add(logView)
 
 		// actually start the streaming connection
