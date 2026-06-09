@@ -1,0 +1,173 @@
+package edu.duke.bartesaghi.micromon.components
+
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.iconStyled
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.onClick
+import io.kvision.core.Container
+import io.kvision.core.onEvent
+import io.kvision.html.div
+import io.kvision.html.span
+
+
+internal data class ImportDataOptionInfo(
+	val title: String,
+	val description: String,
+	val icon: String
+)
+
+
+object ImportDataOptions {
+
+	private val byNodeId = mapOf(
+		"sp-rawdata" to ImportDataOptionInfo(
+			title = "Raw Data",
+			description = "Import movie frames from disk.",
+			icon = "fas fa-film"
+		),
+		"sp-merge" to ImportDataOptionInfo(
+			title = "From nextPYP",
+			description = "Combine micrographs and particles from one or more sessions or pre-processing blocks.",
+			icon = "fas fa-object-group"
+		),
+		"sp-reliondata" to ImportDataOptionInfo(
+			title = "Relion STAR",
+			description = "Import particles and metadata from a Relion STAR file.",
+			icon = "fas fa-star"
+		),
+		"sp-import" to ImportDataOptionInfo(
+			title = "From Project (legacy)",
+			description = "Legacy import from another MicroMon project. Prefer From nextPYP for new projects.",
+			icon = "fas fa-project-diagram"
+		),
+		"sp-session" to ImportDataOptionInfo(
+			title = "From Session (legacy)",
+			description = "Legacy import from a single-particle acquisition session. Prefer From nextPYP for new projects.",
+			icon = "fas fa-satellite-dish"
+		),
+		"tomo-rawdata" to ImportDataOptionInfo(
+			title = "Raw Data",
+			description = "Import tilt-series movies directly from microscope data on disk.",
+			icon = "fas fa-film"
+		),
+		"tomo-merge" to ImportDataOptionInfo(
+			title = "From nextPYP",
+			description = "Combine tilt-series and particles from one or more sessions or pre-processing blocks.",
+			icon = "fas fa-object-group"
+		),
+		"tomo-reliondata" to ImportDataOptionInfo(
+			title = "Relion STAR",
+			description = "Import sub-tomogram data from a Relion STAR file.",
+			icon = "fas fa-star"
+		),
+		"tomo-import-pure" to ImportDataOptionInfo(
+			title = "From Project (legacy)",
+			description = "Legacy import from another MicroMon project. Prefer From nextPYP for new projects.",
+			icon = "fas fa-project-diagram"
+		),
+		"tomo-import" to ImportDataOptionInfo(
+			title = "Legacy Project",
+			description = "Import from a legacy tomography project format.",
+			icon = "fas fa-archive"
+		),
+		"tomo-session" to ImportDataOptionInfo(
+			title = "From Session (legacy)",
+			description = "Legacy import from a tomography acquisition session. Prefer From nextPYP for new projects.",
+			icon = "fas fa-satellite-dish"
+		)
+	)
+
+	internal fun info(node: NodeConfig): ImportDataOptionInfo =
+		byNodeId[node.id]
+			?: ImportDataOptionInfo(
+				title = displayTitle(node),
+				description = "Import data using this block.",
+				icon = "fas fa-file-import"
+			)
+
+	private fun displayTitle(node: NodeConfig): String {
+		val prefix = when (node.type) {
+			NodeConfig.NodeType.SingleParticleRawData -> "Single Particle ("
+			NodeConfig.NodeType.TomographyRawData -> "Tomography ("
+			else -> return node.name
+		}
+		if (node.name.startsWith(prefix) && node.name.endsWith(")")) {
+			return node.name.removePrefix(prefix).removeSuffix(")")
+		}
+		return node.name
+	}
+}
+
+
+fun Container.importDataOptionCard(
+	node: NodeConfig,
+	enabled: Boolean,
+	onSelect: () -> Unit
+) {
+	val option = ImportDataOptions.info(node)
+
+	div(classes = setOf("import-data-option") + if (enabled) emptySet() else setOf("disabled")) {
+		div(classes = setOf("import-data-option-graphic")) {
+			iconStyled(option.icon)
+		}
+		div(classes = setOf("import-data-option-text")) {
+			span(option.title, classes = setOf("import-data-option-title"))
+			span(option.description, classes = setOf("import-data-option-description"))
+		}
+
+		if (enabled) {
+			onClick { onSelect() }
+		}
+	}
+}
+
+
+/** Same card layout as [importDataOptionCard], for the Use Data dialog. */
+fun Container.useDataOptionCard(
+	node: NodeConfig,
+	description: String?,
+	enabled: Boolean,
+	onSelect: () -> Unit
+) {
+	div(classes = setOf("import-data-option", "use-data-option") + if (enabled) emptySet() else setOf("disabled")) {
+		div(classes = setOf("import-data-option-graphic")) {
+			iconStyled(node.clientInfo.type.iconClass)
+		}
+		div(classes = setOf("import-data-option-text")) {
+			span(node.name, classes = setOf("import-data-option-title"))
+			val descriptionText = description?.trim()?.takeIf { it.isNotEmpty() }
+			if (descriptionText != null) {
+				span(descriptionText, classes = setOf("import-data-option-description"))
+			}
+		}
+
+		if (enabled) {
+			onEvent {
+				mousedown = {
+					it.stopPropagation()
+					onSelect()
+				}
+			}
+		}
+	}
+}
+
+
+/** Same card layout as [importDataOptionCard], for the Import workflow menu. [number] is shown in place of an icon (1-based). */
+fun Container.workflowImportOptionCard(workflow: Workflow, number: Int, onSelect: () -> Unit) {
+	div(classes = setOf("import-data-option")) {
+		div(classes = setOf("import-data-option-graphic")) {
+			span(number.toString(), classes = setOf("import-data-option-index"))
+		}
+		div(classes = setOf("import-data-option-text")) {
+			span(workflow.name, classes = setOf("import-data-option-title"))
+			span(
+				workflow.description?.trim()?.takeIf { it.isNotEmpty() }
+					?: "Configure options and add this workflow to the diagram.",
+				classes = setOf("import-data-option-description")
+			)
+		}
+		onClick { onSelect() }
+	}
+}

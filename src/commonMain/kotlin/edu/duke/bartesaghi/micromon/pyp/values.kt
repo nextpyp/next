@@ -19,6 +19,68 @@ val ArgValues.dataPath: String?
 val ArgValues.dataPathOrThrow: String
 	get() = getOrThrow(args.dataPath) as String
 
+/** Split a comma-separated [dataPath] value into individual path/glob patterns. */
+fun parseDataPathCommaSeparated(dataPath: String?): List<String> =
+	dataPath
+		?.split(',')
+		?.map { it.trim() }
+		?.filter { it.isNotEmpty() }
+		?: emptyList()
+
+/** Join path/glob patterns into a comma-separated [dataPath] value. */
+fun List<String>.toDataPathCommaSeparated(): String =
+	joinToString(",")
+
+private const val RECURSIVE_DATA_PATH_MARKER = "/**/"
+
+/** Encode a user-facing path/glob for storage when recursive search is enabled. */
+fun applyRecursiveDataPath(path: String): String {
+	if (path.contains("**")) {
+		return path
+	}
+	val lastSlash = path.lastIndexOf('/')
+	if (lastSlash < 0) {
+		return path
+	}
+	return path.substring(0, lastSlash + 1) + "**/" + path.substring(lastSlash + 1)
+}
+
+/** Decode a stored path/glob into the user-facing path and recursive flag. */
+fun parseDisplayDataPath(storedPath: String): Pair<String, Boolean> {
+	if (RECURSIVE_DATA_PATH_MARKER in storedPath) {
+		return storedPath.replace(RECURSIVE_DATA_PATH_MARKER, "/") to true
+	}
+	return storedPath to false
+}
+
+/** Whether a stored [dataPath] entry uses recursive search. */
+fun storedDataPathIsRecursive(storedPath: String): Boolean =
+	RECURSIVE_DATA_PATH_MARKER in storedPath
+
+/** Split a comma-separated value preserving empty entries for index alignment. */
+fun parseCommaSeparatedAligned(value: String?): List<String> =
+	value
+		?.split(',')
+		?.map { it.trim() }
+		?: emptyList()
+
+val Args.gainReference: Arg?
+	get() = arg("gain", "reference")
+
+val Args.dataGain: Arg?
+	get() = gainReference
+
+val ArgValues.gainReference: String?
+	get() = args.gainReference
+		?.let { get(it) as String? }
+
+val ArgValues.dataGain: String?
+	get() = gainReference
+
+/** Join gain-reference paths into a comma-separated [gainReference] value (empty entries preserve index alignment). */
+fun List<String?>.toDataGainCommaSeparated(): String =
+	joinToString(",") { it?.trim().orEmpty() }
+
 val Args.dataParent: Arg
 	get() = argOrThrow("data", "parent")
 var ArgValues.dataParent: String?
@@ -36,6 +98,12 @@ val Args.dataImport: Arg
 var ArgValues.dataImport: Boolean?
 	get() = get(args.dataImport) as Boolean?
 	set(value) { set(args.dataImport, value) }
+
+val Args.dataRetrieve: Arg
+	get() = argOrThrow("data", "retrieve")
+var ArgValues.dataRetrieve: Boolean?
+	get() = get(args.dataRetrieve) as Boolean?
+	set(value) { set(args.dataRetrieve, value) }
 
 val Args.extractFmt: Arg
 	get() = argOrThrow("extract", "fmt")

@@ -6,7 +6,9 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.services.GlobCount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.nio.file.FileSystems
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermission
 import java.util.HashSet
@@ -234,16 +236,60 @@ suspend fun Path.symlinkAs(username: String?, link: Path) {
 }
 
 
-suspend fun Path.globCountAs(username: String?): GlobCount =
-	if (username != null) {
+suspend fun Path.globCountAs(username: String?, recursive: Boolean = false): GlobCount =
+	if (recursive) {
+		val pattern = fileName.toString()
+		val searchDir = parent ?: this
+		globCountRecursiveInDir(searchDir, pattern, username)
+	} else if (username != null) {
 		Backend.instance.userProcessors.get(username)
 			.listFolder(parent)
 			.map { it.toFile() }
 			.toList()
+			.globCount(fileName.toString())
 	} else {
-		Filesystem.listFolderFast(parent.toString())
-			?: emptyList()
-	}.globCount(fileName.toString())
+		(Filesystem.listFolderFast(parent.toString())
+			?: emptyList())
+			.globCount(fileName.toString())
+	}
+
+
+private suspend fun globCountRecursiveInDir(dir: Path, pattern: String, username: String?): GlobCount {
+	val matcher = FileSystems.getDefault().getPathMatcher("glob:$pattern")
+	var matched = 0
+	var total = 0
+
+	suspend fun walk(current: Path) {
+		val listing = if (username != null) {
+			Backend.instance.userProcessors.get(username)
+				.listFolder(current)
+				.map { it.toFile() }
+				.toList()
+		} else {
+			Filesystem.listFolderFast(current.toString())
+				?: emptyList()
+		}
+		for (file in listing) {
+			when (file.type) {
+				Filesystem.File.Type.Reg -> {
+					total++
+					if (matcher.matches(Paths.get(file.name))) {
+						matched++
+					}
+				}
+				Filesystem.File.Type.Dir -> {
+					if (file.name != "." && file.name != "..") {
+						walk(current.resolve(file.name))
+					}
+				}
+				else -> {}
+			}
+		}
+	}
+
+	walk(dir)
+	return GlobCount(matched, total)
+}
 
 
 suspend fun Path.readerAs(username: String?): UserProcessor.FileReader =

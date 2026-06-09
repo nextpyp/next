@@ -20,7 +20,7 @@ interface IFormService {
 	suspend fun fileBrowserFile(path: String): FileBrowserFile
 
 	@KVBindingRoute("form/globPicker/count")
-	suspend fun globPickerCount(path: String): GlobCount
+	suspend fun globPickerCount(path: String, recursive: Boolean = false): GlobCount
 
 	@KVBindingRoute("form/clusterTemplates")
 	suspend fun clusterTemplates(): List<TemplateData>

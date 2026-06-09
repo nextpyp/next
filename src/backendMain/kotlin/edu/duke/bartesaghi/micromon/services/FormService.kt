@@ -135,12 +135,12 @@ actual class FormService : IFormService, Service {
 		}
 	}
 
-	override suspend fun globPickerCount(path: String): GlobCount = sanitizeExceptions {
+	override suspend fun globPickerCount(path: String, recursive: Boolean): GlobCount = sanitizeExceptions {
 
 		val user = call.authOrThrow()
 		val p = path.allowedPathOrThrow(user)
 
-		return p.globCountAs(user.osUsername).let {
+		return p.globCountAs(user.osUsername, recursive).let {
 			GlobCount(it.matched, it.total)
 		}
 	}

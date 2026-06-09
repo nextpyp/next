@@ -1972,39 +1972,353 @@ div.project-view div.diagram span.ellipsis {
 	max-width: 250px;
 }
 
-div.project-view div.use-data-popup {
+div.merge-sources-input {
 	display: flex;
 	flex-direction: column;
-	gap: 16px;
-	padding: 16px;
-	width: 400px;
+	gap: 12px;
+	min-width: 420px;
 }
 
-div.project-view div.use-data-popup .entry button {
-	display: block;
+div.merge-sources-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
 }
 
-.project-view .use-data-popup .entry .description {
-	margin-left: 32px;
-	margin-top: 4px;
+span.merge-sources-section-label {
+	font-weight: 600;
+	font-size: 92%;
+	opacity: 0.9;
+}
+
+span.merge-sources-selected-summary {
+	font-size: 90%;
+	opacity: 0.85;
+}
+
+div.merge-sources-selected,
+div.merge-sources-results {
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	padding: 4px 0;
+	background: var(--bs-body-bg, #fff);
+	overflow-y: auto;
+}
+
+div.merge-sources-selected {
+	/* Tall enough for 3 full source rows before scrolling */
+	max-height: calc(3 * 7.5rem + 8px);
+}
+
+div.merge-sources-results {
+	max-height: 220px;
+}
+
+div.merge-sources-selected-row {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	padding: 8px 10px;
+}
+
+div.merge-sources-result-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 10px;
+}
+
+div.merge-sources-selected-row:nth-child(even),
+div.merge-sources-result-row:nth-child(even) {
+	background: rgba(0, 0, 0, 0.03);
+}
+
+div.merge-sources-selected-main,
+div.merge-sources-gain-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+div.merge-sources-gain-row div.filesystem-picker-single {
+	flex: 1;
+	min-width: 120px;
+}
+
+div.merge-sources-gain-row .filesystem-picker {
+	width: 100%;
+}
+
+div.merge-sources-gain-row .filesystem-picker > .path {
+	flex: 1;
+	min-width: 0;
+	max-width: none;
+	white-space: nowrap;
+	text-wrap-mode: nowrap;
+	overflow-wrap: normal;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+span.merge-sources-field-label {
+	flex-shrink: 0;
+	width: 7.5rem;
+	font-size: 85%;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+div.merge-sources-selected-main > button.merge-sources-remove {
+	flex-shrink: 0;
+}
+
+span.merge-sources-selected-label,
+span.merge-sources-result-label,
+div.merge-sources-row-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+}
+
+div.merge-sources-row-label {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+span.merge-sources-label-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+span.merge-sources-label-counts {
+	font-size: 85%;
+	opacity: 0.75;
+}
+
+button.merge-sources-add,
+button.merge-sources-remove {
+	flex-shrink: 0;
+	font-size: 85%;
+	padding: 2px 8px;
+}
+
+div.merge-sources-filters {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 6px 0 12px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+div.merge-sources-filter-group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+span.merge-sources-filter-label {
+	font-weight: 600;
+	font-size: 92%;
+	opacity: 0.9;
+}
+
+div.merge-sources-filters .form-group {
+	margin-bottom: 0;
+}
+
+div.merge-sources-filters .labeled-toggle {
+	display: inline-flex;
+	align-items: center;
+	margin-right: 18px;
+	margin-bottom: 4px;
+	vertical-align: middle;
+}
+
+span.merge-sources-hint {
+	font-size: 90%;
+	opacity: 0.8;
+}
+
+span.merge-sources-empty,
+span.merge-sources-added-badge {
+	font-size: 90%;
+	opacity: 0.75;
+	padding: 4px 10px;
+}
+
+div.data-paths-input {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 420px;
+}
+
+div.data-paths-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+span.data-paths-section-label {
+	font-weight: 600;
+	font-size: 92%;
+	opacity: 0.9;
+}
+
+span.data-paths-selected-summary {
+	font-size: 90%;
+	opacity: 0.85;
+}
+
+div.data-paths-selected {
+	/* Tall enough for 3 full source rows (path + recursive + gain) before scrolling */
+	max-height: calc(3 * 10rem + 8px);
+	overflow-y: auto;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	padding: 4px 0;
+	background: var(--bs-body-bg, #fff);
+}
+
+div.data-paths-selected-row {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	padding: 8px 10px;
+}
+
+div.data-paths-selected-row:nth-child(even) {
+	background: rgba(0, 0, 0, 0.03);
+}
+
+div.data-paths-selected-main {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	min-width: 0;
+}
+
+div.data-paths-gain-row,
+div.data-paths-mdoc-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+div.data-paths-recursive-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-left: 2px;
+	font-size: var(--args-secondary-font-size);
+	line-height: 1.2;
+}
+
+div.data-paths-recursive-row span.data-paths-recursive-label {
+	font-size: 0.9em;
+	font-weight: normal;
+	cursor: pointer;
+}
+
+div.data-paths-path-details {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+	flex: 1;
+}
+
+div.data-paths-gain-row div.filesystem-picker-single,
+div.data-paths-mdoc-row div.filesystem-picker-single {
+	flex: 1;
+	min-width: 120px;
+}
+
+div.data-paths-gain-row .filesystem-picker,
+div.data-paths-mdoc-row .filesystem-picker {
+	width: 100%;
+}
+
+div.data-paths-gain-row .filesystem-picker > .path,
+div.data-paths-mdoc-row .filesystem-picker > .path {
+	flex: 1;
+	min-width: 0;
+	max-width: none;
+	white-space: nowrap;
+	text-wrap-mode: nowrap;
+	overflow-wrap: normal;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+span.data-paths-field-label {
+	flex-shrink: 0;
+	width: 9.5rem;
+	font-size: 85%;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+span.data-paths-path-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--bs-font-monospace, monospace);
+	font-size: 90%;
+}
+
+span.data-paths-path-counts {
+	font-size: 85%;
+	opacity: 0.75;
+}
+
+button.data-paths-remove {
+	flex-shrink: 0;
+	align-self: flex-start;
+	padding: 2px 6px;
+	font-size: 85%;
+}
+
+div.data-paths-add-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+div.data-paths-add-row span.data-paths-hint {
+	flex: 1;
+	min-width: 200px;
+}
+
+button.data-paths-browse,
+button.data-paths-add {
+	flex-shrink: 0;
+	font-size: 85%;
+	padding: 2px 8px;
+}
+
+span.data-paths-hint {
+	font-size: 90%;
+	opacity: 0.8;
+}
+
+span.data-paths-empty {
+	font-size: 90%;
+	opacity: 0.75;
+	padding: 4px 10px;
 }
 
 div.import-data-popup {
-	padding: 6px;
-}
-
-div.import-data-popup button {
-	display: block;
-	margin-top: 10px;
-	margin-bottom: 10px;
-}
-
-div.import-data-popup h1 {
-	font-size: 130%;
-	font-weight: bold;
-}
-
-.import-workflows-popup {
 	padding: 6px;
 }
 
@@ -2622,6 +2936,19 @@ div.args-form div.form-group label {
 	display: none;
 	margin-bottom: 0;
 }
+
+/* Merge "Sources" tab: RadioGroup uses .form-group > label; args-form hides those labels for PYP arg rows. */
+div.args-form div.merge-sources-input div.form-group label,
+div.args-form div.merge-sources-tab div.form-group label,
+div.args-form div.data-paths-input div.form-group label,
+div.args-form div.data-paths-tab div.form-group label {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	margin-bottom: 0;
+}
+
+
 
 .args-form {
 
