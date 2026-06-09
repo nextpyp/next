@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.components.PathPopup
+import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
@@ -279,6 +280,31 @@ abstract class Node(
 		ReadOnly(true, "Read", "See the block options")
 	}
 
+	fun currentEditMode(): EditMode =
+		when (status) {
+
+			Status.Unknown -> EditMode.None
+
+			Status.Changed,
+			Status.Ended -> if (project.canWrite()) {
+				EditMode.Full
+			} else {
+				EditMode.ReadOnly
+			}
+
+			Status.Waiting,
+			Status.Running -> EditMode.ReadOnly
+		}
+
+	/** Opens the block parameter form, matching the hamburger menu Edit/Read action. */
+	fun openEditFromUi() {
+		when (currentEditMode()) {
+			EditMode.None -> Unit
+			EditMode.Full -> onEdit(enabled = true)
+			EditMode.ReadOnly -> onEdit(enabled = false)
+		}
+	}
+
 	fun renderButtons() {
 
 		buttons {
@@ -317,20 +343,7 @@ abstract class Node(
 				else -> false
 			}
 
-			val editMode = when (status) {
-
-				Status.Unknown -> EditMode.None
-
-				Status.Changed,
-				Status.Ended -> if (project.canWrite()) {
-						EditMode.Full
-					} else {
-						EditMode.ReadOnly
-					}
-
-				Status.Waiting,
-				Status.Running -> EditMode.ReadOnly
-			}
+			val editMode = currentEditMode()
 
 
 			// add a menu button
@@ -367,11 +380,7 @@ abstract class Node(
 
 					// edit link
 					dropdownItem(enabled = editMode.enabled, title = editMode.title, onClick = {
-						when (editMode) {
-							EditMode.None -> Unit
-							EditMode.Full -> onEdit(enabled = true)
-							EditMode.ReadOnly -> onEdit(enabled = false)
-						}
+						openEditFromUi()
 					}) {
 						when (editMode) {
 							EditMode.None,
@@ -477,6 +486,7 @@ abstract class Node(
 	protected suspend fun runBlock() {
 		try {
 			Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+			BlockArgsForm.onSaveAndRun?.invoke()
 		} catch (t: Throwable) {
 			Toast.error(t.message ?: "(Unknown error)")
 		}
@@ -665,11 +675,56 @@ private fun showPypArgs(node: Node) {
 		val renderedFinished = renderArgs(node.baseJob.finishedArgValues())
 		val renderedNext = renderArgs(node.baseJob.nextArgValues())
 
-		win.tabPanel {
+		win.tabPanel(classes = setOf("tabs")) {
 			addTab("Finished", renderedFinished)
 			addTab("Next", renderedNext)
 		}
 
 		win.show()
+	}
+}
+
+/**
+ * Block preview image: single-click opens the block detail view; double-click opens parameter edit.
+ */
+fun ReactBuilder.nodeImageButton(
+	node: Node,
+	className: String = "image-button",
+	onSingleClick: () -> Unit,
+	block: (ReactBuilder.() -> Unit)? = null,
+) {
+	var pendingClick: Int? = null
+	var suppressNextClick = false
+
+	button(
+		className = className,
+		title = "Click to open block · Double-click to edit settings",
+		onClick = click@{
+			if (suppressNextClick) {
+				suppressNextClick = false
+				return@click
+			}
+			pendingClick?.let { kotlinx.browser.window.clearTimeout(it) }
+			pendingClick = kotlinx.browser.window.setTimeout({
+				pendingClick = null
+				onSingleClick()
+			}, 250)
+		},
+		onDoubleClick = {
+			pendingClick?.let { kotlinx.browser.window.clearTimeout(it) }
+			pendingClick = null
+			suppressNextClick = true
+			node.openEditFromUi()
+		},
+		block = block,
+	)
+}
+
+suspend fun runProjectJob(project: ProjectData, jobId: String) {
+	try {
+		Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+		BlockArgsForm.onSaveAndRun?.invoke()
+	} catch (t: Throwable) {
+		Toast.error(t.message ?: "(Unknown error)")
 	}
 }
