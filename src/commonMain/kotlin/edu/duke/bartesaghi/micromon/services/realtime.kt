@@ -88,6 +88,8 @@ object RealTimeServices {
 			RealTimeS2C.SessionDaemonFinished::class,
 			RealTimeS2C.SessionJobSubmitted::class,
 			RealTimeS2C.SessionJobStarted::class,
+			RealTimeS2C.SessionJobArrayStart::class,
+			RealTimeS2C.SessionJobArrayEnd::class,
 			RealTimeS2C.SessionJobFinished::class
 		]
 	)
@@ -118,6 +120,8 @@ object RealTimeServices {
 			RealTimeS2C.SessionDaemonFinished::class,
 			RealTimeS2C.SessionJobSubmitted::class,
 			RealTimeS2C.SessionJobStarted::class,
+			RealTimeS2C.SessionJobArrayStart::class,
+			RealTimeS2C.SessionJobArrayEnd::class,
 			RealTimeS2C.SessionJobFinished::class
 		]
 	)
@@ -427,7 +431,11 @@ sealed class RealTimeS2C {
 		val jobId: String,
 		val name: String,
 		val size: Int,
-		val status: RunStatus
+		val status: RunStatus,
+		val arrayInfo: ClusterJobData.ArrayInfo? = null,
+		val launchedTimestamp: Long? = null,
+		val finishedTimestamp: Long? = null,
+		val submittedTimestamp: Long? = null,
 	)
 
 	@Serializable
@@ -458,6 +466,20 @@ sealed class RealTimeS2C {
 	@Serializable
 	data class SessionJobStarted(
 		val jobId: String
+	) : RealTimeS2C()
+
+	@Serializable
+	data class SessionJobArrayStart(
+		val jobId: String,
+		val numStarted: Int
+	) : RealTimeS2C()
+
+	@Serializable
+	data class SessionJobArrayEnd(
+		val jobId: String,
+		val numEnded: Int,
+		val numCanceled: Int,
+		val numFailed: Int
 	) : RealTimeS2C()
 
 	@Serializable
@@ -573,7 +595,11 @@ data class ClusterJobData(
 	val webName: String?,
 	val clusterName: String?,
 	val status: RunStatus,
-	val arrayInfo: ArrayInfo?
+	val arrayInfo: ArrayInfo?,
+	/** epoch millis when the job started running, or null if it never started */
+	val launchedTimestamp: Long? = null,
+	/** epoch millis when the job finished, or null if it hasn't finished */
+	val finishedTimestamp: Long? = null,
 ) {
 
 	@Serializable

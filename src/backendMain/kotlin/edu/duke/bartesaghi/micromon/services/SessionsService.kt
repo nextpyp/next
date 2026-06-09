@@ -305,13 +305,15 @@ actual class SessionsService : ISessionsService, Service {
 		return SessionLogs(
 			session.findDaemonJobs(daemon)
 				.mapNotNull { job ->
+					val log = job.getLog() ?: return@mapNotNull null
+					val timestamp = log.submittedTimestamp() ?: return@mapNotNull null
 					SessionLogData(
 						clusterJobId = job.idOrThrow,
 						daemon = daemon,
-						timestamp = job.getLog()?.history
-							?.first { it.status == ClusterJob.Status.Submitted }
-							?.timestamp
-							?: return@mapNotNull null
+						timestamp = timestamp,
+						status = log.runStatus(),
+						launchedTimestamp = log.launchedTimestamp(),
+						finishedTimestamp = log.finishedTimestamp(),
 					)
 				}
 		)
@@ -340,10 +342,26 @@ actual class SessionsService : ISessionsService, Service {
 						?.let { job to it }
 				}
 				.map { (job, historyEntry) ->
+					val log = job.getLog()!!
+					val arrayInfo = log.arrayProgress?.let {
+						ClusterJobData.ArrayInfo(
+							size = job.commands.numJobs,
+							started = it.numStarted,
+							ended = it.numEnded,
+							canceled = it.numCanceled,
+							failed = it.numFailed
+						)
+					}
 					SessionJobLogData(
-						job.idOrThrow,
-						job.webName ?: "(no name)",
-						historyEntry.timestamp
+						clusterJobId = job.idOrThrow,
+						name = job.webName ?: "(no name)",
+						timestamp = historyEntry.timestamp,
+						size = job.commands.numJobs,
+						status = log.runStatus(),
+						arrayInfo = arrayInfo,
+						launchedTimestamp = log.launchedTimestamp(),
+						finishedTimestamp = log.finishedTimestamp(),
+						submittedTimestamp = log.submittedTimestamp(),
 					)
 				}
 		)

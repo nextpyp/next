@@ -208,7 +208,10 @@ data class SessionLogs(
 data class SessionLogData(
 	val clusterJobId: String,
 	val daemon: SessionDaemon,
-	val timestamp: Long
+	val timestamp: Long,
+	val status: RunStatus,
+	val launchedTimestamp: Long? = null,
+	val finishedTimestamp: Long? = null,
 )
 
 @Serializable
@@ -226,7 +229,13 @@ data class SessionJobsLogs(
 data class SessionJobLogData(
 	val clusterJobId: String,
 	val name: String,
-	val timestamp: Long
+	val timestamp: Long,
+	val size: Int,
+	val status: RunStatus,
+	val arrayInfo: ClusterJobData.ArrayInfo? = null,
+	val launchedTimestamp: Long? = null,
+	val finishedTimestamp: Long? = null,
+	val submittedTimestamp: Long? = null,
 )
 
 @Serializable

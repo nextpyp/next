@@ -79,7 +79,15 @@ data class JobRun(
 						}
 					}
 
-					ClusterJobData(job.id!!, job.webName, job.clusterName, status, arrayInfo)
+					ClusterJobData(
+						job.id!!,
+						job.webName,
+						job.clusterName,
+						status,
+						arrayInfo,
+						log?.launchedTimestamp(),
+						log?.finishedTimestamp(),
+					)
 				}
 		)
 }

@@ -203,6 +203,15 @@ class ClusterJob(
 		fun status(): Status? =
 			history.lastOrNull()?.status
 
+		fun submittedTimestamp(): Long? =
+			history.firstOrNull { it.status == Status.Submitted }?.timestamp
+
+		fun launchedTimestamp(): Long? =
+			history.firstOrNull { it.status == Status.Started }?.timestamp
+
+		fun finishedTimestamp(): Long? =
+			history.firstOrNull { it.status == Status.Ended }?.timestamp
+
 		/**
 		 * Picks a run status based on the job log.
 		 */

@@ -20,6 +20,8 @@ class SessionEvents {
 
 		var onJobSubmitted: (suspend (String, String, Int) -> Unit)? = null
 		var onJobStarted: (suspend (String) -> Unit)? = null
+		var onJobArrayStart: (suspend (String, Int) -> Unit)? = null
+		var onJobArrayEnd: (suspend (String, Int, Int, Int) -> Unit)? = null
 		var onJobFinished: (suspend (String, ClusterJobResultType) -> Unit)? = null
 
 		var onMicrograph: (suspend (String) -> Unit)? = null
@@ -69,6 +71,24 @@ class SessionEvents {
 				} else {
 					listeners[ownerId]?.forEach { it.onJobStarted?.invoke(dbid) }
 				}
+			}
+
+			override suspend fun onStartArray(ownerId: String?, dbid: String, arrayId: Int, numStarted: Int) {
+				if (ownerId !in activeSessionIds) return
+
+				val clusterJob = ClusterJob.get(dbid) ?: return
+				if (SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName) != null) return
+
+				listeners[ownerId]?.forEach { it.onJobArrayStart?.invoke(dbid, numStarted) }
+			}
+
+			override suspend fun onEndArray(ownerId: String?, dbid: String, arrayId: Int, numEnded: Int, numCanceled: Int, numFailed: Int) {
+				if (ownerId !in activeSessionIds) return
+
+				val clusterJob = ClusterJob.get(dbid) ?: return
+				if (SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName) != null) return
+
+				listeners[ownerId]?.forEach { it.onJobArrayEnd?.invoke(dbid, numEnded, numCanceled, numFailed) }
 			}
 
 			override suspend fun onEnd(ownerId: String?, dbid: String, resultType: ClusterJobResultType) {

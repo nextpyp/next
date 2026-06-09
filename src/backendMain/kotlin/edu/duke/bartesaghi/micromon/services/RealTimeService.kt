@@ -554,11 +554,25 @@ object RealTimeService {
 
 			jobsRunning = session.runningJobs()
 				.map { job ->
+					val log = job.getLog()
+					val arrayInfo = log?.arrayProgress?.let {
+						ClusterJobData.ArrayInfo(
+							size = job.commands.numJobs,
+							started = it.numStarted,
+							ended = it.numEnded,
+							canceled = it.numCanceled,
+							failed = it.numFailed
+						)
+					}
 					RealTimeS2C.SessionRunningJob(
 						jobId = job.idOrThrow,
 						name = job.webName ?: "(unknown)",
 						size = job.commands.numJobs,
-						status = job.getLog()?.runStatus() ?: RunStatus.Waiting
+						status = log?.runStatus() ?: RunStatus.Waiting,
+						arrayInfo = arrayInfo,
+						launchedTimestamp = log?.launchedTimestamp(),
+						finishedTimestamp = log?.finishedTimestamp(),
+						submittedTimestamp = log?.submittedTimestamp(),
 					)
 				}
 		))
@@ -588,6 +602,12 @@ object RealTimeService {
 		}
 		listener.onJobStarted = { jobId ->
 			outgoing.trySendMessage(RealTimeS2C.SessionJobStarted(jobId))
+		}
+		listener.onJobArrayStart = { jobId, numStarted ->
+			outgoing.trySendMessage(RealTimeS2C.SessionJobArrayStart(jobId, numStarted))
+		}
+		listener.onJobArrayEnd = { jobId, numEnded, numCanceled, numFailed ->
+			outgoing.trySendMessage(RealTimeS2C.SessionJobArrayEnd(jobId, numEnded, numCanceled, numFailed))
 		}
 		listener.onJobFinished = { jobId, resultType ->
 			outgoing.trySendMessage(RealTimeS2C.SessionJobFinished(jobId, resultType))
