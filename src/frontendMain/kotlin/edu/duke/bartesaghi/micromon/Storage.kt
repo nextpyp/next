@@ -235,4 +235,6 @@ object Storage {
 	var singleParticleDrgnClassSize by ImageSizeStorageItem("singleParticleDrgnClassSize")
 	var Tomography3DAVGClassSize by ImageSizeStorageItem("Tomography3DAVGClassSize")
 	var projectViewTabIndex by IntStorageItem("projectViewTabIndex")
+	var projectJobsPanelWidth by IntStorageItem("projectJobsPanelWidth")
+	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")
 }
