@@ -124,10 +124,18 @@ open class ParticlesImage(
 			}
 		}
 
-		// Fill the aspect-ratio box; dataset images share dims so this matches the decoded webp.
-		imageElem.setStyle("width", "100%")
-		imageElem.setStyle("height", "100%")
-		imageElem.setStyle("object-fit", "contain")
+		// Fill the aspect-ratio box; absolute positioning avoids percentage-height collapse
+		// when the container height comes only from aspect-ratio.
+		if (reserveAspectRatio) {
+			imageElem.setStyle("position", "absolute")
+			imageElem.setStyle("top", "0")
+			imageElem.setStyle("left", "0")
+			imageElem.setStyle("width", "100%")
+			imageElem.setStyle("height", "100%")
+			imageElem.setStyle("object-fit", "contain")
+		} else {
+			imageElem.setStyle("width", "100%")
+		}
 		imageElem.setStyle("display", "block")
 
 		// load the micrograph image

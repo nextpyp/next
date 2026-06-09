@@ -383,9 +383,7 @@ class SpritePanel (
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
-    val container = div().apply {
-        loading("Loading data...")
-    }
+    val container: Div
     private var statusText = ""
     private var statusDiv: Div? = null
     var onReadyTextDiv: Container? = null
@@ -393,6 +391,9 @@ class SpritePanel (
     var loaded = false
 
     init {
+        container = div {
+            loading("Loading data...")
+        }
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
         }
@@ -537,21 +538,10 @@ class PlayableSpritePanel (
      * When [reserveAspectDims] is set, this div has a pre-reserved aspect-ratio so the controls bar
      * below it never shifts when the montage loads.
      */
-    val imageArea: Div = div(classes = setOf("sprite-image-area")).apply {
-        val dims = this@PlayableSpritePanel.reserveAspectDims
-        if (dims != null) {
-            val w = dims.width.v
-            val h = dims.height.v
-            if (w > 0 && h > 0) {
-                setStyle("aspect-ratio", "$w/$h")
-                setStyle("width", "100%")
-            }
-        }
-        loading("Loading data...")
-    }
+    val imageArea: Div
 
     /** Controls bar div (play/pause, slider, etc.) — always below [imageArea] in the DOM. */
-    val controlsArea: Div = div()
+    val controlsArea: Div
 
     /** Alias kept for callers that add scale bars / particle markers to the image area. */
     val container: Div get() = imageArea
@@ -559,6 +549,19 @@ class PlayableSpritePanel (
     private var placeholderElem: Component? = null
 
     init {
+        imageArea = div(classes = setOf("sprite-image-area")) {
+            val dims = this@PlayableSpritePanel.reserveAspectDims
+            if (dims != null) {
+                val w = dims.width.v
+                val h = dims.height.v
+                if (w > 0 && h > 0) {
+                    setStyle("aspect-ratio", "$w/$h")
+                    setStyle("width", "100%")
+                }
+            }
+            loading("Loading data...")
+        }
+        controlsArea = div(classes = setOf("sprite-controls-area"))
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
             onImageSizeChange(newSize)
