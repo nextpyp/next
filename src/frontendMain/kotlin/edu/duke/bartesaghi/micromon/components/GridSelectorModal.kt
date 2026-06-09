@@ -8,8 +8,7 @@ import edu.duke.bartesaghi.micromon.services.AvgRotData
 import edu.duke.bartesaghi.micromon.services.MotionData
 import edu.duke.bartesaghi.micromon.services.TiltExclusions
 import io.kvision.core.*
-import io.kvision.form.check.checkBox
-import io.kvision.form.check.CheckBoxStyle
+import edu.duke.bartesaghi.micromon.components.labeledToggle
 import io.kvision.html.Div
 import io.kvision.html.br
 import io.kvision.html.div
@@ -128,18 +127,13 @@ class ImageGridSelectorModal(
 				.takeIf { tiltExclusions != null }
 				?.map { index ->
 
-					val check = checkBox(
-						tiltExclusions?.exclusionsByTiltIndex?.get(index) ?: false,
-						label = "ignore"
-					).apply {
-                        style = CheckBoxStyle.PRIMARY
-                    }
-
-                    check.addCssClass("filter-check")
+					val check = labeledToggle(
+						value = tiltExclusions?.exclusionsByTiltIndex?.get(index) ?: false,
+						label = "ignore",
+						classes = setOf("labeled-toggle", "filter-check"),
+					)
 					check.onEvent {
-						click = { event ->
-
-							// save the filter change
+						change = {
 							onSaveTiltExclusion(index, check.value)
 						}
 					}

@@ -21,9 +21,7 @@ import io.kvision.dropdown.ddLink
 import io.kvision.dropdown.dropDown
 import io.kvision.dropdown.header
 import io.kvision.dropdown.separator
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
-import io.kvision.form.check.CheckBoxInput
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Confirm
@@ -804,11 +802,10 @@ class ProjectView(val project: ProjectData) : View {
 							"The block itself and its configuration will not be deleted."
 						)
 					}
-					val includeDownstreamCheck = CheckBox(
+					val includeDownstreamCheck = LabeledToggle(
 						value = false,
-						label = "Apply to this block and all blocks downstream"
+						label = "Apply to this block and all blocks downstream",
 					).apply {
-                        style = CheckBoxStyle.PRIMARY
 						visible = downstream.isNotEmpty()
 					}
 

@@ -6,8 +6,7 @@ import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.core.*
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.select.SelectInput
 import io.kvision.form.select.SelectRemoteInput
 import io.kvision.form.text.TextInput
@@ -273,12 +272,10 @@ class DashboardView : View {
 
 			val nameText = win.text(label = "Name")
 			val folderChooser = CreateFolderChooser().control("Folder")
-			val advancedCheck = CheckBox(
+			val advancedCheck = LabeledToggle(
 				value = false,
-				label = "Choose folder location (advanced)"
-			).apply {
-				style = CheckBoxStyle.PRIMARY
-			}
+				label = "Choose folder location (advanced)",
+			)
 			val advancedSection = Div(classes = setOf("create-project-advanced")).apply {
 				visible = false
 				add(folderChooser)

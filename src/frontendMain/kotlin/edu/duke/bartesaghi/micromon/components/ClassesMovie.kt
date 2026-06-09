@@ -3,8 +3,7 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.JobData
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.html.Div
 import io.kvision.html.div
 import io.kvision.html.span
@@ -22,9 +21,7 @@ class ClassesMovie(
 
 		override val key = classNum.toString()
 
-		val check = CheckBox(true).apply {
-			style = CheckBoxStyle.PRIMARY
-		}
+		val check = LabeledToggle(value = true)
 
 		init {
 			span("Class $classNum", classes = setOf("label"))
@@ -77,7 +74,7 @@ class ClassesMovie(
 		while (classItems.size < numClasses) {
 			val classNum = classItems.size + 1
 			val item = ClassItem(classNum)
-			item.check.onClick {
+			item.check.switch.onChange = {
 				movie.update()
 			}
 			classItems.add(item)

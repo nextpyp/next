@@ -7,8 +7,7 @@ import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.*
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.html.Div
 import js.clickRelativeTo
 import org.w3c.dom.events.MouseEvent
@@ -81,7 +80,7 @@ class TomoParticlesImage(
 	private class ParticlesInfo(
 		val list: ParticlesList,
 		val color: Color,
-		val checkbox: ParticlesCheckBox,
+		val checkbox: ParticlesToggle,
 		val editable: Boolean,
 		/** particles are in unbinned coordinates */
 		val particles: MutableMap<Int,Particle3D>,
@@ -92,24 +91,19 @@ class TomoParticlesImage(
 	private val particlesInfos = ArrayList<ParticlesInfo>()
 	private val particlesInfosToCleanup = ArrayList<ParticlesInfo>()
 
-	private inner class ParticlesCheckBox(
+	private inner class ParticlesToggle(
 		val namePlural: String,
-		val storage: KMutableProperty0<Boolean?>
-	) : CheckBox() {
+		val storage: KMutableProperty0<Boolean?>,
+	) : LabeledToggle(classes = setOf("labeled-toggle", "particles-toggle")) {
 
 		init {
-
 			value = storage.get() ?: true
-			style = CheckBoxStyle.PRIMARY
-
-			// wire up events
 			onEvent {
 				change = {
 					storage.set(value)
-					updateParticles()
+					this@TomoParticlesImage.updateParticles()
 				}
 			}
-
 			update(null)
 		}
 
@@ -128,9 +122,9 @@ class TomoParticlesImage(
 		}
 	}
 
-	private val showVirionsCheck = ParticlesCheckBox("virions", Storage::showVirions)
-	private val showSpikesCheck = ParticlesCheckBox("spikes", Storage::showSpikes)
-    private val showParticlesCheck = ParticlesCheckBox("particles", Storage::showParticles)
+	private val showVirionsCheck = ParticlesToggle("virions", Storage::showVirions)
+	private val showSpikesCheck = ParticlesToggle("spikes", Storage::showSpikes)
+	private val showParticlesCheck = ParticlesToggle("particles", Storage::showParticles)
 
 	private val scaleBar = ScaleBar(tiltSeries.imageDimsForMeasure())
 	private var measureTool: MeasureTool.ActivateButton? = null
@@ -261,7 +255,7 @@ class TomoParticlesImage(
 				.toMutableMap()
 
 		suspend fun TiltSeriesesParticlesData.Data.addInfo(
-			checkbox: ParticlesCheckBox,
+			checkbox: ParticlesToggle,
 			editable: Boolean,
 			overrideList: ParticlesList? = null
 		) {

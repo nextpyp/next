@@ -5,8 +5,7 @@ import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
 import io.kvision.html.*
@@ -83,11 +82,14 @@ class BigListNav private constructor(
 		}
 
 		fun newItem() {
+			if (items.isEmpty()) {
+				index = null
+				live = true
+				updateAll()
+				return
+			}
 			if (hasLive && live) {
-				val index = (items.size - 1)
-					.takeIf { it >= 0 }
-					?: return
-				showItem(index, false)
+				showItem(items.size - 1, false)
 			} else {
 				updateAll()
 			}
@@ -216,14 +218,16 @@ class BigListNav private constructor(
 		enabled = false
 	}
 
-	private val navLive = CheckBox(true, label = "Watch").apply {
-		style = CheckBoxStyle.PRIMARY
+	private val navLive = LabeledToggle(
+		value = true,
+		label = "Follow",
+	).apply {
 		onEvent {
 			change = {
-				core.setLive(value)
+				this@BigListNav.core.setLive(value)
 			}
 		}
-		if (core.hasLive) {
+		if (this@BigListNav.core.hasLive) {
 			this@BigListNav.add(this)
 		}
 	}

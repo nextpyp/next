@@ -11,7 +11,7 @@ import io.kvision.html.div
 import io.kvision.utils.px
 import io.kvision.core.onEvent
 import io.kvision.core.onClick
-import io.kvision.form.check.CheckBox
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import js.clickRelativeTo
 import org.w3c.dom.events.MouseEvent
 import kotlin.reflect.KMutableProperty0
@@ -80,11 +80,12 @@ open class ParticlesImage(
 	private var particles: MutableMap<Int,Particle2D>? = null
 	private val markersByParticleId = HashMap<Int,ParticleMarker>()
 
-	private val showParticlesCheck: CheckBox? =
+	private val showParticlesCheck: LabeledToggle? =
 		if (showParticlesCheckbox) {
-			CheckBox(
+			LabeledToggle(
 				value = Storage.showParticles ?: true,
-				label = "particles"
+				label = "particles",
+				classes = setOf("labeled-toggle", "particles-toggle"),
 			)
 		} else {
 			null
