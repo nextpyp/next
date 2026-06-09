@@ -1,12 +1,16 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.invoke
+import io.kvision.core.AttributeSetBuilder
 import io.kvision.form.*
+import io.kvision.form.select.SelectInput
 import io.kvision.panel.SimplePanel
+import io.kvision.utils.obj
 import js.UnshadowedWidget
 import kotlinx.browser.document
 import kotlinx.html.dom.create
 import kotlinx.html.js.select
+import org.w3c.dom.CustomEventInit
 import org.w3c.dom.HTMLSelectElement
 
 
@@ -37,6 +41,9 @@ open class NativeSelect(
 		this.addPrivate(flabel)
 		this.addPrivate(input)
 		this.addPrivate(invalidFeedback)
+		input.select.addEventListener("change", {
+			this@NativeSelect.dispatchEvent("change", obj<CustomEventInit> { detail = input.value })
+		})
 		init?.invoke(this)
 	}
 
@@ -55,6 +62,69 @@ open class NativeSelect(
 }
 
 
+/**
+ * Bootstrap-select dropdown attached to [document.body] so menus are not clipped by
+ * overflow settings on the args form layout.
+ */
+open class BodySelect(
+	name: String? = null,
+	options: List<Pair<String, String>>? = null,
+	value: String? = null,
+	label: String? = null,
+	init: (BodySelect.() -> Unit)? = null,
+) : SimplePanel(setOf("form-group")), StringFormControl {
+
+	companion object {
+		internal var counter = 0
+	}
+
+	private val idc = "kv_form_body_select_${counter++}"
+	final override val input = BodySelectInput(
+		options = options,
+		value = value,
+		classes = setOf("form-control"),
+	)
+	final override val flabel: FieldLabel = FieldLabel(idc, label, false, setOf("control-label"))
+	final override val invalidFeedback: InvalidFeedback =
+		InvalidFeedback().apply { visible = false }
+
+	init {
+		input.id = idc
+		input.name = name
+		input.eventTarget = this
+		addPrivate(flabel)
+		addPrivate(input)
+		addPrivate(invalidFeedback)
+		init?.invoke(this)
+	}
+
+	override var name: String?
+		get() = input.name
+		set(value) { input.name = value }
+	override var value: String?
+		get() = input.value
+		set(value) { input.value = value }
+	final override var disabled: Boolean
+		get() = input.disabled
+		set(value) { input.disabled = value }
+	override fun subscribe(observer: (String?) -> Unit): () -> Unit =
+		input.subscribe(observer)
+}
+
+
+class BodySelectInput(
+	options: List<Pair<String, String>>? = null,
+	value: String? = null,
+	classes: Set<String> = setOf("form-control"),
+) : SelectInput(options, value, classes = classes) {
+
+	override fun buildAttributeSet(attributeSetBuilder: AttributeSetBuilder) {
+		super.buildAttributeSet(attributeSetBuilder)
+		attributeSetBuilder.add("data-container", "body")
+	}
+}
+
+
 open class NativeSelectInput(
 	name: String? = null,
 	value: String? = null,
@@ -66,6 +136,9 @@ open class NativeSelectInput(
 	val select: HTMLSelectElement = document.create.select(classes = "native")
 	init {
 		elem.appendChild(select)
+		for (className in classes) {
+			select.classList.add(className)
+		}
 	}
 
 	final override var name: String?

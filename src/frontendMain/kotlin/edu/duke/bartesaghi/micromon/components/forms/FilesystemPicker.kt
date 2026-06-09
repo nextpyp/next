@@ -14,7 +14,8 @@ open class FilesystemPicker(
 	/** applies a filter to filenames, only used for target=Files, ignored otherwise */
 	filenameGlob: String? = null,
 	/** controls which file browser types the glob will be applied to */
-	globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES
+	globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES,
+	private val showRemoveButton: Boolean = true
 ) : BaseFormInput(name, classes = setOf("filesystem-picker")) {
 
 	enum class Target {
@@ -103,11 +104,14 @@ open class FilesystemPicker(
 	private fun update() {
 
 		val picker = this
+		val showRemove = showRemoveButton
 
 		removeAll()
 
 		// draw the controls
-		add(removeButton)
+		if (showRemove) {
+			add(removeButton)
+		}
 		add(chooseButton)
 		span(classes = setOf("path")) {
 
@@ -124,7 +128,7 @@ open class FilesystemPicker(
 				}
 
 			if (picker.paths.isNotEmpty()) {
-				if (!picker.disabled) {
+				if (showRemove && !picker.disabled) {
 					picker.removeButton.enabled = true
 				}
 				when (picker.target) {
@@ -158,7 +162,7 @@ open class FilesystemPicker(
 					}
 				}
 			} else {
-				if (!picker.disabled) {
+				if (showRemove && !picker.disabled) {
 					picker.removeButton.enabled = false
 				}
 				content = "(none)"
@@ -175,11 +179,15 @@ open class FilesystemPicker(
 	override var enabled: Boolean
 		get() = chooseButton.enabled
 		set(value) {
-			removeButton.enabled = value
+			if (showRemoveButton) {
+				removeButton.enabled = value
+			}
 			chooseButton.enabled = value
 		}
 	override fun blur() {
-		removeButton.blur()
+		if (showRemoveButton) {
+			removeButton.blur()
+		}
 		chooseButton.blur()
 	}
 	override fun focus() = chooseButton.focus()
@@ -222,7 +230,8 @@ open class FilesystemPicker(
 		name: String? = null,
 		initialFolder: String? = null,
 		filenameGlob: String? = null,
-		globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES
+		globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES,
+		showRemoveButton: Boolean = true
 	) : BaseFormInput(name, classes = setOf("filesystem-picker-single")) {
 
 		private val picker = FilesystemPicker(
@@ -230,7 +239,8 @@ open class FilesystemPicker(
 			name = name,
 			initialFolder = initialFolder,
 			filenameGlob = filenameGlob,
-			globTypes = globTypes
+			globTypes = globTypes,
+			showRemoveButton = showRemoveButton
 		)
 
 		init {

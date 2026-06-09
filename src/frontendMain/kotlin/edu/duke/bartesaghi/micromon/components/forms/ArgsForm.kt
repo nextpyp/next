@@ -3,20 +3,16 @@ package edu.duke.bartesaghi.micromon.components.forms
 import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.batch
+import edu.duke.bartesaghi.micromon.components.ToggleSwitch
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
+import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import io.kvision.core.Container
-import io.kvision.core.onEvent
 import io.kvision.form.*
-import io.kvision.form.check.CheckBox
-import io.kvision.form.check.CheckBoxStyle
 import io.kvision.html.*
 import io.kvision.panel.tabPanel
-import io.kvision.table.Cell
-import io.kvision.table.Row
-import io.kvision.table.cell
-import io.kvision.table.table
+import kotlinx.browser.window
 
 
 class ArgsForm(
@@ -24,8 +20,14 @@ class ArgsForm(
 	val outNodes: List<Node> = emptyList(),
 	val enabled: Boolean = true,
 	val blockId: String? = null,
-	val extraTabs: List<ExtraTab> = emptyList()
+	val extraTabs: List<ExtraTab> = emptyList(),
+	val excludeArgFullIds: Set<String> = emptySet()
 ) : StringFormControl, Div(classes = setOf("args-form")) {
+
+	var onValuesChange: (() -> Unit)? = null
+
+	fun areRequiredArgsSpecified(): Boolean =
+		(input as Input).areRequiredArgsSpecified()
 
 	companion object {
 		private var counter = 0
@@ -34,7 +36,7 @@ class ArgsForm(
 	private val idc = "args_form_${counter++}"
 	override val flabel: FieldLabel = FieldLabel(idc, "", false)
 
-	inner class Input : FormInput, Div() {
+	inner class Input : FormInput, Div(classes = setOf("args-form-body")) {
 
 		val form: ArgsForm = this@ArgsForm
 
@@ -53,15 +55,10 @@ class ArgsForm(
 
 				val newValues = (value ?: "").toArgValues(form.args)
 
-				// update the value store directly
 				values.clear()
 				values.setAll(newValues)
 
-				// profiling shows these DOM updates are noticeably slow!
-				// so batch updates to the DOM to fix it
 				batch {
-
-					// update the form controls
 					for (arg in form.args.args) {
 						val control = controls[arg]
 							?: continue
@@ -70,109 +67,122 @@ class ArgsForm(
 					}
 				}
 
-				tabs.values.forEach { it.updateVisibility() }
+				refreshAllTabs()
 			}
 
 		private val controls = Controls()
-		private val advancedCheck = CheckBox(
-			Storage.showAdvancedArgs ?: false,
-			label = "Show advanced options"
-		).apply {
-			style = CheckBoxStyle.PRIMARY
-			addCssClass("auto-scroll")
-			onEvent {
-				change = {
-					Storage.showAdvancedArgs = value
-				}
-			}
-		}
+		private val advancedToggle = ToggleSwitch(
+			value = Storage.showAdvancedArgs ?: false,
+			title = "Show advanced parameter options",
+			classes = setOf("args-form-option-toggle"),
+		)
 
-		private val specifiedCheck = CheckBox(
-			Storage.showOnlySpecifiedArgs ?: false,
-			label = "Show non-default only"
-		).apply {
-			style = CheckBoxStyle.PRIMARY
-			addCssClass("auto-scroll")
-			onEvent {
-				change = {
-					Storage.showOnlySpecifiedArgs = value
-				}
-			}
-		}
+		private val specifiedToggle = ToggleSwitch(
+			value = Storage.showOnlySpecifiedArgs ?: false,
+			title = "Show only parameters with non-default values",
+			classes = setOf("args-form-option-toggle"),
+		)
 
-		private val tabs = HashMap<String?,ArgsInputs>()
+		private val tabs = HashMap<String?, ArgsInputs>()
 
 		override fun blur() {}
 		override fun focus() {}
 
 		private fun showAdvanced(): Boolean =
-			advancedCheck.value
+			advancedToggle.value
 
 		private fun showOnlySpecified(): Boolean =
-			specifiedCheck.value
+			specifiedToggle.value
 
-		init {
-
-			// kotlin DSLs are dumb
-			val me = this
-
-			div(classes = setOf("options")) {
-				add(me.advancedCheck)
-				add(me.specifiedCheck)
-			}
-
-			if (form.args.groups.isNotEmpty()) {
-
-				// show the arg in a tab panel, one tab for each group
-				tabPanel {
-
-					// add extra before tabs
-					for (tab in form.extraTabs.filter { it.position == ExtraTab.Position.Before }) {
-						addTab(tab.name, tab.elem)
-					}
-
-					for (group in form.args.groups) {
-						val groupArgs = form.args.args(group)
-						if (groupArgs.isEmpty()) {
-							// hide empty groups
-							continue
-						}
-						val tab = ArgsInputs(groupArgs, values, controls, form.outNodes, form.enabled, ::showAdvanced, ::showOnlySpecified)
-						tabs[group.groupId] = tab
-						addTab(group.name, tab)
-					}
-
-					// add extra after tabs
-					for (tab in form.extraTabs.filter { it.position == ExtraTab.Position.After }) {
-						addTab(tab.name, tab.elem)
-					}
-				}
-
-			} else {
-
-				// show all args at once
-				val tab = ArgsInputs(form.args.args, values, controls, form.outNodes, form.enabled, ::showAdvanced, ::showOnlySpecified)
-				tabs[null] = tab
-				add(tab)
-			}
-
-			// wire up events
-			advancedCheck.onEvent {
-				change = {
-					for (tab in tabs.values) {
-						tab.updateVisibility()
-					}
-				}
-			}
-			specifiedCheck.onEvent {
-				change = {
-					for (tab in tabs.values) {
-						tab.updateVisibility()
+		private fun addOption(parent: Container, label: String, toggle: ToggleSwitch) {
+			parent.div(classes = setOf("args-form-option")) {
+				add(toggle)
+				span(label, classes = setOf("args-form-option-label")).onClick {
+					if (toggle.enabled) {
+						toggle.value = !toggle.value
+						toggle.onChange(toggle.value)
 					}
 				}
 			}
 		}
+
+		private fun refreshAllTabs(animate: Boolean = false) {
+			for (tab in tabs.values) {
+				tab.updateVisibility(animate)
+			}
+		}
+
+		fun areRequiredArgsSpecified(): Boolean =
+			controls.all { !it.control.arg.required || !it.control.isDefault() }
+
+		private fun makeArgsInputs(groupArgs: List<Arg>): ArgsInputs =
+			ArgsInputs(
+				args = groupArgs,
+				values = values,
+				controls = controls,
+				outNodes = form.outNodes,
+				enabled = form.enabled,
+				showAdvanced = ::showAdvanced,
+				showOnlySpecified = ::showOnlySpecified,
+				excludeArgFullIds = form.excludeArgFullIds,
+				onValuesChange = { this@ArgsForm.onValuesChange?.invoke() },
+			)
+
+		init {
+			val me = this@Input
+
+			me.div(classes = setOf("args-form-toolbar")) {
+				me.div(classes = setOf("args-form-options")) {
+					me.addOption(this, "Advanced options", me.advancedToggle)
+					me.addOption(this, "Non-default only", me.specifiedToggle)
+				}
+			}
+
+			val useTabPanel = me.form.args.groups.isNotEmpty() || me.form.extraTabs.isNotEmpty()
+
+			if (useTabPanel) {
+				me.tabPanel(classes = setOf("tabs", "tabs-nested")) {
+					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.Before }) {
+						addTab(tab.name, tab.elem)
+					}
+
+					if (me.form.args.groups.isNotEmpty()) {
+						for (group in me.form.args.groups) {
+							val groupArgs = me.form.args.args(group)
+							if (groupArgs.isEmpty()) {
+								continue
+							}
+							val tab = me.makeArgsInputs(groupArgs)
+							me.tabs[group.groupId] = tab
+							addTab(group.name, tab)
+						}
+					} else if (me.form.args.args.isNotEmpty()) {
+						val tab = me.makeArgsInputs(me.form.args.args)
+						me.tabs[null] = tab
+						addTab("Parameters", tab)
+					}
+
+					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.After }) {
+						addTab(tab.name, tab.elem)
+					}
+				}
+			} else {
+				val tab = me.makeArgsInputs(me.form.args.args)
+				me.tabs[null] = tab
+				me.add(tab)
+			}
+
+			me.advancedToggle.onChange = { value ->
+				Storage.showAdvancedArgs = value
+				me.refreshAllTabs(animate = true)
+			}
+			me.specifiedToggle.onChange = { value ->
+				Storage.showOnlySpecifiedArgs = value
+				me.refreshAllTabs()
+			}
+		}
 	}
+
 	override val input = Input()
 
 	override val invalidFeedback: InvalidFeedback get() = InvalidFeedback()
@@ -212,10 +222,40 @@ class ArgsForm(
 data class ControlInfo(
 	val control: ArgInputControl,
 	val icon: ArgIcon,
-	val row: Row
+	val row: Div,
 ) {
 
-	var contiguousSubgroup: ControlSubgroup? = null
+	fun isRowShown(): Boolean =
+		!row.hasCssClass("args-form-row-hidden")
+
+	fun setRowVisible(visible: Boolean, animate: Boolean = false) {
+		if (isRowShown() == visible) {
+			return
+		}
+
+		if (!animate) {
+			row.addCssClass("args-form-row-no-transition")
+			if (visible) {
+				row.removeCssClass("args-form-row-hidden")
+			} else {
+				row.addCssClass("args-form-row-hidden")
+			}
+			window.requestAnimationFrame {
+				row.removeCssClass("args-form-row-no-transition")
+			}
+			return
+		}
+
+		row.removeCssClass("args-form-row-no-transition")
+		if (visible) {
+			row.addCssClass("args-form-row-hidden")
+			window.requestAnimationFrame {
+				row.removeCssClass("args-form-row-hidden")
+			}
+		} else {
+			row.addCssClass("args-form-row-hidden")
+		}
+	}
 
 	fun updateIcon() {
 		icon.state = if (control.isDefault()) {
@@ -231,14 +271,9 @@ data class ControlInfo(
 }
 
 
-class ControlSubgroup {
-	val controls = ArrayList<ControlInfo>()
-}
-
-
 class Controls : Iterable<ControlInfo> {
 
-	private val map = HashMap<String,ControlInfo>()
+	private val map = HashMap<String, ControlInfo>()
 
 	operator fun set(arg: Arg, info: ControlInfo) {
 		map[arg.fullId] = info
@@ -250,7 +285,7 @@ class Controls : Iterable<ControlInfo> {
 	operator fun get(arg: Arg): ControlInfo? =
 		get(arg.fullId)
 
-	fun getOrThrow(fullId : String): ControlInfo =
+	fun getOrThrow(fullId: String): ControlInfo =
 		get(fullId)
 			?: throw NoSuchElementException("no control for $fullId")
 
@@ -262,6 +297,90 @@ class Controls : Iterable<ControlInfo> {
 }
 
 
+private data class ArgRowLayout(
+	val arg: Arg,
+	val depth: Int,
+	val parentArgId: String?,
+	val ancestorArgIds: List<String>,
+)
+
+private fun computeArgRowLayouts(args: List<Arg>, excludeArgFullIds: Set<String>): List<ArgRowLayout> {
+	val conditionTargetStack = ArrayList<String>()
+	val layouts = ArrayList<ArgRowLayout>()
+
+	for (arg in args) {
+		if (arg.fullId in excludeArgFullIds) {
+			continue
+		}
+
+		val condition = arg.condition
+		var depth = 0
+		var ancestorArgIds = emptyList<String>()
+
+		if (condition != null) {
+			var found = false
+			while (conditionTargetStack.isNotEmpty()) {
+				if (condition.argId == conditionTargetStack.last()) {
+					found = true
+					depth = conditionTargetStack.size
+					ancestorArgIds = conditionTargetStack.toList()
+					break
+				}
+				conditionTargetStack.removeLast()
+			}
+			if (!found) {
+				val src = arg.fullId
+				val dst = "${arg.groupId}_${condition.argId}"
+				console.warn("Arg $src had a condition on $dst, but $dst was not found"
+					+ " in the contiguous block of conditional arguments before $src")
+			}
+		} else {
+			conditionTargetStack.clear()
+		}
+
+		layouts.add(
+			ArgRowLayout(
+				arg = arg,
+				depth = depth,
+				parentArgId = condition?.argId,
+				ancestorArgIds = ancestorArgIds,
+			)
+		)
+
+		if (condition != null && depth > 0) {
+			conditionTargetStack.add(arg.argId)
+		} else if (condition == null) {
+			conditionTargetStack.add(arg.argId)
+		}
+	}
+
+	return layouts
+}
+
+private class ArgsTreeContainerStack(
+	private val root: Container,
+) {
+	private val openChildren = ArrayList<Div>()
+
+	fun parentForDepth(depth: Int): Container {
+		while (openChildren.size > depth) {
+			openChildren.removeLast()
+		}
+		while (openChildren.size < depth) {
+			val children = Div(classes = setOf("args-tree-children"))
+			val attachTo = openChildren.lastOrNull() ?: root
+			attachTo.add(children)
+			openChildren.add(children)
+		}
+		return if (depth == 0) {
+			root
+		} else {
+			openChildren.last()
+		}
+	}
+}
+
+
 class ArgsInputs(
 	val args: List<Arg>,
 	val values: ArgValues,
@@ -269,17 +388,31 @@ class ArgsInputs(
 	val outNodes: List<Node>,
 	val enabled: Boolean,
 	val showAdvanced: () -> Boolean,
-	val showOnlySpecified: () -> Boolean
+	val showOnlySpecified: () -> Boolean,
+	val excludeArgFullIds: Set<String> = emptySet(),
+	val onValuesChange: (() -> Unit)? = null,
 ) : Div(classes = setOf("args-inputs")) {
 
+	private val paramGrid = Div(classes = setOf("param-grid"))
+	private val rowLayouts = computeArgRowLayouts(args, excludeArgFullIds)
+	private val layoutIndexByArg = rowLayouts.withIndex().associate { (index, layout) -> layout.arg to index }
+	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
+
 	init {
-		// layout the form with a table (*GASP* a table!! iOi)
-		val table = table()
+		add(paramGrid)
 
 		val conditionTargetStack = ArrayList<ControlInfo>()
 
-		// create form inputs for all the args
 		for (arg in args) {
+
+			if (arg.fullId in excludeArgFullIds) {
+				continue
+			}
+
+			val rowLayout = layoutIndexByArg[arg]
+				?.let { rowLayouts[it] }
+				?: error("missing row layout for ${arg.fullId}")
+			val depth = rowLayout.depth
 
 			val icon = ArgIcon(ArgIcon.State.Default)
 
@@ -316,7 +449,7 @@ class ArgsInputs(
 							else -> it.jobDir
 						}
 					}
-				
+
 					is ArgInput.StarFile -> ArgInputFile(arg, "*.star", outNodes) { Paths.join(it.jobDir, "relion") }
 					is ArgInput.ParquetFile -> ArgInputFile(arg, "*.parquet", outNodes) { it.jobDir }
 					is ArgInput.CsFile -> ArgInputFile(arg, "*.cs", outNodes) { it.projectDir }
@@ -347,124 +480,76 @@ class ArgsInputs(
 				}
 			}
 
-			// configure the control
 			control.enabled = enabled
 
-			// layout the controls on the form
-			val rowLabel = Cell(classes = setOf("label")) {
-				add(icon)
-				fieldLabel(control.labelTarget ?: "(no label target)", arg.name)
-			}
-			val rowDescription = Cell(classes = setOf("description")) {
-				span(arg.description, classes = setOf("description"))
-			}
-			val row = Row {
+			val condition = control.arg.condition
 
+			if (condition == null) {
+				conditionTargetStack.clear()
+			}
+
+			val rowClasses = buildSet {
+				add("args-form-row")
+				if (arg.advanced) add("advanced")
+			}
+
+			val row = Div(classes = rowClasses).apply {
+				id = "arg-row-${arg.fullId}"
 				if (arg.advanced) {
-					addCssClass("advanced")
+					add(Div(classes = setOf("args-advanced-highlight")))
 				}
-
-				add(rowLabel)
-				cell(classes = setOf("control")) {
+				div(classes = setOf("param-label")) {
+					div(classes = setOf("label-inner")) {
+						add(icon)
+						fieldLabel(control.labelTarget ?: "(no label target)", arg.name)
+					}
+				}
+				div(classes = setOf("param-control")) {
 					add(control)
 				}
-				add(rowDescription)
+				div(classes = setOf("param-description")) {
+					span(arg.description, classes = setOf("description"))
+				}
 			}
-			table.add(row)
 
 			val info = ControlInfo(control, icon, row)
 			controls[arg] = info
+			treeContainerStack.parentForDepth(depth).add(row)
 
-			// update the condition target stack and update argument subgroups
-			val condition = control.arg.condition
-			if (condition != null) {
-				while (conditionTargetStack.isNotEmpty()) {
-					// if the condition target is on top of the stack, push this arg on next
-					val currentConditionTarget = conditionTargetStack.last()
-					if (condition.argId == currentConditionTarget.control.arg.argId) {
-						conditionTargetStack.add(info)
-
-						// also add this arg to the target arg's subgroup
-						val subgroup = currentConditionTarget.contiguousSubgroup
-							?: ControlSubgroup().also {
-								currentConditionTarget.contiguousSubgroup = it
-							}
-						subgroup.controls.add(info)
-
-						break
-					} else {
-						// otherwise, pop the stack and check again
-						conditionTargetStack.removeLast()
-					}
-				}
-
-				// just in case ...
-				if (conditionTargetStack.isEmpty()) {
-					val src = arg.fullId
-					val dst = "${arg.groupId}_${condition.argId}"
-					console.warn("Arg $src had a condition on $dst, but $dst was not found"
-						+ " in the contiguous block of conditional arguments before $src")
-				}
-			} else {
-				// no condition, so end of contiguous block of arguments: wipe the stack and start over
-				conditionTargetStack.clear()
+			if (condition != null && depth > 0) {
+				conditionTargetStack.add(info)
+			} else if (condition == null) {
 				conditionTargetStack.add(info)
 			}
 
-			// add indentations, if needed
-			val indent = conditionTargetStack.size - 1
-			if (indent > 0) {
-				val indentSize = indent*40
-				// indent just the arg label
-				rowLabel.setAttribute("style", "padding-left: ${indentSize}px !important")
-				// NOTE: set raw style attributes here instead of using KVision's style API so we can use !important,
-				//       which is needed to override other styles here
-				/* go back to row indents?
-				row.setAttribute("style", "position: relative; left: ${indentSize}px")
-				rowDescription.setAttribute("style", "padding-right: ${indentSize}px !important")
-				*/
-			}
-
 			if (control.enabled) {
-				// wire up events
 				control.onChange = {
 
-					// if the current value is null, set another null to reload the default value
 					if (control.argValue == null && arg.default != null) {
 						control.argValue = null
 					}
 
-					// keep the icon updated
 					info.updateIcon()
 
-					// update the outgoing values too,
-					// but only save the value if it's different from the default
 					values[arg] = control.argValue
 						.takeIf { it != arg.default }
 
-					// also update any downstream controls, if needed
 					val destControl = control.destControl
 					if (destControl != null) {
-
-						// was the control at the default value before we changed this control?
-						// we can't just check destControl.isDefault(), because this control's value has already changed
-						// but we can check the icon to see if the control thinks it was at a default value
 						if (controls.getOrThrow(destControl.arg).icon.state == ArgIcon.State.Default) {
-
-							// yup, reset it to the default value
 							destControl.argValue = null
 						}
 					}
 
-					// if other args have conditions that depend on this one, then update visibility
 					if (args.any { it.condition?.argId == arg.argId }) {
-						updateVisibility()
+						updateVisibility(animate = true)
 					}
+
+					onValuesChange?.invoke()
 				}
 			}
 		}
 
-		// resolve reference values and wire up source/dest controls
 		for (info in controls) {
 			val arg = info.control.arg
 			if (arg.default is ArgValue.VRef) {
@@ -474,20 +559,20 @@ class ArgsInputs(
 			}
 		}
 
-		// set all controls to default values
 		for (info in controls) {
-			info.control.argValue = null
+			if (info.control.arg in args) {
+				info.control.argValue = null
+			}
 		}
 
-		// init all icon states
-		for (info in controls) {
-			info.updateIcon()
+		for (arg in args) {
+			controls[arg]?.updateIcon()
 		}
 
 		updateVisibility()
 	}
 
-	fun updateVisibility() {
+	fun updateVisibility(animate: Boolean = false) {
 
 		val showAdvanced = showAdvanced()
 		val showOnlySpecified = showOnlySpecified()
@@ -497,29 +582,26 @@ class ArgsInputs(
 				val info = controls[arg]
 					?: continue
 
-				// assume everything is visible by default
 				var visible = true
 
-				// hide advanced controls if we're not showing them
 				if (arg.advanced && !showAdvanced) {
 					visible = false
 				}
 
-				// hide controls whose conditions aren't met
 				if (arg.condition != null) {
 					if (!arg.condition.met()) {
 						visible = false
 					}
 				}
 
-				// hide default-value params when "show only specified" is on (show only green S)
 				if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
 					visible = false
 				}
 
-				info.row.visible = visible
+				info.setRowVisible(visible, animate)
 			}
 		}
+
 	}
 
 	private fun ArgCondition.met(): Boolean {
@@ -537,7 +619,6 @@ class ArgsInputs(
 		var met = parentValue in values
 
 		if (parentArg.condition != null) {
-			// parent arg has a condition, need to check that too
 			met = met && parentArg.condition.met()
 		}
 

@@ -4,10 +4,9 @@ import edu.duke.bartesaghi.micromon.pyp.Arg
 import edu.duke.bartesaghi.micromon.pyp.ArgType
 import edu.duke.bartesaghi.micromon.pyp.ArgValue
 import io.kvision.core.onEvent
-import io.kvision.form.select.Select
 
 
-class ArgInputEnum(override val arg: Arg) : ArgInputControl, Select(
+class ArgInputEnum(override val arg: Arg) : ArgInputControl, BodySelect(
 	name = arg.fullId,
 	options = (arg.type as ArgType.TEnum).values.map { it.id to it.name }
 ) {

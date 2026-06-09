@@ -4,13 +4,13 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.IconStyled
 import edu.duke.bartesaghi.micromon.services.JobArgs
 import js.getHTMLElementOrThrow
+import io.kvision.core.Container
 import io.kvision.core.Widget
 import io.kvision.core.onEvent
 import io.kvision.dropdown.DropDown
 import io.kvision.form.FormControl
 import io.kvision.form.FormInput
 import io.kvision.form.FormPanel
-import io.kvision.form.check.CheckBox
 import io.kvision.form.select.SelectInput
 import io.kvision.form.text.Text
 import io.kvision.form.text.TextInput
@@ -42,11 +42,6 @@ fun Button.enableClickIf(condition: Boolean, handler: Button.(MouseEvent) -> Uni
 
 
 var DropDown.enabled: Boolean
-	get() = !disabled
-	set(value) { disabled = !value }
-
-
-var CheckBox.enabled: Boolean
 	get() = !disabled
 	set(value) { disabled = !value }
 
@@ -200,6 +195,22 @@ class ArgsMapper<T:Any>(
 
 typealias FormOnDone<T> = suspend (T, runAfterSave: Boolean) -> Unit
 
+typealias ExtraCanSubmit = () -> Boolean
+
+typealias ValidityWatcher = ((() -> Unit) -> Unit)
+
+fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boolean {
+	if (!extraValid()) {
+		return false
+	}
+	for (control in form.fields.values) {
+		if (control is ArgsForm && !control.areRequiredArgsSpecified()) {
+			return false
+		}
+	}
+	return true
+}
+
 fun <T:Any> Modal.addSaveButton(
 	form: FormPanel<T>,
 	mapper: ArgsMapper<T>,
@@ -221,12 +232,14 @@ fun <T:Any> Modal.addSaveResetButtons(
 	args: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
 	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
 	onDone: FormOnDone<T>
 ) {
 	addButton(resetButton(form, args, mapper))
-	addButton(saveActionButton(form, mapper, onDone, runAfterSave = false) { hide() })
+	addButton(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid) { hide() })
 	if (saveAndRun) {
-		addButton(saveActionButton(form, mapper, onDone, runAfterSave = true) { hide() })
+		addButton(saveActionButton(form, mapper, onDone, runAfterSave = true, extraValid = extraValid, validityWatchers = validityWatchers) { hide() })
 	}
 }
 
@@ -234,9 +247,11 @@ fun <T:Any> Modal.addSaveResetButtons(
 	form: FormPanel<T>,
 	args: JobArgs<T>?,
 	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
 	onDone: FormOnDone<T>
 ) =
-	addSaveResetButtons(form, args, ArgsMapper.nop(), saveAndRun, onDone)
+	addSaveResetButtons(form, args, ArgsMapper.nop(), saveAndRun, extraValid, validityWatchers, onDone)
 
 fun <T:Any> Modal.addSaveResetButtons(
 	form: FormPanel<T>,
@@ -253,34 +268,126 @@ fun <T:Any> Modal.addSaveResetButtons(
 ) =
 	addSaveResetButtons(form, args, ArgsMapper.nop(), onDone)
 
-fun <T:Any> FormPanel<T>.addSaveResetButtons(
+fun <T:Any> BlockArgsFormHost.addSaveButton(
+	form: FormPanel<T>,
+	mapper: ArgsMapper<T>,
+	onDone: (T) -> Unit
+) {
+	addButton(saveActionButton(form, mapper, onDone = { data, _ -> onDone(data) }, runAfterSave = false) { close() })
+}
+
+fun <T:Any> BlockArgsFormHost.addSaveButton(
+	form: FormPanel<T>,
+	onDone: (T) -> Unit
+) =
+	addSaveButton(form, ArgsMapper.nop(), onDone)
+
+fun <T:Any> BlockArgsFormHost.addSaveResetButtons(
+	form: FormPanel<T>,
 	args: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
 	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
 	onDone: FormOnDone<T>
 ) {
-	val form = this
+	addButton(resetButton(form, args, mapper))
+	addButton(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid) { close() })
+	if (saveAndRun) {
+		addButton(saveActionButton(form, mapper, onDone, runAfterSave = true, extraValid = extraValid, validityWatchers = validityWatchers) { close() })
+	}
+}
+
+fun <T:Any> BlockArgsFormHost.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+	onDone: FormOnDone<T>
+) =
+	addSaveResetButtons(form, args, ArgsMapper.nop(), saveAndRun, extraValid, validityWatchers, onDone)
+
+fun <T:Any> BlockArgsFormHost.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(form, args, mapper, saveAndRun = false, onDone = { data, _ -> onDone(data) })
+
+fun <T:Any> BlockArgsFormHost.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(form, args, ArgsMapper.nop(), onDone)
+
+fun <T:Any> Container.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+	onDone: FormOnDone<T>
+) {
 	div(classes = setOf("buttons")) {
 		add(resetButton(form, args, mapper))
-		add(saveActionButton(form, mapper, onDone, runAfterSave = false))
+		add(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid))
 		if (saveAndRun) {
-			add(saveActionButton(form, mapper, onDone, runAfterSave = true))
+			add(saveActionButton(form, mapper, onDone, runAfterSave = true, extraValid = extraValid, validityWatchers = validityWatchers))
 		}
 	}
 }
 
+fun <T:Any> Container.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+	onDone: FormOnDone<T>
+) =
+	addSaveResetButtons(form, args, ArgsMapper.nop(), saveAndRun, extraValid, validityWatchers, onDone)
+
+fun <T:Any> Container.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(form, args, mapper, saveAndRun = false, onDone = { data, _ -> onDone(data) })
+
+fun <T:Any> Container.addSaveResetButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	onDone: (T) -> Unit
+) =
+	addSaveResetButtons(form, args, ArgsMapper.nop(), onDone)
+
+fun <T:Any> FormPanel<T>.addSaveResetButtons(
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	saveAndRun: Boolean = false,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+	onDone: FormOnDone<T>
+) =
+	addSaveResetButtons(this, args, mapper, saveAndRun, extraValid, validityWatchers, onDone)
+
 fun <T:Any> FormPanel<T>.addSaveResetButtons(
 	args: JobArgs<T>?,
 	onDone: (T) -> Unit
 ) =
-	addSaveResetButtons(args, ArgsMapper.nop(), onDone = { data, _ -> onDone(data) })
+	addSaveResetButtons(this, args, onDone = { data, _ -> onDone(data) })
 
 fun <T:Any> FormPanel<T>.addSaveResetButtons(
 	args: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
 	onDone: (T) -> Unit
 ) =
-	addSaveResetButtons(args, mapper, onDone = { data, _ -> onDone(data) })
+	addSaveResetButtons(this, args, mapper, onDone = { data, _ -> onDone(data) })
 
 
 /**
@@ -322,6 +429,29 @@ private fun <T:Any> resetButton(
 		}
 	}
 
+private fun <T:Any> wireSaveAndRunEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>
+): () -> Unit {
+	fun update() {
+		button.enabled = form.canSubmit(extraValid)
+	}
+	update()
+	for (control in form.form.fields.values) {
+		(control.input as? Widget)?.onEvent {
+			change = { update() }
+			input = { update() }
+		}
+		(control as? ArgsForm)?.onValuesChange = { update() }
+	}
+	for (register in validityWatchers) {
+		register { update() }
+	}
+	return { update() }
+}
+
 /**
  * A button to validate the form and pass the results onto a save function
  */
@@ -330,11 +460,13 @@ private fun <T:Any> saveActionButton(
 	mapper: ArgsMapper<T>,
 	onDone: FormOnDone<T>,
 	runAfterSave: Boolean,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
 	onSuccess: () -> Unit = {}
-): Button =
-	Button(
-		if (runAfterSave) "Save and run" else "Save",
-		icon = if (runAfterSave) "fas fa-play" else null
+): Button {
+	lateinit var updateEnabled: () -> Unit
+	val button = Button(
+		if (runAfterSave) "Save and Run" else "Save"
 	).apply {
 		if (runAfterSave) {
 			addCssClass("btn-primary")
@@ -344,16 +476,27 @@ private fun <T:Any> saveActionButton(
 			disabled = true
 			AppScope.launch {
 				try {
-					if (form.validate()) {
+					if (form.validate() && extraValid()) {
+						if (runAfterSave) {
+							BlockArgsForm.pendingSaveAndRun = true
+							BlockArgsForm.collapseJobsTreeOnNextRun = true
+						}
 						onDone(mapper.fromForm(form.getData()), runAfterSave)
 						onSuccess()
 					}
 				} finally {
-					disabled = false
+					updateEnabled()
 				}
 			}
 		}
 	}
+	updateEnabled = if (runAfterSave) {
+		wireSaveAndRunEnabled(form, button, extraValid, validityWatchers)
+	} else {
+		{ button.enabled = true }
+	}
+	return button
+}
 
 
 /**
