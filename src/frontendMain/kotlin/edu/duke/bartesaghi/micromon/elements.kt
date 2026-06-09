@@ -11,10 +11,13 @@ import io.kvision.navbar.*
 import io.kvision.navbar.Nav
 import io.kvision.panel.SimplePanel
 import io.kvision.toast.Toast
+import io.kvision.window.Window
 import io.kvision.utils.perc
 import js.getHTMLElement
+import js.getHTMLElementOrThrow
 import kotlinext.js.jsObject
 import kotlinx.browser.document
+import kotlinx.browser.window as browserWindow
 import kotlinx.coroutines.delay
 import kotlinx.html.dom.create
 import kotlinx.html.js.iframe
@@ -160,6 +163,12 @@ class NavbarEx(
 		getChildren()
 			.filterIsInstance<Nav>()
 			.firstOrNull()
+
+	/** Updates the label of the last breadcrumb link (the current page). */
+	fun updateLastBreadcrumb(text: String) {
+		val link = nav?.getChildren()?.lastOrNull() as? Link ?: return
+		link.label = text
+	}
 }
 
 fun Container.navbarEx(
@@ -198,7 +207,7 @@ fun NavbarEx.navex(
 	classes: Set<String> = setOf(),
 	init: (Nav.() -> Unit)? = null
 ): Nav {
-	val nav = Nav(rightAlign, classes).apply { init?.invoke(this) }
+	val nav = Nav(rightAlign, classes + setOf("breadcrumbs")).apply { init?.invoke(this) }
 	this.add(nav)
 	return nav
 }
@@ -282,7 +291,7 @@ open class IconStyled(icon: String, val classes: Set<String> = emptySet()) : Ico
 
 	override fun buildClassSet(classSetBuilder: ClassSetBuilder) {
 		super.buildClassSet(classSetBuilder)
-		icon.split(" ").forEach { classSetBuilder.add(it) }
+		this.icon.split(" ").forEach { classSetBuilder.add(it) }
 		classes.forEach { classSetBuilder.add(it) }
 	}
 }
@@ -382,6 +391,88 @@ inline fun <reified T:Widget> T.onClick(noinline handler: T.(MouseEvent) -> Unit
 		}
 	}
 	return this
+}
+
+
+/** Position [menu] just below [anchor] using fixed viewport coordinates. */
+fun positionMenuBelow(menu: HTMLElement, anchor: HTMLElement, gap: Int = 4, alignEnd: Boolean = false) {
+	val rect = anchor.getBoundingClientRect()
+	menu.style.position = "fixed"
+	menu.style.top = "${rect.bottom + gap}px"
+	if (alignEnd) {
+		menu.style.left = "auto"
+		menu.style.right = "${browserWindow.innerWidth - rect.right}px"
+	} else {
+		menu.style.left = "${rect.left}px"
+		menu.style.right = "auto"
+	}
+}
+
+
+/**
+ * Close this floating panel when the user clicks outside of it.
+ * Returns a function that dismisses listeners programmatically.
+ */
+fun HTMLElement.closeOnClickOutside(
+	onDismiss: (() -> Unit)? = null,
+	ignoreClick: ((Event) -> Boolean)? = null
+): () -> Unit {
+	val panelElem = this
+	var listening = false
+	var dismissed = false
+	lateinit var handler: (Event) -> Unit
+
+	fun stopListening() {
+		if (!listening) return
+		listening = false
+		// Capture phase so diagram canvas handlers that stop propagation still dismiss the panel.
+		document.removeEventListener("mousedown", handler, true)
+	}
+
+	fun dismiss() {
+		if (dismissed) return
+		dismissed = true
+		stopListening()
+		onDismiss?.invoke()
+	}
+
+	handler = handler@{ event ->
+		if (!listening) return@handler
+		if (ignoreClick?.invoke(event) == true) return@handler
+		val target = event.target as? Node ?: return@handler
+		if (!panelElem.contains(target)) {
+			dismiss()
+		}
+	}
+
+	// Defer so the click that opened the panel does not immediately close it.
+	browserWindow.setTimeout({
+		if (dismissed) return@setTimeout
+		listening = true
+		document.addEventListener("mousedown", handler, true)
+	}, 100)
+
+	return { dismiss() }
+}
+
+
+/**
+ * Close this floating window when the user clicks outside of it.
+ * Returns a function that dismisses listeners and closes the window programmatically.
+ */
+fun Window.closeOnClickOutside(
+	onDismiss: (() -> Unit)? = null,
+	ignoreClick: ((Event) -> Boolean)? = null
+): () -> Unit {
+	val win = this
+	val closePanel = win.getHTMLElementOrThrow().closeOnClickOutside({
+		win.close()
+		onDismiss?.invoke()
+	}, ignoreClick)
+	win.onEvent {
+		closeWindow = { closePanel() }
+	}
+	return { closePanel() }
 }
 
 

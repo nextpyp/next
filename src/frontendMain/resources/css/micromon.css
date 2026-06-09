@@ -180,6 +180,27 @@ form,
 	bottom: 0;
 }
 
+.viewport .navbar .breadcrumbs .nav-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	border-radius: 6px;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.viewport .navbar .breadcrumbs .nav-link:hover:not(:last-of-type) {
+	background: rgba(255, 255, 255, 0.55);
+}
+
+.viewport .navbar .breadcrumbs .nav-link:last-of-type {
+	color: var(--primary);
+}
+
+.viewport .navbar .breadcrumbs .nav-link:last-of-type:hover {
+	color: var(--primary);
+}
+
 .viewport .user-chrome {
 	padding-right: 12px;
 }
