@@ -171,7 +171,7 @@ class MyJobsTable(
 	enum class State(val label: String, val iconClass: String) {
 		Changed("Changed", "fas fa-asterisk"),
 		Waiting("Waiting", "fas fa-clock"),
-		Running("Running", "fas fa-cog fa-spin"),
+		Running("Running", "fas fa-dot-circle job-running-indicator"),
 		Succeeded("Succeeded", "fas fa-check"),
 		Failed("Failed", "fas fa-times"),
 		Canceled("Canceled", "fas fa-ban"),

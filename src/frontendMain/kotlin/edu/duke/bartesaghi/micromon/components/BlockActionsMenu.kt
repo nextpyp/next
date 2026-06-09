@@ -1,0 +1,141 @@
+package edu.duke.bartesaghi.micromon.components
+
+import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
+import edu.duke.bartesaghi.micromon.components.forms.onEnter
+import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.ProjectData
+import edu.duke.bartesaghi.micromon.services.Services
+import io.kvision.core.Container
+import io.kvision.core.onEvent
+import io.kvision.form.text.TextInput
+import io.kvision.html.*
+import io.kvision.modal.Modal
+import kotlinx.coroutines.delay
+import org.w3c.dom.events.MouseEvent
+
+
+/** Icon and text action buttons shared by the gallery context menu and block view status bar. */
+object BlockActionsMenu {
+
+	private fun Container.actionButton(
+		label: String = "",
+		icon: String? = null,
+		block: Button.() -> Unit = {},
+	): Button = button(label, icon = icon).apply {
+		addCssClass(if (label.isEmpty()) "block-action-btn-icon" else "block-action-btn")
+		block()
+	}
+
+	fun build(
+		container: Container,
+		project: ProjectData,
+		node: Node,
+		onRename: suspend (String) -> Unit,
+		onRunnableStateChanged: () -> Unit = {},
+		includeCopy: Boolean = true,
+	) {
+		val job = node.baseJob
+
+		fun stopBarDismiss(event: MouseEvent) {
+			event.stopPropagation()
+		}
+
+		container.actionButton(icon = "fas fa-i-cursor") {
+			title = "Rename this block"
+			onEvent { mousedown = ::stopBarDismiss }
+			enableClickIf(project.canWrite()) {
+				val win = Modal(
+					caption = "Rename",
+					escape = true,
+					closeButton = true,
+					classes = setOf("dashboard-popup")
+				)
+				val nameText = TextInput(value = job.name)
+				win.add(nameText)
+				val renameButton = Button("Rename")
+				win.addButton(renameButton)
+
+				fun submit() {
+					val name = nameText.value ?: return
+					win.hide()
+					AppScope.launch {
+						onRename(name)
+					}
+				}
+				renameButton.onClick { submit() }
+				nameText.onEnter { submit() }
+				win.show()
+			}
+		}
+
+		if (includeCopy) {
+			container.actionButton(icon = "far fa-clone") {
+				title = "Make a copy of this block"
+				onEvent { mousedown = ::stopBarDismiss }
+				enableClickIf(project.canWrite() && node.onCopyClick != null) {
+					node.onCopyClick?.invoke()
+				}
+			}
+		}
+
+		container.actionButton(icon = "fas fa-edit") {
+			title = "Edit this block's settings"
+			onEvent { mousedown = ::stopBarDismiss }
+			onClick {
+				stopBarDismiss(it)
+				node.onEdit(enabled = project.canWrite())
+			}
+		}
+
+		container.add(PathPopup.button("${job.numberedName} filesystem location", job.common.path).apply {
+			addCssClass("block-action-btn-icon")
+			onEvent { mousedown = ::stopBarDismiss }
+		})
+
+		container.actionButton("Runnable", icon = "fas fa-recycle") {
+			title = "Make this block runnable"
+			onEvent { mousedown = ::stopBarDismiss }
+			enableClickIf(project.canWrite() && !job.common.stale) {
+				node.onMakeRunnableClick?.invoke()
+				AppScope.launch {
+					delay(500)
+					onRunnableStateChanged()
+				}
+			}
+		}
+
+		container.actionButton("Up-to-date", icon = "fas fa-check-double") {
+			title = "Mark this block as up to date"
+			onEvent { mousedown = ::stopBarDismiss }
+			enableClickIf(project.canWrite() && job.common.stale) {
+				node.onMakeUpToDateClick?.invoke()
+				AppScope.launch {
+					delay(500)
+					onRunnableStateChanged()
+				}
+			}
+		}
+
+		container.actionButton(icon = "fas fa-eraser") {
+			title = "Delete files and data produced by this block, but keep the block configuration"
+			onEvent { mousedown = ::stopBarDismiss }
+			enableClickIf(project.canWrite()) {
+				node.onDeleteFilesClick?.invoke()
+			}
+		}
+
+		container.actionButton(icon = "fas fa-trash") {
+			title = "Delete this block"
+			onEvent { mousedown = ::stopBarDismiss }
+			enableClickIf(project.canWrite()) {
+				node.onDeleteClick?.invoke()
+			}
+		}
+	}
+
+	suspend fun defaultRename(node: Node, name: String) {
+		node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
+	}
+}

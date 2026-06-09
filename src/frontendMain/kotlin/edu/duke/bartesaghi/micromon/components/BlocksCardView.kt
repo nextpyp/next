@@ -214,19 +214,7 @@ class BlocksCardView(
 					span(job.numberedName, classes = setOf("block-card-title"))
 
 					div(classes = setOf("block-card-status")) {
-						when (node.status) {
-							Node.Status.Unknown -> iconStyled("fas fa-spinner fa-pulse")
-							Node.Status.Changed -> iconStyled("fas fa-asterisk").apply { title = "Has changes" }
-							Node.Status.Waiting -> iconStyled("fas fa-clock").apply { title = "Waiting to run" }
-							Node.Status.Running -> iconStyled("fas fa-cog fa-spin")
-						Node.Status.Ended -> {
-							if (job.common.stale || node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }) {
-								iconStyled("fas fa-recycle").apply { title = "Out-of-date" }
-							} else {
-								iconStyled("fas fa-check").apply { title = "Up-to-date" }
-							}
-						}
-						}
+						BlockStatus.renderIcon(this, node)
 					}
 				}
 
@@ -296,34 +284,6 @@ class BlocksCardView(
 			return (d.imageUrl as? String) ?: (d.imageURL as? String)
 		}
 
-		private fun JobData.metadataLines(): List<String> {
-			val d = this.asDynamic()
-			val lines = mutableListOf<String>()
-
-			val infoString = d.jobInfoString as? String
-			if (!infoString.isNullOrBlank()) {
-				for (part in infoString.split(":").reversed()) {
-					val trimmed = part.trim()
-					if (trimmed.isNotEmpty()) lines.add(trimmed)
-				}
-			}
-
-			val numMicrographs = (d.numMicrographs as? Number)?.toLong()
-			if (numMicrographs != null) {
-				lines.add("${numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
-			}
-
-			val numParticles = (d.numParticles as? Number)?.toLong()
-			if (numParticles != null) {
-				lines.add("${numParticles.formatWithDigitGroupsSeparator()} particle(s)")
-			}
-
-			val numTiltSeries = (d.numTiltSeries as? Number)?.toLong()
-			if (numTiltSeries != null) {
-				lines.add("$numTiltSeries tilt-series")
-			}
-
-			return lines
-		}
+		private fun JobData.metadataLines(): List<String> = metaInfoLines()
 	}
 }

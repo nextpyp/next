@@ -1,0 +1,438 @@
+package edu.duke.bartesaghi.micromon.components
+
+import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
+import edu.duke.bartesaghi.micromon.diagram.Diagram
+import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.services.RunStatus
+import edu.duke.bartesaghi.micromon.views.ProjectView
+import edu.duke.bartesaghi.micromon.views.Viewport
+import io.kvision.core.onEvent
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
+import io.kvision.html.*
+import io.kvision.modal.Modal
+import io.kvision.toast.Toast
+import js.values
+import kotlinx.coroutines.Job
+
+
+/**
+ * Hidden project diagram used to drive block actions (edit, copy, delete, etc.)
+ * from individual block views that are not hosted inside [ProjectView].
+ */
+class ProjectBlockContext(
+	private val project: ProjectData,
+	private val viewport: Viewport,
+	private val jobsMonitor: JobsMonitor,
+	private val hiddenHost: Div,
+) {
+
+	private var diagram: Diagram? = null
+	private var loaded = false
+	private var loadJob: Job? = null
+
+	private fun requireDiagram(): Diagram =
+		diagram ?: error("block context diagram not loaded")
+
+	fun findNode(jobId: String): Node? =
+		if (loaded) requireDiagram().findNode(jobId) else null
+
+	fun applyProjectStatus(msg: RealTimeS2C.ProjectStatus) {
+		if (!loaded) {
+			return
+		}
+		val diagram = requireDiagram()
+
+		for (node in diagram.nodes()) {
+			node.status = if (node.baseJob.isChanged()) {
+				Node.Status.Changed
+			} else {
+				Node.Status.Ended
+			}
+		}
+
+		for (run in msg.recentRuns) {
+			for (job in run.jobs) {
+				val node = diagram.findNode(job.jobId) ?: continue
+				node.status = when (node.status) {
+					Node.Status.Ended,
+					Node.Status.Changed -> when (job.status) {
+						RunStatus.Waiting -> Node.Status.Waiting
+						RunStatus.Running -> Node.Status.Running
+						else -> node.status
+					}
+
+					Node.Status.Waiting -> when (job.status) {
+						RunStatus.Running -> Node.Status.Running
+						RunStatus.Canceled,
+						RunStatus.Succeeded,
+						RunStatus.Failed -> if (node.baseJob.isChanged()) {
+							Node.Status.Changed
+						} else {
+							Node.Status.Ended
+						}
+						else -> node.status
+					}
+
+					else -> node.status
+				}
+			}
+		}
+
+		diagram.update()
+	}
+
+	fun onRunInit(jobIds: List<String>) {
+		if (!loaded) {
+			return
+		}
+		for (jobId in jobIds) {
+			val node = requireDiagram().findNode(jobId) ?: continue
+			if (node.status != Node.Status.Running) {
+				node.status = Node.Status.Waiting
+			}
+		}
+		requireDiagram().update()
+	}
+
+	fun onJobStart(jobId: String) {
+		val node = findNode(jobId) ?: return
+		node.status = Node.Status.Running
+		for (n in node.getDownstreamNodesIteratively()) {
+			n.baseJob.common.stale = true
+		}
+		requireDiagram().update()
+	}
+
+	fun onJobFinish(msg: RealTimeS2C.JobFinish) {
+		val node = findNode(msg.jobId) ?: return
+		node.baseJob = msg.job()
+		node.status = Node.Status.Ended
+		requireDiagram().update()
+	}
+
+	fun onJobRenamed(jobId: String) {
+		if (findNode(jobId) != null) {
+			requireDiagram().update()
+		}
+	}
+
+	fun ensureLoaded(focusJobId: String, onReady: (Node?) -> Unit) {
+		loadJob?.cancel()
+		loadJob = AppScope.launch {
+			try {
+				if (!loaded) {
+					loadDiagram()
+					loaded = true
+				}
+				onReady(findNode(focusJobId))
+			} catch (t: Throwable) {
+				t.reportError()
+				onReady(null)
+			}
+		}
+	}
+
+	private suspend fun loadDiagram() {
+		val diagram = diagram ?: Diagram(hiddenHost).also { this.diagram = it }
+
+		val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
+			.map { JobData.deserialize(it) }
+
+		val nodesByJobId = jobs.associate { job ->
+			val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+			wireEvents(node)
+			diagram.addNode(node)
+			job.jobId to node
+		}
+
+		for (job in jobs) {
+			val inNode = nodesByJobId[job.jobId] ?: continue
+			for (inputData in job.clientInfo.config.inputs) {
+				val inPort = inNode.getInPortOrThrow(inputData)
+				val inputId = job.common.inputs[inputData.id] ?: continue
+				val outNode = nodesByJobId[inputId.jobId] ?: continue
+				val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+				val outPort = outNode.getOutPortOrThrow(outData)
+				diagram.addLink(outPort.link(inPort))
+			}
+		}
+
+		for (node in diagram.nodes()) {
+			node.status = if (node.baseJob.isChanged()) {
+				Node.Status.Changed
+			} else {
+				Node.Status.Ended
+			}
+		}
+
+		diagram.update()
+	}
+
+	private fun wireEvents(node: Node) {
+		if (project.canWrite()) {
+			node.onDeleteClick = {
+				showDeleteForm(listOf(node))
+			}
+		}
+
+		node.onEdited = {
+			for (n in node.getDownstreamNodesIteratively()) {
+				n.renderButtons()
+			}
+			requireDiagram().update()
+		}
+
+		node.onShowLatestLogClick = e@{
+			AppScope.launch {
+				val runId = try {
+					Services.projects.latestRunId(node.jobId)
+				} catch (_: dynamic) {
+					Toast.error("No logs available for this block.")
+					return@launch
+				}
+				jobsMonitor.highlightJobRun(runId.toInt(), node.jobId)
+			}
+		}
+
+		if (project.canWrite()) {
+			node.onCopyClick = f@{
+				val upstream: Node.Upstream? =
+					if (node.config.inputs.isNotEmpty()) {
+						node.getUpstreams().firstOrNull() ?: return@f
+					} else {
+						null
+					}
+
+				if (upstream != null) {
+					showUseDataForm(upstream.node, upstream.outData, upstream.inData, node.config, node)
+				} else {
+					node.config.clientInfo.showImportForm(viewport, requireDiagram(), project, node, ::addSourceNode)
+				}
+			}
+
+			node.onMakeRunnableClick = {
+				wipeNodes(listOf(node), deleteFilesAndData = false)
+			}
+
+			node.onMakeUpToDateClick = {
+				setNodeUpToDate(node)
+			}
+
+			node.onDeleteFilesClick = {
+				val downstream = node.getDownstreamNodesIteratively()
+				val win = Modal(
+					caption = "Delete block files and data?",
+					escape = true,
+					closeButton = true,
+					classes = setOf("dashboard-popup")
+				)
+				win.div("Are you sure you want to delete all of the files and data for the block:")
+				win.unorderedList {
+					element(node.baseJob.numberedName)
+				}
+				win.div(classes = setOf("spaced")) {
+					content = "The block itself and its configuration will not be deleted."
+				}
+				val includeDownstreamCheck = LabeledToggle(
+					value = false,
+					label = "Apply to this block and all blocks downstream",
+				).apply {
+					visible = downstream.isNotEmpty()
+				}
+				win.add(includeDownstreamCheck)
+				if (downstream.isNotEmpty()) {
+					val downstreamSection = Div(classes = setOf("spaced")).apply {
+						visible = false
+						div { content = "Downstream blocks that would be included:" }
+						unorderedList {
+							for (n in downstream) {
+								element(n.baseJob.numberedName)
+							}
+						}
+					}
+					win.add(downstreamSection)
+					includeDownstreamCheck.onEvent {
+						change = { downstreamSection.visible = includeDownstreamCheck.value }
+					}
+				}
+				win.addButton(Button("Cancel").onClick { win.hide() })
+				win.addButton(Button("Delete").onClick {
+					win.hide()
+					val nodesToWipe = if (includeDownstreamCheck.value && downstream.isNotEmpty()) {
+						listOf(node) + downstream
+					} else {
+						listOf(node)
+					}
+					wipeNodes(nodesToWipe, deleteFilesAndData = true)
+				})
+				win.show()
+			}
+		}
+	}
+
+	private fun addSourceNode(node: Node) {
+		val diagram = requireDiagram()
+		wireEvents(node)
+		node.status = Node.Status.Changed
+		diagram.addNode(node)
+		diagram.update()
+		diagram.place(node)
+		goToProject()
+	}
+
+	private fun showUseDataForm(
+		outNode: Node,
+		outData: NodeConfig.Data,
+		inData: NodeConfig.Data,
+		inConfig: NodeConfig,
+		copyFrom: Node? = null,
+	) {
+		AppScope.launch {
+			val diagram = requireDiagram()
+			val output = CommonJobData.DataId(outNode.jobId, outData.id)
+			inConfig.clientInfo.showUseDataForm(viewport, diagram, project, outNode, output, copyFrom) { inNode ->
+				wireEvents(inNode)
+				inNode.status = when (inNode.baseJob.isChanged()) {
+					true -> Node.Status.Changed
+					false -> Node.Status.Ended
+				}
+				diagram.addNode(inNode)
+				val outPort = outNode.getOutPortOrThrow(outData)
+				val inPort = inNode.getInPortOrThrow(inData)
+				diagram.addLink(outPort.link(inPort))
+				diagram.update()
+				diagram.place(inNode)
+				goToProject()
+			}
+		}
+	}
+
+	private fun showDeleteForm(nodes: List<Node>) {
+		val downstreamNodes = nodes
+			.flatMap { it.getDownstreamNodesIteratively() }
+			.deduplicate()
+			.filter { it !in nodes }
+
+		val win = Modal(
+			caption = "Delete nodes?",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup", "delete-jobs-popup")
+		)
+
+		var noneRunning = true
+
+		fun UnorderedList.showNode(node: Node) {
+			if (node.status in listOf(Node.Status.Changed, Node.Status.Ended)) {
+				element(node.baseJob.numberedName)
+			} else {
+				noneRunning = false
+				element {
+					span(node.baseJob.numberedName)
+					span(" - ")
+					span("RUNNING", classes = setOf("running-job"))
+				}
+			}
+		}
+
+		if (nodes.size == 1) {
+			win.div("Really delete this node?")
+		} else {
+			win.div("Really delete these nodes?")
+		}
+		win.unorderedList {
+			for (node in nodes) {
+				showNode(node)
+			}
+		}
+
+		if (downstreamNodes.isNotEmpty()) {
+			win.div("The following downstream nodes will be deleted too:")
+			win.unorderedList {
+				for (node in downstreamNodes) {
+					showNode(node)
+				}
+			}
+		}
+
+		if (noneRunning) {
+			win.div("This action can't be undone.")
+		} else {
+			win.div("Running jobs can't be deleted.", classes = setOf("running-job"))
+		}
+
+		val nodesToDelete = nodes + downstreamNodes
+		val buttonLabel = if (nodesToDelete.size == 1) "Delete it" else "Delete them"
+		win.addButton(Button(buttonLabel).enableClickIf(noneRunning) {
+			win.hide()
+			val diagram = requireDiagram()
+			for (node in nodesToDelete) {
+				diagram.removeNode(node)
+				for (port in node.inPorts) {
+					for (link in port.getLinks().values) {
+						diagram.removeLink(link)
+					}
+				}
+			}
+			diagram.update()
+			nodesToDelete.forEach { jobsMonitor.jobDeleted(it.jobId) }
+			AppScope.launch {
+				Services.projects.deleteJobs(nodesToDelete.map { it.jobId })
+				goToProject()
+			}
+		})
+		win.show()
+	}
+
+	private fun setNodeUpToDate(node: Node) {
+		AppScope.launch {
+			val newJob = try {
+				Services.projects.setJobUpToDate(node.jobId)
+					.let { JobData.deserialize(it) }
+			} catch (t: Throwable) {
+				Toast.error("Failed to set block up to date: ${t.message ?: "(unknown error)"}")
+				return@launch
+			}
+			node.baseJob = newJob
+			node.renderButtons()
+			requireDiagram().update()
+		}
+	}
+
+	private fun wipeNodes(nodes: List<Node>, deleteFilesAndData: Boolean) {
+		AppScope.launch e@{
+			for (n in nodes) {
+				val newJob = try {
+					Services.projects.wipeJob(n.jobId, deleteFilesAndData)
+						.let { JobData.deserialize(it) }
+				} catch (t: Throwable) {
+					Toast.error("Failed to wipe job: ${t.message ?: "(unknown error)"}")
+					return@e
+				}
+				n.baseJob = newJob
+				if (deleteFilesAndData) {
+					n.status = Node.Status.Changed
+				} else {
+					n.renderButtons()
+				}
+			}
+			requireDiagram().update()
+		}
+	}
+
+	private fun goToProject() {
+		routing.show(ProjectView.path(project))
+		viewport.setView(ProjectView(project))
+	}
+
+	fun close() {
+		loadJob?.cancel()
+		loaded = false
+		diagram = null
+	}
+}
