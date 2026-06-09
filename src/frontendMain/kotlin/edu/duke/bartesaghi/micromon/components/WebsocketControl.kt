@@ -6,17 +6,17 @@ import io.kvision.core.Trigger
 import io.kvision.html.*
 import js.getHTMLElement
 import kotlinx.browser.document
-import kotlinx.dom.clear
 import kotlinx.html.*
 import kotlinx.html.dom.create
 import kotlinx.html.js.onClickFunction
-import org.w3c.dom.HTMLElement
-import org.w3c.dom.get
 
 
 class WebsocketControl(val connector: WebsocketConnector) : Div(classes = setOf("websocket-control")) {
 
 	private var icon: Icon? = null
+
+	/** When true, a normal stream end should not show the disconnected warning icon. */
+	var suppressDisconnectedIndicator: Boolean = false
 
 	init {
 		connector.onStateChange = { _, ex -> update(ex) }
@@ -52,41 +52,52 @@ class WebsocketControl(val connector: WebsocketConnector) : Div(classes = setOf(
 
 			WebsocketConnector.State.Disconnected -> {
 
-				// show the state icon
-				if (t != null) {
+				if (suppressDisconnectedIndicator) {
+					icon = null
+					visible = false
+					return
+				}
 
-					// log the error directly to the console, just in case any devs are looking
-					t.reportError()
+				// quiet-when-healthy: only the disconnected state is worth showing the user,
+				// since it's the only state that interrupts streaming updates and offers a recovery action.
+				// show a single, consistent warning badge regardless of whether the disconnection was clean or due to an error.
+				visible = true
 
-					icon = icon("fas fa-bug")
-						.apply {
-							title = "Disconnected from the server due to an error"
-							popover(triggers = setOf(Trigger.CLICK), offset = 0 to 8) {
-								document.create.div {
-									p {
-										+"You are not connected to the server and will not receive any streaming updates until you reconnect."
-									}
-									p {
-										button {
-											classes = setOf("btn", "btn-primary")
-											+"Reconnect"
-											onClickFunction = {
-												closePopover()
-												reconnect()
-											}
+				// log any error directly to the console, just in case any devs are looking
+				t?.reportError()
+
+				icon = icon("fas fa-exclamation-triangle")
+					.apply {
+						title = "Disconnected from the server — click to reconnect"
+						popover(triggers = setOf(Trigger.CLICK), offset = 0 to 8) {
+							document.create.div {
+								p {
+									+"You are not connected to the server and will not receive any streaming updates until you reconnect."
+								}
+								p {
+									button {
+										classes = setOf("btn", "btn-primary")
+										+"Reconnect"
+										onClickFunction = {
+											closePopover()
+											reconnect()
 										}
 									}
-									connector.finalIdleReport?.let { idle ->
-										p {
-											+"This connection was open for "
-											+idle.openSeconds.formatSecondsDuration()
-											+" and was idle for "
-											+idle.idleSeconds.formatSecondsDuration()
-											+" of a possible "
-											+idle.timeoutSeconds.formatSecondsDuration()
-											+"."
-										}
+								}
+								connector.finalIdleReport?.let { idle ->
+									p {
+										+"This connection was open for "
+										+idle.openSeconds.formatSecondsDuration()
+										+" and was idle for "
+										+idle.idleSeconds.formatSecondsDuration()
+										+" of a possible "
+										+idle.timeoutSeconds.formatSecondsDuration()
+										+"."
 									}
+								}
+
+								// only surface the error details when the disconnection was caused by one
+								if (t != null) {
 									p {
 										+"Additionally, the disconnection occurred because of an error:"
 									}
@@ -114,127 +125,16 @@ class WebsocketControl(val connector: WebsocketConnector) : Div(classes = setOf(
 								}
 							}
 						}
-
-				} else {
-
-					icon = icon("fas fa-plug")
-						.apply {
-							title = "Disconnected from the server"
-							popover(triggers = setOf(Trigger.CLICK), offset = 0 to 8) {
-								document.create.div {
-									p {
-										+"You are not connected to the server and will not receive any streaming updates until you reconnect."
-									}
-									connector.finalIdleReport?.let { idle ->
-										p {
-											+"This connection was open for "
-											+idle.openSeconds.formatSecondsDuration()
-											+" and was idle for "
-											+idle.idleSeconds.formatSecondsDuration()
-											+" of a possible "
-											+idle.timeoutSeconds.formatSecondsDuration()
-											+"."
-										}
-									}
-									p {
-										button {
-											classes = setOf("btn", "btn-primary")
-											+"Reconnect"
-											onClickFunction = {
-												closePopover()
-												reconnect()
-											}
-										}
-									}
-								}
-							}
-						}
-				}
-			}
-
-			WebsocketConnector.State.Connecting -> {
-
-				icon = icon("fas fa-spinner fa-pulse").apply {
-					title = "Connecting to the server"
-					popover(triggers = setOf(Trigger.CLICK), offset = 0 to 8) {
-						document.create.div {
-							p {
-								+"You are currently trying to connect to the server. Please wait."
-							}
-							p {
-								button {
-									classes = setOf("btn", "btn-primary")
-									+"Stop"
-									onClickFunction = {
-										closePopover()
-										disconnect()
-									}
-								}
-							}
-						}
 					}
-				}
 			}
 
-			WebsocketConnector.State.Connected -> {
-
-				icon = icon("fas fa-wifi").apply {
-					title = "Connected to the server"
-					popover(triggers = setOf(Trigger.CLICK), offset = 0 to 8) {
-						document.create.div {
-							p {
-								+"You are currently connected to the server and receiving streaming updates."
-							}
-							div {
-								classes = setOf("idleReport")
-							}
-							p {
-								button {
-									classes = setOf("btn", "btn-primary")
-									+"Disconnect"
-									onClickFunction = {
-										closePopover()
-										disconnect()
-									}
-								}
-							}
-						}
-					}?.apply {
-
-						// update the idle report every time the popup is shown
-						onInserted {
-
-							// find the idle report elem
-							val idleReportElem = popoverElement()
-								?.getElementsByClassName("idleReport")
-								?.get(0) as HTMLElement?
-								?: return@onInserted
-
-							idleReportElem.clear()
-							idleReportElem.append(document.create.p {
-								val idle = connector.idleReport()
-								if (idle != null) {
-									+"This connection has been open for "
-									+idle.openSeconds.formatSecondsDuration()
-									+" and has been idle for "
-									+idle.idleSeconds.formatSecondsDuration()
-									+" of a possible "
-									+idle.timeoutSeconds.formatSecondsDuration()
-									+"."
-								} else {
-									+"Idle status in unknown."
-								}
-							})
-						}
-					}
-				}
-			}
-
+			// the healthy and transient states are intentionally rendered as nothing,
+			// to keep the UI quiet unless the user actually needs to take action
+			WebsocketConnector.State.Connecting,
+			WebsocketConnector.State.Connected,
 			WebsocketConnector.State.Disconnecting -> {
-
-				icon = icon("fas fa-spinner fa-pulse").apply {
-					title = "Disconnecting from the server"
-				}
+				icon = null
+				visible = false
 			}
 		}
 	}
