@@ -1,9 +1,7 @@
 package edu.duke.bartesaghi.micromon.diagram.nodes
 
 import edu.duke.bartesaghi.micromon.AppScope
-import edu.duke.bartesaghi.micromon.components.forms.ArgsForm
-import edu.duke.bartesaghi.micromon.components.forms.addSaveResetButtons
-import edu.duke.bartesaghi.micromon.components.forms.init
+import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
@@ -14,7 +12,6 @@ import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -41,7 +38,7 @@ class SingleParticleFineRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleFineRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticleFineRefinementArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -49,6 +46,9 @@ class SingleParticleFineRefinementNode(
 
 					// send the node back to the diagram
 					callback(SingleParticleFineRefinementNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -74,22 +74,17 @@ class SingleParticleFineRefinementNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleFineRefinementArgs> {
+			val form = host.formPanel<SingleParticleFineRefinementArgs> {
 				add(SingleParticleFineRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -100,7 +95,7 @@ class SingleParticleFineRefinementNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button reconstruction-node", onClick = {
+			nodeImageButton(this@SingleParticleFineRefinementNode, className = "image-button reconstruction-node", onSingleClick = {
 				IntegratedRefinementView.go(viewport, project, job)
 			}) {
 				img(job.imageURL, className = dynamicImageClassName)

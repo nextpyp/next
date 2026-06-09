@@ -13,7 +13,7 @@ import edu.duke.bartesaghi.micromon.views.TomographyPickingView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.select.SelectRemote
 import io.kvision.core.onEvent
-import io.kvision.form.check.CheckBox
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.formPanel
 import io.kvision.html.Button
 import io.kvision.html.div
@@ -72,7 +72,7 @@ class TomographyPickingNode(
 				jobArgs = JobArgs.fromNext(TomographyPickingArgs(newArgValues(project, input), null, null))
 			}
 
-			form(config.name, outNode, jobArgs, true) { args, _ ->
+			form(config.name, outNode, jobArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -80,6 +80,9 @@ class TomographyPickingNode(
 
 					// send the node back to the diagram
 					callback(TomographyPickingNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -95,13 +98,13 @@ class TomographyPickingNode(
 
 			val form = win.formPanel<TomographyPickingCopyArgs>().apply {
 
-				val dataCheck = CheckBox(
+				val dataCheck = LabeledToggle(
 					value = false,
-					label = "Copy files and data"
+					label = "Copy files and data",
 				)
-				val particlesCheck = CheckBox(
+				val particlesCheck = LabeledToggle(
 					value = false,
-					label = "Make automatically-picked particles editable"
+					label = "Make automatically-picked particles editable",
 				)
 
 				// make the particles check only enabled iff copy data is checked
@@ -162,14 +165,9 @@ class TomographyPickingNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyPickingArgs>().apply {
+			val form = host.formPanel<TomographyPickingArgs>().apply {
 
 				val upstreamIsPreprocessing =
 					upstreamNode is TomographyPreprocessingNode
@@ -243,9 +241,9 @@ class TomographyPickingNode(
 			
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -256,7 +254,7 @@ class TomographyPickingNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@TomographyPickingNode, className = "image-button", onSingleClick = {
 				TomographyPickingView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)

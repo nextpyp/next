@@ -11,7 +11,6 @@ import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.TomographyImportDataPureView
 import edu.duke.bartesaghi.micromon.views.Viewport
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -37,13 +36,16 @@ class TomographyImportDataPureNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyImportDataPureNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args, _ ->
+			form(config.name, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 				AppScope.launch {
 
 					// import the data
 					val job = Services.tomographyImportDataPure.import(project.owner.id, project.projectId, args)
 
 					callback(TomographyImportDataPureNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
 		}
@@ -66,22 +68,17 @@ class TomographyImportDataPureNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyImportDataPureArgs>().apply {
+			val form = host.formPanel<TomographyImportDataPureArgs>().apply {
 				add(TomographyImportDataPureArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -92,7 +89,7 @@ class TomographyImportDataPureNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@TomographyImportDataPureNode, className = "image-button", onSingleClick = {
 				TomographyImportDataPureView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)

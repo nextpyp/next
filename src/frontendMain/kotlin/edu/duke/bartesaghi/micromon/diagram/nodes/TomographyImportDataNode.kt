@@ -12,7 +12,6 @@ import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.TomographyImportDataView
 import edu.duke.bartesaghi.micromon.views.Viewport
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -38,13 +37,16 @@ class TomographyImportDataNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyImportDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args, _ ->
+			form(config.name, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 				AppScope.launch {
 
 					// import the data
 					val job = Services.tomographyImportData.import(project.owner.id, project.projectId, args)
 
 					callback(TomographyImportDataNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
 		}
@@ -67,22 +69,17 @@ class TomographyImportDataNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyImportDataArgs>().apply {
+			val form = host.formPanel<TomographyImportDataArgs>().apply {
 				add(TomographyImportDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -93,7 +90,7 @@ class TomographyImportDataNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@TomographyImportDataNode, className = "image-button", onSingleClick = {
 				TomographyImportDataView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)

@@ -14,7 +14,6 @@ import edu.duke.bartesaghi.micromon.views.TomographyParticlesEvalView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.select.SelectRemote
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -41,7 +40,7 @@ class TomographyParticlesEvalNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyParticlesEvalNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyParticlesEvalArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -49,6 +48,9 @@ class TomographyParticlesEvalNode(
 
 					// send the node back to the diagram
 					callback(TomographyParticlesEvalNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -75,14 +77,9 @@ class TomographyParticlesEvalNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyParticlesEvalArgs>().apply {
+			val form = host.formPanel<TomographyParticlesEvalArgs>().apply {
 
 				val upstreamIsPreprocessing =
 					upstreamNode is TomographyPreprocessingNode
@@ -131,9 +128,9 @@ class TomographyParticlesEvalNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -144,7 +141,7 @@ class TomographyParticlesEvalNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@TomographyParticlesEvalNode, className = "image-button", onSingleClick = {
 				TomographyParticlesEvalView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)

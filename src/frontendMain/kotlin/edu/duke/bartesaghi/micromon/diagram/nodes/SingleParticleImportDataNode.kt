@@ -15,7 +15,6 @@ import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 
 
 class SingleParticleImportDataNode(
@@ -40,13 +39,16 @@ class SingleParticleImportDataNode(
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 
 			val defaultArgs = (copyFrom as SingleParticleImportDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args, _ ->
+			form(config.name, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 				AppScope.launch {
 
 					// import the data
 					val job = Services.singleParticleImportData.import(project.owner.id, project.projectId, args)
 
 					callback(SingleParticleImportDataNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
 		}
@@ -70,22 +72,17 @@ class SingleParticleImportDataNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleImportDataArgs>().apply {
+			val form = host.formPanel<SingleParticleImportDataArgs>().apply {
 				add(SingleParticleImportDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -96,7 +93,7 @@ class SingleParticleImportDataNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@SingleParticleImportDataNode, className = "image-button", onSingleClick = {
 				SingleParticleImportDataView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)

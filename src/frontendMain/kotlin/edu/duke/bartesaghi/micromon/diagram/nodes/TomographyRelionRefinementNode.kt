@@ -13,7 +13,6 @@ import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
 import io.kvision.form.select.SelectRemote
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -40,7 +39,7 @@ class TomographyRelionRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyRelionRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyRelionRefinementArgs(newArgValues(project, input), null))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -48,6 +47,9 @@ class TomographyRelionRefinementNode(
 
 					// send the node back to the diagram
 					callback(TomographyRelionRefinementNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -74,14 +76,9 @@ class TomographyRelionRefinementNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyRelionRefinementArgs>().apply {
+			val form = host.formPanel<TomographyRelionRefinementArgs>().apply {
 
 				val upstreamIsPreprocessing =
 					upstreamNode is TomographyPreprocessingNode
@@ -128,9 +125,9 @@ class TomographyRelionRefinementNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -141,7 +138,7 @@ class TomographyRelionRefinementNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button reconstruction-node", onClick = {
+			nodeImageButton(this@TomographyRelionRefinementNode, className = "image-button reconstruction-node", onSingleClick = {
 				IntegratedRefinementView.go(viewport, project, job)
 			}) {
 				img(job.imageURL, className = dynamicImageClassName)

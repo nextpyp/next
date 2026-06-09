@@ -2,10 +2,7 @@ package edu.duke.bartesaghi.micromon.diagram.nodes
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.AppScope
-import edu.duke.bartesaghi.micromon.components.forms.ArgsForm
-import edu.duke.bartesaghi.micromon.components.forms.addSaveResetButtons
-import edu.duke.bartesaghi.micromon.components.forms.formPanel
-import edu.duke.bartesaghi.micromon.components.forms.init
+import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.nodes.TomographyRawDataNodeConfig
@@ -44,13 +41,16 @@ class TomographyRawDataNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyRawDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args, _ ->
+			form(config.name, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 				AppScope.launch {
 
 					// import the data
 					val job = Services.tomographyRawData.import(project.owner.id, project.projectId, args)
 
 					callback(TomographyRawDataNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
 		}
@@ -73,22 +73,17 @@ class TomographyRawDataNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyRawDataArgs>(type = FormType.HORIZONTAL) {
+			val form = host.formPanel<TomographyRawDataArgs>(type = FormType.HORIZONTAL) {
 				add(TomographyRawDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -112,7 +107,7 @@ class TomographyRawDataNode(
 
 				// show an image
 				div {
-					button(className = "image-button", onClick = {
+					nodeImageButton(this@TomographyRawDataNode, className = "image-button", onSingleClick = {
 						popupDetail(refreshImages)
 					}) {
 						img(job.imageUrl, className = dynamicImageClassName)

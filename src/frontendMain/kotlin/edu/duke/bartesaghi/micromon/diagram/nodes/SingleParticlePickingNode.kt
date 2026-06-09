@@ -13,7 +13,6 @@ import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 
 
 class SingleParticlePickingNode(
@@ -38,7 +37,7 @@ class SingleParticlePickingNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticlePickingNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticlePickingArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -46,6 +45,9 @@ class SingleParticlePickingNode(
 
 					// send the node back to the diagram
 					callback(SingleParticlePickingNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -71,22 +73,17 @@ class SingleParticlePickingNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticlePickingArgs>().apply {
+			val form = host.formPanel<SingleParticlePickingArgs>().apply {
 				add(SingleParticlePickingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -97,7 +94,7 @@ class SingleParticlePickingNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@SingleParticlePickingNode, className = "image-button", onSingleClick = {
 				// TODO: make a view
 				//SingleParticlePickingView.go(viewport, project, job)
 			}) {

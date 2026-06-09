@@ -14,7 +14,6 @@ import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
 import io.kvision.form.select.SelectRemote
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -41,7 +40,7 @@ class SingleParticleCoarseRefinementNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleCoarseRefinementNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticleCoarseRefinementArgs(newArgValues(project, input), null, null))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -49,6 +48,9 @@ class SingleParticleCoarseRefinementNode(
 
 					// send the node back to the diagram
 					callback(SingleParticleCoarseRefinementNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -76,14 +78,9 @@ class SingleParticleCoarseRefinementNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleCoarseRefinementArgs>().apply {
+			val form = host.formPanel<SingleParticleCoarseRefinementArgs>().apply {
 
 				val upstreamIsPreprocessing =
 					upstreamNode is SingleParticlePreprocessingNode
@@ -135,9 +132,9 @@ class SingleParticleCoarseRefinementNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -148,7 +145,7 @@ class SingleParticleCoarseRefinementNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button reconstruction-node", onClick = {
+			nodeImageButton(this@SingleParticleCoarseRefinementNode, className = "image-button reconstruction-node", onSingleClick = {
 				IntegratedRefinementView.go(viewport, project, job)
 			}) {
 				img(job.imageURL, className = dynamicImageClassName)

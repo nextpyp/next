@@ -41,13 +41,16 @@ class SingleParticleRawDataNode(
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleRawDataNode?)?.job?.args
-			form(config.name, defaultArgs, true) { args, _ ->
+			form(config.name, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 				AppScope.launch {
 
 					// import the data
 					val job = Services.singleParticleRawData.import(project.owner.id, project.projectId, args)
 
 					callback(SingleParticleRawDataNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
 		}
@@ -70,22 +73,17 @@ class SingleParticleRawDataNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleRawDataArgs>(type = FormType.HORIZONTAL) {
+			val form = host.formPanel<SingleParticleRawDataArgs>(type = FormType.HORIZONTAL) {
 				add(SingleParticleRawDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -109,7 +107,7 @@ class SingleParticleRawDataNode(
 
 				// show an image
 				div {
-					button(className = "image-button", onClick = {
+					nodeImageButton(this@SingleParticleRawDataNode, className = "image-button", onSingleClick = {
 						popupDetail(refreshImages)
 					}) {
 						img(job.imageUrl, className = dynamicImageClassName)

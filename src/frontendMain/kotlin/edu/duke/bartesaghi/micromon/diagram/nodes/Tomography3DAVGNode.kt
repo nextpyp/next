@@ -14,7 +14,6 @@ import edu.duke.bartesaghi.micromon.views.Tomography3DAVGView
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 
 
 class Tomography3DAVGNode(
@@ -39,7 +38,7 @@ class Tomography3DAVGNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as Tomography3DAVGNode?)?.job?.args
 				?: JobArgs.fromNext(Tomography3DAVGArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -47,6 +46,9 @@ class Tomography3DAVGNode(
 
 					// send the node back to the diagram
 					callback(Tomography3DAVGNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -72,22 +74,17 @@ class Tomography3DAVGNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<Tomography3DAVGArgs>().apply {
+			val form = host.formPanel<Tomography3DAVGArgs>().apply {
 				add(Tomography3DAVGArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -98,7 +95,7 @@ class Tomography3DAVGNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@Tomography3DAVGNode, className = "image-button", onSingleClick = {
 				// TODO: make a view
 				Tomography3DAVGView.go(viewport, project, job)
 			}) {

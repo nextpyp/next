@@ -12,7 +12,6 @@ import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.TomographyDrgnEvalView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -39,7 +38,7 @@ class TomographyDrgnEvalNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as TomographyDrgnEvalNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyDrgnEvalArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -47,6 +46,9 @@ class TomographyDrgnEvalNode(
 
 					// send the node back to the diagram
 					callback(TomographyDrgnEvalNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -72,22 +74,17 @@ class TomographyDrgnEvalNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<TomographyDrgnEvalArgs>().apply {
+			val form = host.formPanel<TomographyDrgnEvalArgs>().apply {
 				add(TomographyDrgnEvalArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -98,7 +95,7 @@ class TomographyDrgnEvalNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@TomographyDrgnEvalNode, className = "image-button", onSingleClick = {
 				TomographyDrgnEvalView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName, width = 256)

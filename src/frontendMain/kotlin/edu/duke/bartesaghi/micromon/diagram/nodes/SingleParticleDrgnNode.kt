@@ -14,7 +14,6 @@ import edu.duke.bartesaghi.micromon.views.SingleParticleDrgnView
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import io.kvision.form.formPanel
-import io.kvision.modal.Modal
 
 
 class SingleParticleDrgnNode(
@@ -39,7 +38,7 @@ class SingleParticleDrgnNode(
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 			val defaultArgs = (copyFrom as SingleParticleDrgnNode?)?.job?.args
 				?: JobArgs.fromNext(SingleParticleDrgnArgs(newArgValues(project, input)))
-			form(config.name, outNode, defaultArgs, true) { args, _ ->
+			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
 
 				// save the node to the server
 				AppScope.launch {
@@ -47,6 +46,9 @@ class SingleParticleDrgnNode(
 
 					// send the node back to the diagram
 					callback(SingleParticleDrgnNode(viewport, diagram, project, data))
+					if (runAfterSave) {
+						runProjectJob(project, data.jobId)
+					}
 				}
 			}
 		}
@@ -72,22 +74,17 @@ class SingleParticleDrgnNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleDrgnArgs>().apply {
+			val form = host.formPanel<SingleParticleDrgnArgs>().apply {
 				add(SingleParticleDrgnArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			form.init(args)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -98,7 +95,7 @@ class SingleParticleDrgnNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@SingleParticleDrgnNode, className = "image-button", onSingleClick = {
 				// TODO: make a view
 				SingleParticleDrgnView.go(viewport, project, job)
 			}) {
