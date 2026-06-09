@@ -153,6 +153,9 @@ class Diagram(
 		node.model.onTitleMouseDown = {
 			titleMousedNode = node
 		}
+		node.model.onTitleDoubleClick = {
+			node.openEditFromUi()
+		}
 
 		node.model.registerListener(jsObject {
 			eventDidFire = { event ->
