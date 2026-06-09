@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 data class Workflow(
 	val id: Int,
 	val name: String,
+	/** UI grouping label; defaults to [name] when not set in the workflow file */
+	val tile: String,
 	val description: String?,
 	/** listed in block insertion order */
 	val blocks: List<BlockInstance>

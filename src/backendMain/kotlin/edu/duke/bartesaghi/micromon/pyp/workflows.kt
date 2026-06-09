@@ -39,6 +39,7 @@ object Workflows {
 
 		// read the workflow properties
 		val workflowName = doc.getStringOrThrow("name")
+		val workflowTile = doc.getString("tile") ?: workflowName
 		val workflowDescription = doc.getString("description")
 
 		// read the blocks
@@ -108,6 +109,7 @@ object Workflows {
 			val workflow = Workflow(
 				id = workflows.size + 1,
 				name = workflowName,
+				tile = workflowTile,
 				description = workflowDescription,
 				blocks = blocks
 			)
