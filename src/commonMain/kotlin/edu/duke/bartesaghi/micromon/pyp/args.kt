@@ -276,6 +276,8 @@ sealed class ArgType {
 			when (value) {
 				is Double? -> value
 				is Float? -> value?.toDouble()
+				is Int? -> value?.toDouble()
+				is Long? -> value?.toDouble()
 				else -> throw ArgCheckException("value $value is not a Float or a Double")
 			}
 
@@ -360,12 +362,19 @@ sealed class ArgType {
 
 		override val argTypeId: String = id
 
-		override fun check(value: Any?): String? =
-			TStr.instance.check(value).also {
-				if (value != null && values.none { it.id == value }) {
-					throw ArgCheckException("enum value \"$value\" not one of ${values.map { it.id }}")
-				}
+		override fun check(value: Any?): String? {
+			// TOML/JSON may supply numeric enum ids (e.g. extract_box = 96); normalize to string
+			val strValue = when (value) {
+				null -> null
+				is String -> value
+				is Number -> value.toString()
+				else -> throw ArgCheckException("enum value $value is not a String or Number")
 			}
+			if (strValue != null && values.none { it.id == strValue }) {
+				throw ArgCheckException("enum value \"$strValue\" not one of ${values.map { it.id }}")
+			}
+			return strValue
+		}
 
 		override fun valueOf(value: Any?) =
 			check(value)?.let { ArgValue.VEnum(it) }
