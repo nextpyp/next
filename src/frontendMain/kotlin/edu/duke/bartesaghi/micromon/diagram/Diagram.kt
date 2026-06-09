@@ -64,6 +64,8 @@ class Diagram(
 
 		setModel(model)
 
+		MicromonDiagrams.configureDiagramInteractions(this)
+
 		// register our "inverted" zoom action here
 		eventBus.registerAction(ReactCanvasCore.ZoomCanvasAction(jsObject {
 			inverseZoom = true
@@ -121,6 +123,16 @@ class Diagram(
 		// apply styles to the stage
 		stageContainerElem.addClass("stage-container")
 		stageElem.addClass("stage")
+
+		// right-drag is used for area selection; suppress the browser context menu
+		elem.addEventListener("contextmenu", { e: dynamic ->
+			e.preventDefault()
+		})
+
+		MicromonDiagrams.setSelectionChangedHandler {
+			update()
+			onSelectionChanged(nodes().filter { it.selected })
+		}
 	}
 
 	private val registeredNodeTypes = HashSet<MicromonDiagrams.NodeType>()
