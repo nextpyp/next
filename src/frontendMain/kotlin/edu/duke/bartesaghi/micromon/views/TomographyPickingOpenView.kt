@@ -19,7 +19,7 @@ fun Widget.onGoToTomographyPickingOpen(viewport: Viewport, project: ProjectData,
 	}
 }
 
-class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPickingOpenData) : View {
+class TomographyPickingOpenView(override val project: ProjectData, val job: TomographyPickingOpenData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -46,6 +46,8 @@ class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPic
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-picking"))
 
 	// NOTE: the same instance of these controls should be used for all the tilt series
@@ -67,8 +69,9 @@ class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPic
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -123,7 +126,7 @@ class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPic
 
 				// show the tilt series content in tabs
 				// NOTE: only one tab for now, but may add more later
-				tiltSeriesesElem.lazyTabPanel {
+				tiltSeriesesElem.nestedLazyTabPanel {
 
 					persistence = Storage::tomographyPickingOpenTabIndex
 
@@ -174,7 +177,7 @@ class TomographyPickingOpenView(val project: ProjectData, val job: TomographyPic
 				}
 			}
 			this@TomographyPickingOpenView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

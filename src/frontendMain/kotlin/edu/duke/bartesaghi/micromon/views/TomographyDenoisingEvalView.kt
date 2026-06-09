@@ -24,7 +24,7 @@ fun Widget.onGoToTomographyDenoisingEval(viewport: Viewport, project: ProjectDat
 	}
 }
 
-class TomographyDenoisingEvalView(val project: ProjectData, val job: TomographyDenoisingEvalData) : View {
+class TomographyDenoisingEvalView(override val project: ProjectData, val job: TomographyDenoisingEvalData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -51,6 +51,8 @@ class TomographyDenoisingEvalView(val project: ProjectData, val job: TomographyD
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-preprocessing"))
 
 	private var tabs: LazyTabPanel? = null
@@ -77,8 +79,9 @@ class TomographyDenoisingEvalView(val project: ProjectData, val job: TomographyD
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -198,7 +201,7 @@ class TomographyDenoisingEvalView(val project: ProjectData, val job: TomographyD
 				}
 			}
 			this@TomographyDenoisingEvalView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

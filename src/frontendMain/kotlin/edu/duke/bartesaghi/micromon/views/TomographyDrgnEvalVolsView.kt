@@ -17,7 +17,7 @@ fun Widget.onGoToTomographyDrgnEvalVols(viewport: Viewport, project: ProjectData
 }
 
 
-class TomographyDrgnEvalVolsView(val project: ProjectData, val job: TomographyDrgnEvalVolsData) : View {
+class TomographyDrgnEvalVolsView(override val project: ProjectData, val job: TomographyDrgnEvalVolsData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -44,6 +44,8 @@ class TomographyDrgnEvalVolsView(val project: ProjectData, val job: TomographyDr
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-drgn-eval"))
 
 	private var tabs: LazyTabPanel? = null
@@ -81,9 +83,10 @@ class TomographyDrgnEvalVolsView(val project: ProjectData, val job: TomographyDr
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
 		bar.addJobMetaInfo(job)
-		val content = elem.div(classes = setOf("block-view-content"))
+		val content = layout.content
 
 		AppScope.launch {
 

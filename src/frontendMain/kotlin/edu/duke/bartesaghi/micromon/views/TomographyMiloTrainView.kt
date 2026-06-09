@@ -16,7 +16,7 @@ fun Widget.onGoToTomographyMiloTrain(viewport: Viewport, project: ProjectData, j
 	}
 }
 
-class TomographyMiloTrainView(val project: ProjectData, val job: TomographyMiloTrainData) : View {
+class TomographyMiloTrainView(override val project: ProjectData, val job: TomographyMiloTrainData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -43,6 +43,8 @@ class TomographyMiloTrainView(val project: ProjectData, val job: TomographyMiloT
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-picking"))
 
 	private val tiltSeriesStats = TiltSeriesStats()
@@ -62,8 +64,9 @@ class TomographyMiloTrainView(val project: ProjectData, val job: TomographyMiloT
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -124,7 +127,7 @@ class TomographyMiloTrainView(val project: ProjectData, val job: TomographyMiloT
 				}
 			}
 			this@TomographyMiloTrainView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

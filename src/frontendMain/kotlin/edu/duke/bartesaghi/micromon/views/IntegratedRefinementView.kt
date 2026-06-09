@@ -55,11 +55,11 @@ private typealias ViewInitializer = (tabs: IntegratedRefinementView.LazyTabs) ->
 private typealias LazyTabSelector = (tabs: IntegratedRefinementView.LazyTabs) -> LazyTabPanel.LazyTab?
 
 class IntegratedRefinementView(
-	val project: ProjectData,
+	override val project: ProjectData,
 	val job: JobData,
 	private val initializer: ViewInitializer = {},
 	private val urlParams: Any? = null
-) : View {
+) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -188,6 +188,8 @@ class IntegratedRefinementView(
 	private var state: State? = null
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "refinements-view"))
 
 	class LazyTabs(
@@ -234,9 +236,10 @@ class IntegratedRefinementView(
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
 		bar.addJobMetaInfo(job)
-		val content = elem.div(classes = setOf("block-view-content"))
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -298,7 +301,7 @@ class IntegratedRefinementView(
 				}
 			}
 			this@IntegratedRefinementView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 

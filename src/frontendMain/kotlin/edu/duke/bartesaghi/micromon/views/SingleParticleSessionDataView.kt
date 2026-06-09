@@ -22,7 +22,7 @@ fun Widget.onGoToSingleParticleSessionData(viewport: Viewport, project: ProjectD
 	}
 }
 
-class SingleParticleSessionDataView(val project: ProjectData, val job: SingleParticleSessionDataData) : View {
+class SingleParticleSessionDataView(override val project: ProjectData, val job: SingleParticleSessionDataData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -49,6 +49,8 @@ class SingleParticleSessionDataView(val project: ProjectData, val job: SinglePar
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "single-particle-preprocessing"))
 
 	private var micrographStatsElem = null as Div?
@@ -79,8 +81,9 @@ class SingleParticleSessionDataView(val project: ProjectData, val job: SinglePar
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -204,7 +207,7 @@ class SingleParticleSessionDataView(val project: ProjectData, val job: SinglePar
 				}
 			}
 			this@SingleParticleSessionDataView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

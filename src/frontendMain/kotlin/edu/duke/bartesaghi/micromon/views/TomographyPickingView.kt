@@ -26,7 +26,7 @@ fun Widget.onGoToTomographyPicking(viewport: Viewport, project: ProjectData, job
 	}
 }
 
-class TomographyPickingView(val project: ProjectData, val job: TomographyPickingData) : View {
+class TomographyPickingView(override val project: ProjectData, val job: TomographyPickingData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -53,6 +53,8 @@ class TomographyPickingView(val project: ProjectData, val job: TomographyPicking
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-picking"))
 
 	private var tabs: LazyTabPanel? = null
@@ -113,8 +115,9 @@ class TomographyPickingView(val project: ProjectData, val job: TomographyPicking
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -297,7 +300,7 @@ class TomographyPickingView(val project: ProjectData, val job: TomographyPicking
 				}
 			}
 			this@TomographyPickingView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

@@ -17,7 +17,7 @@ fun Widget.onGoToTomographyDrgnTrain(viewport: Viewport, project: ProjectData, j
 }
 
 
-class TomographyDrgnTrainView(val project: ProjectData, val job: TomographyDrgnTrainData) : View {
+class TomographyDrgnTrainView(override val project: ProjectData, val job: TomographyDrgnTrainData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -44,6 +44,8 @@ class TomographyDrgnTrainView(val project: ProjectData, val job: TomographyDrgnT
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-drgn-train"))
 
 	private var convergence: TomoDrgnConvergence? = null
@@ -90,9 +92,10 @@ class TomographyDrgnTrainView(val project: ProjectData, val job: TomographyDrgnT
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
 		bar.addJobMetaInfo(job)
-		val content = elem.div(classes = setOf("block-view-content"))
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -179,7 +182,7 @@ class TomographyDrgnTrainView(val project: ProjectData, val job: TomographyDrgnT
 				}
 			}
 			this@TomographyDrgnTrainView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

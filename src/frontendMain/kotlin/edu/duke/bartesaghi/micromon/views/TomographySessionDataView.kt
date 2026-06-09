@@ -25,7 +25,7 @@ fun Widget.onGoToTomographySessionData(viewport: Viewport, project: ProjectData,
 	}
 }
 
-class TomographySessionDataView(val project: ProjectData, val job: TomographySessionDataData) : View {
+class TomographySessionDataView(override val project: ProjectData, val job: TomographySessionDataData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -52,6 +52,8 @@ class TomographySessionDataView(val project: ProjectData, val job: TomographySes
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-preprocessing"))
 
 	private var tiltSeriesStats = TiltSeriesStats()
@@ -82,8 +84,9 @@ class TomographySessionDataView(val project: ProjectData, val job: TomographySes
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -231,7 +234,7 @@ class TomographySessionDataView(val project: ProjectData, val job: TomographySes
 				}
 			}
 			this@TomographySessionDataView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

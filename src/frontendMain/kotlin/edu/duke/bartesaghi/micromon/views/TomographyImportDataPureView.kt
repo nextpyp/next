@@ -24,7 +24,7 @@ fun Widget.onGoToTomographyImportDataPure(viewport: Viewport, project: ProjectDa
 	}
 }
 
-class TomographyImportDataPureView(val project: ProjectData, val job: TomographyImportDataPureData) : View {
+class TomographyImportDataPureView(override val project: ProjectData, val job: TomographyImportDataPureData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -51,6 +51,8 @@ class TomographyImportDataPureView(val project: ProjectData, val job: Tomography
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-preprocessing"))
 
 	private var tiltSeriesStats = TiltSeriesStats()
@@ -79,8 +81,9 @@ class TomographyImportDataPureView(val project: ProjectData, val job: Tomography
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -207,7 +210,7 @@ class TomographyImportDataPureView(val project: ProjectData, val job: Tomography
 				}
 			}
 			this@TomographyImportDataPureView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

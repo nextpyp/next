@@ -23,7 +23,7 @@ fun Widget.onGoToTomographySegmentationClosed(viewport: Viewport, project: Proje
 	}
 }
 
-class TomographySegmentationClosedView(val project: ProjectData, val job: TomographySegmentationClosedData) : View {
+class TomographySegmentationClosedView(override val project: ProjectData, val job: TomographySegmentationClosedData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -50,6 +50,8 @@ class TomographySegmentationClosedView(val project: ProjectData, val job: Tomogr
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-preprocessing"))
 
 	private var tabs: LazyTabPanel? = null
@@ -78,8 +80,9 @@ class TomographySegmentationClosedView(val project: ProjectData, val job: Tomogr
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -217,7 +220,7 @@ class TomographySegmentationClosedView(val project: ProjectData, val job: Tomogr
 				}
 			}
 			this@TomographySegmentationClosedView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

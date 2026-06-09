@@ -10,9 +10,9 @@ import kotlin.js.Date
 
 
 class SingleParticleClass2dView(
-	val project: ProjectData,
+	override val project: ProjectData,
 	val job: JobData
-) : View {
+) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -45,6 +45,8 @@ class SingleParticleClass2dView(
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "class2d-view"))
 
 	private val list = ArrayList<TwoDClassesData>()
@@ -80,8 +82,9 @@ class SingleParticleClass2dView(
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -136,7 +139,7 @@ class SingleParticleClass2dView(
 				}
 			}
 			this@SingleParticleClass2dView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			connector.connect()
 
 			// navigation bar: one entry per iteration / classes set

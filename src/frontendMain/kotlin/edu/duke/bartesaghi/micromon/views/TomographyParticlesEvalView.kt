@@ -24,7 +24,7 @@ fun Widget.onGoToTomographyParticlesEval(viewport: Viewport, project: ProjectDat
 	}
 }
 
-class TomographyParticlesEvalView(val project: ProjectData, val job: TomographyParticlesEvalData) : View {
+class TomographyParticlesEvalView(override val project: ProjectData, val job: TomographyParticlesEvalData) : View, HasProjectJobsPanel {
 
 	companion object : Routed {
 
@@ -51,6 +51,8 @@ class TomographyParticlesEvalView(val project: ProjectData, val job: TomographyP
 	}
 
 	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
 	override val elem = Div(classes = setOf("dock-page", "tomography-picking"))
 
 	private var tabs: LazyTabPanel? = null
@@ -78,8 +80,9 @@ class TomographyParticlesEvalView(val project: ProjectData, val job: TomographyP
 			}
 		}
 
-		val bar = elem.div(classes = setOf("block-view-bar"))
-		val content = elem.div(classes = setOf("block-view-content"))
+		val layout = viewport.requireProjectJobsLayout()
+		val bar = layout.bar
+		val content = layout.content
 
 		AppScope.launch {
 
@@ -216,7 +219,7 @@ class TomographyParticlesEvalView(val project: ProjectData, val job: TomographyP
 				}
 			}
 			this@TomographyParticlesEvalView.connector = connector
-			bar.add(WebsocketControl(connector))
+			layout.barRight.add(WebsocketControl(connector))
 			bar.visible = true
 			connector.connect()
 		}

@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
+import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
 import edu.duke.bartesaghi.micromon.services.AuthType
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import org.w3c.dom.get
@@ -33,7 +35,25 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	}
 	val viewsElem = div(classes = setOf("views"))
 
+	/** Persistent shell for project block views; keeps the jobs panel mounted between navigations. */
+	private val projectJobsShell = div(classes = setOf("dock-page", "project-view"))
+	private val projectJobsRow = projectJobsShell.div(classes = setOf("project-main-row"))
+	private val projectJobsLeft = projectJobsRow.div(classes = setOf("project-main-left"))
+
 	private var currentView: View? = null
+	private var projectJobsHost: ProjectJobsPanelHost? = null
+
+	/** Set when the active view is a [HasProjectJobsPanel]; use [requireProjectJobsLayout] from [View.init]. */
+	var projectJobsLayout: ProjectJobsLayout? = null
+		private set
+
+	fun requireProjectJobsLayout(): ProjectJobsLayout =
+		projectJobsLayout ?: error("View is not a project block view")
+
+	/** Updates the breadcrumb label for the currently open block. */
+	fun updateFocusJobName(name: String) {
+		navbarElem.updateLastBreadcrumb(name)
+	}
 
 	fun updateUserChrome() {
 
@@ -91,21 +111,51 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 
 		// cleanup the old view
 		currentView?.let { oldView ->
-
-			// remove the old view
 			oldView.close()
-			viewsElem.remove(oldView.elem)
+			if (oldView is HasProjectJobsPanel) {
+				projectJobsLeft.remove(oldView.elem)
+			} else {
+				viewsElem.remove(oldView.elem)
+			}
 		}
+		projectJobsShell.parent?.remove(projectJobsShell)
 		currentView = null
+		projectJobsLayout = null
 
 		// always clear the navbar
 		navbarElem.removeAll()
 
+		val jobsView = view as? HasProjectJobsPanel
+		if (jobsView != null) {
+			val host = projectJobsHost
+			if (host == null
+				|| host.project.owner.id != jobsView.project.owner.id
+				|| host.project.projectId != jobsView.project.projectId
+			) {
+				projectJobsHost?.close()
+				projectJobsHost = ProjectJobsPanelHost(jobsView.project)
+			}
+			projectJobsHost!!.attachPanelRight(projectJobsLeft, projectJobsRow)
+			projectJobsLayout = projectJobsHost!!.installLayout(view.elem, jobsView.focusJobId)
+			projectJobsLeft.add(view.elem)
+			viewsElem.add(projectJobsShell)
+		} else {
+			projectJobsHost?.close()
+			projectJobsHost = null
+		}
+
 		// add the new view
-		viewsElem.add(view.elem)
+		if (jobsView == null) {
+			viewsElem.add(view.elem)
+		}
 		currentView = view
 
 		// let the view initialize itself
 		view.init(this)
+
+		if (jobsView != null) {
+			projectJobsHost?.installBlockActions(this, jobsView.focusJobId)
+			projectJobsHost?.connect()
+		}
 	}
 }
