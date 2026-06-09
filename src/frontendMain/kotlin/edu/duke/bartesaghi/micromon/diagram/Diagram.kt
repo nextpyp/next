@@ -3,9 +3,9 @@ package edu.duke.bartesaghi.micromon.diagram
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.childElements
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.services.JobPosition
 import edu.duke.bartesaghi.micromon.services.Services
-import js.cola.Cola
 import js.getHTMLElementOrThrow
 import js.micromondiagrams.MicromonDiagrams
 import js.react.ReactDOM
@@ -13,7 +13,6 @@ import js.reactdiagrams.*
 import kotlinext.js.jsObject
 import io.kvision.core.Container
 import io.kvision.html.Div
-import js.cola.ColaFixed
 import js.values
 import kotlinx.dom.addClass
 import org.w3c.dom.HTMLDivElement
@@ -140,6 +139,9 @@ class Diagram(
 	/** indexed by node model id */
 	private val nodes = HashMap<String,Node>()
 
+	/** Nodes waiting for [place] / [placeNear]; excluded from overlap checks so (0,0) defaults do not block batch layout. */
+	private val awaitingPlacement = HashSet<Node>()
+
 	fun nodes(): Iterable<Node> = nodes.values
 
 	fun findNode(jobId: String): Node? =
@@ -246,7 +248,11 @@ class Diagram(
 	fun removeNode(node: Node) {
 		model.removeNode(node.model)
 		nodes.remove(node.model.getID())
+		awaitingPlacement.remove(node)
 	}
+
+	private fun settledNodes(except: Node): Iterable<Node> =
+		nodes.values.filter { it !== except && it !in awaitingPlacement }
 
 	fun addLink(link: ReactDiagrams.LinkModel) {
 
@@ -268,130 +274,46 @@ class Diagram(
 		model.removeLink(link)
 	}
 
-	fun place(node: Node) = node.model.onSize {
-		// NOTE: we're setting an onSize event handler here,
-		//       but the handler gets called only once at the end of the event queue.
-		//       We have to wait for the event to get the node size info though.
+	fun place(node: Node) {
+		awaitingPlacement.add(node)
+		node.model.onSize {
+			// NOTE: we're setting an onSize event handler here,
+			//       but the handler gets called only once at the end of the event queue.
+			//       We have to wait for the event to get the node size info though.
 
-		// start the new node at an arbitrary point
-		var newPos = Node.Pos(50.0, 50.0)
+			val upstream = node.getUpstreamNodes()
+			val newPos = DiagramLayout.place(node, settledNodes(node), upstream)
 
-		// if we have other nodes, use the layout engine to find a good spot
-		if (nodes.size > 1) {
+			node.pos = newPos
+			node.baseJob.common.x = newPos.x
+			node.baseJob.common.y = newPos.y
+			awaitingPlacement.remove(node)
+			update()
 
-			// keep the nodes from being too close to each other
-			val margin = 10.0
-
-			// convert the existing nodes to Cola format
-			val colaNodes = ArrayList<Cola.Node>()
-			val colaNodesLookup = HashMap<String,Cola.Node>()
-			for (n in nodes.values) {
-				val colaNode = jsObject<Cola.Node> {
-					x = n.x - margin
-					y = n.y - margin
-					fixed = ColaFixed.FIXED
-					// NOTE: FIXED sort of works, but it's not strictly enforced.
-					//   The layout engine will still move "fixed" boxes to avoid overlaps.
-					//   Can't find a way to disable that! D=
-					width = n.model.width.toDouble() + margin*2
-					height = n.model.height.toDouble() + margin*2
-					index = colaNodes.size
-				}
-				colaNodes.add(colaNode)
-				colaNodesLookup[n.model.getID()] = colaNode
+			AppScope.launch {
+				Services.projects.positionJobs(listOf(
+					JobPosition(node.jobId, node.x, node.y)
+				))
 			}
-
-			// gather the upstream nodes
-			val upstreamColaNodes = ArrayList<Cola.Node>()
-			for (port in node.inPorts) {
-				for (link in port.getLinks().values) {
-					val nodeModel = link.getSourcePort()?.getNode() ?: continue
-					val upstreamColaNode = colaNodesLookup[nodeModel.getID()] ?: continue
-					upstreamColaNodes.add(upstreamColaNode)
-				}
-			}
-
-			// allow the placing node to move
-			val placingColaNode = colaNodesLookup.getValue(node.model.getID())
-			placingColaNode.fixed = ColaFixed.MOBILE
-
-			// and start it to the right of the first upstream node, if any
-			upstreamColaNodes.firstOrNull()
-				?.let { upstreamColaNode ->
-					placingColaNode.x = (upstreamColaNode.x?.toDouble() ?: 0.0) + (upstreamColaNode.width?.toDouble() ?: 0.0) + margin
-					placingColaNode.y = (upstreamColaNode.y?.toDouble() ?: 0.0)
-				}
-
-			/* DEBUG
-			colaNodes.forEach {
-				console.log("initial", it.index, it.x?.toInt(), it.y?.toInt())
-			}
-			val initials = colaNodes.map { (it.x?.toInt() ?: 0) to (it.y?.toInt() ?: 0) }
-			*/
-
-			// translate the links too
-			val links = upstreamColaNodes.map { upstreamColaNode ->
-				jsObject<Cola.Link> {
-					source = upstreamColaNode
-					target = placingColaNode
-				}
-			}
-
-			// constrain the placing node to be to the right of the upstream node(s)
-			val constraints = ArrayList<dynamic>()
-			for (upstreamColaNode in upstreamColaNodes) {
-				constraints.add(jsObject {
-					// ie: left + gap <= right
-					this.axis = "x"
-					this.left = upstreamColaNode.index
-					this.right = placingColaNode.index
-					this.gap = (upstreamColaNode.width?.toDouble() ?: 0.0) + 40.0
-				})
-			}
-
-			// run the layout engine
-			Cola.adaptor(jsObject {})
-				.nodes(colaNodes.toTypedArray())
-				.links(links.toTypedArray())
-				.constraints(constraints.toTypedArray())
-				.avoidOverlaps(true)
-				.handleDisconnected(false) // tries to move disconnected components together, not needed here
-				.start(
-					initialUnconstrainedIterations = 0,
-					initialUserConstraintIterations = 0,
-					initialAllConstraintsIterations = 50,
-					gridSnapIterations = 0,
-					centerGraph = false,
-					keepRunning = false
-				)
-
-			/* DEBUG
-			val finals = colaNodes.map { (it.x?.toInt() ?: 0) to (it.y?.toInt() ?: 0) }
-			for ((i, entry) in initials.zip(finals).withIndex()) {
-				val (init, fin) = entry
-				if (init != fin) {
-					val n = colaNodes[i]
-					console.log("moved", n.index, fin.first, fin.second)
-				}
-			}
-			*/
-
-			// save the new position
-			newPos = Node.Pos(
-				x = (placingColaNode.x?.toDouble() ?: 0.0) + margin,
-				y = (placingColaNode.y?.toDouble() ?: 0.0) + margin
-			)
 		}
+	}
 
-		// finally, update the placing node position
-		node.pos = newPos
-		update()
+	fun placeNear(node: Node, preferred: Node.Pos) {
+		awaitingPlacement.add(node)
+		node.model.onSize {
+			val newPos = DiagramLayout.placeNear(node, settledNodes(node), preferred)
 
-		// save the position on the server too
-		AppScope.launch {
-			Services.projects.positionJobs(listOf(
-				JobPosition(node.jobId, node.x, node.y)
-			))
+			node.pos = newPos
+			node.baseJob.common.x = newPos.x
+			node.baseJob.common.y = newPos.y
+			awaitingPlacement.remove(node)
+			update()
+
+			AppScope.launch {
+				Services.projects.positionJobs(listOf(
+					JobPosition(node.jobId, node.x, node.y)
+				))
+			}
 		}
 	}
 
@@ -501,4 +423,19 @@ class Diagram(
 
 	/** only fires on changes initiated by the user, not by directly setting node.selected */
 	var onSelectionChanged: (selectedNodes: List<Node>) -> Unit = {}
+
+	fun selectWithUpstream(node: Node) {
+		val upstreamSet = (listOf(node) + node.getUpstreamNodesIteratively()).deduplicate()
+
+		if (upstreamSet.all { it.selected }) {
+			upstreamSet.forEach { it.selected = false }
+			update()
+			onSelectionChanged(nodes().filter { it.selected })
+		} else {
+			val upstreamLookup = upstreamSet.map { it.jobId }.toSet()
+			nodes().forEach { it.selected = it.jobId in upstreamLookup }
+			update()
+			onSelectionChanged(upstreamSet)
+		}
+	}
 }
