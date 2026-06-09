@@ -78,3 +78,13 @@ object Nodes {
 
 val NodeConfig.clientInfo get() = Nodes.clientInfo(this)
 val JobData.clientInfo get() = Nodes.clientInfo(this)
+
+private val lazyDisplayCountConfigs = setOf(
+	SingleParticleRawDataNodeConfig,
+	SingleParticleRelionDataNodeConfig,
+	TomographyRawDataNodeConfig,
+	TomographyRelionDataNodeConfig,
+)
+
+fun NodeConfig.lazyLoadsDisplayCounts() =
+	this in lazyDisplayCountConfigs
