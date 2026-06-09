@@ -9,6 +9,11 @@
 	--color-success-text: #39710b;
 
 	--color-fg-highlight: #007bff;
+
+	/* Primary tab bar: white surface; selected tab uses the chip tint */
+	--tabs-bar-bg: #ffffff;
+	--tabs-bar-hover: #f3f4f6;
+	--tabs-bar-selected: #e9f1fc;
 }
 
 
@@ -77,6 +82,36 @@ button.image-button.reconstruction-node img {
 
 /* BOOTSTRAP TWEAKS */
 
+/* Light primary chip buttons (icon or text): pin, view toggles, etc. */
+button.btn-primary-chip,
+.btn.btn-primary-chip {
+	border: 1px solid transparent;
+	background: #e9f1fc;
+	color: var(--primary);
+	transition: filter 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+button.btn-primary-chip:hover:not(.active):not(:disabled),
+.btn.btn-primary-chip:hover:not(.active):not(:disabled) {
+	background: #dce8f9;
+	color: var(--primary);
+	filter: none;
+}
+
+button.btn-primary-chip.active,
+.btn.btn-primary-chip.active {
+	background: var(--primary);
+	color: #ffffff;
+	border-color: var(--primary);
+}
+
+button.btn-primary-chip.active:hover:not(:disabled),
+.btn.btn-primary-chip.active:hover:not(:disabled) {
+	background: var(--primary);
+	color: #ffffff;
+	filter: brightness(90%);
+}
+
 .btn-primary.disabled, .btn-primary:disabled {
     background-color: #9dadba;
     border-color: #9dadba;
@@ -88,13 +123,15 @@ button.image-button.reconstruction-node img {
 
 /**
  * Work around bug where bootstrap dropdown menus can be clipped by parent overflow settings.
- * But only inside of modal dialogs.
+ * Enum args in the embedded block-args panel use data-container="body" instead; this fallback
+ * remains for modal dialogs and any other bootstrap-select instances without that attribute.
  *
  * In a better universe than this one, KVision would use built-in browser components (that have excellent usability!)
  * instead of Boostrap re-creations of basic components, which have usability issues like this that we need to work around.
  * Alas. =(
  */
-.modal-dialog .modal-body {
+.modal-dialog .modal-body,
+.block-args-panel .block-args-body {
 	.dropdown.bootstrap-select {
 		&> .dropdown-menu.show {
 			position: relative !important;
@@ -205,6 +242,11 @@ form,
 	padding-right: 12px;
 }
 
+.viewport .user-chrome a,
+.viewport .user-chrome a:hover,
+.viewport .user-chrome a:visited {
+	text-decoration: none;
+}
 
 /* DOCK VIEW MODE */
 
@@ -253,6 +295,76 @@ div.dock-page {
 	flex-direction: column;
 }
 
+/* Block views and session views with the shared jobs/daemon panel on the right */
+div.dock-page.project-view,
+div.dock-page.session-view {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+div.dock-page.project-view > div.project-main-row,
+div.dock-page.session-view > div.project-main-row {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+div.dock-page.project-view div.project-main-left div.panel-project {
+	flex-grow: 1;
+	min-height: 0;
+	overflow-y: hidden;
+}
+
+div.project-view div.block-view-main {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+	position: relative;
+	flex-grow: 1;
+}
+
+/* Content panel inside the left column (project block views) */
+div.project-view div.project-main-left div.block-view-main > .block-view-content {
+	/* flush left/bottom with toolbar and jobs panel; row gap is the right-hand separator */
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+}
+
+/* Session content panel: flush left/bottom with status bar and daemons panel */
+div.session-view div.project-main-left div.block-view-main > .block-view-content {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+}
+
+/* Legacy: block views before side-by-side layout (no .project-main-left ancestor) */
+div.project-view div.block-view-main > .block-view-content {
+	margin: 0 0 7px 7px;
+	width: calc(100% - 7px);
+	max-width: calc(100% - 7px);
+}
+
+div.project-view div.block-view-main .block-view-log-area {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 10;
+	pointer-events: none;
+}
+
+div.project-view div.block-view-main .block-view-log-area:not(:empty) {
+	pointer-events: auto;
+}
+
+div.project-view div.block-view-main .block-view-log-area:empty {
+	display: none;
+}
+
 /* Floating info bar shown at the top of block views (stats, websocket status, etc.) */
 .block-view-bar {
 	margin: 7px;
@@ -269,7 +381,7 @@ div.dock-page {
 	row-gap: 2px;
 	column-gap: 10px;
 	font-size: 0.85em;
-	min-height: calc(2.25rem + 20px);
+	min-height: calc(2.25rem + 8px);
 }
 
 /* h1 titles inside the bar should not inherit the large view heading size */
@@ -284,14 +396,61 @@ div.dock-page {
 .block-view-bar .pyp-stats,
 .block-view-bar .job-meta-info {
 	grid-column: 1;
+	color: #666666;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-/* WebsocketControl lives in the right column, first row — aligns with the primary content row */
-.block-view-bar .websocket-control {
+/* WebsocketControl and block actions live in the right column, aligned to the right edge */
+.block-view-bar .block-view-bar-right {
 	grid-column: 2;
 	grid-row: 1;
 	align-self: center;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	overflow-x: auto;
+	overflow-y: visible;
+	scrollbar-width: thin;
+}
+
+.block-view-bar .block-view-actions {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	flex-shrink: 1;
+	overflow-x: auto;
+	overflow-y: visible;
+	order: 1;
+}
+
+.block-view-bar .block-view-actions .btn {
+	box-sizing: border-box;
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+/* WebsocketControl lives inside the right column wrapper */
+.block-view-bar .websocket-control {
+	grid-column: unset;
+	grid-row: unset;
+	align-self: center;
 	margin-left: 0;
+	order: 2;
+}
+
+.project-block-context-diagram {
+	display: none;
 }
 
 /* Floating content panel that fills the remaining height in block views */
@@ -308,6 +467,55 @@ div.dock-page {
 	display: flex;
 	flex-direction: column;
 	padding: 10px;
+	position: relative;
+}
+
+/* Icon chips in overlay headers: block status (block view) and close (parameter dialog) */
+.block-view-content > .block-view-status-icon,
+.block-args-panel > .header .header-actions .close-button {
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	font-size: 14px;
+	line-height: 1;
+	box-sizing: border-box;
+}
+
+.block-view-content > .block-view-status-icon {
+	position: absolute;
+	/* top-right of the content panel, vertically centered on the tab bar */
+	top: calc(10px + (8px + 1rem * 1.2 + 18px) / 2);
+	right: 14px;
+	transform: translateY(-50%);
+	z-index: 2;
+	border: 1px solid transparent;
+	background: #e9f1fc;
+	color: var(--primary);
+	pointer-events: none;
+}
+
+.block-view-content > .block-view-status-icon.job-running-indicator {
+	color: #767b90;
+}
+
+/* Project pages: align content panel edges with toolbar and jobs panel */
+div.project-view > div.project-main-row .block-view-content {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+}
+
+/* Session pages: align content panel edges with status bar and daemons panel */
+div.session-view > div.project-main-row .block-view-content {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
 }
 
 div.dock-stage {
@@ -329,17 +537,26 @@ div.dock-window {
 
 /* SPINNERS */
 
-div.loading span.icon,
-span.loading span.icon {
-	color: #333333;
-	margin-right: 8px;
+div.loading,
+span.loading {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
 }
 
-div.loading span,
-span.loading span {
+div.loading span.icon,
+span.loading span.icon {
 	color: #666666;
-	font-size: 20px;
-	font-style: italic;
+	font-size: 1em;
+	margin-right: 0;
+}
+
+div.loading > span:not(.icon),
+span.loading > span:not(.icon) {
+	color: #666666;
+	font-size: inherit;
+	font-style: normal;
 }
 
 div.loading.no-height {
@@ -358,14 +575,8 @@ div.loading.no-height {
 	gap: 8px;
 	opacity: 0.4;
 }
-.block-view-content > .loading span.icon {
-	font-size: 1em;
-	color: inherit;
-	margin-right: 0;
-}
-.block-view-content > .loading span {
-	font-size: 0.9em;
-	font-style: normal;
+.block-view-content > .loading span.icon,
+.block-view-content > .loading > span:not(.icon) {
 	color: inherit;
 }
 
@@ -592,62 +803,11 @@ div.threeD-controls button {
     left: -4px;
 }
 
-/* FLAT SELECTOR PANEL */
+/* FLAT SELECTOR PANEL (legacy layout helpers; tabs use app-wide segmented bar) */
 
-.flat-selector ul.nav {
-  margin-top: 10px;
-  margin-bottom: 16px;
-  margin-left: 4px;
-  border: none !important;
-}
-
-.flat-selector ul.nav a.nav-link {
-  border: none !important;
-}
-
-.flat-selector .nav-link {
-  border-radius: unset;
-  margin-left: -1px;
-  margin-top: -1px;
-  margin-right: -1px;
-  padding: 5px 20px;
-}
-
-.flat-selector li.nav-item {
-  border-left: 1px solid var(--primary);
-  border-top: 1px solid var(--primary);
-  border-bottom: 1px solid var(--primary);
-}
-
-.flat-selector li.nav-item:first-of-type {
-  border-top-left-radius: 8px;
-  border-bottom-left-radius: 8px;
-}
-
-.flat-selector li.nav-item:first-of-type .nav-link {
-  border-top-left-radius: 8px;
-  border-bottom-left-radius: 8px;
-}
-
-.flat-selector li.nav-item:last-of-type {
-  border-top-right-radius: 8px;
-  border-bottom-right-radius: 8px;
-  border-right: 1px solid var(--primary);
-}
-
-.flat-selector li.nav-item:last-of-type .nav-link {
-  border-top-right-radius: 8px;
-  border-bottom-right-radius: 8px;
-}
-
-.flat-selector a.nav-link.active {
-  background-color: var(--primary) !important;
-  color: white !important;
-}
-
-.flat-selector .file-download-badge {
-  margin-left: 12px;
-  margin-bottom: 8px;
+.tabs .file-download-badge {
+	margin-left: 12px;
+	margin-bottom: 8px;
 }
 
 /* RADIO SELECTION */
@@ -1023,6 +1183,25 @@ div.new-delete-load input {
 
 /* TILT SERIES GIF IMAGE */
 
+.sprite-image-area {
+	position: relative;
+	width: 100%;
+}
+
+/* Play/pause, slice slider, etc. — sibling below the image area in PlayableSpritePanel. */
+.sprite-controls-area {
+	width: 100%;
+	position: relative;
+}
+
+/* Fill the reserved aspect-ratio box immediately; the montage img is absolutely positioned inside. */
+.sprite-image-area > .controllable-sprite {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
 .controllable-sprite {
     overflow: hidden;
     position: relative;
@@ -1225,19 +1404,6 @@ div.modal-selection-image > div {
 
 .modal-selection-div.holds-image:before {
     background-color: #fffa;
-}
-
-.modal-selection-container .filter-check {
-	display: inline-block;
-	position: absolute;
-	border-radius: 6px;
-	background-color: #fff;
-	padding-left: 16px;
-	padding-right: 10px;
-	padding-top: 3px;
-	padding-bottom: 2px;
-	margin-bottom: 10px;
-	margin-right: 10px;
 }
 
   
@@ -1624,25 +1790,174 @@ div.project-view {
 	height: 100%;
 	display: flex;
 	flex-direction: column;
+	--jobs-panel-margin: 7px;
+	--jobs-collapsed-width: 28px;
+	/* shared by project toolbar and block-view status bar in the side-by-side layout */
+	--chrome-bar-btn-size: 2.25rem;
+	--chrome-bar-min-height: calc(var(--chrome-bar-btn-size) + 16px);
+	--project-toolbar-height: var(--chrome-bar-min-height);
 }
 
-div.project-view div.toolbar {
+/* Status bar left, jobs/daemon panel right — both span the full viewport height */
+div.project-view > div.project-main-row,
+div.session-view > div.project-main-row {
+	--panel-split-gap: 7px;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	gap: var(--panel-split-gap);
+	margin: 7px;
+	box-sizing: border-box;
+}
+
+div.project-view div.project-main-left,
+div.session-view div.project-main-left {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* Block view pages mounted inside the persistent left column */
+div.project-view div.project-main-left > .dock-page,
+div.project-view div.project-main-left > .project-view {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	border-top: none;
+	box-shadow: none;
+}
+
+/* Status bar in the left column (session pages and project block views) */
+div.project-view div.project-main-left .block-view-bar,
+div.session-view div.project-main-left .block-view-bar {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	padding: 4px 8px;
+	box-sizing: border-box;
+	/* same sizing rule as the project toolbar (.toolbar): min-height + full-size
+	   buttons make both bars resolve to the same height */
+	min-height: var(--chrome-bar-min-height);
+	flex-shrink: 0;
+	overflow: visible;
+	gap: 8px;
+	align-items: center;
+	background-color: #ffffff;
+	border: solid 1px #bdc1da;
+	border-radius: 6px;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	font-size: 0.85em;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+}
+
+div.project-view div.project-main-left .block-view-bar-left,
+div.session-view div.project-main-left .block-view-bar-left {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	/* one line per text field: stack the stat fields vertically instead of
+	   letting them share a row. Two short lines still fit inside the bar's
+	   min-height, so the bar height stays the same. */
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+}
+
+div.project-view div.project-main-left .block-view-bar-left .micrograph-stats,
+div.project-view div.project-main-left .block-view-bar-left .tiltseries-stats,
+div.project-view div.project-main-left .block-view-bar-left .pyp-stats,
+div.project-view div.project-main-left .block-view-bar-left .job-meta-info,
+div.session-view div.project-main-left .block-view-bar-left .micrograph-stats,
+div.session-view div.project-main-left .block-view-bar-left .tiltseries-stats,
+div.session-view div.project-main-left .block-view-bar-left .pyp-stats,
+div.session-view div.project-main-left .block-view-bar-left .job-meta-info {
+	flex: 0 1 auto;
+	min-width: 0;
+	line-height: 1.25;
+	color: #666666;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.project-view div.project-main-left .block-view-bar-left .job-meta-info-group,
+div.session-view div.project-main-left .block-view-bar-left .job-meta-info-group {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	flex: 0 0 auto;
+	width: 100%;
+	min-width: 0;
+}
+
+div.project-view div.project-main-left .block-view-bar-left .job-meta-info-group .job-meta-info,
+div.session-view div.project-main-left .block-view-bar-left .job-meta-info-group .job-meta-info {
+	white-space: nowrap;
+}
+
+div.project-view div.project-main-left .block-view-bar .block-view-bar-right,
+div.session-view div.project-main-left .block-view-bar .block-view-bar-right {
+	flex: 0 0 auto;
+	margin-left: auto;
+	align-self: center;
+}
+
+div.project-view div.project-main-left .block-view-bar .block-view-actions .btn,
+div.session-view div.project-main-left .block-view-bar .block-view-actions .btn {
+	/* Match the project toolbar buttons: full Bootstrap btn size, not the 0.85em bar scale */
+	font-size: 1rem;
+	/* uniform height across icon-only and labeled buttons */
+	height: var(--chrome-bar-btn-size);
+	min-height: var(--chrome-bar-btn-size);
+	padding: 0 0.6rem;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	white-space: nowrap;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+/* icon-only buttons: fixed square so they're all the same width regardless of glyph */
+div.project-view div.project-main-left .block-view-bar .block-view-actions .btn.block-action-btn-icon,
+div.session-view div.project-main-left .block-view-bar .block-view-actions .btn.block-action-btn-icon {
+	width: var(--chrome-bar-btn-size);
+	min-width: var(--chrome-bar-btn-size);
+	padding: 0;
+}
+
+div.project-view div.project-main-left div.toolbar {
 	border-top: solid 1px #cccfd7;
 	background-color: #f8f9fa;
-	padding: 8px;
+	padding: 4px 8px;
 	display: flex;
 	flex-direction: row;
 	flex-wrap: wrap;
 	align-items: center;
 	align-content: center;
-	row-gap: 8px;
-	column-gap: 10px;
+	row-gap: 2px;
+	column-gap: 8px;
 	box-sizing: border-box;
 	min-width: 0;
-	/* margin:7px + width:100% overflows; Jobs card uses margin:7px — fit box so right edges line up */
-	margin: 7px;
-	width: calc(100% - 14px);
-	max-width: calc(100% - 14px);
+	min-height: var(--chrome-bar-min-height);
+	flex-shrink: 0;
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	font-size: 0.85em;
 	/* visible so Bootstrap dropdown menus (e.g. Selection) are not clipped by this bar */
 	overflow: visible;
 }
@@ -1655,7 +1970,7 @@ div.project-view div.toolbar {
 	flex-wrap: wrap;
 	align-items: center;
 	align-content: center;
-	gap: 10px;
+	gap: 6px;
 	min-width: 0;
 }
 
@@ -1664,9 +1979,78 @@ div.project-view div.toolbar {
 	flex-shrink: 0;
 }
 
+.project-view .toolbar-right {
+	margin-left: auto;
+}
+
 div.project-view div.toolbar .btn {
 	white-space: nowrap;
 	flex-shrink: 0;
+	/* Match dashboard .selection-buttons: full Bootstrap btn size, not toolbar 0.85em scale */
+	font-size: 1rem;
+}
+
+div.project-view div.toolbar .btn.btn-primary-chip {
+	border-radius: 7px;
+}
+
+div.project-view div.toolbar .btn.btn-primary.btn-primary-chip:not(.active) {
+	background: #e9f1fc;
+	color: var(--primary);
+	border-color: transparent;
+}
+
+div.project-view div.toolbar .btn.btn-primary.btn-primary-chip:not(.active):hover:not(:disabled) {
+	background: #dce8f9;
+	color: var(--primary);
+}
+
+div.project-view div.toolbar .btn.btn-primary.btn-primary-chip.active {
+	background: var(--primary);
+	color: #ffffff;
+	border-color: var(--primary);
+}
+
+/* Unified View control: label + icon-only segmented toggles */
+div.project-view div.toolbar .project-view-control {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	flex-shrink: 0;
+	border: 1px solid #cccfd7;
+	border-radius: 7px;
+	background: #eef2f7;
+	overflow: hidden;
+}
+
+div.project-view div.toolbar .project-view-control-label {
+	display: flex;
+	align-items: center;
+	padding: 0.375rem 0.55rem;
+	font-size: 1rem;
+	color: #5c6675;
+	white-space: nowrap;
+	border-right: 1px solid #cccfd7;
+	background: #f8f9fa;
+}
+
+div.project-view div.toolbar .project-view-control-buttons {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+}
+
+div.project-view div.toolbar .project-view-control-buttons .btn {
+	border-radius: 0;
+	min-width: 2.25rem;
+}
+
+div.project-view div.toolbar .project-view-control-buttons .btn:not(:last-child) {
+	border-right: 1px solid #cccfd7;
+}
+
+div.project-view div.toolbar .project-view-control-buttons .btn.btn-primary-chip {
+	border-radius: 0;
 }
 
 /* Keep dropdowns from collapsing (Selection, etc.) */
@@ -1679,8 +2063,9 @@ div.project-view div.toolbar-fill {
 	min-width: 0;
 }
 
-/* Very narrow: stack tool groups; hide flex spacers so Run / websocket stay usable */
+/* Very narrow: stack tool groups; hide flex spacers so websocket stays usable */
 @media (max-width: 560px) {
+	div.project-view div.project-main-left div.toolbar,
 	div.project-view div.toolbar {
 		flex-direction: column;
 		align-items: stretch;
@@ -1693,11 +2078,54 @@ div.project-view div.toolbar-fill {
 	.project-view .toolbar-right {
 		justify-content: flex-start;
 	}
+	.project-view .toolbar-right {
+		margin-left: 0;
+	}
+}
+
+div.project-view div.project-main-left div.panel-project,
+div.session-view div.project-main-left div.panel-project {
+	flex-grow: 1;
+	overflow-y: hidden;
+	min-height: 0;
+	margin-top: 7px;
+}
+
+/* Docked logs panel: flush left/right with content; 7px gap above matches other gutters */
+div.project-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open,
+div.session-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
+	margin: 7px 0 0 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+div.project-view div.panel-project-left .cluster-job-log-panel.cluster-job-logs-pinned,
+div.project-view div.block-view-main .cluster-job-log-panel,
+div.project-view div.project-view-switcher .cluster-job-log-panel,
+div.session-view div.panel-project-left .cluster-job-log-panel.cluster-job-logs-pinned,
+div.session-view div.block-view-main .cluster-job-log-panel {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+div.project-view div.panel-project-left .block-args-panel,
+div.project-view div.block-view-main .block-args-panel,
+div.project-view div.project-view-switcher .block-args-panel,
+div.session-view div.panel-project-left .block-args-panel,
+div.session-view div.block-view-main .block-args-panel {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 div.project-view div.panel-project {
 	flex-grow: 1;
 	overflow-y: hidden;
+	min-height: 0;
 }
 
 /* HACKHACK: KVision's internal divs for the DockPanel widget need some tweaking to get scrolling working properly */
@@ -1716,6 +2144,14 @@ div.project-view div.panel-project-left {
 	height: 100%;
 	display: flex;
 	flex-direction: column;
+}
+
+/* Main project view (diagram / list / gallery): flush with toolbar and jobs panel */
+div.project-view > div.project-main-row div.panel-project-left > .project-view-switcher {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 /* View switcher: diagram and table stacked in same area; use visibility so diagram keeps dimensions */
@@ -1763,8 +2199,87 @@ div.project-view div.panel-project-left {
 	pointer-events: none;
 }
 
+/* overlay for showing logs filling the whole project area; inert until it holds a log panel */
+.project-view .project-view-switcher .project-log-area {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 10;
+	pointer-events: none;
+}
+.project-view .project-view-switcher .project-log-area:empty {
+	display: none;
+}
+
 .project-view .panel-project-left .panel-project-bottom {
 	background-color: transparent;
+}
+
+/* bottom dock for tucked logs: height set by drag handle (see makeDockedLogsPanelResizable) */
+.panel-project-bottom.logs-panel-resizable {
+	position: relative;
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.panel-project-bottom.logs-panel-resizable:not(.docked-logs-open) {
+	height: 0 !important;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.panel-project-bottom.logs-panel-resizable:not(.docked-logs-open) > .logs-resize-handle {
+	display: none;
+}
+
+/* horizontal drag handle on the top edge of the tucked logs panel */
+.panel-project-bottom.logs-panel-resizable > .logs-resize-handle {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 9px;
+	flex: none;
+	cursor: row-resize;
+	z-index: 20;
+	transform: translateY(-50%);
+}
+
+.panel-project-bottom.logs-panel-resizable > .logs-resize-handle::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	height: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+	transform: translateY(-50%);
+}
+
+.panel-project-bottom.logs-panel-resizable > .logs-resize-handle:hover::before {
+	background: #2563d4;
+}
+
+.panel-project-bottom.logs-panel-resizable > .cluster-job-log-panel.cluster-job-logs-pinned {
+	flex-grow: 1;
+	min-height: 0;
+	max-height: none;
+	height: auto;
+}
+
+div.project-view > div.project-main-row > div.panel-project-right,
+div.session-view > div.project-main-row > div.panel-project-right {
+	flex-shrink: 0;
+	align-self: stretch;
+	min-height: 0;
+	height: 100%;
 }
 
 div.project-view div.panel-project-right {
@@ -1772,12 +2287,52 @@ div.project-view div.panel-project-right {
 	background-color: transparent;
 	display: flex;
 	flex-direction: column;
+	align-self: stretch;
 }
-div.project-view div.panel-project-right > div {
+div.project-view div.panel-project-right.jobs-resizable {
+	position: relative;
+	flex-shrink: 0;
+}
+/* the stack-panel wrapper holding the jobs monitor; the resize handle is the other child */
+div.project-view div.panel-project-right > div:not(.jobs-resize-handle):not(.project-block-context-diagram) {
 	flex-grow: 1;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
+}
+
+/* vertical drag handle — default: centered on the panel edge */
+div.project-view div.panel-project-right > div.jobs-resize-handle {
+	position: absolute;
+	left: 0;
+	top: 0;
+	bottom: 0;
+	width: 9px;
+	flex: none;
+	cursor: col-resize;
+	z-index: 20;
+	transform: translateX(-50%);
+}
+div.project-view div.panel-project-right > div.jobs-resize-handle::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+	transform: translateX(-50%);
+}
+div.project-view div.panel-project-right > div.jobs-resize-handle:hover::before {
+	background: #2563d4;
+}
+
+/* side-by-side layout: center the divider in the flex gap between project space and jobs panel */
+div.project-view > div.project-main-row > div.panel-project-right > div.jobs-resize-handle,
+div.session-view > div.project-main-row > div.panel-project-right > div.jobs-resize-handle {
+	left: calc(-0.5 * var(--panel-split-gap, 7px));
 }
 
 div.project-view div.diagram {
@@ -1859,6 +2414,15 @@ div.project-view div.diagram div.node div.title {
 	border-top-right-radius: 3px;
 	display: flex;
 	flex-direction: row;
+	align-items: stretch;
+}
+
+div.project-view div.diagram div.node div.title div.title-label {
+	flex-grow: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	min-width: 0;
 	cursor: pointer;
 }
 
@@ -1869,6 +2433,10 @@ div.project-view div.diagram div.node div.title span.icon {
     padding-right: 4px;
     line-height: 22px;
     border-top-left-radius: 3px;
+}
+
+div.project-view div.diagram div.node div.title span.buttons .job-running-indicator {
+	color: #000000;
 }
 
 div.project-view div.diagram div.node div.title span.text {
@@ -1939,6 +2507,7 @@ div.project-view div.diagram div.node div.content {
 			border-top-left-radius: 10px;
 			margin-top: 2px;
 			margin-bottom: 2px;
+			cursor: pointer;
 		}
 	}
 
@@ -2343,59 +2912,407 @@ div.import-data-popup {
 	padding: 6px;
 }
 
+.import-data-popup .modal-dialog,
 .import-workflows-popup .modal-dialog {
-	max-width: 80%;
+	max-width: min(94vw, 800px);
+	width: min(94vw, 800px);
 }
 
-.import-workflows-popup .workflows {
+.import-data-popup .import-data-options,
+.import-workflows-popup .import-data-options {
 	display: flex;
 	flex-direction: column;
-	gap: 40px;
+	gap: 12px;
+	padding: 12px 8px;
+	min-width: 560px;
+	max-width: min(94vw, 800px);
 }
 
-.import-workflows-popup .workflows .workflow .header {
+.import-data-options .import-data-option {
 	display: flex;
 	flex-direction: row;
-	justify-content: space-between;
-	align-items: flex-start;
+	align-items: stretch;
 	gap: 16px;
+	padding: 14px 16px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 8px;
+	background: #fff;
+	cursor: pointer;
+	text-align: left;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
-.import-workflows-popup .workflows .workflow .header h1 {
-	display: inline-block;
-	font-size: 130%;
-	font-weight: bold;
-	min-height: 3.2rem;
+.import-data-options .import-data-option:hover:not(.disabled) {
+	border-color: var(--bs-primary, #0d6efd);
+	box-shadow: 0 2px 8px rgba(var(--bs-primary-rgb, 13, 110, 253), 0.15);
+	background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.05);
 }
 
-.import-workflows-popup .workflows .workflow .description {
-	margin-left: 20px;
+.import-data-options .import-data-option:hover:not(.disabled) .import-data-option-graphic {
+	background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.22);
+}
+
+.import-data-options .import-data-option.disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+.import-data-options .import-data-option-graphic {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(var(--bs-primary-rgb, 13, 110, 253), 0.12);
+	color: var(--bs-primary, #0d6efd);
+	transition: background 0.15s ease;
+}
+
+div.import-data-popup .import-data-option-graphic,
+div.import-workflows-popup .import-data-option-graphic {
+	width: 56px;
+	height: 56px;
+	border-radius: 10px;
+	font-size: 24px;
+}
+
+div.import-workflows-popup span.import-data-option-index {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+div.import-data-popup .import-data-option-text,
+div.import-workflows-popup .import-data-option-text {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+/* USE DATA POPUP - compact card layout (diagram port popup) */
+
+div.project-view div.diagram div.stage div.use-data-window {
+	position: absolute;
+	z-index: 1000;
+	pointer-events: auto;
+	background: #fff;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 8px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+
+div.project-view div.use-data-popup-tabs {
+	min-width: 340px;
+	max-width: min(70vw, 440px);
+}
+
+/* Import / use-data popups: equal-width tabs in the shared segmented bar */
+div.project-view div.use-data-popup-tabs ul.nav-tabs {
+	flex-wrap: nowrap;
+	padding: 5px;
+	margin: 10px 10px 0;
+}
+
+div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-item {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-link {
+	justify-content: center;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-link .icon,
+div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+}
+
+div.project-view div.use-data-popup-tabs .tab-content .import-data-options,
+div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options,
+div.project-view div.import-workflow-menu.use-data-popup-tabs .import-data-options {
+	padding: 10px;
+	gap: 10px;
+}
+
+/* Import Data menu — legacy options expandable section */
+div.project-view .import-data-options .import-legacy-disclosure {
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 8px;
+	background: #f8f9fb;
+	overflow: hidden;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure:hover {
+	border-color: #bdc1da;
+	background: #f3f5f9;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure > .disclosure-icon {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	width: 28px;
+	padding-top: 12px;
+	flex-shrink: 0;
+	color: #5c6675;
+	font-size: 11px;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .disclosure-label {
+	padding: 10px 12px 10px 0;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label-icon {
+	color: var(--primary);
+	opacity: 0.9;
+	flex-shrink: 0;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: #444;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .import-legacy-count {
+	flex-shrink: 0;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: #5c6675;
+	background: #eef2f7;
+	padding: 2px 8px;
+	border-radius: 999px;
+}
+
+div.project-view .import-data-options .import-legacy-disclosure .disclosure-disclosed {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 0 12px 12px 28px;
+}
+
+div.project-view div.use-data-popup.import-data-options {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 12px 8px;
+	min-width: 320px;
+	max-width: min(70vw, 420px);
+}
+
+div.project-view div.use-data-popup .use-data-option {
+	align-items: center;
+	gap: 10px;
+	padding: 7px 10px;
+	border-radius: 6px;
+}
+
+div.project-view div.use-data-popup .use-data-option .import-data-option-graphic {
+	width: 32px;
+	height: 32px;
+	border-radius: 6px;
+	font-size: 14px;
+}
+
+div.project-view div.use-data-popup .use-data-option .import-data-option-text {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 1px;
+	min-width: 0;
+}
+
+div.project-view div.use-data-popup .use-data-option .import-data-option-title {
+	font-size: 100%;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+div.project-view div.use-data-popup .use-data-option .import-data-option-description {
+	font-size: 78%;
+	opacity: 0.8;
+	line-height: 1.25;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+span.import-data-option-title {
+	font-size: 110%;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+span.import-data-option-description {
+	font-size: 90%;
+	opacity: 0.85;
+	line-height: 1.35;
+}
+
+div.import-data-popup .import-data-empty,
+div.import-workflows-popup .import-data-empty {
+	padding: 8px 4px;
+	opacity: 0.8;
+}
+
+/* IMPORT DATA MENU - toolbar dropdown (non-blocking) */
+
+div.project-view div.import-data-menu,
+div.project-view div.import-workflow-menu {
+	z-index: 1050;
+	pointer-events: auto;
+	background: #fff;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 8px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+}
+
+div.project-view div.import-data-menu .import-data-options,
+div.project-view div.import-workflow-menu .import-data-options {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 12px 8px;
+	min-width: 320px;
+	max-width: min(70vw, 420px);
+}
+
+div.project-view div.import-workflow-menu .import-data-options,
+div.project-view div.import-workflow-menu.use-data-popup-tabs .tab-content .import-data-options {
+	max-height: 70vh;
+	overflow-y: auto;
+}
+
+div.project-view div.import-workflow-menu.use-data-popup-tabs .loading,
+div.project-view div.import-workflow-menu.use-data-popup-tabs .error-message {
+	padding: 10px;
+	margin: 0;
+}
+
+div.project-view div.import-data-menu .import-data-option,
+div.project-view div.import-workflow-menu .import-data-option {
+	align-items: center;
+	gap: 10px;
+	padding: 7px 10px;
+	border-radius: 6px;
+}
+
+div.project-view div.import-data-menu .import-data-option-graphic,
+div.project-view div.import-workflow-menu .import-data-option-graphic {
+	width: 32px;
+	height: 32px;
+	border-radius: 6px;
+	font-size: 14px;
+}
+
+div.project-view div.import-workflow-menu .import-data-option-graphic {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+div.project-view div.import-workflow-menu span.import-data-option-index {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+div.project-view div.import-data-menu .import-data-option-text,
+div.project-view div.import-workflow-menu .import-data-option-text {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 1px;
+	min-width: 0;
+}
+
+div.project-view div.import-data-menu .import-data-option-title,
+div.project-view div.import-workflow-menu .import-data-option-title {
+	font-size: 100%;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+div.project-view div.import-data-menu .import-data-option-description,
+div.project-view div.import-workflow-menu .import-data-option-description {
+	font-size: 78%;
+	opacity: 0.8;
+	line-height: 1.25;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.import-workflows-popup {
+	padding: 6px;
 }
 
 
-/* PROJECT VIEW - JOBS MONITOR */
+/* PROJECT VIEW - JOBS MONITOR (clean, dense panel with array progress bars) */
 
 div.project-view div.jobs-monitor {
-	padding: 10px 6px;
+	--jobs-bg: #ffffff;
+	--jobs-border: #e6e8f0;
+	--jobs-header-bg: #fbfcfe;
+	--jobs-row-hover: #f1f3fa;
+	--jobs-muted: #767b90;
+	--jobs-text: #2c3043;
+	--jobs-accent: #2563d4;
+	--jobs-waiting: #9a8f3c;
+	--jobs-running: #2563d4;
+	--jobs-succeeded: #2d8f47;
+	--jobs-failed: #c72e2e;
+	--jobs-canceled: #9296a6;
+	--jobs-track: #eceef5;
+	--jobs-indent: 13px;
+
+	padding: 0;
 	flex-grow: 1;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	/* top margin removed so the gap from the toolbar above is 7 px (toolbar's own bottom margin),
-	   matching the bar → content spacing used in block views */
-	margin: 0 7px 7px 7px;
-	background-color: #ffffff;
+	margin: 0 var(--jobs-panel-margin) var(--jobs-panel-margin) var(--jobs-panel-margin);
+	background-color: var(--jobs-bg);
 	border-radius: 6px;
 	border: solid 1px #bdc1da;
 	box-shadow: 1px 2px 2px 0px #31344854;
 	box-sizing: border-box;
 	overflow: hidden;
+	font-size: 15px;
+	color: var(--jobs-text);
 }
 
-/* Collapsible Jobs panel: disclosure fills space so runs area can scroll.
-   Row layout keeps the caret on the same line as the "Jobs" heading (default .disclosure is row).
-   Cross-axis stretch + overflow hidden on the content column bounds .runs so it scrolls inside the card
-   (align-items:flex-start made the column height content-sized and let the list spill past the box). */
+/* beside the project toolbar — full column height; gap is the separator (not the panel border) */
+div.project-view > div.project-main-row div.jobs-monitor,
+div.session-view > div.project-main-row div.jobs-monitor {
+	margin: 0;
+	flex: 1 1 auto;
+	align-self: stretch;
+	min-height: 0;
+	height: auto;
+	border-left: none;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+	box-shadow: 1px 2px 2px 0px #31344854;
+}
+
 div.project-view div.jobs-monitor div.jobs-panel-disclosure {
 	flex-grow: 1;
 	display: flex;
@@ -2405,9 +3322,9 @@ div.project-view div.jobs-monitor div.jobs-panel-disclosure {
 	overflow: hidden;
 }
 
-div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-icon {
-	flex-shrink: 0;
-	align-self: flex-start;
+/* hide the panel-level disclosure caret; the header is always the toggle */
+div.project-view div.jobs-monitor div.jobs-panel-disclosure > div.disclosure-icon {
+	display: none;
 }
 
 div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-content {
@@ -2419,6 +3336,232 @@ div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-conte
 	overflow: hidden;
 }
 
+div.project-view div.jobs-monitor div.jobs-panel-disclosure > div.disclosure-content > div.disclosure-label {
+	cursor: pointer;
+	padding: 0;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px;
+	min-height: 0;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-collapse-hint {
+	flex-shrink: 0;
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--jobs-muted);
+	opacity: 0.65;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-header:hover div.jobs-panel-collapse-hint {
+	opacity: 1;
+	color: var(--jobs-accent);
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-collapse-hint.icon {
+	width: auto;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab-bar {
+	display: flex;
+	flex-direction: row;
+	flex-grow: 1;
+	min-width: 0;
+	gap: 4px;
+	padding: 3px;
+	border: 1px solid var(--jobs-border);
+	border-radius: 6px;
+	background: #eef1f8;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-title {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-width: 0;
+	font-size: 14px;
+	font-weight: 400;
+	text-transform: uppercase;
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab {
+	flex: 1 1 50%;
+	cursor: pointer;
+	user-select: none;
+	padding: 4px 10px;
+	border-radius: 4px;
+	border: 1px solid transparent;
+	background: transparent;
+	transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab:hover:not(.active) {
+	background: var(--jobs-row-hover);
+	border-color: #d4dae8;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab.active {
+	background: var(--jobs-bg);
+	border-color: #b8c4e0;
+	box-shadow: 0 1px 2px rgba(49, 52, 72, 0.12);
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab > span.title-text {
+	display: block;
+	color: var(--jobs-muted);
+	text-align: center;
+	transition: color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab:hover:not(.active) > span.title-text {
+	color: var(--jobs-text);
+}
+
+div.project-view div.jobs-monitor div.jobs-panel-tab.active > span.title-text {
+	color: var(--jobs-accent);
+}
+
+div.project-view div.jobs-monitor div.job-stats {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	padding: 0;
+	border: none;
+	min-width: 0;
+}
+
+div.project-view div.jobs-monitor span.jobs-filter-label,
+div.session-view div.jobs-monitor span.jobs-filter-label {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	color: var(--jobs-muted);
+	margin-right: 1px;
+}
+
+div.project-view div.jobs-monitor span.jobs-filter-label > span.icon,
+div.session-view div.jobs-monitor span.jobs-filter-label > span.icon {
+	font-size: 12px;
+	margin: 0;
+	opacity: 0.85;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 7px;
+	border-radius: 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	border: 1px solid transparent;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge > span.count {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge .badge-icon.icon {
+	font-size: 12px;
+	margin: 0;
+}
+
+/* the header badges double as clickable status filters */
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter {
+	cursor: pointer;
+	user-select: none;
+	color: var(--jobs-muted);
+	background: transparent;
+	border-color: transparent;
+	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.disabled {
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.disabled:hover {
+	background: transparent;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.status-waiting {
+	color: var(--jobs-waiting);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.status-running {
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.status-succeeded {
+	color: var(--jobs-succeeded);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.status-failed {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.status-canceled {
+	color: var(--jobs-canceled);
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active {
+	color: var(--jobs-text);
+	background: #e9eefb;
+	border-color: #c6d2f0;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-waiting {
+	color: var(--jobs-waiting);
+	background: #f6f3e2;
+	border-color: #e6dcae;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-running {
+	color: var(--jobs-running);
+	background: #e9f1fc;
+	border-color: #cadff7;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-succeeded {
+	color: var(--jobs-succeeded);
+	background: #eaf6ee;
+	border-color: #c8e6d2;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-failed {
+	color: var(--jobs-failed);
+	background: #fceeee;
+	border-color: #f0caca;
+}
+
+div.project-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-canceled {
+	color: var(--jobs-canceled);
+	background: #f0f1f4;
+	border-color: #d6d9e2;
+}
+
 div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-disclosed {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -2427,115 +3570,1063 @@ div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-discl
 	overflow: hidden;
 }
 
-div.project-view div.jobs-monitor h1 {
-	font-size: 130%;
+/* Collapsed: thin strip aligned with the expanded jobs panel's right edge */
+div.project-view div.jobs-monitor div.jobs-collapsed-tab {
+	display: none;
+	flex: 1 1 auto;
+	min-height: 0;
+	width: 100%;
+	cursor: pointer;
+	align-items: center;
+	justify-content: center;
+	background: var(--jobs-header-bg);
+	border: none;
+	box-sizing: border-box;
+}
+
+div.project-view div.jobs-monitor div.jobs-collapsed-tab > span.jobs-collapsed-icon {
+	font-size: 14px;
+	color: var(--jobs-muted);
+	transition: color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.jobs-collapsed-tab:hover > span.jobs-collapsed-icon,
+div.project-view div.jobs-monitor div.jobs-collapsed-tab:hover > .jobs-collapsed-icon {
+	color: var(--jobs-accent);
+}
+
+div.project-view div.jobs-monitor.collapsed {
+	flex-grow: 1;
+	align-self: stretch;
+	min-height: 0;
+	margin: 0 var(--jobs-panel-margin) var(--jobs-panel-margin) var(--jobs-panel-margin);
+}
+
+div.project-view > div.project-main-row div.jobs-monitor.collapsed,
+div.session-view > div.project-main-row div.jobs-monitor.collapsed {
 	margin: 0;
 }
 
-div.project-view div.jobs-monitor div.runs {
+div.project-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
+	display: flex;
+}
+
+div.project-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
+	display: none !important;
+}
+
+/* Thin column when collapsed: strip width plus the same side margins as the expanded panel */
+div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) {
+	width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
+	flex: 0 0 calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
+	min-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin));
+	max-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin));
+	height: 100%;
+}
+
+div.project-view > div.project-main-row > div.panel-project-right:has(div.jobs-monitor.collapsed),
+div.session-view > div.project-main-row > div.panel-project-right:has(div.jobs-monitor.collapsed) {
+	width: var(--jobs-collapsed-width) !important;
+	flex: 0 0 var(--jobs-collapsed-width) !important;
+	min-width: var(--jobs-collapsed-width);
+	max-width: var(--jobs-collapsed-width);
+}
+
+div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div:not(.jobs-resize-handle) {
+	flex-grow: 1;
+	min-height: 0;
+	height: 100%;
+}
+
+div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div.jobs-resize-handle {
+	display: none;
+}
+
+/* Jobs / Run tab content below the split title bar */
+div.project-view div.jobs-monitor div.jobs-panel-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* Jobs tab: filters above the job tree */
+div.project-view div.jobs-monitor div.jobs-tab,
+div.project-view div.jobs-monitor div.jobs-run-tab {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.project-view div.jobs-monitor div.jobs-tab > div.job-stats,
+div.project-view div.jobs-monitor div.jobs-run-tab > div.job-stats {
+	flex-shrink: 0;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+}
+
+div.project-view div.jobs-monitor div.jobs-tab > div.jobs-panel-scroll,
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-panel-scroll {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
 	overflow-x: clip;
-	padding-bottom: 80px;
-	padding-left: 8px;
-	padding-right: 20px; /* leave room for a scrollbar */
+	padding: 2px 4px 12px 4px;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.disclosure-content {
-	overflow-x: hidden; /* NOTE: clip does not work here */
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-run-panel-footer {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+	padding: 10px 8px 8px;
+	border-top: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
 }
 
-div.project-view div.jobs-monitor div.runs div.disclosure-label {
+/* Run tab tree (matches Jobs list styling) */
+div.project-view div.jobs-monitor div.jobs-run-group > div.disclosure-content > div.disclosure-label {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	padding: 1px 4px 1px 0;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-group-actions {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-group-actions span.jobs-run-action-pill {
+	cursor: pointer;
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.jobs-run-group-actions span.jobs-run-action-pill:hover {
+	background: var(--jobs-row-hover);
+	color: var(--jobs-accent);
+}
+
+div.project-view div.jobs-monitor div.run-config-blocks {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 1px 0 3px;
+}
+
+div.project-view div.jobs-monitor div.run-config-block.jobs-tree-leaf {
+	padding: 1px 6px;
+	border-radius: 4px;
+	border-left: 3px solid transparent;
+	transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.run-config-block.jobs-tree-leaf:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor div.run-config-block.jobs-tree-leaf.selected {
+	background: #e9f1fc;
+	border-left-color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor div.run-config-block div.label-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	min-height: 22px;
+}
+
+div.project-view div.jobs-monitor span.jobs-run-pill {
+	flex: 1 1 auto;
+	min-width: 0;
+	cursor: pointer;
+	color: var(--jobs-text);
+	max-width: 100%;
+	font-weight: 400;
+}
+
+div.project-view div.jobs-monitor span.jobs-run-pill > span:not(.badge-icon) {
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* fixed-size selection dot — always reserved so toggling does not shift text */
+div.project-view div.jobs-monitor span.jobs-run-pill::before {
+	content: "";
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	border: 1.5px solid #c5cad8;
+	background: transparent;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+div.project-view div.jobs-monitor span.jobs-run-pill:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor span.jobs-run-pill.active {
+	color: var(--jobs-text);
+	background: transparent;
+	border-color: transparent;
+}
+
+div.project-view div.jobs-monitor span.jobs-run-pill.active::before {
+	border-color: var(--jobs-running);
+	background: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor div.run-config-block.invalid span.jobs-run-pill {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.run-config-block.invalid span.jobs-run-pill::before {
+	border-color: #e8b4b4;
+}
+
+div.project-view div.jobs-monitor div.run-config-block.invalid span.jobs-run-pill.active::before {
+	border-color: var(--jobs-failed);
+	background: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.run-config-block.invalid.selected {
+	background: #fceeee;
+	border-left-color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.run-config-block button.only {
+	flex-shrink: 0;
+	opacity: 0;
+	margin-left: auto;
+	padding: 1px 8px;
+	font-size: 12px;
+}
+
+div.project-view div.jobs-monitor div.run-config-block:hover button.only {
+	opacity: 1;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-group-empty {
+	padding: 8px 12px 10px calc(var(--jobs-indent) + 8px);
+	color: var(--jobs-muted);
+	font-size: 13px;
+	font-style: italic;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-run-panel-footer .validation-message {
+	margin: 0;
+	color: var(--jobs-failed);
+	font-size: 13px;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-run-panel-footer button.jobs-run-start-btn {
+	align-self: stretch;
+	width: 100%;
+	padding: 10px 16px;
+	font-size: 14px;
+	font-weight: 700;
+	color: #fff;
+	background: var(--primary);
+	border: 1px solid var(--primary);
+	border-radius: 6px;
+	box-shadow: 0 2px 6px rgba(13, 110, 253, 0.22);
+	transition: filter 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-run-panel-footer button.jobs-run-start-btn:hover:not(:disabled) {
+	filter: brightness(0.95);
+	box-shadow: 0 3px 8px rgba(13, 110, 253, 0.28);
+}
+
+div.project-view div.jobs-monitor div.jobs-run-tab > div.jobs-run-panel-footer button.jobs-run-start-btn:disabled {
+	opacity: 0.45;
+	box-shadow: none;
+	cursor: not-allowed;
+}
+
+div.project-view div.jobs-monitor div.runs > div.jobs-empty-state,
+div.session-view div.jobs-monitor div.runs > div.jobs-empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 32px 16px;
+	min-height: 160px;
+	color: var(--jobs-muted);
+	font-style: normal;
+	text-align: center;
+}
+
+div.project-view div.jobs-monitor div.runs > div.jobs-empty-state > span.icon,
+div.session-view div.jobs-monitor div.runs > div.jobs-empty-state > span.icon {
+	font-size: 26px;
+	opacity: 0.45;
+}
+
+/* hide job tree while bulk-loading; filters are applied before the class is removed */
+div.project-view div.jobs-monitor div.runs.jobs-list-pending > div.jobs-period,
+div.session-view div.jobs-monitor div.runs.jobs-list-pending > div.jobs-period {
+	visibility: hidden;
+}
+
+/* time-period section headers */
+div.project-view div.jobs-monitor div.runs div.jobs-period {
+	margin-top: 2px;
+}
+
+div.project-view div.jobs-monitor div.runs div.jobs-period > div.disclosure-icon {
+	width: var(--jobs-indent);
+	color: var(--jobs-muted);
+	font-size: 12px;
+	padding-top: 4px;
+}
+
+div.project-view div.jobs-monitor div.runs div.jobs-period > div.disclosure-content > div.disclosure-label {
+	cursor: pointer;
+	padding: 1px 4px 1px 0;
+	background: transparent;
+	border: none;
+}
+
+div.project-view div.jobs-monitor span.jobs-period-label {
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.runs div.jobs-period > div.disclosure-content > div.disclosure-disclosed {
+	padding-left: 0;
 }
 
 div.project-view div.jobs-monitor div.runs .load-older-runs {
+	display: block;
+	width: calc(100% - 6px);
+	margin: 4px 3px 8px;
+	padding: 4px 10px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--jobs-accent);
+	background: transparent;
+	border: 1px dashed #c5cae0;
+	border-radius: 4px;
 	white-space: nowrap;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.disclosure-label {
+div.project-view div.jobs-monitor div.runs .load-older-runs:hover {
+	background: var(--jobs-row-hover);
+	border-style: solid;
+}
+
+/* tree rows: runs, jobs */
+div.project-view div.jobs-monitor div.jobs-tree-row {
+	border-radius: 4px;
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row > div.disclosure-icon {
+	width: var(--jobs-indent);
+	color: var(--jobs-muted);
+	font-size: 12px;
+	align-self: flex-start;
+	padding-top: 6px;
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row > div.disclosure-content > div.disclosure-label {
 	display: flex;
 	flex-direction: row;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.disclosure-label > span.status-icon {
-	margin-top: auto;
-	margin-bottom: auto;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.disclosure-label > span.label {
-	margin-left: 4px;
-	flex-grow: 1;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.job div.disclosure-label > span.status-icon {
-	margin-top: auto;
-	margin-bottom: auto;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.job div.disclosure-label > span.name {
-	margin-left: 4px;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job {
-	margin-left: 18px;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.label-row {
-	display: flex;
-	flex-direction: row;
-}
-
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.label-row > div.label {
-	flex-grow: 1;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 6px 2px 2px;
+	min-height: 23px;
+	cursor: pointer;
+	background: transparent;
+	border: none;
+	border-radius: 4px;
 	white-space: nowrap;
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row:hover > div.disclosure-content > div.disclosure-label {
+	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row div.disclosure-label > span.status-icon {
+	flex-shrink: 0;
+	width: 16px;
+	text-align: center;
+	font-size: 14px;
+	margin: 0;
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row.status-waiting > div.disclosure-content > div.disclosure-label > span.status-icon {
+	color: var(--jobs-waiting);
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row.status-running > div.disclosure-content > div.disclosure-label > span.status-icon {
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row.status-succeeded > div.disclosure-content > div.disclosure-label > span.status-icon {
+	color: var(--jobs-succeeded);
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row.status-failed > div.disclosure-content > div.disclosure-label > span.status-icon {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.jobs-tree-row.status-canceled > div.disclosure-content > div.disclosure-label > span.status-icon {
+	color: var(--jobs-canceled);
+}
+
+/* run row: single line "Run 12 · 10:45 AM" */
+div.project-view div.jobs-monitor div.run div.disclosure-label > div.label {
+	display: flex;
+	flex-direction: row;
+	align-items: baseline;
+	gap: 5px;
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
+	margin: 0;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.label-row > div.label > span.name {
-	margin-left: 4px;
+div.project-view div.jobs-monitor div.run div.disclosure-label > div.label > span.run-id {
+	font-weight: 600;
+	font-size: 15px;
+	color: var(--jobs-text);
+	flex-shrink: 0;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.count {
-	text-align: right;
+div.project-view div.jobs-monitor div.run div.disclosure-label > div.label > span.meta {
+	font-size: 14px;
+	color: var(--jobs-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+div.project-view div.jobs-monitor div.run div.disclosure-label > div.label > span.meta::before {
+	content: "·";
+	margin-right: 5px;
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.run div.disclosure-label > div.row-actions {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex-shrink: 0;
+	margin-left: auto;
+	opacity: 0;
+	transition: opacity 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.run:hover div.disclosure-label > div.row-actions,
+div.project-view div.jobs-monitor div.run.stopping div.disclosure-label > div.row-actions {
+	opacity: 1;
+}
+
+div.project-view div.jobs-monitor div.run.stopping button.jobs-action-btn.stop.stopping {
+	background: #fce8e8;
+	color: #c72e2e;
+	cursor: pointer;
+}
+
+/* aggregate progress bar inline on the run row */
+div.project-view div.jobs-monitor div.run div.disclosure-label {
+	flex-wrap: nowrap;
+}
+
+div.project-view div.jobs-monitor div.run-progress {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	flex: 1 1 auto;
+	min-width: 40px;
+	margin: 0 8px;
+}
+
+div.project-view div.jobs-monitor div.run-progress > div.array-bar {
+	flex-grow: 1;
+	height: 5px;
+}
+
+div.project-view div.jobs-monitor span.run-progress-count {
+	flex-shrink: 0;
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.job div.disclosure-label > span.name {
+	flex-grow: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 15px;
+	font-weight: 500;
+	margin: 0;
+}
+
+/* cumulative component runtime on finished blocks */
+div.project-view div.jobs-monitor div.job div.disclosure-label > span.timing {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 2px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-muted);
 	white-space: nowrap;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.count span.group {
-    display: inline-block;
-	width: 63px;
-	margin-left: 8px;
-	font-size: 86%; /* 90% here causes the rotating gear to wobble off-center a bit, 86% looks more centered */
-	text-align: left;
+div.project-view div.jobs-monitor div.job div.disclosure-label > span.timing::before {
+	content: "\f017"; /* far fa-clock */
+	font-family: "Font Awesome 5 Free";
+	font-weight: 400;
+	font-size: 14px;
+	opacity: 0.8;
 }
 
-div.project-view div.jobs-monitor div.runs div.run div.cluster-job div.count span.group .label {
-	margin-left: 4px;
+/* nesting: indent children under their disclosure icon column, with a subtle guide line */
+div.project-view div.jobs-monitor div.run > div.disclosure-content > div.disclosure-disclosed,
+div.project-view div.jobs-monitor div.job > div.disclosure-content > div.disclosure-disclosed {
+	padding-left: 9px;
+	margin-left: 5px;
+	border-left: 1px solid var(--jobs-border);
 }
 
-div.project-view div.jobs-monitor div.runs div.run button {
-	width: 18px;
-	height: 18px;
-	font-size: 10px;
-	padding-left: 3px;
-	padding-right: 3px;
-	padding-top: 0px;
-	padding-bottom: 0px;
-	margin-left: 4px;
-	margin-top: auto;
-	margin-bottom: auto;
+div.project-view div.jobs-monitor div.run div.disclosure-content,
+div.project-view div.jobs-monitor div.job div.disclosure-content {
+	overflow-x: hidden;
 }
 
-div.project-view div.jobs-monitor div.runs div.run button.cancel {
-	background-color: #fa0000;
-	border-color: #fa0000;
+/* cluster jobs (leaves) */
+div.project-view div.jobs-monitor div.cluster-jobs {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 1px 0 3px;
 }
 
-div.project-view div.jobs-monitor div.runs > div.empty {
+div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf {
+	padding: 1px 6px;
+	border-radius: 4px;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor div.cluster-job div.label-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	min-height: 22px;
+}
+
+div.project-view div.jobs-monitor div.cluster-job div.label-row > span.status-icon {
+	flex-shrink: 0;
+	width: 16px;
+	text-align: center;
+	font-size: 13px;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.status-waiting span.status-icon {
+	color: var(--jobs-waiting);
+}
+
+div.project-view div.jobs-monitor div.cluster-job.status-running span.status-icon {
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor div.cluster-job.status-succeeded span.status-icon {
+	color: var(--jobs-succeeded);
+}
+
+div.project-view div.jobs-monitor div.cluster-job.status-failed span.status-icon {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.cluster-job.status-canceled span.status-icon {
+	color: var(--jobs-canceled);
+}
+
+div.project-view div.jobs-monitor div.cluster-job div.label-row > span.name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
-	margin-left: 10px;
-	margin-right: 10px;
+	font-size: 14px;
+	color: var(--jobs-text);
+}
+
+/* elapsed / ETA timer next to running jobs */
+div.project-view div.jobs-monitor div.cluster-job div.label-row > span.timing,
+div.session-view div.jobs-monitor div.cluster-job div.label-row > span.timing {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 2px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-running);
+	white-space: nowrap;
+}
+
+/* once a job has finished, show its total runtime in a muted color */
+div.project-view div.jobs-monitor div.cluster-job div.label-row > span.timing.ended,
+div.session-view div.jobs-monitor div.cluster-job div.label-row > span.timing.ended {
+	color: var(--jobs-muted);
+}
+
+div.project-view div.jobs-monitor div.cluster-job div.label-row > span.timing::before,
+div.session-view div.jobs-monitor div.cluster-job div.label-row > span.timing::before {
+	content: "\f017"; /* far fa-clock */
+	font-family: "Font Awesome 5 Free";
+	font-weight: 400;
+	font-size: 14px;
+	opacity: 0.8;
+}
+
+/* ARRAY JOB PROGRESS BAR (second line below label row) */
+div.project-view div.jobs-monitor div.cluster-job div.count,
+div.session-view div.jobs-monitor div.cluster-job div.count {
+	display: none;
+}
+
+/* share column tracks with the label row so the bar lines up under the name */
+div.project-view div.jobs-monitor div.cluster-job.array,
+div.session-view div.jobs-monitor div.cluster-job.array {
+	display: grid;
+	grid-template-columns: 16px 1fr auto auto;
+	column-gap: 7px;
+	align-items: center;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array div.label-row,
+div.session-view div.jobs-monitor div.cluster-job.array div.label-row {
+	display: contents;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array div.label-row > span.status-icon,
+div.session-view div.jobs-monitor div.cluster-job.array div.label-row > span.status-icon {
+	grid-column: 1;
+	grid-row: 1;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array div.label-row > span.name,
+div.session-view div.jobs-monitor div.cluster-job.array div.label-row > span.name {
+	grid-column: 2;
+	grid-row: 1;
+	min-width: 0;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array div.label-row > span.timing,
+div.session-view div.jobs-monitor div.cluster-job.array div.label-row > span.timing {
+	grid-column: 3;
+	grid-row: 1;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array div.label-row > button.jobs-action-btn,
+div.session-view div.jobs-monitor div.cluster-job.array div.label-row > button.jobs-action-btn {
+	grid-column: 4;
+	grid-row: 1;
+}
+
+div.project-view div.jobs-monitor div.cluster-job.array > div.count,
+div.session-view div.jobs-monitor div.cluster-job.array > div.count {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	grid-column: 2 / -1;
+	grid-row: 2;
+	padding: 0 0 2px 0;
+}
+
+div.project-view div.jobs-monitor div.array-bar,
+div.session-view div.jobs-monitor div.array-bar {
+	display: flex;
+	flex-direction: row;
+	flex-grow: 1;
+	min-width: 40px;
+	height: 6px;
+	border-radius: 3px;
+	overflow: hidden;
+	background: var(--jobs-track);
+}
+
+div.project-view div.jobs-monitor div.array-bar > div.seg,
+div.session-view div.jobs-monitor div.array-bar > div.seg {
+	height: 100%;
+	min-width: 1px;
+}
+
+div.project-view div.jobs-monitor div.array-bar > div.seg.status-succeeded,
+div.session-view div.jobs-monitor div.array-bar > div.seg.status-succeeded {
+	background: var(--jobs-succeeded);
+}
+
+div.project-view div.jobs-monitor div.array-bar > div.seg.status-failed,
+div.session-view div.jobs-monitor div.array-bar > div.seg.status-failed {
+	background: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.array-bar > div.seg.status-canceled,
+div.session-view div.jobs-monitor div.array-bar > div.seg.status-canceled {
+	background: var(--jobs-canceled);
+}
+
+div.project-view div.jobs-monitor div.array-bar > div.seg.status-running,
+div.session-view div.jobs-monitor div.array-bar > div.seg.status-running {
+	background-color: var(--jobs-running);
+	background-image: linear-gradient(
+		45deg,
+		rgba(255, 255, 255, 0.35) 25%,
+		transparent 25%,
+		transparent 50%,
+		rgba(255, 255, 255, 0.35) 50%,
+		rgba(255, 255, 255, 0.35) 75%,
+		transparent 75%,
+		transparent
+	);
+	background-size: 10px 10px;
+	animation: jobs-array-stripes 0.7s linear infinite;
+}
+
+@keyframes jobs-array-stripes {
+	from { background-position: 0 0; }
+	to { background-position: 10px 0; }
+}
+
+/* Calm, static "running" indicator. The earlier rotating gear and pulsing-dot
+   variants were distracting in aggregate: with many running jobs on screen at
+   once, lots of out-of-phase animations create visual noise. The running state
+   is now a steady "active" dot-in-ring with no motion. Color is reserved for
+   the Jobs panel; elsewhere use the same neutral gray as other status glyphs. */
+.job-running-indicator {
+	color: #767b90;
+}
+
+div.project-view div.jobs-monitor .job-running-indicator {
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor span.array-progress-count,
+div.session-view div.jobs-monitor span.array-progress-count {
+	flex-shrink: 0;
+	font-size: 13px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-muted);
+}
+
+/* once a job/run ends, an icon tally (same symbols as the filter badges) replaces the live bar */
+div.project-view div.jobs-monitor div.status-breakdown,
+div.session-view div.jobs-monitor div.status-breakdown {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 3px;
+	font-weight: 600;
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip > span.chip-icon,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip > span.chip-icon {
+	font-size: 11px;
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-succeeded,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-succeeded {
+	color: var(--jobs-succeeded);
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-failed,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-failed {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-canceled,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.status-canceled {
+	color: var(--jobs-canceled);
+}
+
+div.project-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.total,
+div.session-view div.jobs-monitor div.status-breakdown > span.breakdown-chip.total {
+	color: var(--jobs-muted);
+}
+
+/* on run rows, only reveal the icon tally while hovering the run (keeps the line uncluttered),
+   pushed to the right edge of the run-progress region */
+div.project-view div.jobs-monitor div.status-breakdown.hover-only {
+	opacity: 0;
+	margin-left: auto;
+	transition: opacity 0.12s ease;
+}
+
+div.project-view div.jobs-monitor div.run:hover div.status-breakdown.hover-only {
+	opacity: 1;
+}
+
+/* action buttons (project + session jobs panels) */
+div.project-view div.jobs-monitor button.jobs-action-btn,
+div.session-view div.jobs-monitor button.jobs-action-btn {
+	width: 24px;
+	height: 24px;
+	min-width: 24px;
+	padding: 0;
+	margin: 0;
+	font-size: 13px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 4px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--jobs-muted);
+}
+
+/* the stop + logs actions render as text badges (icon hidden), revealed on row hover */
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear),
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear) {
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	border-radius: 10px;
+	background: #eef1f7;
+	color: var(--jobs-text);
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear) > i,
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear) > span.icon,
+div.project-view div.jobs-monitor button.jobs-action-btn.stop > i,
+div.project-view div.jobs-monitor button.jobs-action-btn.stop > span.icon,
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear) > i,
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.start):not(.stop):not(.cancel):not(.restart):not(.clear) > span.icon {
+	display: none;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.stop,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.clear,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel,
+div.project-view div.jobs-monitor button.jobs-action-btn.stop,
+div.session-view div.jobs-monitor button.jobs-action-btn.start,
+div.session-view div.jobs-monitor button.jobs-action-btn.stop,
+div.session-view div.jobs-monitor button.jobs-action-btn.restart,
+div.session-view div.jobs-monitor button.jobs-action-btn.clear {
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	font-size: 12px;
+	font-weight: 600;
+	border-radius: 10px;
+	border: none;
+	box-shadow: none;
+	outline: none;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel {
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	font-size: 12px;
+	font-weight: 700;
+	border-radius: 10px;
+	border: none;
+	box-shadow: none;
+	outline: none;
+	background: #e85d5d;
+	color: #ffffff;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start,
+div.session-view div.jobs-monitor button.jobs-action-btn.start {
+	font-weight: 700;
+	background: #3a9d52;
+	color: #ffffff;
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.stop,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.stop,
+div.session-view div.jobs-monitor button.jobs-action-btn.stop {
+	background: #fce8e8;
+	color: #c72e2e;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart,
+div.session-view div.jobs-monitor button.jobs-action-btn.restart {
+	background: #e9f1fc;
+	color: var(--jobs-running);
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.clear,
+div.session-view div.jobs-monitor button.jobs-action-btn.clear {
+	background: #ffe8d4;
+	color: #c45c00;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn.start:hover:not(:disabled):not(.disabled) {
+	background: #2d8f47;
+	color: #ffffff;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.clear:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn.clear:hover:not(:disabled):not(.disabled) {
+	background: #ffd9b8;
+	color: #a34d00;
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.cancel:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn.cancel:hover:not(:disabled):not(.disabled) {
+	background: #d32f2f;
+	color: #ffffff;
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.stop:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.stop:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn.stop:hover:not(:disabled):not(.disabled) {
+	background: #f9d7d7;
+	color: #a82424;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart:hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn.restart:hover:not(:disabled):not(.disabled) {
+	background: #d9e7fa;
+	color: var(--jobs-running);
+}
+
+/* keep each daemon button's hue when disabled; shade instead of switching to gray */
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.disabled,
+div.session-view div.jobs-monitor button.jobs-action-btn:disabled,
+div.session-view div.jobs-monitor button.jobs-action-btn.disabled,
+div.project-view div.jobs-monitor button.jobs-action-btn:disabled,
+div.project-view div.jobs-monitor button.jobs-action-btn.disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start.disabled {
+	background: #3a9d52;
+	color: #ffffff;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.stop:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.stop.disabled {
+	background: #fce8e8;
+	color: #c72e2e;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart.disabled {
+	background: #e9f1fc;
+	color: var(--jobs-running);
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.clear:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.clear.disabled {
+	background: #ffe8d4;
+	color: #c45c00;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel:disabled,
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel.disabled {
+	background: #e85d5d;
+	color: #ffffff;
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.stop:disabled,
+div.project-view div.jobs-monitor button.jobs-action-btn.stop.disabled {
+	background: #fce8e8;
+	color: #c72e2e;
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.cancel:disabled,
+div.project-view div.jobs-monitor button.jobs-action-btn.cancel.disabled {
+	background: #e85d5d;
+	color: #ffffff;
+}
+
+/* the logs badge is blue */
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear),
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear) {
+	background: #e9f1fc;
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled) {
+	background: #d9e7fa;
+	color: var(--jobs-running);
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled),
+div.session-view div.jobs-monitor button.jobs-action-btn:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled) {
+	background: #e2e6f1;
+	color: var(--jobs-text);
+}
+
+div.project-view div.jobs-monitor button.jobs-action-btn.error,
+div.session-view div.jobs-monitor button.jobs-action-btn.error {
+	color: var(--jobs-failed);
+}
+
+div.project-view div.jobs-monitor div.cluster-job button.jobs-action-btn,
+div.session-view div.jobs-monitor div.cluster-job button.jobs-action-btn {
+	opacity: 0;
+	transition: opacity 0.12s ease;
+	flex-shrink: 0;
+}
+
+div.project-view div.jobs-monitor div.cluster-job:hover button.jobs-action-btn,
+div.session-view div.jobs-monitor div.cluster-job:hover button.jobs-action-btn {
+	opacity: 1;
 }
 
 div.project-view .websocket-control {
@@ -2546,6 +4637,28 @@ div.project-view .websocket-control {
 
 
 /* PROJECT VIEW - RUN POPUP */
+
+div.project-view div.run-menu {
+	z-index: 1050;
+	pointer-events: auto;
+	background: #fff;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 8px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+	padding: 12px 8px 8px;
+	min-width: 360px;
+	max-width: min(90vw, 480px);
+	max-height: min(80vh, 640px);
+	overflow-y: auto;
+}
+
+div.project-view div.run-menu-footer {
+	display: flex;
+	justify-content: flex-end;
+	padding-top: 10px;
+	margin-top: 8px;
+	border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
 
 .project-run-popup h1 {
 	font-size: 120%;
@@ -2630,6 +4743,24 @@ img.large-scale-down {
 	max-width: 1024px;
 }
 
+/* IMPORT DATA IMAGE VIEWS */
+
+div.import-data-image-content {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+div.import-data-image-frame {
+	flex-grow: 1;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	overflow: auto;
+}
+
 
 /* PROJECT VIEW - DELETE JOBS POPUP */
 
@@ -2651,13 +4782,15 @@ img.large-scale-down {
 	overflow-y: hidden;
 }
 
-.cluster-job-logs .launch {
-	overflow-y: auto;
-
+.cluster-job-logs .launch-content {
 	h1 {
 		font-size: 140%;
 		margin-top: 1em;
 		text-transform: uppercase;
+	}
+
+	h1:first-child {
+		margin-top: 0;
 	}
 
 	h2 {
@@ -2704,63 +4837,494 @@ img.large-scale-down {
 	flex-shrink: 0;
 }
 
-
-.cluster-job-logs .stream {
-	display: flex;
-	flex-direction: column;
-	overflow-y: hidden;
-	padding-top: 10px;
+.cluster-job-logs .nav-tabs .nav-link.stream-tab-live {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
 }
 
-.cluster-job-logs .logs {
-	display: flex;
-	flex-direction: column;
-	overflow-y: hidden;
-	padding-top: 10px;
-}
-
-.cluster-job-logs .logs .header {
-	display: flex;
-	flex-direction: row;
-	gap: 20px;
-	margin-bottom: 16px;
-}
-
-.cluster-job-logs .logs .header .result .icon {
-	margin-right: 0.3em;
-}
-
-.cluster-job-logs .logs .log {
-	flex-shrink: 1;
-	display: flex;
-	flex-direction: column;
-	overflow-y: hidden;
-	padding-top: 10px;
-}
-
-.cluster-job-logs .logs > * {
+.cluster-job-logs .nav-tabs .nav-link.stream-tab-live::before {
+	content: "";
+	display: block;
 	flex-shrink: 0;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--jobs-running);
+	animation: stream-tab-live-dot 1.8s ease-in-out infinite;
+}
+
+.cluster-job-logs .nav-tabs .nav-link.stream-tab-live::after {
+	content: "Live";
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 8px;
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1;
+	color: var(--jobs-running);
+	background: #e9f1fc;
+	border: 1px solid #cadff7;
+}
+
+@keyframes stream-tab-live-dot {
+	0%, 100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.35;
+	}
+}
+
+.cluster-job-logs .log-tab-body {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	flex-grow: 1;
+	min-height: 0;
+}
+
+.cluster-job-logs .launch-content {
+	flex-grow: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding-top: 8px;
+}
+
+.cluster-job-logs .logs-content {
+	flex-grow: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.cluster-job-logs .logs-content > .logs-pending {
+	flex-grow: 1;
+	display: flex;
+	align-items: flex-start;
+	justify-content: flex-start;
+	padding: 8px 0 0 0;
+	text-align: left;
+}
+
+.cluster-job-logs .stream.log-tab-body > .log-streamer,
+.cluster-job-logs .logs-content > .log-streamer,
+.cluster-job-logs .logs-content > .log-view {
+	flex-grow: 1;
+	min-height: 0;
+}
+
+.log-view .controls .controls-trail {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 1;
+	min-width: 0;
+	gap: 16px;
+}
+
+.log-view .controls .array-id-control {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.log-view .controls .array-id-picker {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 7rem;
+	width: 7rem;
+	min-width: 7rem;
+	max-width: 7rem;
+	box-sizing: border-box;
+	overflow: visible;
+}
+
+.log-view .controls .array-id-picker > * {
+	width: 100%;
+	min-width: 0;
+}
+
+.log-view .controls .array-id-picker .input-group {
+	width: 100%;
+	flex-wrap: nowrap;
+	height: var(--log-control-height);
+}
+
+.log-view .controls .array-id-picker .input-group > .form-control {
+	width: 3.25rem;
+	min-width: 3.25rem;
+	max-width: 3.25rem;
+	flex: 0 0 3.25rem;
+	height: var(--log-control-height);
+	padding: 0 4px;
+	text-align: center;
+	color-scheme: light;
+	background-color: #ffffff;
+	color: #2c3043;
+	font-size: 13px;
+	line-height: 1.5;
+	box-sizing: border-box;
+}
+
+.log-view .controls .array-id-picker .input-group-append {
+	flex-shrink: 0;
+}
+
+.log-view .controls .array-id-picker .input-group-append .btn {
+	height: var(--log-control-height);
+	width: 1.625rem;
+	padding: 0;
+	min-width: 1.625rem;
+	font-size: 12px;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.log-view .controls .array-id-total {
+	font-size: 13px;
+	color: #767b90;
+	white-space: nowrap;
+	user-select: none;
+	flex-shrink: 0;
+}
+
+.log-view .controls .array-log-result {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	min-width: 16px;
+}
+
+.log-view .controls .array-log-result .icon {
+	color: #767b90;
+	font-size: 14px;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown {
+	position: relative;
+	display: block;
+	width: 100%;
+	min-width: 0;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-toggle {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	width: 100%;
+	height: var(--log-control-height);
+	padding: 0 8px;
+	box-sizing: border-box;
+	font-size: 13px;
+	line-height: 1;
+	color: #2c3043;
+	background-color: #ffffff;
+	border: 1px solid #bdc1da;
+	border-radius: 4px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-toggle:hover {
+	border-color: #9aa0b8;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown.open .array-id-dropdown-toggle {
+	border-color: #2563d4;
+	box-shadow: 0 0 0 2px #e9f1fc;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-value {
+	flex: 1 1 auto;
+	min-width: 0;
+	text-align: left;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-caret {
+	flex-shrink: 0;
+	font-size: 11px;
+	color: #767b90;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-menu {
+	position: absolute;
+	top: calc(100% + 2px);
+	left: 0;
+	right: 0;
+	z-index: 1050;
+	display: flex;
+	flex-direction: column;
+	padding: 4px 0;
+	background-color: #ffffff;
+	border: 1px solid #bdc1da;
+	border-radius: 4px;
+	box-shadow: 0 4px 12px rgba(49, 52, 72, 0.12);
+	max-height: 200px;
+	overflow-y: auto;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-item {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: 5px 8px;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	color: #2c3043;
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: left;
+	box-shadow: none;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-item:hover,
+.log-view .controls .array-id-picker .array-id-dropdown-item.active {
+	background-color: #f1f3fa;
+	color: #2c3043;
+}
+
+.log-view .controls .array-id-picker .array-id-dropdown-item:focus {
+	outline: none;
+	background-color: #e9f1fc;
 }
 
 .cluster-job-logs .logs .log pre {
 	margin-bottom: 0;
 }
 
-.cluster-job-logs .logs .array-controls {
-	display: flex;
-	flex-direction: row;
-	gap: 10px;
-	align-items: baseline;
+.cluster-job-log-panel.cluster-job-logs-pinned {
+	position: static;
+	top: auto;
+	left: auto;
+	right: auto;
+	bottom: auto;
+	height: auto;
+	padding: 10px 6px;
+	/* sits below .block-view-content, which already has a 7px bottom margin — no top margin here
+	   so the gap matches other gutters (7px), not 14px; right margin removed so the gap to the
+	   Jobs panel equals the Jobs panel's own left margin (7px) rather than doubling it */
+	margin: 0 0 7px 7px;
 }
 
-.cluster-job-logs-pinned {
-	padding: 10px 6px;
-	max-height: 400px;
+/* Modal popup content: fill the dialog body without absolute overlay positioning */
+.cluster-job-log-panel.cluster-job-log-modal {
+	position: static;
+	top: auto;
+	left: auto;
+	right: auto;
+	bottom: auto;
+	margin: 0;
+	height: 100%;
+	min-height: 0;
+	flex-grow: 1;
+}
+
+/* In modals the caption is already in the dialog chrome; show the title only once pinned to the bottom bar */
+.cluster-job-log-panel.cluster-job-log-modal:not(.cluster-job-logs-pinned) > .header .title {
+	display: none;
+}
+
+.cluster-job-log-panel.cluster-job-log-modal:not(.cluster-job-logs-pinned) > .header {
+	justify-content: flex-end;
+}
+
+.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div,
+.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div > div,
+.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div > div > div,
+.cluster-job-log-panel.cluster-job-logs-pinned .log-tab-body,
+.cluster-job-log-panel.cluster-job-logs-pinned .launch-content,
+.cluster-job-log-panel.cluster-job-logs-pinned .logs-content,
+.cluster-job-log-panel.cluster-job-logs-pinned .log-streamer,
+.cluster-job-log-panel.cluster-job-logs-pinned .log-view {
+	flex-grow: 1;
+	min-height: 0;
+}
+
+.cluster-job-log-panel.cluster-job-logs-pinned .log-view .log-scroller {
+	flex-grow: 1;
+	min-height: 0;
+}
+
+/* App-wide primary tab bar (KVision TabPanel: ul.nav-tabs + sibling content div). */
+ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: stretch;
+	flex-shrink: 0;
+	gap: 4px;
+	padding: 4px 4px 8px 4px;
+	margin: 0 0 8px 0;
+	border: none !important;
+	border-bottom: 1px solid #e6e8f0 !important;
+	border-radius: 0;
+	background: var(--tabs-bar-bg);
+	list-style: none;
+}
+
+ul.nav-tabs .nav-item {
+	margin-bottom: 0;
+}
+
+ul.nav-tabs .nav-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 9px 14px;
+	font-size: 1rem;
+	font-weight: 400;
+	line-height: 1.2;
+	color: #5c6675;
+	background: transparent;
+	border: none !important;
+	border-radius: 6px;
+	margin: 0;
+	margin-bottom: 0;
+	white-space: nowrap;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+ul.nav-tabs .nav-link:hover,
+ul.nav-tabs .nav-link:focus,
+ul.nav-tabs .nav-link.active,
+ul.nav-tabs .nav-item.show .nav-link {
+	border: none !important;
+	border-bottom: none !important;
+	border-bottom-color: transparent !important;
+}
+
+ul.nav-tabs .nav-link:hover:not(.active),
+ul.nav-tabs .nav-link:focus:not(.active) {
+	background: var(--tabs-bar-hover);
+	color: #3d4654;
+}
+
+ul.nav-tabs .nav-link.active,
+ul.nav-tabs .nav-item.show .nav-link {
+	color: var(--primary);
+	background: var(--tabs-bar-selected);
+	box-shadow: none;
+}
+
+/* Secondary tabs nested inside a primary tab panel (underline style). */
+.tabs-nested ul.nav-tabs,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs {
+	column-gap: 0;
+	row-gap: 6px;
+	padding: 0;
+	margin: 0 0 12px 0;
+	border: none !important;
+	border-bottom: 1px solid #e6e8f0 !important;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
+.tabs-nested ul.nav-tabs .nav-link,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link {
+	padding: 7px 14px;
+	font-size: 0.875rem;
+	font-weight: 400;
+	border-radius: 0;
+}
+
+.tabs-nested ul.nav-tabs .nav-link:hover:not(.active),
+.tabs-nested ul.nav-tabs .nav-link:focus:not(.active),
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link:hover:not(.active),
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link:focus:not(.active),
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link:hover:not(.active),
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link:focus:not(.active) {
+	background: transparent;
+	color: var(--primary);
+	box-shadow: none;
+}
+
+.tabs-nested ul.nav-tabs .nav-link.active,
+.tabs-nested ul.nav-tabs .nav-item.show .nav-link,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link.active,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.show .nav-link,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link.active,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.show .nav-link {
+	color: var(--primary);
+	background: transparent;
+	border: none !important;
+	border-bottom: 2px solid var(--primary) !important;
+	margin-bottom: -1px;
+	box-shadow: none;
+}
+
+.tabs {
 	display: flex;
 	flex-direction: column;
-	overflow-y: hidden;
-	/* right margin removed so the gap to the Jobs panel equals the Jobs panel's own left margin (7 px) rather than doubling it */
-	margin: 7px 0 7px 7px;
+	min-height: 0;
+}
+
+.tabs > ul.nav-tabs + div,
+.tabs ul.nav-tabs + div,
+.tab-content {
+	border-top: none;
+	border: none;
+	padding: 0;
+}
+
+.tabs > ul.nav-tabs + div,
+.tabs ul.nav-tabs + div {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* LazyTabPanel wraps TabPanel in an extra div */
+.tabs > div:has(> ul.nav-tabs) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
+	flex-shrink: 0;
+}
+
+.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+/* Session settings tab manages its own scroll area and pinned footer */
+.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(.settings) {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+
+/* in-area block args panel: same overlay region as logs */
+.block-args-panel {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: auto;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	margin: 0 0 7px 7px;
+	padding: 10px 14px;
 	background-color: #ffffff;
 	border-radius: 6px;
 	border: solid 1px #bdc1da;
@@ -2768,39 +5332,178 @@ img.large-scale-down {
 	box-sizing: border-box;
 }
 
-/* Session pages: docked logs sit below .block-view-content, which already has a 7px bottom margin —
-   drop the pinned bar's top margin so the gap matches other gutters (7px), not 14px. */
-.session .cluster-job-logs-pinned {
-	margin-top: 0;
-}
-
-.cluster-job-logs-pinned > .header {
+.block-args-panel > .header {
+	flex-shrink: 0;
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	padding-bottom: 10px;
-	margin-bottom: 2px;
-	border-bottom: solid 1px #dee2e6;
+	gap: 8px;
+	padding: 0;
+	margin-bottom: 10px;
 }
 
-/* Spacer that mirrors the 18px disclosure-icon column in the Jobs panel so the title aligns visually */
-.cluster-job-logs-pinned > .header .cluster-job-logs-pinned-lead {
-	width: 18px;
+.block-args-panel > .header .title {
+	flex-grow: 1;
+	min-width: 0;
+	margin: 0;
+	text-align: left;
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	color: #2c3043;
+}
+
+.block-args-panel > .header .header-actions {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
 	flex-shrink: 0;
 }
 
-.cluster-job-logs-pinned > .header .title {
+.block-args-panel > .block-args-body {
 	flex-grow: 1;
-	font-size: 130%;
-	margin: 0;
-	text-align: left;
+	min-height: 0;
+	overflow-y: auto;
 }
 
-.cluster-job-logs-pinned > .header button {
-	width: 24px;
-	height: 24px;
+.block-args-panel > .block-args-body:has(.args-form) {
+	overflow-y: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.block-args-panel > .block-args-footer {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+	padding-top: 10px;
+}
+
+.block-args-panel > .block-args-footer .btn {
+	margin: 0;
+}
+
+
+/* in-area log panel: fills the whole project area instead of opening as a modal popup */
+.cluster-job-log-panel {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: auto;
+	display: flex;
+	flex-direction: column;
+	overflow-y: hidden;
+	/* match the app's 7px panel gutters: align the top with the Jobs panel (top: 0),
+	   and drop the right margin since the Jobs panel already contributes its own 7px left margin */
+	margin: 0 0 7px 7px;
+	padding: 10px 14px;
+	background-color: #ffffff;
+	border-radius: 6px;
+	border: solid 1px #bdc1da;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	box-sizing: border-box;
+}
+
+.cluster-job-log-panel > .header {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
 	padding: 0;
-	margin-left: 10px;
+	margin-bottom: 4px;
+	border-bottom: none;
+}
+
+.cluster-job-log-panel > .header .title {
+	flex-grow: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 9px;
+	min-width: 0;
+	margin: 0;
+	text-align: left;
+	font-size: 15px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	color: #2c3043;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* a subtle document glyph in a rounded accent chip, leading the title */
+.cluster-job-log-panel > .header .title::before {
+	content: "\f15c"; /* fas fa-file-alt */
+	font-family: "Font Awesome 5 Free";
+	font-weight: 900;
+	font-size: 14px;
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 7px;
+	background: #e9f1fc;
+	color: #2563d4;
+}
+
+.cluster-job-log-panel > .header .header-actions {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: 8px;
+}
+
+.cluster-job-log-panel > .header .header-actions .pin-button,
+.cluster-job-log-panel > .header .header-actions .unpin-button,
+.cluster-job-log-panel > .header .header-actions .close-button {
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+}
+
+/* let the tabs fill the remaining panel height so the logs scroll within the panel */
+.cluster-job-log-panel > .tabs {
+	flex-grow: 1;
+	min-height: 0;
+}
+
+/* Propagate full height down the whole tab/log chain so the docked log body uses the
+   entire project-area height and scrolls internally, instead of sizing to its content
+   (which left the panel short and truncated the logs). Scoped to the docked panel so the
+   modal and pinned variants are unaffected. */
+.cluster-job-log-panel > .tabs > div,
+.cluster-job-log-panel > .tabs > div > div,
+.cluster-job-log-panel > .tabs > div > div > div,
+.cluster-job-log-panel .log-tab-body,
+.cluster-job-log-panel .launch-content,
+.cluster-job-log-panel .logs-content,
+.cluster-job-log-panel .log-streamer,
+.cluster-job-log-panel .log-view {
+	flex-grow: 1;
+	min-height: 0;
+}
+
+/* the actual scrollable log body takes all remaining space */
+.cluster-job-log-panel .log-view .log-scroller {
+	flex-grow: 1;
+	min-height: 0;
 }
 
 
@@ -2812,32 +5515,9 @@ img.large-scale-down {
 	overflow-y: hidden;
 }
 
-.log-streamer .header {
-	flex-shrink: 0;
-	margin-top: 4px;
-	margin-bottom: 4px;
-	display: flex;
-	flex-direction: row;
-	gap: 20px;
-}
-
-.log-streamer .header .result {
-	width: 200px;
-}
-
-.log-streamer .header .result .icon {
-	margin-right: 0.3em;
-}
-
-.log-streamer .header .spacer {
+.log-streamer > .log-view {
 	flex-grow: 1;
-}
-
-.log-streamer .header .pin-button {
-	width: 26px;
-    height: 26px;
-    padding: 2px;
-    font-size: 16px;
+	min-height: 0;
 }
 
 /**
@@ -2881,6 +5561,16 @@ img.large-scale-down {
 
 /* POPUPS AND DIALOGS */
 
+div.modal .modal-header {
+	background-color: #f6f8fa;
+	border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+div.modal .modal-footer {
+	background-color: #f6f8fa;
+	border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
 div.max-height-dialog {
 	height: 100%;
 	padding-top: 40px;
@@ -2899,6 +5589,25 @@ div.max-height-dialog div.modal-dialog div.modal-content {
 
 div.max-height-dialog div.modal-dialog div.modal-content div.modal-body {
 	overflow-y: auto;
+}
+
+div.args-form-popup.max-height-dialog div.modal-dialog div.modal-content {
+	display: flex;
+	flex-direction: column;
+	max-height: 100%;
+	overflow: hidden;
+}
+
+div.args-form-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+div.args-form-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-footer {
+	flex-shrink: 0;
 }
 
 div.modal-dialog div.modal-content div.modal-footer button.reset-button {
@@ -2934,6 +5643,196 @@ div.full-width-dialog div.modal-dialog {
 
 /* ARGS FORMS */
 
+span.toggle-pill {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 6px 14px;
+	border-radius: 999px;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+	color: #5c6675;
+	background: #f8f9fb;
+	border: 1px solid #dfe3ec;
+	box-shadow: none;
+	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+span.toggle-pill:hover:not(.disabled) {
+	background: #f1f3fa;
+	border-color: #ccd3e0;
+	color: var(--primary);
+}
+
+span.toggle-pill.active {
+	color: var(--primary);
+	background: #e9f1fc;
+	border-color: #b8cff5;
+	box-shadow: inset 0 0 0 1px rgba(37, 99, 212, 0.08);
+}
+
+span.toggle-pill.active:hover:not(.disabled) {
+	background: #dce8f9;
+	border-color: #9eb8e8;
+}
+
+span.toggle-pill.disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+	pointer-events: none;
+	box-shadow: none;
+}
+
+/* LABELED TOGGLE */
+
+.labeled-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+	font-size: 0.875rem;
+	font-weight: normal;
+	line-height: 1.2;
+}
+
+.labeled-toggle-label {
+	color: #5c6675;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+.labeled-toggle.disabled .labeled-toggle-label {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.form-group:has(.labeled-toggle) > label {
+	font-weight: normal;
+}
+
+/* Particle/virion show toggles live below image panels; block layout like the old form-check boxes. */
+.tomo-sized-panel > .particles-toggle,
+div.sized-panel > .particles-toggle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	margin-top: 6px;
+}
+
+.admin-user-popup .labeled-toggle {
+	display: flex;
+	margin-bottom: 10px;
+}
+
+.big-list-nav .labeled-toggle {
+	display: inline-flex;
+	margin-left: 20px;
+}
+
+.modal-selection-container .filter-check {
+	display: inline-flex;
+	position: absolute;
+	border-radius: 6px;
+	background-color: #fff;
+	padding: 3px 10px 2px 10px;
+	margin-bottom: 10px;
+	margin-right: 10px;
+}
+
+
+/* TOGGLE SWITCH */
+
+span.toggle-switch {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+	vertical-align: middle;
+	box-sizing: border-box;
+	width: 38px;
+	height: 22px;
+	padding: 2px;
+	border-radius: 999px;
+	background: #cdd3df;
+	border: 1px solid #c2c9d6;
+	cursor: pointer;
+	user-select: none;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+span.toggle-switch:focus,
+span.toggle-switch:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(37, 99, 212, 0.25);
+}
+
+span.toggle-switch span.toggle-switch-knob {
+	display: block;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(31, 41, 55, 0.35);
+	transition: transform 0.15s ease;
+	transform: translateX(0);
+}
+
+span.toggle-switch:hover:not(.disabled) {
+	border-color: #aeb6c6;
+}
+
+span.toggle-switch.active {
+	background: var(--primary);
+	border-color: var(--primary);
+}
+
+span.toggle-switch.active span.toggle-switch-knob {
+	transform: translateX(16px);
+}
+
+span.toggle-switch.disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+	pointer-events: none;
+}
+
+/* Match switch size to adjacent label text (em units follow parent font-size). */
+.labeled-toggle .toggle-switch,
+.args-form-option .toggle-switch,
+.args-form .arg-bool-toggle,
+div.data-paths-recursive-row .toggle-switch {
+	width: 2em;
+	height: 1.15em;
+	padding: 0.1em;
+	min-width: 0;
+	min-height: 0;
+}
+
+.labeled-toggle .toggle-switch .toggle-switch-knob,
+.args-form-option .toggle-switch .toggle-switch-knob,
+.args-form .arg-bool-toggle .toggle-switch-knob,
+div.data-paths-recursive-row .toggle-switch .toggle-switch-knob {
+	width: 0.95em;
+	height: 0.95em;
+}
+
+.labeled-toggle .toggle-switch.active .toggle-switch-knob,
+.args-form-option .toggle-switch.active .toggle-switch-knob,
+.args-form .arg-bool-toggle.active .toggle-switch-knob,
+div.data-paths-recursive-row .toggle-switch.active .toggle-switch-knob {
+	transform: translateX(0.85em);
+}
+
+.args-form span.arg-bool-toggle {
+	vertical-align: middle;
+	font-size: inherit;
+}
+
 div.args-form-popup div.modal-dialog {
 	width: 90%;
 	max-width: 90%;
@@ -2943,10 +5842,36 @@ div.args-form-popup div.modal-dialog {
 	font-size: 120%;
 }
 
+div.args-form-popup div.modal-header {
+	padding-bottom: 1.25rem;
+}
+
 /* get rid of width limitations imposed by KVision */
 div.args-form-popup form.form-horizontal div.col-sm-10 {
 	flex: initial;
 	max-width: initial;
+}
+
+/* ArgsForm is the only field on block parameter forms; hide its empty FormPanel label */
+.block-args-panel form > .form-group:has(.args-form),
+div.args-form-popup form > .form-group:has(.args-form) {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.block-args-panel form > .form-group:has(.args-form) > label,
+div.args-form-popup form > .form-group:has(.args-form) > label {
+	display: none;
+}
+
+div.args-form-popup form.form-horizontal > .form-group:has(.args-form) > .col-sm-10,
+.block-args-panel form > .form-group:has(.args-form) > .col-sm-10 {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-width: 100%;
+	padding-left: 0;
 }
 
 div.args-form div.form-group {
@@ -2970,90 +5895,392 @@ div.args-form div.data-paths-tab div.form-group label {
 }
 
 
+.block-args-panel > .block-args-body:has(.args-form) > form:has(.args-form) {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.block-args-panel form:has(.args-form),
+div.args-form-popup form:has(.args-form) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
 
 .args-form {
+	--args-control-height: 30px;
+	--args-control-font-size: 0.9375rem;
+	--args-secondary-font-size: 0.9375rem;
+	--args-row-padding-y: 7px;
+	--args-row-padding-x: 8px;
+	--args-label-width: 260px;
+	--args-control-width: 320px;
 
-	table {
-		overflow-x: clip;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
 
-		tr.advanced {
-			background-color: #f0f6fa;
-		}
+.args-form-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
 
-		td {
-			padding: 6px;
+.args-form-body > .args-inputs {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
 
-			&.control {
-				white-space: nowrap;
-			}
+.args-form .args-form-toolbar {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 24px;
+	margin-bottom: 16px;
+	flex-shrink: 0;
+}
 
-			&.description {
-				line-height: 37px;
-			}
-		}
+.args-form-option {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+	font-size: var(--args-secondary-font-size);
+	line-height: 1.2;
+}
 
-		.label {
-			line-height: 37px;
-			display: flex;
-			flex-direction: row;
-			align-items: baseline;
+.args-form-options {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 32px;
+	flex: 0 0 auto;
+}
 
-			label {
-				flex-grow: 1;
-				text-align: right;
-				margin-bottom: 0;
-			}
-		}
-	}
+.args-form-option-label {
+	font-weight: normal;
+	color: #5c6675;
+	cursor: pointer;
+	user-select: none;
+}
 
-	span.arg-icon {
-		display: inline-block;
-		text-align: center;
-		font-size: 14px;
-		width: 20px;
-		height: 20px;
-		line-height: 19px;
-		border: solid 1px;
-		border-radius: 4px;
-	}
+.args-form .tabs {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
 
-	span.arg-icon-default {
-		background-color: #c5deff;
-		border-color: #1d67c9;
-		color: #1658b0;
-	}
+.args-form .tabs > ul.nav-tabs + div,
+.args-form .tabs > div,
+.args-form .tabs > div > div,
+.args-form .args-inputs {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
 
-	span.arg-icon-specified {
-		background-color: #d2ffcc;
-		border-color: #50be41;
-		color: #288e1a;
-	}
+.args-form .args-inputs,
+.args-form .tabs > ul.nav-tabs + div {
+	border-top: none;
+	border-bottom: none;
+}
 
-	span.arg-icon-required {
-		background-color: #ffcccc;
-		border-color: #be4141;
-		color: #8e1a1a;
-	}
+.args-form .tabs > ul.nav-tabs + div {
+	overflow-y: auto;
+	min-height: 0;
+}
 
-	span.description {
-		font-size: 90%;
-	}
+.args-form .param-grid {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	min-width: 0;
+}
 
-	.options {
-		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
-		gap: 16px;
-		margin-top: 10px;
-		margin-bottom: 10px;
-	}
+/* Nested parameter groups: vertical guide lines like the Jobs panel tree */
+.args-form .args-tree-children {
+	margin-left: 5px;
+	padding-left: 9px;
+	border-left: 1px solid #e6e8f0;
+	min-width: 0;
+}
 
-	/* long file paths in file pickers break the layout, so impose a size limit */
-	.filesystem-picker {
-		.path {
-			max-width: 400px;
-		}
-	}
+.args-form .args-form-row {
+	display: grid;
+	grid-template-columns: var(--args-label-width) var(--args-control-width) minmax(0, 1fr);
+	align-items: center;
+	column-gap: 10px;
+	padding: var(--args-row-padding-y) var(--args-row-padding-x);
+	line-height: normal;
+	max-height: 120px;
+	margin-bottom: 0;
+	opacity: 1;
+	overflow: visible;
+	transition:
+		max-height 0.28s ease,
+		opacity 0.22s ease,
+		padding 0.28s ease,
+		margin 0.28s ease;
+}
+
+.args-form .args-form-row.advanced {
+	position: relative;
+}
+
+.args-form .args-advanced-highlight {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 2px;
+	bottom: 2px;
+	background-color: #f4f7fc;
+	border-radius: 6px;
+	box-shadow: inset 0 0 0 1px #dce4f2;
+	pointer-events: none;
+	z-index: 0;
+}
+
+.args-form .args-form-row.advanced > :not(.args-advanced-highlight) {
+	position: relative;
+	z-index: 1;
+}
+
+.args-form .args-form-row.args-form-row-no-transition {
+	transition: none;
+}
+
+.args-form .args-form-row.args-form-row-hidden {
+	max-height: 0;
+	opacity: 0;
+	margin-bottom: 0;
+	padding-top: 0;
+	padding-bottom: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.args-form .param-label {
+	font-size: var(--args-control-font-size);
+	min-width: 0;
+}
+
+.args-form .param-label .label-inner {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	line-height: 1.35;
+	min-width: 0;
+}
+
+.args-form .param-label .label-inner label {
+	flex: 1 1 auto;
+	min-width: 0;
+	text-align: right;
+	margin-bottom: 0;
+	font-size: inherit;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.args-form .param-control {
+	width: var(--args-control-width);
+	max-width: var(--args-control-width);
+	min-width: var(--args-control-width);
+	white-space: nowrap;
+	overflow: visible;
+}
+
+.args-form .param-control .form-group {
+	overflow: visible;
+}
+
+.args-form .param-control .bootstrap-select.show {
+	position: relative;
+	z-index: 20;
+}
+
+.args-form .param-control .form-control,
+.args-form .param-control input.form-control,
+.args-form .param-control select.form-control,
+.args-form .param-control textarea.form-control {
+	width: 100%;
+	max-width: 100%;
+	height: var(--args-control-height);
+	min-height: var(--args-control-height);
+	padding: 0 10px;
+	font-size: var(--args-control-font-size);
+	line-height: var(--args-control-height);
+	box-sizing: border-box;
+}
+
+.args-form .param-control .input-group {
+	flex-wrap: nowrap;
+	width: 100%;
+	max-width: 100%;
+}
+
+.args-form .param-control .input-group > .form-control,
+.args-form .param-control .input-group .form-control {
+	height: var(--args-control-height);
+	min-height: var(--args-control-height);
+	padding: 0 10px;
+	font-size: var(--args-control-font-size);
+}
+
+.args-form .param-control .input-group-prepend .btn,
+.args-form .param-control .input-group-append .btn,
+.args-form .param-control .input-group-prepend .input-group-text,
+.args-form .param-control .input-group-append .input-group-text {
+	height: var(--args-control-height);
+	min-height: var(--args-control-height);
+	min-width: var(--args-control-height);
+	padding: 0 8px;
+	font-size: var(--args-secondary-font-size);
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.args-form .param-control .bootstrap-select {
+	width: 100%;
+	max-width: 100%;
+}
+
+.args-form .param-control .bootstrap-select > .dropdown-toggle {
+	width: 100%;
+	height: var(--args-control-height);
+	min-height: var(--args-control-height);
+	padding: 0 10px;
+	font-size: var(--args-control-font-size);
+	line-height: var(--args-control-height);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.args-form .param-control .bootstrap-touchspin {
+	width: 100%;
+	max-width: 100%;
+	height: var(--args-control-height);
+}
+
+.args-form .param-control .bootstrap-touchspin > input.form-control {
+	padding-right: 18px;
+}
+
+.args-form .param-control .bootstrap-touchspin .input-group-btn-vertical {
+	width: 16px;
+}
+
+.args-form .param-control .bootstrap-touchspin .input-group-btn-vertical > .btn {
+	width: 16px;
+	min-width: 16px;
+	min-height: 0;
+	padding: 0;
+	font-size: 9px;
+	line-height: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.args-form .param-control .filesystem-picker {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+}
+
+.args-form .param-control .filesystem-picker > button.btn {
+	height: var(--args-control-height);
+	min-height: var(--args-control-height);
+	width: var(--args-control-height);
+	min-width: var(--args-control-height);
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: var(--args-secondary-font-size);
+	line-height: 1;
+	flex-shrink: 0;
+}
+
+.args-form .param-control .filesystem-picker > .path {
+	flex: 1 1 auto;
+	min-width: 0;
+	line-height: 1.3;
+	font-size: var(--args-control-font-size);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.args-form .param-description {
+	line-height: 1.4;
+	font-size: var(--args-secondary-font-size);
+	min-width: 0;
+}
+
+.args-form span.arg-icon {
+	display: inline-block;
+	text-align: center;
+	font-size: 14px;
+	width: 24px;
+	height: 24px;
+	line-height: 23px;
+	border: solid 1px;
+	border-radius: 4px;
+	flex-shrink: 0;
+}
+
+.args-form span.arg-icon-default {
+	background-color: #c5deff;
+	border-color: #1d67c9;
+	color: #1658b0;
+}
+
+.args-form span.arg-icon-specified {
+	background-color: #d2ffcc;
+	border-color: #50be41;
+	color: #288e1a;
+}
+
+.args-form span.arg-icon-required {
+	background-color: #ffcccc;
+	border-color: #be4141;
+	color: #8e1a1a;
+}
+
+.args-form span.description {
+	font-size: var(--args-secondary-font-size);
+}
+
+.args-form .tabs-nested ul.nav-tabs .nav-link {
+	font-size: 0.875rem;
+}
+
+.args-form .filesystem-picker .path {
+	max-width: none;
 }
 
 
@@ -3500,7 +6727,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 				margin-bottom: 10px;
 			}
 
-			.form-check {
+			.labeled-toggle {
 				margin-bottom: 10px;
 			}
 		}
@@ -3689,7 +6916,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	flex-shrink: 0;
 }
 
-/* Actions column – sessions-style icon buttons in a single row */
+/* Actions column – single overflow ("kebab") button that opens a floating actions menu */
 .blocks-table .blocks-table-actions-col {
 	overflow: visible !important;
 }
@@ -3698,7 +6925,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	margin: 0 2px;
+	margin: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -3709,9 +6936,40 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 .blocks-table .blocks-table-actions {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	flex-wrap: nowrap;
 	gap: 0;
 	white-space: nowrap;
+}
+
+/* Floating row-actions menu — appended to <body> so it escapes the scrollable table body */
+.row-actions-menu.dropdown-menu {
+	display: block;
+	min-width: 12rem;
+	padding: 4px 0;
+}
+.row-actions-menu .dropdown-item {
+	display: flex;
+	align-items: center;
+	gap: 0.6em;
+	width: 100%;
+	border: none;
+	background: transparent;
+	text-align: left;
+	cursor: pointer;
+}
+.row-actions-menu .dropdown-item:hover,
+.row-actions-menu .dropdown-item:focus {
+	background-color: #e9ecef;
+	color: #16181b;
+}
+.row-actions-menu .dropdown-item:active {
+	background-color: #dde1e5;
+}
+.row-actions-menu .dropdown-item .icon {
+	flex-shrink: 0;
+	min-width: 1.25em;
+	text-align: center;
 }
 
 /* BLOCKS TABLE – filter dropdown items: icon + text (same as Type/State columns) */
@@ -3900,7 +7158,7 @@ div.sessions.dock-stage {
 	column-gap: 24px;
 	flex-shrink: 0;
 	box-sizing: border-box;
-	min-height: calc(2.25rem + 20px);
+	min-height: var(--chrome-bar-min-height);
 	font-size: 0.85em;
 }
 
@@ -4018,14 +7276,293 @@ div.sessions.dock-stage {
 
 /* SESSION VIEW */
 
-/* Individual session pages use dock-stage as their root so the floating bar and
-   content panels match the Dashboard/Projects look. Make the stage a flex column
-   so the content panel can flex-grow to fill the remaining height. */
-div.session.dock-stage {
+/* Session pages use the same dock-page + project-view layout as project block views.
+   Only keep session-specific styling here; panel docking, log pinning, and jobs chrome
+   reuse the shared project-view rules above. */
+div.dock-page.session {
 	padding: 0;
+}
+
+/* Daemons panel chrome — match project Jobs/Run panel (title bar + filter row below) */
+div.session-view div.jobs-monitor div.jobs-panel-disclosure {
+	flex-grow: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	min-height: 0;
+	overflow: hidden;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-disclosure > div.disclosure-icon {
+	display: none;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-content {
+	flex-grow: 1;
+	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-disclosure > div.disclosure-content > div.disclosure-label {
+	cursor: pointer;
+	padding: 0;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px;
+	min-height: 0;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-collapse-hint {
+	flex-shrink: 0;
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--jobs-muted);
+	opacity: 0.65;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-header:hover div.jobs-panel-collapse-hint {
+	opacity: 1;
+	color: var(--jobs-accent);
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-tab-bar {
+	display: flex;
+	flex-direction: row;
+	flex-grow: 1;
+	min-width: 0;
+	gap: 4px;
+	padding: 3px;
+	border: 1px solid var(--jobs-border);
+	border-radius: 6px;
+	background: #eef1f8;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-title {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-width: 0;
+	font-size: 14px;
+	font-weight: 400;
+	text-transform: uppercase;
+	color: var(--jobs-muted);
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-tab {
+	flex: 1 1 50%;
+	cursor: pointer;
+	border-radius: 4px;
+	padding: 4px 8px;
+	text-align: center;
+	transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-tab.active {
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(44, 48, 67, 0.12);
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-tab.active > span.title-text {
+	color: var(--jobs-accent);
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.session-view div.jobs-monitor div.jobs-tab {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.session-view div.jobs-monitor div.jobs-tab > div.job-stats {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+	flex-shrink: 0;
+	margin: 0;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+	min-width: 0;
+}
+
+div.session-view div.jobs-monitor div.jobs-tab > div.jobs-panel-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: clip;
+	padding: 2px 4px 12px 4px;
+}
+
+div.session-view div.jobs-monitor div.job-stats {
+	margin: 0;
+	flex-shrink: 0;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 7px;
+	border-radius: 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	border: 1px solid transparent;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge > span.count {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge .badge-icon.icon {
+	font-size: 12px;
+	margin: 0;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter {
+	cursor: pointer;
+	user-select: none;
+	color: var(--jobs-muted);
+	background: transparent;
+	border-color: transparent;
+	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.disabled {
+	opacity: 0.45;
+	cursor: default;
+	pointer-events: none;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active {
+	font-weight: 700;
+	border-color: #d6d9e2;
+	background: #f4f6fb;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-waiting {
+	color: var(--jobs-waiting);
+	background: #f6f3e8;
+	border-color: #e0d9b8;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-running {
+	color: var(--jobs-running);
+	background: #e9f1fc;
+	border-color: #c5d8f5;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-succeeded {
+	color: var(--jobs-succeeded);
+	background: #eaf6ee;
+	border-color: #c8e6d2;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-failed {
+	color: var(--jobs-failed);
+	background: #fceeee;
+	border-color: #f0caca;
+}
+
+div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.status-canceled {
+	color: var(--jobs-canceled);
+	background: #f0f1f4;
+	border-color: #d6d9e2;
+}
+
+div.session-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
+	display: flex;
+}
+
+div.session-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
+	display: none !important;
+}
+
+/* Session-only jobs panel tweaks (categories, meta column, bar layout) */
+div.session-view div.jobs-monitor div.jobs-period {
+	margin-top: 2px;
+}
+
+div.session-view div.jobs-monitor div.jobs-period > div.disclosure-content > div.disclosure-label {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+}
+
+div.session-view div.jobs-monitor div.session-jobs-category-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+	width: 100%;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	flex-shrink: 0;
+}
+
+div.session-view div.jobs-monitor span.jobs-category-count {
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-muted);
+	opacity: 0.85;
+}
+
+div.session-view div.jobs-monitor div.jobs-period > div.disclosure-content > div.disclosure-disclosed {
+	padding-left: 0;
+}
+
+div.session-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-disclosed {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
+	flex-shrink: 0;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	color: var(--jobs-muted);
+	white-space: nowrap;
 }
 
 /* In session views the bar uses the same two-column grid; place header (WS indicator)
@@ -4048,8 +7585,80 @@ div.session.dock-stage {
 	float: right;
 }
 
+/* Session settings tab: form scrolls above a pinned save/reset footer */
+.session .block-view-content > .tabs {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
 .session .settings {
-	margin-top: 20px;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	margin-top: 0;
+}
+
+.session .settings .settings-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.session .settings .settings-body > form:has(.args-form) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: hidden;
+}
+
+.session .settings .settings-body form > .form-group:has(.args-form) {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.session .settings .settings-body form > .form-group:has(.args-form) > label {
+	display: none;
+}
+
+.session .settings .settings-body form > .form-group:has(.args-form) > .col-sm-10 {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-width: 100%;
+	padding-left: 0;
+}
+
+.session .settings .settings-footer {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	padding-top: 10px;
+}
+
+.session .settings .settings-footer .buttons {
+	display: flex;
+	flex-direction: row;
+	gap: 1em;
+}
+
+.session .settings .settings-footer .btn {
+	margin: 0;
+}
+
+.session .settings {
 
 	form {
 
@@ -4172,10 +7781,6 @@ div.session.dock-stage {
 	width: 100%;
 }
 
-.session .ops .session-jobs-monitor .buttons {
-	margin-top: 10px;
-}
-
 .session-exports-monitor .modal-dialog {
 	max-width: 600px;
 }
@@ -4286,10 +7891,6 @@ div.session.dock-stage {
 	margin-left: 6px;
 }
 
-.big-list-nav .form-check {
-	display: inline-block;
-	margin-left: 20px;
-}
 
 .big-list-nav-search {
 
@@ -4379,12 +7980,39 @@ div.session.dock-stage {
 }
 
 .log-view .controls {
+	--log-control-height: 28px;
+	padding-top: 8px;
 	padding-bottom: 8px;
 	border-bottom: solid 1px #dee2e6;
 	margin-bottom: 8px;
 	display: flex;
 	flex-direction: row;
-	gap: 20px;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 16px;
+	min-height: calc(var(--log-control-height) + 16px);
+}
+
+.log-view .controls .controls-spacer {
+	flex-grow: 1;
+	min-width: 0;
+}
+
+.log-view .controls .log-filter-switch {
+	height: var(--log-control-height);
+	margin: 0;
+	font-size: 14px;
+	line-height: 1;
+}
+
+.log-view .controls .log-filter-switch .labeled-toggle-label {
+	color: #767b90;
+}
+
+.log-view .controls .websocket-control {
+	display: inline-flex;
+	align-items: center;
+	height: var(--log-control-height);
 }
 
 .log-view .log-line {
@@ -5006,9 +8634,15 @@ select.native {
 				display: flex;
 				flex-direction: row;
 				gap: 20px;
+				align-items: center;
+				font-size: inherit;
 
 				.label {
 					flex-grow: 1;
+				}
+
+				.labeled-toggle {
+					font-size: 1em;
 				}
 			}
 		}
@@ -5021,7 +8655,7 @@ select.native {
 .tomography-drgn-eval {
 	position: relative;
 
-	.flat-selector .tab-content {
+	.tabs > div > ul.nav-tabs + div {
 		margin-left: 4px;
 	}
 
@@ -5090,11 +8724,6 @@ div.project-view {
 	box-shadow: inset 0px 2px 2px 0px #31344854;
 }
 
-/* Gallery view: card container/view overflow */
-.project-view .project-view-switcher .blocks-card-container {
-	overflow: visible;
-}
-
 /* Gallery card context menu: block modified date and size (stacked lines, compact to fit toolbar-like bar) */
 .blocks-card-view .card-context-menu .card-job-info {
 	display: flex;
@@ -5119,6 +8748,26 @@ div.project-view {
 .blocks-table {
 	--list-floating-panel-inset-x: 7px;
 }
+
+/* Project main view (list/gallery in side-by-side layout): flush left/right with toolbar and jobs panel */
+div.project-view > div.project-main-row .blocks-table .selection,
+div.project-view > div.project-main-row .blocks-card-view .card-filters,
+div.project-view > div.project-main-row .blocks-card-view .card-context-menu {
+	margin: 0 0 7px 0;
+	width: 100%;
+	max-width: 100%;
+}
+
+div.project-view > div.project-main-row .blocks-table .blocks-table-body {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+}
+
+div.project-view > div.project-main-row .blocks-card-view .cards-container {
+	padding: 0;
+}
+
 .blocks-table .selection {
 	display: flex;
 	flex-wrap: wrap;
