@@ -16,7 +16,6 @@ import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import io.kvision.form.FormType
 import io.kvision.form.select.SelectRemote
-import io.kvision.modal.Modal
 
 
 class SingleParticleSessionDataNode(
@@ -39,15 +38,10 @@ class SingleParticleSessionDataNode(
 			SingleParticleSessionDataNode(viewport, diagram, project, job as SingleParticleSessionDataData)
 
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
+			AppScope.launch {
+			showBlockArgsForm(config.name) { host ->
 
-			val win = Modal(
-				caption = config.name,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
-
-			val form = win.formPanel<SingleParticleSessionDataArgs>(type = FormType.HORIZONTAL) {
+			val form = host.formPanel<SingleParticleSessionDataArgs>(type = FormType.HORIZONTAL) {
 				AppScope.launch {
 
 					add(SingleParticleSessionDataArgs::sessionId, SelectRemote(
@@ -61,13 +55,22 @@ class SingleParticleSessionDataNode(
 				}
 			}
 
-			win.addSaveResetButtons(form, null) { args ->
+			host.addSaveResetButtons(
+				form,
+				null,
+				saveAndRun = true,
+				extraValid = { !form.getData().sessionId.isNullOrBlank() },
+			) { args, runAfterSave ->
 				AppScope.launch {
 					val job = Services.singleParticleSessionData.import(project.owner.id, project.projectId, args.sessionId)
 					callback(SingleParticleSessionDataNode(viewport, diagram, project, job))
+					if (runAfterSave) {
+						runProjectJob(project, job.jobId)
+					}
 				}
 			}
-			win.show()
+			}
+			}
 		}
 
 		override suspend fun makeJob(project: ProjectData, argValues: ArgValuesToml, input: CommonJobData.DataId?): JobData {
@@ -88,14 +91,9 @@ class SingleParticleSessionDataNode(
 
 			val pypArgs = pypArgs.get()
 
-			val win = Modal(
-				caption = caption,
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "args-form-popup", "max-height-dialog")
-			)
+			showBlockArgsForm(caption) { host ->
 
-			val form = win.formPanel<SingleParticleSessionDataArgs>().apply {
+			val form = host.formPanel<SingleParticleSessionDataArgs>().apply {
 
 				add(SingleParticleSessionDataArgs::sessionId, SelectRemote(
 					serviceManager = SessionsServiceManager,
@@ -143,9 +141,9 @@ class SingleParticleSessionDataNode(
 
 			form.init(args, mapper)
 			if (enabled) {
-				win.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
-			win.show()
+			}
 		}
 	}
 
@@ -156,7 +154,7 @@ class SingleParticleSessionDataNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			button(className = "image-button", onClick = {
+			nodeImageButton(this@SingleParticleSessionDataNode, className = "image-button", onSingleClick = {
 				SingleParticleSessionDataView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)
