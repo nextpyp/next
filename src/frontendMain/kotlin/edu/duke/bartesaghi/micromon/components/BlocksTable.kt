@@ -17,6 +17,7 @@ import io.kvision.tabulator.js.Tabulator.RowComponent
 import io.kvision.utils.toKotlinObj
 import kotlin.js.Date
 import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.Node as DomNode
 import org.w3c.dom.events.Event
 
@@ -140,36 +141,36 @@ class BlocksTable(
 				cssClass = "blocks-table-actions-col",
 				formatterComponentFunction = { _, _, p ->
 					val row = rows[p.i]
-					Div(classes = setOf("blocks-table-actions")).apply {
-						add(PathPopup.button("${row.blockName} filesystem location", row.filesystemPath))
+					// Collapse all per-row actions into a single overflow ("kebab") menu so the
+					// column stays compact instead of repeating up to six icon buttons on every row.
+					val items = buildList {
+						add(RowActionsMenu.Item("Filesystem location", "fas fa-location-arrow") {
+							PathPopup.show("${row.blockName} filesystem location", row.filesystemPath)
+						})
 						this@BlocksTable.onRename?.let { cb ->
-							button("", icon = "fas fa-i-cursor").apply {
-								title = "Rename this block"
-								onClick { cb(row.jobId, row.blockName) }
-							}
+							add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") { cb(row.jobId, row.blockName) })
 						}
 						this@BlocksTable.onCopy?.let { cb ->
-							button("", icon = "far fa-clone").apply {
-								title = "Make a copy of this block"
-								onClick { cb(row.jobId) }
-							}
+							add(RowActionsMenu.Item("Make a copy", "far fa-clone") { cb(row.jobId) })
 						}
 						this@BlocksTable.onEdit?.let { cb ->
-							button("", icon = "fas fa-edit").apply {
-								title = "Edit this block's settings"
-								onClick { cb(row.jobId) }
-							}
+							add(RowActionsMenu.Item("Edit settings", "fas fa-edit") { cb(row.jobId) })
 						}
 						this@BlocksTable.onErase?.let { cb ->
-							button("", icon = "fas fa-eraser").apply {
-								title = "Erase files and data"
-								onClick { cb(row.jobId) }
-							}
+							add(RowActionsMenu.Item("Erase files and data", "fas fa-eraser") { cb(row.jobId) })
 						}
 						this@BlocksTable.onDelete?.let { cb ->
-							button("", icon = "fas fa-trash").apply {
-								title = "Delete this block"
-								onClick { cb(row.jobId) }
+							add(RowActionsMenu.Item("Delete", "fas fa-trash") { cb(row.jobId) })
+						}
+					}
+					Div(classes = setOf("blocks-table-actions")).apply {
+						button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger")).apply {
+							title = "Actions"
+							onClick { e ->
+								e.stopPropagation()
+								(getElement() as? HTMLElement)?.let { anchor ->
+									RowActionsMenu.toggle(anchor, items)
+								}
 							}
 						}
 					}
@@ -279,7 +280,7 @@ class BlocksTable(
 		Node.Status.Unknown -> "fas fa-spinner fa-pulse"
 		Node.Status.Changed -> "fas fa-asterisk"
 		Node.Status.Waiting -> "fas fa-clock"
-		Node.Status.Running -> "fas fa-cog fa-spin"
+		Node.Status.Running -> "fas fa-dot-circle job-running-indicator"
 		Node.Status.Ended -> "fas fa-check"
 	}
 
