@@ -205,28 +205,47 @@ fun Path.delete(followSymlinks: Boolean = true) {
 }
 
 fun Path.deleteDirRecursively() = apply {
-	if (exists() && isDirectory()) {
+	deleteDirRecursivelyExcept(null)
+}
 
-		// explicitly don't specify the FOLLOW_LINKS option
-		// we *VERY MUCH* don't want to follow symlinks here
-		val options = setOf<FileVisitOption>()
-
-		Files.walkFileTree(this, options, Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
-
-			override fun visitFile(file: Path?, attrs: BasicFileAttributes?): FileVisitResult {
-				file?.delete(followSymlinks = false)
-				return FileVisitResult.CONTINUE
-			}
-
-			override fun postVisitDirectory(dir: Path?, exc: IOException?): FileVisitResult {
-				if (exc != null) {
-					throw IOException("Failed to list folder while performing recursive delete: $dir", exc)
-				}
-				dir?.delete()
-				return FileVisitResult.CONTINUE
-			}
-		})
+fun Path.deleteDirRecursivelyExcept(except: Path?) {
+	if (!exists() || !isDirectory()) {
+		return
 	}
+
+	val exceptCanon = except
+		?.takeIf { it.exists() }
+		?.canonicalize()
+
+	fun shouldSkip(path: Path): Boolean {
+		if (exceptCanon == null) {
+			return false
+		}
+		val canon = path.canonicalize()
+		return canon == exceptCanon || canon.startsWith(exceptCanon)
+	}
+
+	// explicitly don't specify the FOLLOW_LINKS option
+	// we *VERY MUCH* don't want to follow symlinks here
+	val options = setOf<FileVisitOption>()
+
+	Files.walkFileTree(this, options, Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
+
+		override fun visitFile(file: Path?, attrs: BasicFileAttributes?): FileVisitResult {
+			file?.takeIf { !shouldSkip(it) }?.delete(followSymlinks = false)
+			return FileVisitResult.CONTINUE
+		}
+
+		override fun postVisitDirectory(dir: Path?, exc: IOException?): FileVisitResult {
+			if (exc != null) {
+				throw IOException("Failed to list folder while performing recursive delete: $dir", exc)
+			}
+			if (dir != null && dir != this@deleteDirRecursivelyExcept && !shouldSkip(dir)) {
+				dir.delete()
+			}
+			return FileVisitResult.CONTINUE
+		}
+	})
 }
 
 fun Path.deleteDirRecursivelyAsync() {

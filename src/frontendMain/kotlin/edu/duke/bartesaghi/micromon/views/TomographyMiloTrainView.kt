@@ -40,6 +40,11 @@ class TomographyMiloTrainView(override val project: ProjectData, val job: Tomogr
 			routing.show(path(project, job))
 			viewport.setView(TomographyMiloTrainView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyMiloTrainData) {
+			TomographyMiloTrainView(project, job as TomographyMiloTrainData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -51,6 +56,7 @@ class TomographyMiloTrainView(override val project: ProjectData, val job: Tomogr
 	private var connector: WebsocketConnector? = null
 
 	override fun init(viewport: Viewport) {
+
 
 		// update the navbar
 		viewport.navbarElem.apply {
@@ -65,73 +71,79 @@ class TomographyMiloTrainView(override val project: ProjectData, val job: Tomogr
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// show tilt series stats
-			tiltSeriesStats.set(data)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			// show the 2D results
-			content.add(SizedPanel("Model loss", Storage.miloResults2dSize).apply {
-				val img = image(ITomographyMiloTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
-				img?.refresh()
-				// set the panel resize handler
-				onResize = { newSize: ImageSize ->
-					img.src = ITomographyMiloTrainService.resultsPath(job.jobId)
-					Storage.miloResults2dSize = newSize
-				}
-			})
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
-
-				// tell the server we want to listen to this job
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							statsLine.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyMiloTrainView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyMiloTrainData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// show tilt series stats
+		tiltSeriesStats.set(data)
+		bar.add(tiltSeriesStats)
+
+		// show PYP stats
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		// show the 2D results
+		content.add(SizedPanel("Model loss", Storage.miloResults2dSize).apply {
+			val img = image(ITomographyMiloTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
+			img?.refresh()
+			// set the panel resize handler
+			onResize = { newSize: ImageSize ->
+				img.src = ITomographyMiloTrainService.resultsPath(job.jobId)
+				Storage.miloResults2dSize = newSize
+			}
+		})
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+
+			// tell the server we want to listen to this job
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						statsLine.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyMiloTrainView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		connector?.disconnect()

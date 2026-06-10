@@ -529,6 +529,9 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 
 		private var startMs: Double? = initialLaunchedAt?.toDouble()
 		private var endMs: Double? = initialFinishedTimestamp?.toDouble()
+
+		val launchedAtMs: Long?
+			get() = startMs?.toLong()
 		private val ticker: () -> Unit = { updateTiming() }
 
 		private val statusIcon = IconStyled(
@@ -1110,11 +1113,18 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 	}
 
 	private fun showLogs(info: Info) {
-		val caption = when (info.category) {
-			SessionJobsCategory.PreprocessingJobs -> info.processingLogCaption()
-			else -> "${info.category.label}: started at ${info.name}"
+		val jobName = when (info.category) {
+			SessionJobsCategory.PreprocessingJobs -> info.name
+			else -> info.category.label
 		}
-		ClusterJobLogViewer(info.jobId, caption, panelBottom, logArea)
+		val dock = panelBottom
+		ClusterJobLogViewer(
+			clusterJobId = info.jobId,
+			name = jobName,
+			chrome = ClusterJobLogChrome.SessionDock,
+			panelBottom = dock,
+			startedAtMs = info.launchedAtMs,
+		)
 	}
 
 	private fun resetCategoryLayout() {
@@ -1761,7 +1771,12 @@ class SessionExportsMonitor(val session: SessionData, val panelBottom: Container
 				button("", icon = "far fa-file-alt").apply {
 					title = "Show logs"
 					onClick {
-						ClusterJobLogViewer(clusterJobId, "Export", monitor.panelBottom, monitor.logArea)
+						ClusterJobLogViewer(
+							clusterJobId,
+							"Export",
+							chrome = ClusterJobLogChrome.ProjectOverlay,
+							area = monitor.logArea,
+						)
 					}
 				}
 			} else {

@@ -43,6 +43,11 @@ class TomographyPickingOpenView(override val project: ProjectData, val job: Tomo
 			routing.show(path(project, job))
 			viewport.setView(TomographyPickingOpenView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyPickingOpenData) {
+			TomographyPickingOpenView(project, job as TomographyPickingOpenData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -57,6 +62,7 @@ class TomographyPickingOpenView(override val project: ProjectData, val job: Tomo
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -70,118 +76,114 @@ class TomographyPickingOpenView(override val project: ProjectData, val job: Tomo
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					when (val particles = data.particles) {
-						null -> Unit
-						is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
-						else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
-					}
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// show tilt series stats
-			val tiltSeriesStats = TiltSeriesStats()
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-			bar.add(tiltSeriesStats)
-
-			val tiltSeriesesElem = Div()
-			val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
-
-				// clear the previous contents
-				tiltSeriesesElem.removeAll()
-
-				// get the indexed tilt series, if any
-				val tiltSeries = data.tiltSerieses.getOrNull(index)
-				if (tiltSeries == null) {
-					tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
-					return@e
-				}
-
-				// show metadata
-				tiltSeriesesElem.div(classes = setOf("stats")) {
-					div {
-						span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-						button("Show Log", classes = setOf("log-button")).onClick {
-							LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-								Services.jobs.getLog(job.jobId, tiltSeries.id)
-							}
-						}
-					}
-				}
-
-				// show the tilt series content in tabs
-				// NOTE: only one tab for now, but may add more later
-				tiltSeriesesElem.nestedLazyTabPanel {
-
-					persistence = Storage::tomographyPickingOpenTabIndex
-
-					addTab("Particles", "fas fa-crosshairs") { lazyTab ->
-
-						val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, pickingControls)
-						particlesImage.onParticlesChange = {
-							tiltSeriesStats.picked(data, pickingControls)
-						}
-						lazyTab.elem.add(particlesImage)
-
-						lazyTab.elem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
-
-						AppScope.launch {
-							particlesImage.load()
-						}
-					}
-				}
-			}
-
-			content.add(listNav)
-			content.add(tiltSeriesesElem)
-
-			// start with the newest tilt series
-			listNav.showItem(data.tiltSerieses.size - 1, false)
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPickingOpen) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							listNav.reshow()
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-							listNav.newItem()
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyPickingOpenView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyPickingOpenData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				when (val particles = data.particles) {
+					null -> Unit
+					is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
+					else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
+				}
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// show tilt series stats
+		val tiltSeriesStats = TiltSeriesStats()
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
+		bar.add(tiltSeriesStats)
+
+		val tiltSeriesesElem = Div()
+		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+
+			// clear the previous contents
+			tiltSeriesesElem.removeAll()
+
+			// get the indexed tilt series, if any
+			val tiltSeries = data.tiltSerieses.getOrNull(index)
+			if (tiltSeries == null) {
+				tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
+				return@e
+			}
+
+			// show the tilt series content in tabs
+			tiltSeriesesElem.nestedLazyTabPanel {
+
+				persistence = Storage::tomographyPickingOpenTabIndex
+
+				addTab("Particles", "fas fa-crosshairs") { lazyTab ->
+
+					val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, pickingControls)
+					particlesImage.onParticlesChange = {
+						tiltSeriesStats.picked(data, pickingControls)
+					}
+					lazyTab.elem.add(particlesImage)
+
+					lazyTab.elem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
+
+					AppScope.launch {
+						particlesImage.load()
+					}
+				}
+				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(job.jobId, tiltSeries.id)
+				}
+			}
+		}
+
+		content.add(listNav)
+		content.add(tiltSeriesesElem)
+
+		// start with the newest tilt series
+		listNav.showItem(data.tiltSerieses.size - 1, false)
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPickingOpen) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						listNav.reshow()
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+						listNav.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyPickingOpenView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		connector?.disconnect()

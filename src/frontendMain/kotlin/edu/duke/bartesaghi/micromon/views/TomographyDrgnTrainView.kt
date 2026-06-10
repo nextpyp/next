@@ -41,6 +41,11 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 			routing.show(path(project, job))
 			viewport.setView(TomographyDrgnTrainView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyDrgnTrainData) {
+			TomographyDrgnTrainView(project, job as TomographyDrgnTrainData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -80,6 +85,7 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -93,100 +99,105 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		bar.addJobMetaInfo(job)
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the converenge, if any
-			val loadingElem = content.loading("Fetching convergence information ...")
-			convergence = try {
-				delayAtLeast(200) {
-					Services.tomographyDrgnTrain.getConvergence(job.jobId)
-						.unwrap()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// make the tabs panel
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyDrgnTrainTabIndex
-
-				addTab("Encoder", "far fa-caret-square-right") { lazyTab ->
-					convergenceTab = ConvergenceTab().also {
-						lazyTab.elem.add(it)
-						lazyTab.onActivate = { it.revalidate() }
-					}
-				}
-
-				addTab("Decoder", "far fa-caret-square-left") { lazyTab ->
-					fscTab = FscTab().also {
-						lazyTab.elem.add(it)
-						lazyTab.onActivate = { it.revalidate() }
-					}
-				}
-
-				addTab("Volume correlation", "fas fa-ruler-combined") { lazyTab ->
-					ccMatrixTab = CcMatrixTab().also {
-						lazyTab.elem.add(it)
-						lazyTab.onActivate = { it.revalidate() }
-						it.reset()
-					}
-				}
-
-				addTab("Reconstruction", "fas fa-desktop") { lazyTab ->
-					reconstructionTab = ReconstructionTab(iterationsNav.clone()).also {
-						lazyTab.elem.add(it)
-						lazyTab.onActivate = { it.revalidate() }
-						it.reset()
-					}
-				}
-
-				addTab("3D View", "fas fa-cube") { lazyTab ->
-					threeDeeTab = ThreeDeeTab().also {
-						lazyTab.elem.add(it)
-						it.reset()
-					}
-				}
-
-				addTab("Classes Movie", "fas fa-film") { lazyTab ->
-					classesMovieTab = ClassesMovieTab(iterationsNav.clone()).also {
-						lazyTab.elem.add(it)
-						it.reset()
-					}
-				}
-			}
-
-			reset()
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyDrgnTrain) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTomographyDrgnTrain(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.TomographyDrgnTrainConvergence -> update(msg.convergence)
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyDrgnTrainView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyDrgnTrainData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the converenge, if any
+		val loadingElem = content.loading("Fetching convergence information ...")
+		convergence = try {
+			delayAtLeast(200) {
+				Services.tomographyDrgnTrain.getConvergence(job.jobId)
+					.unwrap()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// make the tabs panel
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyDrgnTrainTabIndex
+
+			addTab("Encoder", "far fa-caret-square-right") { lazyTab ->
+				convergenceTab = ConvergenceTab().also {
+					lazyTab.elem.add(it)
+					lazyTab.onActivate = { it.revalidate() }
+				}
+			}
+
+			addTab("Decoder", "far fa-caret-square-left") { lazyTab ->
+				fscTab = FscTab().also {
+					lazyTab.elem.add(it)
+					lazyTab.onActivate = { it.revalidate() }
+				}
+			}
+
+			addTab("Volume correlation", "fas fa-ruler-combined") { lazyTab ->
+				ccMatrixTab = CcMatrixTab().also {
+					lazyTab.elem.add(it)
+					lazyTab.onActivate = { it.revalidate() }
+					it.reset()
+				}
+			}
+
+			addTab("Reconstruction", "fas fa-desktop") { lazyTab ->
+				reconstructionTab = ReconstructionTab(iterationsNav.clone()).also {
+					lazyTab.elem.add(it)
+					lazyTab.onActivate = { it.revalidate() }
+					it.reset()
+				}
+			}
+
+			addTab("3D View", "fas fa-cube") { lazyTab ->
+				threeDeeTab = ThreeDeeTab().also {
+					lazyTab.elem.add(it)
+					it.reset()
+				}
+			}
+
+			addTab("Classes Movie", "fas fa-film") { lazyTab ->
+				classesMovieTab = ClassesMovieTab(iterationsNav.clone()).also {
+					lazyTab.elem.add(it)
+					it.reset()
+				}
+			}
+		}
+
+		reset()
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyDrgnTrain) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTomographyDrgnTrain(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.TomographyDrgnTrainConvergence -> update(msg.convergence)
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyDrgnTrainView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		connector?.disconnect()

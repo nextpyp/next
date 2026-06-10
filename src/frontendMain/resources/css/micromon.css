@@ -14,6 +14,34 @@
 	--tabs-bar-bg: #ffffff;
 	--tabs-bar-hover: #f3f4f6;
 	--tabs-bar-selected: #e9f1fc;
+
+	/* Tab sizing (primary → secondary → compact segmented) */
+	--tab-primary-font-size: 1.125rem;
+	--tab-primary-padding: 11px 16px;
+	--tab-primary-gap: 9px;
+	--tab-bar-gap: 5px;
+	--tab-bar-padding: 5px 5px 9px 5px;
+
+	--tab-secondary-font-size: 1rem;
+	--tab-secondary-padding: 9px 16px;
+
+	--tab-compact-font-size: 1rem;
+	--tab-compact-padding: 7px 12px;
+	--tab-compact-gap: 7px;
+	--tab-block-view-primary-padding: 7px 14px;
+
+	/* shared by project toolbar and block-page status bar controls */
+	--chrome-bar-btn-size: 2.25rem;
+	--chrome-bar-min-height: calc(var(--chrome-bar-btn-size) + 16px);
+
+	--tab-chip-padding-x: 0.75rem;
+
+	/* LogView controls bar and gap before scrollable log body */
+	--log-control-height: 28px;
+	--log-controls-padding-y: 6px;
+	--log-controls-after-gap: 6px;
+	--log-controls-inline-gap: 12px;
+	--log-tabs-controls-gap: 12px;
 }
 
 
@@ -131,7 +159,8 @@ button.btn-primary-chip.active:hover:not(:disabled),
  * Alas. =(
  */
 .modal-dialog .modal-body,
-.block-args-panel .block-args-body {
+.block-args-panel .block-args-body,
+.block-page-parameters > .block-args-body {
 	.dropdown.bootstrap-select {
 		&> .dropdown-menu.show {
 			position: relative !important;
@@ -365,6 +394,24 @@ div.project-view div.block-view-main .block-view-log-area:empty {
 	display: none;
 }
 
+div.session-view div.block-view-main .block-view-log-area {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 10;
+	pointer-events: none;
+}
+
+div.session-view div.block-view-main .block-view-log-area:not(:empty) {
+	pointer-events: auto;
+}
+
+div.session-view div.block-view-main .block-view-log-area:empty {
+	display: none;
+}
+
 /* Floating info bar shown at the top of block views (stats, websocket status, etc.) */
 .block-view-bar {
 	margin: 7px;
@@ -391,10 +438,11 @@ div.project-view div.block-view-main .block-view-log-area:empty {
 }
 
 /* Stats elements are pinned to the left column so they always stack vertically */
-.block-view-bar .micrograph-stats,
-.block-view-bar .tiltseries-stats,
-.block-view-bar .pyp-stats,
-.block-view-bar .job-meta-info {
+.block-view-bar > .block-view-bar-left > .micrograph-stats,
+.block-view-bar > .block-view-bar-left > .tiltseries-stats,
+.block-view-bar > .block-view-bar-left > .pyp-stats,
+.block-view-bar > .block-view-bar-left > .job-meta-info,
+.block-view-bar > .block-view-bar-left > .job-meta-info-group {
 	grid-column: 1;
 	color: #666666;
 	min-width: 0;
@@ -453,6 +501,633 @@ div.project-view div.block-view-main .block-view-log-area:empty {
 	display: none;
 }
 
+/* Unified block page inside the content panel */
+.block-page {
+	display: flex;
+	flex-direction: column;
+	flex-grow: 1;
+	min-height: 0;
+	min-width: 0;
+}
+
+/* Block page status bar tab control: segmented chip style (project toolbar View toggles). */
+.block-page-tabs {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	flex-shrink: 0;
+	align-self: center;
+	border: 1px solid #cccfd7;
+	border-radius: 7px;
+	background: #eef2f7;
+	overflow: hidden;
+	margin: 0;
+	padding: 0;
+}
+
+.block-page-tab-buttons {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+}
+
+.block-page-tab-buttons .btn {
+	border-radius: 0;
+	white-space: nowrap;
+	flex-shrink: 0;
+	/* Match project toolbar buttons, not the status bar's 0.85em scale */
+	font-size: 1rem;
+	font-weight: 400;
+	line-height: 1;
+	height: var(--chrome-bar-btn-size);
+	min-height: var(--chrome-bar-btn-size);
+	padding: 0 var(--tab-chip-padding-x);
+	margin: 0;
+	border: none !important;
+	box-shadow: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	box-sizing: border-box;
+	transition: filter 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.block-page-tab-buttons .btn:not(:last-child) {
+	border-right: 1px solid #cccfd7;
+}
+
+.block-page-tab-buttons .btn.btn-primary-chip {
+	border-radius: 0;
+}
+
+.block-page-status-icon-host {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	order: 2;
+	--jobs-waiting: #9a8f3c;
+	--jobs-running: #2563d4;
+	--jobs-succeeded: #2d8f47;
+	--jobs-failed: #c72e2e;
+	--jobs-canceled: #9296a6;
+	--jobs-muted: #767b90;
+}
+
+.block-page-status-icon-host .block-view-status-icon {
+	position: static;
+	top: auto;
+	right: auto;
+	transform: none;
+	z-index: auto;
+	margin: 0;
+	border: none;
+	background: transparent;
+	pointer-events: none;
+	box-sizing: border-box;
+	width: var(--chrome-bar-btn-size);
+	height: var(--chrome-bar-btn-size);
+	min-width: var(--chrome-bar-btn-size);
+	min-height: var(--chrome-bar-btn-size);
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 1rem;
+	line-height: 1;
+	border-radius: 0;
+}
+
+.block-page-status-icon-host .block-view-status-icon.status-waiting {
+	color: var(--jobs-waiting);
+}
+
+.block-page-status-icon-host .block-view-status-icon.status-running,
+.block-page-status-icon-host .block-view-status-icon.status-running.job-running-indicator {
+	color: var(--jobs-running);
+}
+
+.block-page-status-icon-host .block-view-status-icon.status-succeeded {
+	color: var(--jobs-succeeded);
+}
+
+.block-page-status-icon-host .block-view-status-icon.status-failed {
+	color: var(--jobs-failed);
+}
+
+.block-page-status-icon-host .block-view-status-icon.status-canceled,
+.block-page-status-icon-host .block-view-status-icon.status-unknown {
+	color: var(--jobs-muted);
+}
+
+.block-page-pane {
+	flex-grow: 1;
+	min-height: 0;
+	min-width: 0;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+
+.block-page-pane.block-page-pane-hidden {
+	display: none !important;
+}
+
+.block-page-view {
+	padding: 0;
+}
+
+.block-page-pane.block-page-logs {
+	overflow: hidden;
+	padding: 0;
+}
+
+.block-page-pane.block-page-parameters {
+	overflow: hidden;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	width: 100%;
+	align-self: stretch;
+}
+
+.block-page-pane.block-page-resources {
+	overflow-y: auto;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	width: 100%;
+	align-self: stretch;
+}
+
+/* Parameters tab fills the content panel edge-to-edge, like the old in-area Edit overlay. */
+.block-view-content:has(> .block-page > .block-page-parameters:not(.block-page-pane-hidden)),
+div.project-view div.project-main-left div.block-view-main > .block-view-content:has(.block-page-parameters:not(.block-page-pane-hidden)) {
+	padding: 0;
+	overflow: hidden;
+}
+
+.block-page-parameters > .block-args-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 20px 14px 0 14px;
+}
+
+.block-page-parameters > .empty {
+	padding: 20px 14px 0 14px;
+}
+
+.block-page-parameters > .block-args-body:has(.args-form) {
+	overflow-y: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.block-page-parameters > .block-args-body:has(.args-form) > form:has(.args-form),
+.block-page-parameters form:has(.args-form) {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.block-page-parameters > .block-args-footer {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: flex-end;
+	padding: 10px 14px 14px 14px;
+	margin-top: 0;
+	border-top: 1px solid #e6e8f0;
+	background-color: #ffffff;
+}
+
+.block-page-parameters > .block-args-footer .btn {
+	margin: 0;
+}
+
+.block-details-panel {
+	padding: 4px 0;
+}
+
+.block-details-panel .block-details-section {
+	margin-bottom: 18px;
+}
+
+.block-details-panel .block-details-section h2 {
+	font-size: 1rem;
+	margin: 0 0 8px 0;
+}
+
+.block-details-panel .block-details-section h3 {
+	font-size: 0.9rem;
+	margin: 10px 0 6px 0;
+	color: #666666;
+}
+
+.block-details-dl {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 4px 14px;
+	margin: 0;
+}
+
+.block-details-row {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 4px 14px;
+	margin-bottom: 4px;
+}
+
+.block-details-label {
+	font-weight: 600;
+	color: #555555;
+}
+
+.block-details-list {
+	margin: 0;
+	padding-left: 1.2rem;
+}
+
+.block-details-muted {
+	color: #888888;
+}
+
+.block-logs-empty {
+	color: #666666;
+	padding: 16px 4px;
+	flex-shrink: 0;
+}
+
+/* Shared horizontal inset for tab bars and bodies in View / Logs panes (inside block-view-content padding). */
+div.project-view .block-page-view > .tabs,
+div.session-view .block-page-view > .tabs {
+	padding: 0 4px;
+	box-sizing: border-box;
+}
+
+.block-page-logs-host {
+	display: flex;
+	flex-direction: column;
+	flex-grow: 1;
+	min-height: 0;
+	height: 100%;
+}
+
+.block-page-logs-host > .panel-project-bottom.logs-panel-resizable {
+	flex-shrink: 1;
+}
+
+.block-page-logs-host > .panel-project-bottom.logs-panel-resizable:not(.docked-logs-open) {
+	flex-grow: 0;
+	height: 0 !important;
+}
+
+.block-page-logs-host > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: auto !important;
+}
+
+.block-page-logs-host > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+}
+
+.block-page-logs-host > .panel-project-bottom.logs-panel-resizable > .logs-resize-handle {
+	display: none;
+}
+
+.block-page-logs-host:has(> .panel-project-bottom.docked-logs-open) > .block-logs-empty {
+	display: none;
+}
+
+/*
+ * Cluster job log panel chromes (headers differ; tab bodies are shared):
+ * - .cluster-job-logs-chrome-block-dock — block page Logs tab
+ * - .cluster-job-logs-chrome-session-dock — session bottom dock
+ * - .cluster-job-logs-chrome-project — project diagram overlay (in-area uses dock tab row + pin/unpin)
+ * Dock tab-row chromes also use .cluster-job-logs-segmented for the outlined tab style.
+ */
+
+/* Dock chrome panels: transparent inside block page / session dock (outer container supplies the border). */
+.cluster-job-logs-segmented.cluster-job-log-panel {
+	position: relative;
+	border: none;
+	box-shadow: none;
+	outline: none;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Primary tabs in block page View and Logs panes — outlined segmented style. */
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs,
+.cluster-job-logs-segmented ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	flex-shrink: 0;
+	width: fit-content;
+	max-width: 100%;
+	gap: 0;
+	padding: 0;
+	border: 1px solid #cccfd7 !important;
+	border-radius: 7px;
+	background: transparent;
+	overflow: hidden;
+	list-style: none;
+	box-sizing: border-box;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs {
+	margin: 0;
+}
+
+.cluster-job-logs-segmented ul.nav-tabs {
+	margin: 0;
+}
+
+.cluster-job-logs-chrome-dock .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs,
+.cluster-job-logs-chrome-dock .cluster-job-logs-tab-bar ul.nav-tabs {
+	margin: 0;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item,
+.cluster-job-logs-segmented ul.nav-tabs .nav-item {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
+.cluster-job-logs-segmented ul.nav-tabs .nav-item:not(:last-child) {
+	border-right: 1px solid #cccfd7;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--tab-compact-gap);
+	padding: var(--tab-block-view-primary-padding);
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.2;
+	color: #5c6675;
+	background: transparent;
+	border: none !important;
+	border-radius: 0;
+	margin: 0;
+	white-space: nowrap;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
+.cluster-job-logs-segmented ul.nav-tabs .nav-link:hover:not(.active),
+.cluster-job-logs-segmented ul.nav-tabs .nav-link:focus:not(.active) {
+	background: transparent;
+	color: #3d4654;
+}
+
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link.active,
+div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link.active,
+div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link.active,
+.cluster-job-logs-segmented ul.nav-tabs .nav-item.show .nav-link {
+	color: var(--primary);
+	background: var(--tabs-bar-selected);
+	box-shadow: none;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	flex-shrink: 1;
+	min-width: 0;
+	min-height: 0;
+	margin-bottom: 0;
+	padding: 0;
+	gap: 0;
+	box-sizing: border-box;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
+	flex-shrink: 0;
+	margin: 0;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: 1fr;
+	grid-template-rows: minmax(0, 1fr);
+	overflow: hidden;
+	padding: 0;
+	margin: 0;
+}
+
+/* Stack tab panes in one grid cell so inactive panes don't reserve vertical space. */
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
+	grid-column: 1;
+	grid-row: 1;
+	min-height: 0;
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-link .icon,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+}
+
+/*
+ * Block page + session dock header: tabs and context label share one row (grid row 1);
+ * tab bodies sit on row 2. display:contents on the TabPanel wrappers only — with
+ * explicit grid-row placement so bodies never stack over the tab bar.
+ */
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs,
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
+	display: contents;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
+	grid-column: 1;
+	grid-row: 1;
+	align-self: center;
+	justify-self: start;
+	width: fit-content;
+	max-width: 100%;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+/* KVision TabPanelContent renders only the active tab body (no .active on the pane). */
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	grid-column: 1 / -1;
+	grid-row: 2;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	padding-top: 0;
+	box-sizing: border-box;
+	align-self: stretch;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-dock-row-end {
+	grid-column: 2;
+	grid-row: 1;
+	align-self: center;
+	justify-self: end;
+	display: inline-flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	min-width: 0;
+	max-width: 100%;
+	pointer-events: auto;
+	box-sizing: border-box;
+}
+
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-label {
+	display: block;
+	min-width: 0;
+	max-width: 100%;
+	padding: var(--tab-block-view-primary-padding);
+	padding-left: 0;
+	padding-right: 0;
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.3;
+	color: #5c6675;
+	text-align: right;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .pin-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .unpin-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-close {
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+}
+
+/*
+ * Block page Logs tab: match View tab spacing (e.g. Calculate reconstruction).
+ * Top inset comes from .block-view-content padding only — not .cluster-job-logs-pinned.
+ */
+div.project-view div.block-page-logs-host .cluster-job-log-panel.cluster-job-logs-chrome-block-dock.cluster-job-logs-pinned {
+	padding: 0;
+}
+
+div.project-view div.block-page-logs-host .cluster-job-logs-chrome-block-dock .cluster-job-logs-tab-bar {
+	padding: 0 4px;
+	box-sizing: border-box;
+}
+
+div.project-view div.block-page-logs-host .cluster-job-logs-chrome-block-dock .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
+	padding: 0;
+}
+
+/* Full-area logs overlay on the project/session main view (not the bottom dock). */
+.project-view .panel-project-left > .project-log-area .cluster-job-log-panel.cluster-job-logs-chrome-project:not(.cluster-job-logs-pinned),
+div.project-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs-chrome-project:not(.cluster-job-logs-pinned),
+div.session-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs-chrome-project:not(.cluster-job-logs-pinned) {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: auto;
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	padding: 10px;
+	background-color: #ffffff;
+	border-radius: 6px;
+	border: solid 1px #bdc1da;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	box-sizing: border-box;
+}
+
+.tabs.lazy-tabs-pending-init > div > ul.nav-tabs,
+.tabs.lazy-tabs-pending-init > div > ul.nav-tabs + div {
+	visibility: hidden;
+}
+
 /* Floating content panel that fills the remaining height in block views */
 .block-view-content {
 	margin: 0 7px 7px 7px;
@@ -470,7 +1145,7 @@ div.project-view div.block-view-main .block-view-log-area:empty {
 	position: relative;
 }
 
-/* Icon chips in overlay headers: block status (block view) and close (parameter dialog) */
+/* Icon chips in overlay headers and the block status bar */
 .block-view-content > .block-view-status-icon,
 .block-args-panel > .header .header-actions .close-button {
 	flex-shrink: 0;
@@ -489,7 +1164,7 @@ div.project-view div.block-view-main .block-view-log-area:empty {
 
 .block-view-content > .block-view-status-icon {
 	position: absolute;
-	/* top-right of the content panel, vertically centered on the tab bar */
+	/* top-right of the content panel */
 	top: calc(10px + (8px + 1rem * 1.2 + 18px) / 2);
 	right: 14px;
 	transform: translateY(-50%);
@@ -980,12 +1655,24 @@ label.radio-selection .radio-selection-check:checked ~ span {
 	gap: 40px;
 }
 
-.refinements-view div.reconstruction-stats {
-    margin-left: 10px;
+.refinements-view .maps-tab .tabs-nested ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	width: 100%;
 }
 
-.refinements-view .reconstruction-stats .log-button {
-	margin-left: 20px;
+.refinements-view .maps-tab .tabnav + div {
+	margin-top: 16px;
+}
+
+.refinements-view .maps-tab .tabs-nested .log-view {
+	flex: 1 1 auto;
+	min-height: 300px;
+}
+
+.refinements-view .maps-tab .tabs-nested .log-view .log-scroller {
+	flex: 1 1 auto;
+	min-height: 0;
 }
 
 .refinements-view .reconstruction-options select {
@@ -1094,22 +1781,10 @@ label.radio-selection .radio-selection-check:checked ~ span {
 	height: 25px;
 }
 
-.refinements-view .refinements-tab .particles-single-image {
-	position: relative;
+.refinements-view .refinements-tab .gallery-image-subtabs {
+	margin-top: 10px;
 }
 
-.refinements-view .refinements-tab .particles-single-image .image-panel {
-    position: absolute;
-    top: 40px;
-    right: 20px;
-    background-color: #ffffff;
-    padding-left: 20px;
-    padding-right: 20px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-    border: solid 2px #999999;
-    border-radius: 10px;
-}
 
 .refinements-view .refinements-tab .particles-single-image .full-width-image {
     margin: 5px 0px;
@@ -1792,9 +2467,6 @@ div.project-view {
 	flex-direction: column;
 	--jobs-panel-margin: 7px;
 	--jobs-collapsed-width: 28px;
-	/* shared by project toolbar and block-view status bar in the side-by-side layout */
-	--chrome-bar-btn-size: 2.25rem;
-	--chrome-bar-min-height: calc(var(--chrome-bar-btn-size) + 16px);
 	--project-toolbar-height: var(--chrome-bar-min-height);
 }
 
@@ -1872,6 +2544,8 @@ div.session-view div.project-main-left .block-view-bar-left {
 	align-items: flex-start;
 	justify-content: center;
 	gap: 0;
+	grid-column: 1;
+	grid-row: 1;
 }
 
 div.project-view div.project-main-left .block-view-bar-left .micrograph-stats,
@@ -1903,6 +2577,166 @@ div.session-view div.project-main-left .block-view-bar-left .job-meta-info-group
 
 div.project-view div.project-main-left .block-view-bar-left .job-meta-info-group .job-meta-info,
 div.session-view div.project-main-left .block-view-bar-left .job-meta-info-group .job-meta-info {
+	white-space: nowrap;
+}
+
+/* Block page status bar: tabs, accent divider, two-line metadata */
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left {
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0;
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tabs {
+	align-self: center;
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active) {
+	background: #e9f1fc;
+	color: var(--primary);
+	border-color: transparent;
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active):hover:not(:disabled) {
+	background: #dce8f9;
+	color: var(--primary);
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip.active {
+	background: var(--primary);
+	color: #ffffff;
+	border-color: var(--primary);
+}
+
+div.project-view div.project-main-left .block-page-meta-host {
+	display: flex;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	margin-left: 12px;
+	padding-left: 12px;
+	border-left: 2px solid #bdc1da;
+}
+
+div.project-view div.project-main-left .block-page-meta-host .job-meta-info-group {
+	display: flex;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 0;
+}
+
+div.project-view div.project-main-left .block-page-meta-host > .job-meta-info,
+div.project-view div.project-main-left .block-page-meta-host .job-meta-info-group .job-meta-info,
+div.project-view div.project-main-left .block-page-meta-host > .micrograph-stats,
+div.project-view div.project-main-left .block-page-meta-host > .tiltseries-stats,
+div.project-view div.project-main-left .block-page-meta-host > .pyp-stats {
+	flex: 0 1 auto;
+	min-width: 0;
+	line-height: 1.25;
+	color: #666666;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .block-view-actions {
+	order: 1;
+}
+
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .block-page-status-icon-host {
+	order: 2;
+}
+
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .websocket-control {
+	order: 3;
+}
+
+/* Session page status bar: same tab chips and metadata layout as project blocks */
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left {
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0;
+}
+
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tabs {
+	align-self: center;
+}
+
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active) {
+	background: #e9f1fc;
+	color: var(--primary);
+	border-color: transparent;
+}
+
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active):hover:not(:disabled) {
+	background: #dce8f9;
+	color: var(--primary);
+}
+
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip.active {
+	background: var(--primary);
+	color: #ffffff;
+	border-color: var(--primary);
+}
+
+div.session-view div.project-main-left .block-page-meta-host {
+	display: flex;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	margin-left: 12px;
+	padding-left: 12px;
+	border-left: 2px solid #bdc1da;
+}
+
+div.session-view div.project-main-left .block-page-meta-host .job-meta-info-group {
+	display: flex;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 0;
+}
+
+div.session-view div.project-main-left .block-page-meta-host > .job-meta-info,
+div.session-view div.project-main-left .block-page-meta-host .job-meta-info-group .job-meta-info,
+div.session-view div.project-main-left .block-page-meta-host > .micrograph-stats,
+div.session-view div.project-main-left .block-page-meta-host > .tiltseries-stats,
+div.session-view div.project-main-left .block-page-meta-host > .pyp-stats,
+div.session-view div.project-main-left .block-page-meta-host .job-meta-info-group > .tiltseries-stats,
+div.session-view div.project-main-left .block-page-meta-host .job-meta-info-group > .pyp-stats {
+	flex: 0 1 auto;
+	min-width: 0;
+	line-height: 1.25;
+	color: #666666;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.session-view div.project-main-left .block-page-meta-host .job-meta-info-group .job-meta-info {
 	white-space: nowrap;
 }
 
@@ -2091,7 +2925,16 @@ div.session-view div.project-main-left div.panel-project {
 	margin-top: 7px;
 }
 
-/* Docked logs panel: flush left/right with content; 7px gap above matches other gutters */
+/* Docked logs panel inside the block page Logs tab */
+div.project-view div.block-page-logs-host > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+	height: auto !important;
+}
+
+/* Docked logs panel: flush left/right with content; 7px gap above matches other gutters (session / legacy layout) */
 div.project-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open,
 div.session-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
 	margin: 7px 0 0 0;
@@ -2100,8 +2943,30 @@ div.session-view > div.project-main-row div.panel-project-left > .panel-project-
 	box-sizing: border-box;
 }
 
+/* Session bottom dock sits on the page chrome (not inside .block-view-content) — restore the card surface */
+div.session-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned {
+	background-color: #ffffff;
+	border-radius: 6px;
+	border: solid 1px #bdc1da;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	padding: 10px;
+	box-sizing: border-box;
+}
+
+/* Project view bottom dock: segmented overlay chrome is transparent by default — restore the card when tucked */
+div.project-view .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-chrome-project.cluster-job-logs-pinned {
+	background-color: #ffffff;
+	border-radius: 6px;
+	border: solid 1px #bdc1da;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	padding: 10px;
+	margin: 0;
+	box-sizing: border-box;
+}
+
 div.project-view div.panel-project-left .cluster-job-log-panel.cluster-job-logs-pinned,
 div.project-view div.block-view-main .cluster-job-log-panel,
+div.project-view div.block-page-logs-host .cluster-job-log-panel,
 div.project-view div.project-view-switcher .cluster-job-log-panel,
 div.session-view div.panel-project-left .cluster-job-log-panel.cluster-job-logs-pinned,
 div.session-view div.block-view-main .cluster-job-log-panel {
@@ -2113,6 +2978,7 @@ div.session-view div.block-view-main .cluster-job-log-panel {
 
 div.project-view div.panel-project-left .block-args-panel,
 div.project-view div.block-view-main .block-args-panel,
+div.project-view div.block-view-main .block-page-parameters,
 div.project-view div.project-view-switcher .block-args-panel,
 div.session-view div.panel-project-left .block-args-panel,
 div.session-view div.block-view-main .block-args-panel {
@@ -2144,6 +3010,8 @@ div.project-view div.panel-project-left {
 	height: 100%;
 	display: flex;
 	flex-direction: column;
+	position: relative;
+	min-height: 0;
 }
 
 /* Main project view (diagram / list / gallery): flush with toolbar and jobs panel */
@@ -2199,8 +3067,8 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 	pointer-events: none;
 }
 
-/* overlay for showing logs filling the whole project area; inert until it holds a log panel */
-.project-view .project-view-switcher .project-log-area {
+/* overlay for logs/args filling the whole left column; inert until it holds content */
+.project-view .panel-project-left > .project-log-area {
 	position: absolute;
 	top: 0;
 	left: 0;
@@ -2209,7 +3077,12 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 	z-index: 10;
 	pointer-events: none;
 }
-.project-view .project-view-switcher .project-log-area:empty {
+
+.project-view .panel-project-left > .project-log-area:not(:empty) {
+	pointer-events: auto;
+}
+
+.project-view .panel-project-left > .project-log-area:empty {
 	display: none;
 }
 
@@ -3010,7 +3883,7 @@ div.project-view div.use-data-popup-tabs {
 /* Import / use-data popups: equal-width tabs in the shared segmented bar */
 div.project-view div.use-data-popup-tabs ul.nav-tabs {
 	flex-wrap: nowrap;
-	padding: 5px;
+	padding: 7px;
 	margin: 10px 10px 0;
 }
 
@@ -3388,7 +4261,7 @@ div.project-view div.jobs-monitor div.jobs-panel-title {
 	justify-content: center;
 	gap: 7px;
 	min-width: 0;
-	font-size: 14px;
+	font-size: 15px;
 	font-weight: 400;
 	text-transform: uppercase;
 	color: var(--jobs-muted);
@@ -3398,7 +4271,7 @@ div.project-view div.jobs-monitor div.jobs-panel-tab {
 	flex: 1 1 50%;
 	cursor: pointer;
 	user-select: none;
-	padding: 4px 10px;
+	padding: 6px 12px;
 	border-radius: 4px;
 	border: 1px solid transparent;
 	background: transparent;
@@ -4745,20 +5618,15 @@ img.large-scale-down {
 
 /* IMPORT DATA IMAGE VIEWS */
 
-div.import-data-image-content {
+div.block-page-view > .import-data-image-content {
 	display: flex;
 	flex-direction: column;
+	flex: 1 1 auto;
 	min-height: 0;
-}
-
-div.import-data-image-frame {
-	flex-grow: 1;
-	min-height: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
+	min-width: 0;
 	width: 100%;
-	overflow: auto;
+	padding: 10px 14px;
+	box-sizing: border-box;
 }
 
 
@@ -4774,6 +5642,50 @@ div.import-data-image-frame {
 .cluster-job-logs .modal-dialog {
 	width: 90%;
 	max-width: 9999px;
+}
+
+.cluster-job-logs-popup.max-height-dialog div.modal-dialog div.modal-content {
+	display: flex;
+	flex-direction: column;
+	max-height: 100%;
+	overflow: hidden;
+}
+
+.cluster-job-logs-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	padding: 10px;
+}
+
+.cluster-job-logs-popup div.modal-header {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	gap: 8px;
+	flex-shrink: 0;
+	background: transparent;
+	border-bottom: none;
+	padding: 10px 10px 0;
+	min-height: 0;
+}
+
+.cluster-job-logs-popup div.modal-header .modal-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+	padding-right: 8px;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.3;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.cluster-job-logs-popup div.modal-header .btn-close {
+	margin: 0 0 0 auto;
 }
 
 .cluster-job-logs .modal-body {
@@ -4830,6 +5742,7 @@ div.import-data-image-frame {
     flex-direction: column;
     overflow-y: hidden;
 }
+
 .cluster-job-logs .tabs > div > div {
 	flex-shrink: 1;
 }
@@ -4894,6 +5807,10 @@ div.import-data-image-frame {
 	padding-top: 8px;
 }
 
+.cluster-job-logs-segmented .launch-content {
+	padding-top: var(--log-tabs-controls-gap);
+}
+
 .cluster-job-logs .logs-content {
 	flex-grow: 1;
 	min-height: 0;
@@ -4911,6 +5828,10 @@ div.import-data-image-frame {
 	text-align: left;
 }
 
+.cluster-job-logs-segmented .logs-content > .logs-pending {
+	padding: 0;
+}
+
 .cluster-job-logs .stream.log-tab-body > .log-streamer,
 .cluster-job-logs .logs-content > .log-streamer,
 .cluster-job-logs .logs-content > .log-view {
@@ -4923,7 +5844,7 @@ div.import-data-image-frame {
 	align-items: center;
 	flex-shrink: 1;
 	min-width: 0;
-	gap: 16px;
+	gap: var(--log-controls-inline-gap);
 }
 
 .log-view .controls .array-id-control {
@@ -5130,28 +6051,32 @@ div.import-data-image-frame {
 	flex-grow: 1;
 }
 
-/* In modals the caption is already in the dialog chrome; show the title only once pinned to the bottom bar */
-.cluster-job-log-panel.cluster-job-log-modal:not(.cluster-job-logs-pinned) > .header .title {
+/* Docked logs: no in-panel title (Logs tab / jobs context is enough) */
+.cluster-job-log-panel.cluster-job-logs-pinned > .header .title {
 	display: none;
 }
 
-.cluster-job-log-panel.cluster-job-log-modal:not(.cluster-job-logs-pinned) > .header {
+.cluster-job-log-panel.cluster-job-logs-pinned > .header {
 	justify-content: flex-end;
+	margin-bottom: 0;
 }
 
-.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div,
-.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div > div,
-.cluster-job-log-panel.cluster-job-logs-pinned > .tabs > div > div > div,
-.cluster-job-log-panel.cluster-job-logs-pinned .log-tab-body,
-.cluster-job-log-panel.cluster-job-logs-pinned .launch-content,
-.cluster-job-log-panel.cluster-job-logs-pinned .logs-content,
-.cluster-job-log-panel.cluster-job-logs-pinned .log-streamer,
-.cluster-job-log-panel.cluster-job-logs-pinned .log-view {
+div.project-view div.block-page-logs-host .cluster-job-log-panel > .header {
+	display: none;
+}
+
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div,
+.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div,
+.cluster-job-logs-segmented .log-tab-body,
+.cluster-job-logs-segmented .launch-content,
+.cluster-job-logs-segmented .logs-content,
+.cluster-job-logs-segmented .log-streamer,
+.cluster-job-logs-segmented .log-view {
 	flex-grow: 1;
 	min-height: 0;
 }
 
-.cluster-job-log-panel.cluster-job-logs-pinned .log-view .log-scroller {
+.cluster-job-logs-segmented .log-view .log-scroller {
 	flex-grow: 1;
 	min-height: 0;
 }
@@ -5163,9 +6088,9 @@ ul.nav-tabs {
 	flex-wrap: wrap;
 	align-items: stretch;
 	flex-shrink: 0;
-	gap: 4px;
-	padding: 4px 4px 8px 4px;
-	margin: 0 0 8px 0;
+	gap: var(--tab-bar-gap);
+	padding: var(--tab-bar-padding);
+	margin: 0;
 	border: none !important;
 	border-bottom: 1px solid #e6e8f0 !important;
 	border-radius: 0;
@@ -5180,9 +6105,9 @@ ul.nav-tabs .nav-item {
 ul.nav-tabs .nav-link {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
-	padding: 9px 14px;
-	font-size: 1rem;
+	gap: var(--tab-primary-gap);
+	padding: var(--tab-primary-padding);
+	font-size: var(--tab-primary-font-size);
 	font-weight: 400;
 	line-height: 1.2;
 	color: #5c6675;
@@ -5221,10 +6146,14 @@ ul.nav-tabs .nav-item.show .nav-link {
 .tabs-nested ul.nav-tabs,
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs,
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	width: 100%;
+	box-sizing: border-box;
 	column-gap: 0;
-	row-gap: 6px;
+	row-gap: 8px;
 	padding: 0;
-	margin: 0 0 12px 0;
+	margin: 0;
 	border: none !important;
 	border-bottom: 1px solid #e6e8f0 !important;
 	border-radius: 0;
@@ -5232,11 +6161,26 @@ ul.nav-tabs .nav-item.show .nav-link {
 	box-shadow: none;
 }
 
+.tabs-nested ul.nav-tabs > li.tab-align-right,
+.tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
+.tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt),
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li.tab-align-right,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt),
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li.tab-align-right,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt) {
+	margin-left: auto;
+}
+
 .tabs-nested ul.nav-tabs .nav-link,
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link,
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-link {
-	padding: 7px 14px;
-	font-size: 0.875rem;
+	padding: var(--tab-secondary-padding);
+	font-size: var(--tab-secondary-font-size);
 	font-weight: 400;
 	border-radius: 0;
 }
@@ -5292,10 +6236,26 @@ ul.nav-tabs .nav-item.show .nav-link {
 	flex-direction: column;
 	flex: 1 1 auto;
 	min-height: 0;
+	/* row-gap survives TabPanel re-renders that reset nav-tabs margins */
+	row-gap: 8px;
+}
+
+div.project-view .block-page-view > .tabs > div:has(> ul.nav-tabs),
+div.session-view .block-page-view > .tabs > div:has(> ul.nav-tabs) {
+	row-gap: 8px;
+}
+
+.tabs.tabs-nested > div:has(> ul.nav-tabs) {
+	row-gap: 12px;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
+	row-gap: 12px;
 }
 
 .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
 	flex-shrink: 0;
+	margin-bottom: 0;
 }
 
 .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
@@ -5478,19 +6438,29 @@ ul.nav-tabs .nav-item.show .nav-link {
 	border-radius: 7px;
 }
 
-/* let the tabs fill the remaining panel height so the logs scroll within the panel */
-.cluster-job-log-panel > .tabs {
+/* Block page Logs tab dock tab bar (no title row). */
+.cluster-job-logs-tab-bar {
+	display: flex;
+	flex-direction: column;
 	flex-grow: 1;
 	min-height: 0;
+	min-width: 0;
+	gap: 0;
 }
 
-/* Propagate full height down the whole tab/log chain so the docked log body uses the
-   entire project-area height and scrolls internally, instead of sizing to its content
-   (which left the panel short and truncated the logs). Scoped to the docked panel so the
-   modal and pinned variants are unaffected. */
-.cluster-job-log-panel > .tabs > div,
-.cluster-job-log-panel > .tabs > div > div,
-.cluster-job-log-panel > .tabs > div > div > div,
+.cluster-job-logs-tab-bar > .tabs {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	width: 100%;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+}
+
+/* Propagate full height down the whole tab/log chain (modal popup and Logs tab dock). */
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div,
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div,
 .cluster-job-log-panel .log-tab-body,
 .cluster-job-log-panel .launch-content,
 .cluster-job-log-panel .logs-content,
@@ -5498,6 +6468,13 @@ ul.nav-tabs .nav-item.show .nav-link {
 .cluster-job-log-panel .log-view {
 	flex-grow: 1;
 	min-height: 0;
+}
+
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div,
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div {
+	display: flex;
+	flex-direction: column;
+	overflow-y: hidden;
 }
 
 /* the actual scrollable log body takes all remaining space */
@@ -5854,24 +6831,40 @@ div.args-form-popup form.form-horizontal div.col-sm-10 {
 
 /* ArgsForm is the only field on block parameter forms; hide its empty FormPanel label */
 .block-args-panel form > .form-group:has(.args-form),
+.block-page-parameters form > .form-group:has(.args-form),
 div.args-form-popup form > .form-group:has(.args-form) {
 	margin-top: 0;
 	margin-bottom: 0;
 }
 
 .block-args-panel form > .form-group:has(.args-form) > label,
+.block-page-parameters form > .form-group:has(.args-form) > label,
 div.args-form-popup form > .form-group:has(.args-form) > label {
 	display: none;
 }
 
 div.args-form-popup form.form-horizontal > .form-group:has(.args-form) > .col-sm-10,
-.block-args-panel form > .form-group:has(.args-form) > .col-sm-10 {
+.block-args-panel form > .form-group:has(.args-form) > .col-sm-10,
+.block-page-parameters form > .form-group:has(.args-form) > .col-sm-10,
+.block-page-parameters form.form-horizontal > .form-group:has(.args-form) > .col-sm-10 {
 	flex: 1 1 auto;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
 	max-width: 100%;
+	width: 100%;
 	padding-left: 0;
+}
+
+.block-page-parameters form.form-horizontal > .form-group:has(.args-form) {
+	width: 100%;
+	margin-left: 0;
+	margin-right: 0;
+}
+
+.block-page-parameters form.form-horizontal {
+	width: 100%;
+	max-width: 100%;
 }
 
 div.args-form div.form-group {
@@ -6276,7 +7269,7 @@ div.args-form-popup form:has(.args-form) {
 }
 
 .args-form .tabs-nested ul.nav-tabs .nav-link {
-	font-size: 0.875rem;
+	font-size: var(--tab-secondary-font-size);
 }
 
 .args-form .filesystem-picker .path {
@@ -7354,7 +8347,7 @@ div.session-view div.jobs-monitor div.jobs-panel-title {
 	justify-content: center;
 	gap: 7px;
 	min-width: 0;
-	font-size: 14px;
+	font-size: 15px;
 	font-weight: 400;
 	text-transform: uppercase;
 	color: var(--jobs-muted);
@@ -7364,7 +8357,7 @@ div.session-view div.jobs-monitor div.jobs-panel-tab {
 	flex: 1 1 50%;
 	cursor: pointer;
 	border-radius: 4px;
-	padding: 4px 8px;
+	padding: 6px 10px;
 	text-align: center;
 	transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
@@ -7565,18 +8558,13 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 	white-space: nowrap;
 }
 
-/* In session views the bar uses the same two-column grid; place header (WS indicator)
-   in the right column regardless of DOM order */
-.session .block-view-bar .header {
-	grid-column: 2;
-	grid-row: 1;
-	align-self: center;
+/* Session views: stats and websocket/actions use barLeft/barRight like block pages */
+div.session-view div.project-main-left .block-view-bar .block-view-bar-right .header {
+	grid-column: unset;
+	grid-row: unset;
 	text-align: right;
-}
-
-.session .block-view-bar .stats {
-	grid-column: 1;
-	grid-row: 1;
+	order: 2;
+	flex-shrink: 0;
 }
 
 /* Outside the bar (e.g. legacy usage) keep the old float behaviour */
@@ -7586,10 +8574,21 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 }
 
 /* Session settings tab: form scrolls above a pinned save/reset footer */
+.session .block-page-view > .tabs,
 .session .block-view-content > .tabs {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: hidden;
+}
+
+div.session-view div.project-main-left div.block-view-main > .block-view-content:has(.block-page-parameters:not(.block-page-pane-hidden)) {
+	padding: 0;
+	overflow: hidden;
+}
+
+.session .block-page-resources > .ops {
+	padding: 14px;
+	box-sizing: border-box;
 }
 
 .session .settings {
@@ -7605,6 +8604,7 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+	padding: 20px 14px 0 14px;
 }
 
 .session .settings .settings-body > form:has(.args-form) {
@@ -7645,7 +8645,7 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 	flex-direction: row;
 	flex-wrap: wrap;
 	justify-content: flex-end;
-	padding-top: 10px;
+	padding: 10px 14px 14px 14px;
 }
 
 .session .settings .settings-footer .buttons {
@@ -7860,6 +8860,10 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 	margin-top: 10px;
 }
 
+.live .big-list-nav + div {
+	margin-top: 16px;
+}
+
 .big-list-nav button {
 	margin-left: 4px;
 	margin-right: 4px;
@@ -7977,20 +8981,31 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 	display: flex;
 	flex-direction: column;
 	overflow-y: hidden;
+	/* row-gap survives re-layout when log content loads (array jobs fetch per-task logs) */
+	row-gap: var(--log-controls-after-gap);
 }
 
 .log-view .controls {
-	--log-control-height: 28px;
-	padding-top: 8px;
-	padding-bottom: 8px;
+	padding-top: var(--log-controls-padding-y);
+	padding-bottom: var(--log-controls-padding-y);
 	border-bottom: solid 1px #dee2e6;
-	margin-bottom: 8px;
+	margin-bottom: 0;
+	flex-shrink: 0;
 	display: flex;
 	flex-direction: row;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 16px;
-	min-height: calc(var(--log-control-height) + 16px);
+	gap: var(--log-controls-inline-gap);
+	min-height: calc(var(--log-control-height) + 2 * var(--log-controls-padding-y));
+}
+
+/* Tab-adjacent log panels: space below the tab row before toggle controls */
+.tabs-nested .log-view .controls,
+.cluster-job-logs-segmented .log-view .controls,
+.cluster-job-logs-chrome-dock .log-view .controls,
+.cluster-job-logs .log-view .controls {
+	padding-top: var(--log-tabs-controls-gap);
+	min-height: calc(var(--log-control-height) + var(--log-controls-padding-y) + var(--log-tabs-controls-gap));
 }
 
 .log-view .controls .controls-spacer {
@@ -8054,7 +9069,19 @@ div.session-view div.jobs-monitor div.cluster-job div.label-row > span.meta {
 
 .log-view .log-scroller {
 	overflow: auto;
-	padding-bottom: 8px;
+	padding-bottom: var(--log-controls-padding-y);
+}
+
+.single-particle-preprocessing .live .tabs-nested .log-view,
+.tomo-multipanel .log-view {
+	flex: 1 1 auto;
+	min-height: 300px;
+}
+
+.single-particle-preprocessing .live .tabs-nested .log-view .log-scroller,
+.tomo-multipanel .log-view .log-scroller {
+	flex: 1 1 auto;
+	min-height: 0;
 }
 
 .log-view .log-scroller table {

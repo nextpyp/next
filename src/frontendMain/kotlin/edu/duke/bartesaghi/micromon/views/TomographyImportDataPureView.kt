@@ -48,6 +48,11 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 			routing.show(path(project, job))
 			viewport.setView(TomographyImportDataPureView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyImportDataPureData) {
+			TomographyImportDataPureView(project, job as TomographyImportDataPureData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -69,6 +74,7 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -82,139 +88,145 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// show tilt series stats
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, null)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			// make the tabs panel
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyImportDataPureTabIndex
-
-				addTab("Plots", "far fa-chart-bar") { lazyTab ->
-					plots = PreprocessingPlots(
-						data.tiltSerieses,
-						goto = { _, index ->
-							showTiltSeries(index, true)
-						},
-						tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Table", "fas fa-table") { lazyTab ->
-					filterTable = FilterTable(
-						"Tilt Series",
-						data.tiltSerieses,
-						TiltSeriesProp.tableColumns,
-						TiltSeriesProp.tableColumns,
-						writable = project.canWrite(),
-						showDetail = { elem, index, tiltSeries ->
-
-							// show the tilt series stuff
-							elem.div {
-								link(tiltSeries.id, classes = setOf("link"))
-									.onClick { showTiltSeries(index, true) }
-							}
-							elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
-								loadParticles()
-							})
-							elem.add(TiltSeries1DPlot(job, tiltSeries).apply {
-								loadData()
-							})
-						},
-						filterer = FilterTable.Filterer(
-							save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
-							delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
-							names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
-							get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
-						)
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(job, data)
-				liveTabId = addTab("Tilt Series", "fas fa-desktop") {
-					liveTab?.show(it.elem)
-				}.id
-			}
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPreprocessing) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							statsLine?.stats = msg.pypStats
-							liveTab?.listNav?.reshow()
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-
-							// update tabs
-							plots?.update(msg.tiltSeries)
-							filterTable?.update()
-							gallery?.update()
-							liveTab?.listNav?.newItem()
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyImportDataPureView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyImportDataPureData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// show tilt series stats
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, null)
+		bar.add(tiltSeriesStats)
+
+		// show PYP stats
+		statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		// make the tabs panel
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyImportDataPureTabIndex
+
+			addTab("Plots", "far fa-chart-bar") { lazyTab ->
+				plots = PreprocessingPlots(
+					data.tiltSerieses,
+					goto = { _, index ->
+						showTiltSeries(index, true)
+					},
+					tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Table", "fas fa-table") { lazyTab ->
+				filterTable = FilterTable(
+					"Tilt Series",
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					TiltSeriesProp.tableColumns,
+					writable = project.canWrite(),
+					showDetail = { elem, index, tiltSeries ->
+
+						// show the tilt series stuff
+						elem.div {
+							link(tiltSeries.id, classes = setOf("link"))
+								.onClick { showTiltSeries(index, true) }
+						}
+						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
+							loadParticles()
+						})
+						elem.add(TiltSeries1DPlot(job, tiltSeries).apply {
+							loadData()
+						})
+					},
+					filterer = FilterTable.Filterer(
+						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
+						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
+						names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
+						get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
+					)
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(job, data)
+			liveTabId = addTab("Tilt Series", "fas fa-desktop") {
+				liveTab?.show(it.elem)
+			}.id
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPreprocessing) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						statsLine?.stats = msg.pypStats
+						liveTab?.listNav?.reshow()
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+
+						// update tabs
+						plots?.update(msg.tiltSeries)
+						filterTable?.update()
+						gallery?.update()
+						liveTab?.listNav?.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyImportDataPureView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 
@@ -255,18 +267,6 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 			if (tiltSeries == null) {
 				tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
-			}
-
-			// show metadata
-			tiltSeriesesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-							Services.jobs.getLog(job.jobId, tiltSeries.id)
-						}
-					}
-				}
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries)

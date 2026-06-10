@@ -6,6 +6,7 @@ import io.kvision.core.onEvent
 import io.kvision.html.Div
 import io.kvision.panel.TabPanel
 import js.getHTMLElement
+import kotlinx.browser.window
 import kotlin.reflect.KMutableProperty0
 
 
@@ -43,10 +44,13 @@ class LazyTabPanel(
 	private val tabs = ArrayList<LazyTab>()
 	private val panel = TabPanel()
 	private var initialized = false
+	private var suppressTabChangeActivation = false
 	private val tabLinkClasses = mutableMapOf<Int, MutableSet<String>>()
+	private val rightAlignedTabs = mutableSetOf<Int>()
 
 	init {
 
+		addCssClass("lazy-tabs-pending-init")
 		add(panel)
 
 		// activate new tab after a tab change, if needed
@@ -56,15 +60,20 @@ class LazyTabPanel(
 
 				// sometimes we get tab change events too early
 				// only respond to them after initialization
-				if (initialized) {
+				if (initialized && !suppressTabChangeActivation) {
 					persistence?.set(id)
 					tabs[id].activate()
+				}
+
+				// KVision re-renders tab links on change; restore right-aligned log tabs.
+				if (initialized && rightAlignedTabs.isNotEmpty()) {
+					scheduleReapplyTabAlignRight()
 				}
 			}
 		}
 	}
 
-	fun addTab(title: String, icon: String? = null, init: (LazyTab) -> Unit): LazyTab {
+	fun addTab(title: String, icon: String? = null, alignRight: Boolean = false, init: (LazyTab) -> Unit): LazyTab {
 
 		val index = tabs.size
 		val tab = LazyTab(index, init)
@@ -72,6 +81,11 @@ class LazyTabPanel(
 
 		// also add to the underlying tabs panel
 		panel.addTab(title, tab.elem, icon)
+
+		if (alignRight) {
+			rightAlignedTabs.add(index)
+			scheduleTabAlignRight(index)
+		}
 
 		return tab
 	}
@@ -83,21 +97,56 @@ class LazyTabPanel(
 			?.let { tabs.getOrNull(it) }
 			?: tabs.firstOrNull()
 
-	fun initWithDefaultTab(tab: LazyTab? = defaultTab()) {
+	/** Set the visible tab before the panel is shown (avoids flashing the first tab). */
+	fun presetActiveTab(tabId: Int) {
+		if (tabId in tabs.indices) {
+			panel.activeIndex = tabId
+		}
+	}
+
+	fun initWithDefaultTab(tab: LazyTab? = defaultTab(), sync: Boolean = false) {
 
 		tab ?: return
 
 		initialized = true
 
-		// activate the tab, but do it at the end of the event queue
-		// otherwise, tabChange events can get lost in certain cases,
-		// no idea why and I don't want to waste any more time debugging this
-		// might be triggered when more DOM events get dispatched inside of a DOM event handler?
-		// probably a bug in snabbdom? shadow DOM libraries all need to burn ...
-		AppScope.launch {
-			panel.activeIndex = tab.id
+		val activate = {
+			suppressTabChangeActivation = true
+			try {
+				panel.activeIndex = tab.id
+				tabs.getOrNull(tab.id)?.activate()
+				removeCssClass("lazy-tabs-pending-init")
+				for (tabId in rightAlignedTabs) {
+					applyTabAlignRight(tabId)
+				}
+			} finally {
+				suppressTabChangeActivation = false
+			}
+		}
+
+		// activate the tab, but defer unless [sync] — see comment in the async branch
+		if (sync) {
+			activate()
+		} else {
+			// do it at the end of the event queue otherwise tabChange events can get lost
+			// in certain cases (probably a snabbdom bug)
+			AppScope.launch {
+				activate()
+			}
 		}
 	}
+
+	/** Re-run activation for the visible tab (eg, after a hidden parent pane becomes visible). */
+	fun refreshActiveTab() {
+		if (!initialized) {
+			return
+		}
+		tabs.getOrNull(panel.activeIndex)?.activate()
+		reapplyTabAlignRight()
+	}
+
+	fun activeTabIndex(): Int =
+		panel.activeIndex
 
 	fun showTab(tabId: Int): Boolean {
 
@@ -113,6 +162,7 @@ class LazyTabPanel(
 		// otherwise, activate the tab
 		// NOTE: KVision tab panel will fire the change event even if the tab index dosen't actually change
 		panel.activeIndex = tab.id
+		scheduleReapplyTabAlignRight()
 
 		return true
 	}
@@ -136,6 +186,48 @@ class LazyTabPanel(
 					link.classList.add(cssClass)
 				}
 			}
+			for (tabId in rightAlignedTabs) {
+				applyTabAlignRight(tabId)
+			}
+		}
+	}
+
+	private fun reapplyTabAlignRight() {
+		for (tabId in rightAlignedTabs) {
+			applyTabAlignRight(tabId)
+		}
+	}
+
+	private fun scheduleTabAlignRight(tabId: Int) {
+		applyTabAlignRight(tabId)
+	}
+
+	private fun scheduleReapplyTabAlignRight() {
+		window.requestAnimationFrame {
+			reapplyTabAlignRight()
+			window.requestAnimationFrame {
+				reapplyTabAlignRight()
+			}
+		}
+	}
+
+	private fun tabNavItemElement(tabId: Int): org.w3c.dom.HTMLElement? {
+		val root = getHTMLElement() ?: return null
+		return root.querySelector("ul.nav-tabs > li:nth-child(${tabId + 1})")
+			as? org.w3c.dom.HTMLElement
+	}
+
+	private fun applyTabAlignRight(tabId: Int, attempt: Int = 0) {
+		val item = tabNavItemElement(tabId)
+		if (item != null) {
+			item.classList.add("tab-align-right")
+			return
+		}
+		if (attempt >= 8) {
+			return
+		}
+		window.requestAnimationFrame {
+			applyTabAlignRight(tabId, attempt + 1)
 		}
 	}
 
@@ -160,6 +252,7 @@ fun Container.lazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
 	add(panel)
 	block(panel)
 	panel.initWithDefaultTab()
+	panel.reapplyTabLinkClasses()
 	return panel
 }
 
@@ -169,11 +262,22 @@ fun Container.nestedLazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel {
 	add(panel)
 	block(panel)
 	panel.initWithDefaultTab()
+	panel.reapplyTabLinkClasses()
 	return panel
 }
 
 fun Container.flatLazyTabPanel(block: LazyTabPanel.() -> Unit): LazyTabPanel =
 	nestedLazyTabPanel(block)
+
+/** Re-apply right-aligned log tabs after this container (and nested panels) enter the DOM. */
+fun Container.reapplyLogTabAlignment() {
+	for (child in getChildren()) {
+		when (child) {
+			is LazyTabPanel -> child.reapplyTabLinkClasses()
+			is Container -> child.reapplyLogTabAlignment()
+		}
+	}
+}
 
 
 /**

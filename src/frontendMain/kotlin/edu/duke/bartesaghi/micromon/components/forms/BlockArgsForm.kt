@@ -1,7 +1,12 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
+import edu.duke.bartesaghi.micromon.components.BlockPageTab
+import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.ClusterJobLogViewer
+import edu.duke.bartesaghi.micromon.components.JobsMonitor
+import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.onClick
+import edu.duke.bartesaghi.micromon.services.ProjectData
 import io.kvision.core.Container
 import io.kvision.core.Widget
 import io.kvision.form.FormPanel
@@ -18,7 +23,13 @@ import io.kvision.modal.Modal
 object BlockArgsForm {
 	var area: Container? = null
 
+	/** When set, block parameter forms render inline in this container (block page Parameters tab). */
+	var inlineContainer: Container? = null
+
 	internal var currentHost: BlockArgsFormHost? = null
+
+	/** Block being edited, when the parameters form is opened from an existing block. */
+	var currentNode: Node? = null
 
 	/** Called when block action buttons in the status bar should be shown or hidden. */
 	var onBlockActionsVisibilityChange: ((visible: Boolean) -> Unit)? = null
@@ -38,6 +49,46 @@ object BlockArgsForm {
 	/** Called after a block is started via Save and Run so the UI can show the Jobs tab. */
 	var onSaveAndRun: (() -> Unit)? = null
 
+	/**
+	 * Set while a copy-block parameter form is open ([pendingCopyOperation]).
+	 * When Save and Run succeeds, navigate to that block's Logs tab instead of the Jobs tab.
+	 */
+	var navigateToBlockLogsOnSaveAndRun = false
+
+	/** True while configuring a new block copied from an existing one. */
+	var pendingCopyOperation = false
+
+	/**
+	 * True after a project-page copy navigates to the block page Parameters tab.
+	 * Preserves copy-specific Save and Run behavior after [closeCurrent] clears [pendingCopyOperation].
+	 */
+	var editingCopiedBlockOnBlockPage = false
+
+	/** Job started by the most recent Save and Run; cleared in [handleSaveAndRun]. */
+	var saveAndRunJobId: String? = null
+
+	/** Default handler for [onSaveAndRun]: show Jobs tab, or open the copied block's Logs tab. */
+	fun handleSaveAndRun(project: ProjectData, jobsMonitor: JobsMonitor) {
+		pendingSaveAndRun = false
+		if (collapseJobsTreeOnNextRun) {
+			jobsMonitor.collapseJobsTree()
+			collapseJobsTreeOnNextRun = false
+		}
+
+		val jobId = saveAndRunJobId
+		val navigateToLogs = navigateToBlockLogsOnSaveAndRun
+		navigateToBlockLogsOnSaveAndRun = false
+		pendingCopyOperation = false
+		editingCopiedBlockOnBlockPage = false
+		saveAndRunJobId = null
+
+		if (navigateToLogs && jobId != null) {
+			BlockPaths.go(project, jobId, BlockPageTab.Logs)
+		} else {
+			jobsMonitor.showJobsTab(openPanel = true)
+		}
+	}
+
 	fun closeCurrent() {
 		currentHost?.close()
 	}
@@ -49,7 +100,7 @@ object BlockArgsForm {
  */
 class BlockArgsFormHost internal constructor(
 	private val modal: Modal?,
-	private val panel: Div?,
+	private val panel: Container?,
 	private val body: Container,
 	private val footer: Container,
 	private val dismiss: () -> Unit,
@@ -83,6 +134,8 @@ class BlockArgsFormHost internal constructor(
 		dismiss()
 		if (BlockArgsForm.currentHost === this) {
 			BlockArgsForm.currentHost = null
+			BlockArgsForm.currentNode = null
+			BlockArgsForm.pendingCopyOperation = false
 			if (wasEmbedded) {
 				BlockArgsForm.onBlockActionsVisibilityChange?.invoke(true)
 			}
@@ -91,7 +144,11 @@ class BlockArgsFormHost internal constructor(
 
 	internal fun attach() {
 		modal?.show()
-		panel?.let { BlockArgsForm.area?.add(it) }
+		panel?.let { panel ->
+			if (panel !== BlockArgsForm.inlineContainer) {
+				BlockArgsForm.area?.add(panel)
+			}
+		}
 	}
 }
 
@@ -108,6 +165,32 @@ suspend fun showBlockArgsForm(blockName: String, configure: suspend (BlockArgsFo
 	ClusterJobLogViewer.closeCurrentAreaViewer()
 
 	val formTitle = blockParametersTitle(blockName)
+
+	val inlineContainer = BlockArgsForm.inlineContainer
+	if (inlineContainer == null) {
+		BlockArgsForm.currentNode = null
+	}
+	if (inlineContainer != null) {
+		inlineContainer.removeAll()
+		val body = Div(classes = setOf("block-args-body"))
+		val footer = Div(classes = setOf("block-args-footer"))
+
+		val host = BlockArgsFormHost(
+			modal = null,
+			panel = inlineContainer,
+			body = body,
+			footer = footer,
+			dismiss = { inlineContainer.removeAll() },
+		)
+
+		inlineContainer.add(body)
+		inlineContainer.add(footer)
+
+		BlockArgsForm.currentHost = host
+		configure(host)
+		host.attach()
+		return
+	}
 
 	val area = BlockArgsForm.area
 	if (area != null) {

@@ -142,8 +142,8 @@ class ProjectView(val project: ProjectData) : View {
 		cardContainer.addCssClass("project-view-gallery-hidden")
 		cardStageContainer = cardContainer.div(classes = setOf("stage-container"))
 
-		// overlay container for showing logs filling the whole project area (instead of as a modal popup)
-		val logArea = viewSwitcherContainer.div(classes = setOf("project-log-area"))
+		// overlay container for logs/args filling the whole left column (diagram + bottom dock region)
+		val logArea = panelLeft.div(classes = setOf("project-log-area"))
 		BlockArgsForm.area = logArea
 
 		val panelBottom = Div(classes = setOf("panel-project-bottom")).also { panelLeft.add(it) }
@@ -420,7 +420,7 @@ class ProjectView(val project: ProjectData) : View {
 			project,
 			elem = Div(classes = setOf("jobs-monitor")).also { stackPanel.add(it) },
 			getJobs = { diagram.nodes().map { it.baseJob } },
-			area = logArea
+			area = logArea,
 		).also {
 			it.onRunTabActivated = { activateRunTab() }
 		}
@@ -447,11 +447,7 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			BlockArgsForm.onSaveAndRun = {
-				BlockArgsForm.pendingSaveAndRun = false
-				if (BlockArgsForm.collapseJobsTreeOnNextRun) {
-					jobsMonitor.collapseJobsTree()
-				}
-				jobsMonitor.showJobsTab(openPanel = true)
+				BlockArgsForm.handleSaveAndRun(project, jobsMonitor)
 			}
 
 			AppScope.launch {
@@ -560,16 +556,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		/** After Save on a new block form: refresh views and open the Run or Jobs tab. */
-		private fun onBlockCreated() {
-			refreshAllViews()
-			if (BlockArgsForm.pendingSaveAndRun) {
-				BlockArgsForm.pendingSaveAndRun = false
-			} else {
-				jobsMonitor.showRunTab()
-			}
-		}
-
 		/** Refreshes the blocks table with current node data */
 		fun refreshBlocksTable() {
 			val stageContainer = tableStageContainer ?: return
@@ -587,7 +573,7 @@ class ProjectView(val project: ProjectData) : View {
 					typeIconClass = node.type.iconClass,
 					lastRunTimestamp = lastRunTimestampByJobId[job.jobId],
 					status = node.status,
-					blockPath = urlFragment?.let { "/project/${project.owner.id}/${project.projectId}/${it}/${job.jobId}" },
+					blockPath = BlockPaths.path(project, job.jobId),
 					filesystemPath = job.common.path
 				)
 			}.sortedWith(compareBy<BlockRow> { it.blockNumber?.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.blockName })
@@ -627,7 +613,9 @@ class ProjectView(val project: ProjectData) : View {
 					diagram.findNode(jobId)?.onCopyClick?.invoke()
 				},
 				onEdit = { jobId ->
-					diagram.findNode(jobId)?.onEdit(enabled = project.canWrite())
+					diagram.findNode(jobId)?.let { node ->
+						BlockPaths.go(node.project, node.baseJob.jobId, BlockPageTab.Parameters)
+					}
 				},
 				onErase = { jobId ->
 					diagram.findNode(jobId)?.onDeleteFilesClick?.invoke()
@@ -683,7 +671,7 @@ class ProjectView(val project: ProjectData) : View {
 				)
 
 				// Run Block — compute up-to-date check lazily
-				val isUpToDate = node.status == Node.Status.Ended && !job.common.stale && node.getUpstreamNodesIteratively().none { it.baseJob.isChanged() }
+				val isUpToDate = BlockStatus.isUpToDate(node)
 				ctx.button("Run Block", icon = "fas fa-play").apply {
 					title = if (isUpToDate) "Block is already up to date" else "Run this block immediately"
 					addCssClass("btn-primary")
@@ -718,9 +706,12 @@ class ProjectView(val project: ProjectData) : View {
 						ctx.dropDown("Add Block", icon = "fas fa-plus") {
 							for (entry in entries.distinctBy { it.inConfig.configId }.sortedBy { it.inConfig.name }) {
 								ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass).onClick {
-									AppScope.launch {
-										showUseDataForm(node, entry.outData, entry.inData, entry.inConfig)
-									}
+									createBlockAndOpenParameters(
+										entry.inConfig,
+										node,
+										entry.outData,
+										entry.inData,
+									)
 								}
 							}
 						}
@@ -799,9 +790,18 @@ class ProjectView(val project: ProjectData) : View {
 						}
 
 					if (upstream != null) {
-						showUseDataForm(upstream.node, upstream.outData, upstream.inData, node.config, node)
+						copyBlockAndOpenParameters(
+							inConfig = node.config,
+							copyFrom = node,
+							outNode = upstream.node,
+							outData = upstream.outData,
+							inData = upstream.inData,
+						)
 					} else {
-						node.config.clientInfo.showImportForm(viewport, diagram, project, node, ::addSourceNode)
+						copyBlockAndOpenParameters(
+							inConfig = node.config,
+							copyFrom = node,
+						)
 					}
 				}
 
@@ -1127,7 +1127,7 @@ class ProjectView(val project: ProjectData) : View {
 						for (node in nodes) {
 							container.importDataOptionCard(node, node.enabled) {
 								closePopup()
-								node.clientInfo.showImportForm(viewport, diagram, project, null, ::addSourceNode)
+								createBlockAndOpenParameters(node)
 							}
 						}
 					}
@@ -1155,20 +1155,7 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun addSourceNode(node: Node) {
-
-			// wire up events before doing anything to the node that would trigger a render,
-			// since the render logic depends on which events are connected
-			wireEvents(node)
-
-			// add the node to the diagram
-			node.status = Node.Status.Changed
-			diagram.addNode(node)
-
-			diagram.update()
-
-			diagram.place(node)
-
-			onBlockCreated()
+			openBlockParametersAfterCreate(node)
 		}
 
 		private fun addWorkflow(workflow: Workflow, askArgValues: ArgValuesToml) = AppScope.launch {
@@ -1270,10 +1257,8 @@ class ProjectView(val project: ProjectData) : View {
 						description = blocksByConfigId[usingNode.configId]?.description,
 						enabled = usingNode.enabled
 					) {
-						AppScope.launch {
-							closePopup()
-							showUseDataForm(sourceNode, sourceData, input, usingNode)
-						}
+						closePopup()
+						createBlockAndOpenParameters(usingNode, sourceNode, sourceData, input)
 					}
 				}
 			}
@@ -1460,39 +1445,100 @@ class ProjectView(val project: ProjectData) : View {
 			win.show()
 		}
 
-		fun showUseDataForm(
+		private fun openBlockParametersAfterCreate(
+			inNode: Node,
+			outNode: Node? = null,
+			outData: NodeConfig.Data? = null,
+			inData: NodeConfig.Data? = null,
+		) {
+			wireEvents(inNode)
+			inNode.status = when (inNode.baseJob.isChanged()) {
+				true -> Node.Status.Changed
+				false -> Node.Status.Ended
+			}
+			diagram.addNode(inNode)
+
+			if (outNode != null && outData != null && inData != null) {
+				val outPort = outNode.getOutPortOrThrow(outData)
+				val inPort = inNode.getInPortOrThrow(inData)
+				diagram.addLink(outPort.link(inPort))
+			}
+
+			diagram.update()
+			diagram.place(inNode)
+			refreshAllViews()
+			BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+		}
+
+		private fun createBlockAndOpenParameters(
+			inConfig: NodeConfig,
+			outNode: Node? = null,
+			outData: NodeConfig.Data? = null,
+			inData: NodeConfig.Data? = null,
+		) {
+			AppScope.launch {
+				try {
+					val inNode = if (outNode != null && outData != null) {
+						val input = CommonJobData.DataId(outNode.jobId, outData.id)
+						inConfig.clientInfo.createUseDataBlock(viewport, diagram, project, input)
+					} else {
+						inConfig.clientInfo.createImportBlock(viewport, diagram, project)
+					}
+					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+				} catch (t: Throwable) {
+					if (outNode != null && outData != null && inData != null) {
+						showUseDataForm(outNode, outData, inData, inConfig)
+					} else {
+						inConfig.clientInfo.showImportForm(viewport, diagram, project, null, ::addSourceNode)
+					}
+				}
+			}
+		}
+
+		private fun copyBlockAndOpenParameters(
+			inConfig: NodeConfig,
+			copyFrom: Node,
+			outNode: Node? = null,
+			outData: NodeConfig.Data? = null,
+			inData: NodeConfig.Data? = null,
+		) {
+			AppScope.launch {
+				BlockArgsForm.pendingCopyOperation = true
+				BlockArgsForm.editingCopiedBlockOnBlockPage = true
+
+				val input = if (outNode != null && outData != null) {
+					CommonJobData.DataId(outNode.jobId, outData.id)
+				} else {
+					null
+				}
+
+				try {
+					val inNode = inConfig.clientInfo.copyBlock(
+						viewport,
+						diagram,
+						project,
+						input,
+						copyFrom,
+					)
+					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+				} catch (t: Throwable) {
+					BlockArgsForm.pendingCopyOperation = false
+					BlockArgsForm.editingCopiedBlockOnBlockPage = false
+					Toast.error(t.message ?: "(Unknown error)")
+				}
+			}
+		}
+
+		private fun showUseDataForm(
 			outNode: Node,
 			outData: NodeConfig.Data,
 			inData: NodeConfig.Data,
 			inConfig: NodeConfig,
-			copyFrom: Node? = null
 		) {
 			AppScope.launch {
 				val output = CommonJobData.DataId(outNode.jobId, outData.id)
-				inConfig.clientInfo.showUseDataForm(viewport, diagram, project, outNode, output, copyFrom) { inNode ->
-
-					// wire up events before doing anything to the node that would trigger a render,
-					// since the render logic depends on which events are connected
-					wireEvents(inNode)
-
-					// add the node to the diagram
-					inNode.status = when (inNode.baseJob.isChanged()) {
-						true -> Node.Status.Changed
-						false -> Node.Status.Ended
-					}
-					diagram.addNode(inNode)
-
-					// add a linker to the source node
-					val outPort = outNode.getOutPortOrThrow(outData)
-					val inPort = inNode.getInPortOrThrow(inData)
-					diagram.addLink(outPort.link(inPort))
-
-					diagram.update()
-
-					// automatically position the node somewhere useful (hopefully)
-					diagram.place(inNode)
-
-					onBlockCreated()
+				inConfig.clientInfo.showUseDataForm(viewport, diagram, project, outNode, output, null) { inNode ->
+					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
 				}
 			}
 		}

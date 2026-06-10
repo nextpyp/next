@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.diagram
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.childElements
+import edu.duke.bartesaghi.micromon.components.BlockPageTab
+import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.services.JobPosition
@@ -168,7 +170,7 @@ class Diagram(
 			titleMousedNode = node
 		}
 		node.model.onTitleDoubleClick = {
-			node.openEditFromUi()
+			BlockPaths.go(node.project, node.baseJob.jobId, BlockPageTab.Parameters)
 		}
 
 		node.model.registerListener(jsObject {

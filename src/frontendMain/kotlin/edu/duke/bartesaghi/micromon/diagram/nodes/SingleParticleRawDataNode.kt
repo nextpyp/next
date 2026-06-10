@@ -11,12 +11,10 @@ import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.dataPath
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
+import edu.duke.bartesaghi.micromon.views.SingleParticleRawDataView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
-import io.kvision.form.FormType
-import io.kvision.html.image
-import io.kvision.modal.Modal
 import js.getHTMLElement
 
 
@@ -34,7 +32,7 @@ class SingleParticleRawDataNode(
 		override val config = SingleParticleRawDataNodeConfig
 		override val type = MicromonDiagrams.nodeType(config, "fas fa-layer-group")
 		override val jobClass = SingleParticleRawDataData::class
-		override val urlFragment = null
+		override val urlFragment = "singleParticleRawData"
 
 		override fun makeNode(viewport: Viewport, diagram: Diagram, project: ProjectData, job: JobData) =
 			SingleParticleRawDataNode(viewport, diagram, project, job as SingleParticleRawDataData)
@@ -75,7 +73,7 @@ class SingleParticleRawDataNode(
 
 			showBlockArgsForm(caption) { host ->
 
-			val form = host.formPanel<SingleParticleRawDataArgs>(type = FormType.HORIZONTAL) {
+			val form = host.formPanel<SingleParticleRawDataArgs> {
 				add(SingleParticleRawDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
 			}
 
@@ -108,7 +106,7 @@ class SingleParticleRawDataNode(
 				// show an image
 				div {
 					nodeImageButton(this@SingleParticleRawDataNode, className = "image-button", onSingleClick = {
-						popupDetail(refreshImages)
+						SingleParticleRawDataView.go(viewport, project, job)
 					}) {
 						img(job.imageUrl, className = dynamicImageClassName)
 					}
@@ -144,21 +142,5 @@ class SingleParticleRawDataNode(
 
 	override fun onEdit(enabled: Boolean) {
 		form(job.numberedName, job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleRawData::edit))
-	}
-
-	private fun popupDetail(refreshImages: Boolean) {
-
-		val win = Modal(
-			caption = Companion.config.name,
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "large-image-popup")
-		)
-		win.image("/kv/jobs/$jobId/gainCorrectedImage/${ImageSize.Large.id}", classes = setOf(dynamicImageClassName, "large-scale-down"))
-		win.show()
-
-		if (refreshImages) {
-			win.getHTMLElement()?.revalidateDynamicImages()
-		}
 	}
 }

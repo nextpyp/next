@@ -47,6 +47,11 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 			routing.show(path(project, job))
 			viewport.setView(TomographySegmentationClosedView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographySegmentationClosedData) {
+			TomographySegmentationClosedView(project, job as TomographySegmentationClosedData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -68,6 +73,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -81,150 +87,156 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					when (val particles = data.particles) {
-						null -> Unit
-						is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
-						is TiltSeriesesParticlesData.VirusMode -> particles.virions.list?.let { pickingControls.load(it) }
-					}
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// show tilt series stats
-			val tiltSeriesStats = TiltSeriesStats()
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			// start with the newest tilt series
-			val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById)
-			listNav.showItem(data.tiltSerieses.size - 1, false)
-
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographySegmentationClosedTabIndex
-
-				addTab("Plots", "far fa-chart-bar") { lazyTab ->
-					plots = PreprocessingPlots(
-						data.tiltSerieses,
-						goto = { _, index ->
-							showTiltSeries(index, true)
-						},
-						tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Table", "fas fa-table") { lazyTab ->
-					filterTable = FilterTable(
-						"Tilt Series",
-						data.tiltSerieses,
-						TiltSeriesProp.tableColumns
-							.toList()
-							// pure preprocessing doesn't have particles, so omit that column from the table
-							.filter { it != TiltSeriesProp.NumParticles },
-						TiltSeriesProp.tableColumns
-							.toList()
-							// pure preprocessing doesn't have particles, so omit that column from the table
-							.filter { it != TiltSeriesProp.NumParticles },
-						writable = project.canWrite(),
-						showDetail = { elem, index, tiltSeries ->
-
-							// show the tilt series stuff
-							elem.div {
-								link(tiltSeries.id, classes = setOf("link"))
-									.onClick { showTiltSeries(index, true) }
-							}
-							elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
-								loadParticles()
-							})
-						}
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(data, listNav, tiltSeriesStats)
-				liveTabId = addTab("Particles", "fas fa-crosshairs") {
-					liveTab?.show(it.elem)
-				}.id
-
-				segmentationTab = SegmentationTab(data, listNav)
-				addTab("Segmentation", "fas fa-viruses") {
-					segmentationTab?.show(it.elem)
-				}
-			}
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographySegmentationClosed) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							listNav.reshow()
-							statsLine.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-
-							// update tabs
-							plots?.update(msg.tiltSeries)
-							filterTable?.update()
-							gallery?.update()
-							listNav.newItem()
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographySegmentationClosedView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographySegmentationClosedData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				when (val particles = data.particles) {
+					null -> Unit
+					is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
+					is TiltSeriesesParticlesData.VirusMode -> particles.virions.list?.let { pickingControls.load(it) }
+				}
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// show tilt series stats
+		val tiltSeriesStats = TiltSeriesStats()
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
+		bar.add(tiltSeriesStats)
+
+		// show PYP stats
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		// start with the newest tilt series
+		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById)
+		listNav.showItem(data.tiltSerieses.size - 1, false)
+
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographySegmentationClosedTabIndex
+
+			addTab("Plots", "far fa-chart-bar") { lazyTab ->
+				plots = PreprocessingPlots(
+					data.tiltSerieses,
+					goto = { _, index ->
+						showTiltSeries(index, true)
+					},
+					tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Table", "fas fa-table") { lazyTab ->
+				filterTable = FilterTable(
+					"Tilt Series",
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns
+						.toList()
+						// pure preprocessing doesn't have particles, so omit that column from the table
+						.filter { it != TiltSeriesProp.NumParticles },
+					TiltSeriesProp.tableColumns
+						.toList()
+						// pure preprocessing doesn't have particles, so omit that column from the table
+						.filter { it != TiltSeriesProp.NumParticles },
+					writable = project.canWrite(),
+					showDetail = { elem, index, tiltSeries ->
+
+						// show the tilt series stuff
+						elem.div {
+							link(tiltSeries.id, classes = setOf("link"))
+								.onClick { showTiltSeries(index, true) }
+						}
+						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
+							loadParticles()
+						})
+					}
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(data, listNav, tiltSeriesStats)
+			liveTabId = addTab("Particles", "fas fa-crosshairs") {
+				liveTab?.show(it.elem)
+			}.id
+
+			segmentationTab = SegmentationTab(data, listNav)
+			addTab("Segmentation", "fas fa-viruses") {
+				segmentationTab?.show(it.elem)
+			}
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographySegmentationClosed) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						listNav.reshow()
+						statsLine.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+
+						// update tabs
+						plots?.update(msg.tiltSeries)
+						filterTable?.update()
+						gallery?.update()
+						listNav.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographySegmentationClosedView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		plots?.close()
@@ -262,30 +274,25 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 				return@e
 			}
 
-			// show metadata
-			tiltSeriesesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-							Services.jobs.getLog(job.jobId, tiltSeries.id)
-						}
-					}
+			fun addReconstructionContent(container: Container) {
+				val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, pickingControls)
+				particlesImage.onParticlesChange = {
+					stats.picked(data, pickingControls)
+				}
+				container.add(particlesImage)
+				container.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
+				AppScope.launch {
+					particlesImage.load()
 				}
 			}
 
-			// show the tomogram reconstruction
-			val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, pickingControls)
-			particlesImage.onParticlesChange = {
-				stats.picked(data, pickingControls)
-			}
-			tiltSeriesesElem.add(particlesImage)
-
-			// show the side view
-			tiltSeriesesElem.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))
-
-			AppScope.launch {
-				particlesImage.load()
+			tiltSeriesesElem.flatLazyTabPanel {
+				addTab("Reconstruction") { lazyTab ->
+					addReconstructionContent(lazyTab.elem)
+				}
+				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(job.jobId, tiltSeries.id)
+				}
 			}
 		}
 
@@ -320,23 +327,17 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 				return@e
 			}
 
-			// show metadata
-			tiltSeriesesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-							Services.jobs.getLog(job.jobId, tiltSeries.id)
-						}
+			tiltSeriesesElem.flatLazyTabPanel {
+				addTab("Segmentation") { lazyTab ->
+					val thresholds = TomoVirionThresholds(project, job, tiltSeries)
+					lazyTab.elem.add(thresholds)
+					AppScope.launch {
+						thresholds.load()
 					}
 				}
-			}
-
-			val thresholds = TomoVirionThresholds(project, job, tiltSeries)
-			tiltSeriesesElem.add(thresholds)
-
-			AppScope.launch {
-				thresholds.load()
+				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(job.jobId, tiltSeries.id)
+				}
 			}
 		}
 

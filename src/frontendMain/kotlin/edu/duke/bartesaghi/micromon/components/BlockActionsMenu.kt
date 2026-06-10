@@ -35,6 +35,8 @@ object BlockActionsMenu {
 		onRename: suspend (String) -> Unit,
 		onRunnableStateChanged: () -> Unit = {},
 		includeCopy: Boolean = true,
+		includeEdit: Boolean = true,
+		onEdit: (() -> Unit)? = null,
 	) {
 		val job = node.baseJob
 
@@ -80,12 +82,18 @@ object BlockActionsMenu {
 			}
 		}
 
-		container.actionButton(icon = "fas fa-edit") {
-			title = "Edit this block's settings"
-			onEvent { mousedown = ::stopBarDismiss }
-			onClick {
-				stopBarDismiss(it)
-				node.onEdit(enabled = project.canWrite())
+		if (includeEdit) {
+			container.actionButton(icon = "fas fa-edit") {
+				title = "Edit this block's settings"
+				onEvent { mousedown = ::stopBarDismiss }
+				onClick {
+					stopBarDismiss(it)
+					if (onEdit != null) {
+						onEdit()
+					} else {
+						BlockPaths.go(project, job.jobId, BlockPageTab.Parameters)
+					}
+				}
 			}
 		}
 
@@ -94,7 +102,7 @@ object BlockActionsMenu {
 			onEvent { mousedown = ::stopBarDismiss }
 		})
 
-		container.actionButton("Runnable", icon = "fas fa-recycle") {
+		container.actionButton(icon = "fas fa-recycle") {
 			title = "Make this block runnable"
 			onEvent { mousedown = ::stopBarDismiss }
 			enableClickIf(project.canWrite() && !job.common.stale) {
@@ -106,7 +114,7 @@ object BlockActionsMenu {
 			}
 		}
 
-		container.actionButton("Up-to-date", icon = "fas fa-check-double") {
+		container.actionButton(icon = "fas fa-check-double") {
 			title = "Mark this block as up to date"
 			onEvent { mousedown = ::stopBarDismiss }
 			enableClickIf(project.canWrite() && job.common.stale) {

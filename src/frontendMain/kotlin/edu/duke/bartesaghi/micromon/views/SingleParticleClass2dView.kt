@@ -42,6 +42,11 @@ class SingleParticleClass2dView(
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleClass2dView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
+			SingleParticleClass2dView(project, job).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -69,6 +74,7 @@ class SingleParticleClass2dView(
 
 	override fun init(viewport: Viewport) {
 
+
 		val nodeInfo = job.clientInfo
 
 		viewport.navbarElem.apply {
@@ -83,86 +89,92 @@ class SingleParticleClass2dView(
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			val loadingElem = content.loading("Fetching 2D class data ...")
-			val (twoDClasses, pypStats) = try {
-				delayAtLeast(200) {
-					Pair(
-						Services.singleParticleClass2dRefinement.getTwoDClasses(job.jobId)
-							.sortedBy { it.created },
-						Services.jobs.pypStats(job.jobId)
-					)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			list.addAll(twoDClasses)
-
-			// populate the status bar — same two-line format as the pre-processing block
-			val d = job.asDynamic()
-			val numMicrographs = (d.numMicrographs as? Number)?.toLong() ?: 0L
-			val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
-			bar.div(
-				"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrographs, ${numParticles.formatWithDigitGroupsSeparator()} particles",
-				classes = setOf("micrograph-stats")
-			)
-			statsLine = PypStatsLine(pypStats).also { bar.add(it) }
-
-			// listen for live 2D class updates
-			val connector = WebsocketConnector(RealTimeServices.reconstruction) { signaler, input, output ->
-				output.send(RealTimeC2S.ListenToReconstruction(job.jobId).toJson())
-				signaler.connected()
-				for (msgstr in input) {
-				when (val msg = RealTimeS2C.fromJson(msgstr)) {
-					is RealTimeS2C.UpdatedParameters -> {
-						statsLine?.stats = msg.pypStats
-					}
-				is RealTimeS2C.UpdatedTwoDClasses -> {
-					list.add(msg.twoDClasses)
-					nav?.newItem()
-				}
-				is RealTimeS2C.ClearedTwoDClasses -> {
-					list.clear()
-					nav?.cleared()
-					updateImage()
-				}
-					else -> Unit
-				}
-				}
-			}
-			this@SingleParticleClass2dView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			connector.connect()
-
-			// navigation bar: one entry per iteration / classes set
-			val nav = BigListNav(
-				items = list,
-				initialIndex = list.indices.lastOrNull(),
-				initialLive = true,
-				has100 = false,
-				onShow = { updateImage() }
-			)
-			this@SingleParticleClass2dView.nav = nav
-
-			imagePanel.add(panelElem)
-
-			content.div(classes = setOf("controls")) {
-				add(nav)
-				add(descriptionElem)
-			}
-			content.add(imagePanel)
-
-			updateImage()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		val loadingElem = content.loading("Fetching 2D class data ...")
+		val (twoDClasses, pypStats) = try {
+			delayAtLeast(200) {
+				Pair(
+					Services.singleParticleClass2dRefinement.getTwoDClasses(job.jobId)
+						.sortedBy { it.created },
+					Services.jobs.pypStats(job.jobId)
+				)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		list.addAll(twoDClasses)
+
+		// populate the status bar — same two-line format as the pre-processing block
+		val d = job.asDynamic()
+		val numMicrographs = (d.numMicrographs as? Number)?.toLong() ?: 0L
+		val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
+		bar.div(
+			"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrographs, ${numParticles.formatWithDigitGroupsSeparator()} particles",
+			classes = setOf("micrograph-stats")
+		)
+		statsLine = PypStatsLine(pypStats).also { bar.add(it) }
+
+		// listen for live 2D class updates
+		val connector = WebsocketConnector(RealTimeServices.reconstruction) { signaler, input, output ->
+			output.send(RealTimeC2S.ListenToReconstruction(job.jobId).toJson())
+			signaler.connected()
+			for (msgstr in input) {
+			when (val msg = RealTimeS2C.fromJson(msgstr)) {
+				is RealTimeS2C.UpdatedParameters -> {
+					statsLine?.stats = msg.pypStats
+				}
+			is RealTimeS2C.UpdatedTwoDClasses -> {
+				list.add(msg.twoDClasses)
+				nav?.newItem()
+			}
+			is RealTimeS2C.ClearedTwoDClasses -> {
+				list.clear()
+				nav?.cleared()
+				updateImage()
+			}
+				else -> Unit
+			}
+			}
+		}
+		this@SingleParticleClass2dView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		connector.connect()
+
+		// navigation bar: one entry per iteration / classes set
+		val nav = BigListNav(
+			items = list,
+			initialIndex = list.indices.lastOrNull(),
+			initialLive = true,
+			has100 = false,
+			onShow = { updateImage() }
+		)
+		this@SingleParticleClass2dView.nav = nav
+
+		imagePanel.add(panelElem)
+
+		content.div(classes = setOf("controls")) {
+			add(nav)
+			add(descriptionElem)
+		}
+		content.add(imagePanel)
+
+		updateImage()
+	}
+
+
 
 	private fun updateImage() {
 

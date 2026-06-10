@@ -11,9 +11,8 @@ import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.importRelionPath
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.TomographyRelionDataView
 import edu.duke.bartesaghi.micromon.views.Viewport
-import io.kvision.html.image
-import io.kvision.modal.Modal
 import js.getHTMLElement
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
@@ -33,7 +32,7 @@ class TomographyRelionDataNode(
 		override val config = TomographyRelionDataNodeConfig
 		override val type = MicromonDiagrams.nodeType(config, "fas fa-cubes")
 		override val jobClass = TomographyRelionDataData::class
-		override val urlFragment = null
+		override val urlFragment = "tomographyRelionData"
 
 		override fun makeNode(viewport: Viewport, diagram: Diagram, project: ProjectData, job: JobData) =
 			TomographyRelionDataNode(viewport, diagram, project, job as TomographyRelionDataData)
@@ -107,7 +106,7 @@ class TomographyRelionDataNode(
 				// show an image
 				div {
 					nodeImageButton(this@TomographyRelionDataNode, className = "image-button", onSingleClick = {
-						popupDetail(refreshImages)
+						TomographyRelionDataView.go(viewport, project, job)
 					}) {
 						img(job.imageUrl, className = dynamicImageClassName)
 					}
@@ -143,21 +142,5 @@ class TomographyRelionDataNode(
 
 	override fun onEdit(enabled: Boolean) {
 		form(job.numberedName, job.args, enabled, job.jobId, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyRelionData::edit))
-	}
-
-	private fun popupDetail(refreshImages: Boolean) {
-
-		val win = Modal(
-			caption = Companion.config.name,
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "large-image-popup")
-		)
-		win.image("/kv/jobs/$jobId/gainCorrectedImage/${ImageSize.Large.id}", classes = setOf(dynamicImageClassName, "large-scale-down"))
-		win.show()
-
-		if (refreshImages) {
-			win.getHTMLElement()?.revalidateDynamicImages()
-		}
 	}
 }

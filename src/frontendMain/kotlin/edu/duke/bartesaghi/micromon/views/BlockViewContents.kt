@@ -1,0 +1,156 @@
+package edu.duke.bartesaghi.micromon.views
+
+import edu.duke.bartesaghi.micromon.components.BlockContentContext
+import edu.duke.bartesaghi.micromon.components.clearBlockMetaBar
+import edu.duke.bartesaghi.micromon.components.setJobMetaInfo
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.nodes.*
+import edu.duke.bartesaghi.micromon.services.*
+
+
+/** Loads type-specific block data views into the unified block page View tab. */
+object BlockViewContents {
+
+	private val loaders = HashMap<String, suspend BlockContentContext.(JobData) -> Unit>()
+
+	init {
+		register(SingleParticleRawDataNodeConfig) { job ->
+			SingleParticleRawDataView.mountBlockContent(this, project, job as SingleParticleRawDataData)
+		}
+		register(SingleParticleRelionDataNodeConfig) { job ->
+			SingleParticleRelionDataView.mountBlockContent(this, project, job as SingleParticleRelionDataData)
+		}
+		register(SingleParticleImportDataNodeConfig) { job ->
+			SingleParticleImportDataView.mountBlockContent(this, project, job as SingleParticleImportDataData)
+		}
+		register(SingleParticleSessionDataNodeConfig) { job ->
+			SingleParticleSessionDataView.mountBlockContent(this, project, job as SingleParticleSessionDataData)
+		}
+		register(SingleParticlePreprocessingNodeConfig) { job ->
+			SingleParticlePreprocessingView.mountBlockContent(this, project, job as SingleParticlePreprocessingData)
+		}
+		register(SingleParticleMergeDataNodeConfig) { job ->
+			SingleParticleMergeDataView.mountBlockContent(this, project, job as SingleParticleMergeDataData)
+		}
+		register(SingleParticleDrgnNodeConfig) { job ->
+			SingleParticleDrgnView.mountBlockContent(this, project, job as SingleParticleDrgnData)
+		}
+		register(SingleParticleClass2dRefinementNodeConfig) { job ->
+			SingleParticleClass2dView.mountBlockContent(this, project, job)
+		}
+
+		register(TomographyRawDataNodeConfig) { job ->
+			TomographyRawDataView.mountBlockContent(this, project, job as TomographyRawDataData)
+		}
+		register(TomographyRelionDataNodeConfig) { job ->
+			TomographyRelionDataView.mountBlockContent(this, project, job as TomographyRelionDataData)
+		}
+		register(TomographyImportDataNodeConfig) { job ->
+			TomographyImportDataView.mountBlockContent(this, project, job as TomographyImportDataData)
+		}
+		register(TomographyImportDataPureNodeConfig) { job ->
+			TomographyImportDataPureView.mountBlockContent(this, project, job as TomographyImportDataPureData)
+		}
+		register(TomographySessionDataNodeConfig) { job ->
+			TomographySessionDataView.mountBlockContent(this, project, job as TomographySessionDataData)
+		}
+		register(TomographyPreprocessingNodeConfig) { job ->
+			TomographyPreprocessingView.mountBlockContent(this, project, job as TomographyPreprocessingData)
+		}
+		register(TomographyPurePreprocessingNodeConfig) { job ->
+			TomographyPurePreprocessingView.mountBlockContent(this, project, job as TomographyPurePreprocessingData)
+		}
+		register(TomographyWarpPreprocessingNodeConfig) { job ->
+			TomographyWarpPreprocessingView.mountBlockContent(this, project, job as TomographyWarpPreprocessingData)
+		}
+		register(TomographyMergeDataNodeConfig) { job ->
+			TomographyMergeDataView.mountBlockContent(this, project, job as TomographyMergeDataData)
+		}
+		register(TomographyDenoisingTrainingNodeConfig) { job ->
+			TomographyDenoisingTrainingView.mountBlockContent(this, project, job as TomographyDenoisingTrainingData)
+		}
+		register(TomographyDenoisingEvalNodeConfig) { job ->
+			TomographyDenoisingEvalView.mountBlockContent(this, project, job as TomographyDenoisingEvalData)
+		}
+		register(TomographyPickingNodeConfig) { job ->
+			TomographyPickingView.mountBlockContent(this, project, job as TomographyPickingData)
+		}
+		register(TomographySegmentationOpenNodeConfig) { job ->
+			TomographySegmentationOpenView.mountBlockContent(this, project, job as TomographySegmentationOpenData)
+		}
+		register(TomographySegmentationClosedNodeConfig) { job ->
+			TomographySegmentationClosedView.mountBlockContent(this, project, job as TomographySegmentationClosedData)
+		}
+		register(TomographyPickingOpenNodeConfig) { job ->
+			TomographyPickingOpenView.mountBlockContent(this, project, job as TomographyPickingOpenData)
+		}
+		register(TomographyPickingClosedNodeConfig) { job ->
+			TomographyPickingClosedView.mountBlockContent(this, project, job as TomographyPickingClosedData)
+		}
+		register(TomographyMiloTrainNodeConfig) { job ->
+			TomographyMiloTrainView.mountBlockContent(this, project, job as TomographyMiloTrainData)
+		}
+		register(TomographyMiloEvalNodeConfig) { job ->
+			TomographyMiloEvalView.mountBlockContent(this, project, job as TomographyMiloEvalData)
+		}
+		register(TomographyParticlesTrainNodeConfig) { job ->
+			TomographyParticlesTrainView.mountBlockContent(this, project, job as TomographyParticlesTrainData)
+		}
+		register(TomographyParticlesEvalNodeConfig) { job ->
+			TomographyParticlesEvalView.mountBlockContent(this, project, job as TomographyParticlesEvalData)
+		}
+		register(TomographyFulltiltEvalNodeConfig) { job ->
+			TomographyFulltiltEvalView.mountBlockContent(this, project, job as TomographyFulltiltEvalData)
+		}
+		register(TomographyDrgnTrainNodeConfig) { job ->
+			TomographyDrgnTrainView.mountBlockContent(this, project, job as TomographyDrgnTrainData)
+		}
+		register(TomographyDrgnEvalNodeConfig) { job ->
+			TomographyDrgnEvalView.mountBlockContent(this, project, job as TomographyDrgnEvalData)
+		}
+		register(TomographyDrgnEvalVolsNodeConfig) { job ->
+			TomographyDrgnEvalVolsView.mountBlockContent(this, project, job as TomographyDrgnEvalVolsData)
+		}
+		register(Tomography3DAVGNodeConfig) { job ->
+			Tomography3DAVGView.mountBlockContent(this, project, job as Tomography3DAVGData)
+		}
+
+		val integratedRefinement: suspend BlockContentContext.(JobData) -> Unit = { job ->
+			IntegratedRefinementView.mountBlockContent(this, project, job)
+		}
+		register(SingleParticleCoarseRefinementNodeConfig, integratedRefinement)
+		register(SingleParticleFlexibleRefinementNodeConfig, integratedRefinement)
+		register(SingleParticleFineRefinementNodeConfig, integratedRefinement)
+		register(SingleParticlePostprocessingNodeConfig, integratedRefinement)
+		register(SingleParticleMaskingNodeConfig, integratedRefinement)
+		register(TomographyInitialRefinementNodeConfig, integratedRefinement)
+		register(TomographyRelionRefinementNodeConfig, integratedRefinement)
+		register(TomographyReferenceFreeRefinementNodeConfig, integratedRefinement)
+		register(TomographyReferenceBasedRefinementNodeConfig, integratedRefinement)
+		register(TomographyNewCoarseRefinementNodeConfig, integratedRefinement)
+		register(TomographyNewCoarseClassificationNodeConfig, integratedRefinement)
+		register(TomographyCoarseRefinementNodeConfig, integratedRefinement)
+		register(TomographyFlexibleRefinementNodeConfig, integratedRefinement)
+		register(TomographyAfterFlexibleRefinementNodeConfig, integratedRefinement)
+		register(TomographyFineRefinementNodeConfig, integratedRefinement)
+		register(TomographyMovieCleaningNodeConfig, integratedRefinement)
+		register(TomographyDrgnFilteringNodeConfig, integratedRefinement)
+	}
+
+	private fun register(
+		config: NodeConfig,
+		loader: suspend BlockContentContext.(JobData) -> Unit,
+	) {
+		loaders[config.id] = loader
+	}
+
+	suspend fun mount(ctx: BlockContentContext): Boolean {
+		val loader = loaders[ctx.job.clientInfo.config.id] ?: return false
+		ctx.bar.clearBlockMetaBar()
+		loader(ctx, ctx.job)
+		if (ctx.bar.getChildren().isEmpty()) {
+			ctx.bar.setJobMetaInfo(ctx.job)
+		}
+		return true
+	}
+}

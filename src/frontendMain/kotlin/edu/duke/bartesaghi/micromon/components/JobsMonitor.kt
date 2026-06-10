@@ -27,8 +27,10 @@ class JobsMonitor(
 	val project: ProjectData,
 	val elem: Container,
 	val getJobs: () -> Iterable<JobData>,
-	/** When supplied, logs open filling this area (eg, the project area) instead of as a modal popup. */
+	/** When supplied, logs fill this container (eg, the project main area) instead of the bottom dock. */
 	var area: Container? = null,
+	/** Called when the user should focus the block page Logs tab for [jobId]. */
+	var onShowLogsDock: ((jobId: String) -> Unit)? = null,
 	/** When false, only the Jobs tab is shown (e.g. project block views). */
 	runTabEnabled: Boolean = true,
 ) {
@@ -624,6 +626,9 @@ class JobsMonitor(
 
 				/** wall-clock start of this job (epoch ms); null until it starts */
 				private var startMs: Double? = launchedMs
+
+				val launchedAtMs: Long?
+					get() = startMs?.toLong()
 				/** wall-clock end of this job (epoch ms); null until it ends */
 				private var endMs: Double? = finishedMs
 				private val ticker: () -> Unit = { updateTiming() }
@@ -636,8 +641,26 @@ class JobsMonitor(
 					val job = job
 					if (job != null) {
 						title = "Show the logs"
-						onClick {
-							ClusterJobLogViewer(clusterJobId, name, panelBottom, area, blockName = job.numberedName)
+						onClick { event ->
+							event.stopPropagation()
+							val dockInTab = onShowLogsDock != null
+							if (dockInTab) {
+								onShowLogsDock?.invoke(this@JobEntry.jobId)
+							}
+							ClusterJobLogViewer(
+								clusterJobId,
+								name,
+								chrome =
+									if (dockInTab) {
+										ClusterJobLogChrome.BlockPageDock
+									} else {
+										ClusterJobLogChrome.ProjectOverlay
+									},
+								panelBottom = panelBottom,
+								area = if (dockInTab) null else area,
+								blockLabel = this@JobEntry.job?.numberedName,
+								startedAtMs = launchedAtMs,
+							)
 						}
 					} else {
 						title = DeletedLogsText
@@ -1528,14 +1551,96 @@ class JobsMonitor(
 	}
 
 	fun highlightJobRun(runId: Int, jobId: String) {
-		runEntries[runId]?.jobEntries?.get(jobId)?.highlight()
-			?: Toast.error("No logs to highlight, job run is too old")
+		val jobEntry = runEntries[runId]?.jobEntries?.get(jobId)
+		if (jobEntry == null) {
+			Toast.error("No logs to highlight, job run is too old")
+			return
+		}
+		jobEntry.highlight()
+		onShowLogsDock?.invoke(jobId)
+	}
+
+	/** True when pinned logs in the dock belong to [jobId]. */
+	fun isShowingPinnedLogsForBlock(jobId: String): Boolean {
+		val pinnedClusterJobId = ClusterJobLogViewer.pinnedClusterJobId() ?: return false
+		return findJobIdForClusterJob(pinnedClusterJobId) == jobId
+	}
+
+	/**
+	 * Open the most recent cluster job logs for [jobId] in the logs dock.
+	 * Returns true when a viewer was opened or already shows this block's logs.
+	 *
+	 * Callers that need the block page Logs tab focused must switch tabs themselves;
+	 * this method must not invoke [onShowLogsDock] or tab activation will recurse.
+	 */
+	fun openLatestLogsForBlock(jobId: String): Boolean {
+		if (ClusterJobLogViewer.hasPinnedViewer()) {
+			if (isShowingPinnedLogsForBlock(jobId)) {
+				return true
+			}
+			ClusterJobLogViewer.closeCurrentPinnedViewer()
+		}
+		val clusterJob = findLatestClusterJob(jobId) ?: return false
+		val dockInTab = onShowLogsDock != null
+		val blockLabel = runEntries.values.firstNotNullOfOrNull { run ->
+			run.jobEntries[jobId]?.job?.numberedName
+		}
+		ClusterJobLogViewer(
+			clusterJob.clusterJobId,
+			clusterJob.name,
+			chrome =
+				if (dockInTab) {
+					ClusterJobLogChrome.BlockPageDock
+				} else {
+					ClusterJobLogChrome.ProjectOverlay
+				},
+			panelBottom = panelBottom,
+			area = if (dockInTab) null else area,
+			blockLabel = blockLabel,
+			startedAtMs = clusterJob.launchedAtMs,
+		)
+		return true
+	}
+
+	private fun findJobIdForClusterJob(clusterJobId: String): String? {
+		for (run in runEntries.values) {
+			for ((jobId, jobEntry) in run.jobEntries) {
+				if (clusterJobId in jobEntry.clusterJobEntries) {
+					return jobId
+				}
+			}
+		}
+		return null
+	}
+
+	private fun findLatestClusterJob(jobId: String): RunEntry.JobEntry.ClusterJobEntry? {
+		for (run in runEntries.values.sortedByDescending { it.runId }) {
+			val jobEntry = run.jobEntries[jobId] ?: continue
+
+			jobEntry.clusterJobEntries.values
+				.firstOrNull { it.status == RunStatus.Running }
+				?.let { return it }
+
+			val lastElem = jobEntry.clusterJobsElem.getChildren().lastOrNull() ?: continue
+			jobEntry.clusterJobEntries.values
+				.firstOrNull { it.elem === lastElem }
+				?.let { return it }
+		}
+		return null
 	}
 
 	fun updateJobName(jobId: String, job: JobData) {
 		for (runEntry in runEntries.values) {
 			runEntry.jobEntries[jobId]?.updateJob(job)
 		}
+	}
+
+	/** Latest run status for [jobId] across all runs, or null if the block has no runs yet. */
+	fun latestJobEntryStatus(jobId: String): RunStatus? {
+		for (run in runEntries.values.sortedByDescending { it.runId }) {
+			run.jobEntries[jobId]?.let { return it.status }
+		}
+		return null
 	}
 
 	/**

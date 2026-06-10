@@ -354,6 +354,19 @@ sealed class Session(
 		writeSignalFile(daemon, "restart", params = true)
 	}
 
+	/** delete session files on disk, leaving only the raw data folder */
+	suspend fun deleteDataFilesExceptRaw() {
+		slowIOs {
+			if (!dir.exists()) {
+				return@slowIOs
+			}
+			val rawDir = newestArgs().pypNames()
+				?.let { pypDir(it) / "raw" }
+				?: dir / "raw"
+			dir.deleteDirRecursivelyExcept(rawDir.takeIf { it.exists() })
+		}
+	}
+
 	/** clear one of the daemons */
 	suspend fun clear(daemon: SessionDaemon) {
 
@@ -393,6 +406,7 @@ sealed class Session(
 
 			// ask the daemon to stop nicely
 			val pypDir = pypDir(newestArgs().pypNamesOrThrow())
+			pypDir.createDirsIfNeeded()
 			val path = pypDir / "${daemon.filename}.$signal"
 			path.writeString(payload)
 		}

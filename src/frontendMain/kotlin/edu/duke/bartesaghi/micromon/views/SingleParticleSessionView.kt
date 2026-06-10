@@ -80,6 +80,8 @@ class SingleParticleSessionView(
 	private val statsElem = Div(classes = setOf("stats"))
 	private val header = Div(classes = setOf("header"))
 	private val tabs = LazyTabPanel()
+	private val viewTabs = LazyTabPanel()
+	private var sessionPage: SessionPage? = null
 	private var settingsTab: SettingsTab? = null
 	private var opsTab: SessionOps? = null
 	private var plotsTab: PlotsTab? = null
@@ -95,6 +97,7 @@ class SingleParticleSessionView(
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
 	private var jobsDock: SessionJobsDock? = null
 	private var jobsMonitor: SessionJobsMonitor? = null
+	private var sessionActionsElem: Div? = null
 
 	override fun init(viewport: Viewport) {
 
@@ -117,6 +120,13 @@ class SingleParticleSessionView(
 			bar.add(statsElem)
 			val content = elem.div(classes = setOf("block-view-content"))
 			content.add(tabs)
+
+			settingsTab = SettingsTab()
+			tabs.addTab("Settings", "fas fa-sliders-h") {
+				settingsTab?.show(it.elem)
+			}
+			tabs.initWithDefaultTab()
+			initNewSession()
 		} else {
 			val dock = SessionJobsDock(session)
 			jobsDock = dock
@@ -124,25 +134,12 @@ class SingleParticleSessionView(
 			jobsMonitor = dock.jobsMonitor
 
 			val layout = dock.layout
-			layout.bar.add(header)
+			sessionPage = layout.sessionPage
 			layout.bar.add(statsElem)
-			layout.content.add(tabs)
+			initSession(session, layout)
 		}
 
 		updateStatistics()
-
-		// add the always-on tabs
-		settingsTab = SettingsTab()
-		tabs.addTab("Settings", "fas fa-sliders-h") {
-			settingsTab?.show(it.elem)
-		}
-		tabs.initWithDefaultTab()
-
-		if (session == null) {
-			initNewSession()
-		} else {
-			initSession(session, jobsDock!!.layout)
-		}
 	}
 
 	private fun initNewSession() {
@@ -162,47 +159,48 @@ class SingleParticleSessionView(
 		nav.navLink(session.numberedName, icon = "fas fa-microscope")
 			.onGoToSingleParticleSession(viewport, session)
 
+		installSessionActions(session, layout)
+
+		val page = layout.sessionPage ?: return
+
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
-			when (daemon) {
-				SessionDaemon.Pypd ->
-					AppScope.launch { clearPreprocessingDaemonUi() }
-				SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
-				else -> Unit
-			}
+			AppScope.launch { clearDaemonUi(daemon) }
 		}
-		val opsTabId = tabs.addTab("Resources", "fas fa-cogs") {
-			opsTab?.show(it.elem)
-		}.id
+
+		settingsTab = SettingsTab()
+		settingsTab?.show(page.parametersContent)
+		opsTab?.show(page.resourcesContent)
 
 		plotsTab = PlotsTab(session)
-		tabs.addTab("Plots", "far fa-chart-bar") {
+		viewTabs.addTab("Plots", "far fa-chart-bar") {
 			plotsTab?.show(it)
 		}
 
 		tableTab = TableTab(session)
-		tabs.addTab("Table", "fas fa-table") {
+		viewTabs.addTab("Table", "fas fa-table") {
 			tableTab?.show(it)
 		}
 
 		galleryTab = GalleryTab(session)
-		tabs.addTab("Gallery", "fas fa-image") {
+		viewTabs.addTab("Gallery", "fas fa-image") {
 			galleryTab?.show(it)
 		}
 
 		micrographsTab = MicrographsTab(session)
-		micrographsTabId = tabs.addTab("Micrographs", "fas fa-desktop") {
+		micrographsTabId = viewTabs.addTab("Micrographs", "fas fa-desktop") {
 			micrographsTab?.show(it)
 		}.id
 
 		twoDClassesTab = TwoDClassesTab()
-		tabs.addTab("2D Classes", "fas fa-th-large") {
+		viewTabs.addTab("2D Classes", "fas fa-th-large") {
 			twoDClassesTab?.show(it)
 		}
 
-		// start on the ops tab
-		tabs.showTab(opsTabId)
+		page.viewContent.add(viewTabs)
+		viewTabs.initWithDefaultTab()
+		page.showTab(SessionPageTab.View)
 
 		// open the websocket connection to listen for server-side updates
 		val connector = WebsocketConnector(RealTimeServices.singleParticleSession) { signaler, input, output ->
@@ -307,6 +305,7 @@ class SingleParticleSessionView(
 			}
 		}
 		this.connector = connector
+		layout.barRight.add(header)
 		header.add(WebsocketControl(connector))
 		connector.connect()
 	}
@@ -321,6 +320,14 @@ class SingleParticleSessionView(
 		}
 	}
 
+	private suspend fun clearDaemonUi(daemon: SessionDaemon) {
+		when (daemon) {
+			SessionDaemon.Pypd -> clearPreprocessingDaemonUi()
+			SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
+			else -> Unit
+		}
+	}
+
 	private suspend fun clearPreprocessingDaemonUi() {
 		micrographs.clear()
 		updateStatistics()
@@ -332,9 +339,11 @@ class SingleParticleSessionView(
 
 	private fun showMicrograph(index: Int, stopLive: Boolean) {
 
+		sessionPage?.showTab(SessionPageTab.View)
+
 		// make sure the micrographs tab is showing
 		micrographsTabId?.let {
-			tabs.showTab(it)
+			viewTabs.showTab(it)
 		}
 
 		micrographsTab?.listNav?.showItem(index, stopLive)
@@ -658,35 +667,28 @@ class SingleParticleSessionView(
 
 			val session = session
 
-			// show metadata
-			micrographElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${micrograph.id}, processed on ${Date(micrograph.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Micrograph: ${micrograph.id}") {
-							Services.sessions.dataLog(session.sessionId, micrograph.id)
-						}
-					}
-				}
+			fun addPreprocessingContent(container: Container) {
+				container.add(SessionMicrographImage(session, micrograph).apply {
+					loadParticles()
+				})
+				container.add(SessionMicrographMotionPlot(session, micrograph).apply {
+					loadData()
+				})
+				container.add(SessionMicrograph1DPlot(session, micrograph).apply {
+					loadData()
+				})
+				container.add(SessionMicrograph2DPlot(session, micrograph))
 			}
 
-			// show the micrograph image
-			micrographElem.add(SessionMicrographImage(session, micrograph).apply {
-				loadParticles()
-			})
-
-			// show the motion
-			micrographElem.add(SessionMicrographMotionPlot(session, micrograph).apply {
-				loadData()
-			})
-
-			// show the 1D CTF profile
-			micrographElem.add(SessionMicrograph1DPlot(session, micrograph).apply {
-				loadData()
-			})
-
-			// show the 2D CTF profile
-			micrographElem.add(SessionMicrograph2DPlot(session, micrograph))
+			micrographElem.flatLazyTabPanel {
+				persistence = Storage::singleParticleSessionMicrographsSubTabIndex
+				addTab("Pre-processing") { lazyTab ->
+					addPreprocessingContent(lazyTab.elem)
+				}
+				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+					Services.sessions.dataLog(session.sessionId, micrograph.id)
+				}
+			}
 		}
 
 		init {
@@ -826,12 +828,46 @@ class SingleParticleSessionView(
 
 		jobsDock?.close()
 		jobsDock = null
+		sessionActionsElem = null
 
 		// cleanup the websocket connection
 		connector?.disconnect()
 		sendSettingsSaved = null
 
 		plotsTab?.close()
+	}
+
+	private fun installSessionActions(session: SingleParticleSessionData, layout: JobsDockLayout) {
+		val viewport = viewport ?: return
+		val barRight = layout.barRight
+
+		val actions = sessionActionsElem?.takeIf { it.parent == barRight } ?: run {
+			sessionActionsElem?.parent?.remove(sessionActionsElem!!)
+			barRight.getChildren()
+				.toList()
+				.filter { it.hasCssClass("block-view-actions") }
+				.forEach { barRight.remove(it) }
+			barRight.div(classes = setOf("block-view-actions")).also { sessionActionsElem = it }
+		}
+		actions.removeAll()
+
+		SessionActionsMenu.build(
+			container = actions,
+			viewport = viewport,
+			session = session,
+			onRenamed = { updated ->
+				applySessionRenamed(updated as SingleParticleSessionData, layout)
+			},
+			onClearData = { daemon -> clearDaemonUi(daemon) },
+			onDeleted = { SessionsView.go() },
+		)
+	}
+
+	private fun applySessionRenamed(updated: SingleParticleSessionData, layout: JobsDockLayout) {
+		session = updated
+		viewport?.updateFocusJobName(updated.numberedName)
+		installSessionActions(updated, layout)
+		updateStatistics()
 	}
 
 	private fun updateStatistics() {
@@ -849,14 +885,16 @@ class SingleParticleSessionView(
 				?: return@launch
 
 			val argsValues = session.newestArgs?.values?.toArgValues(args)
-			statsElem.div {
-				content = listOf(
-					"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)",
-					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)",
-					"Radius: ${argsValues?.detectRad ?: "(unknown)"} A"
-				).joinToString(", ")
+			statsElem.div(classes = setOf("job-meta-info-group")) {
+				div(classes = setOf("job-meta-info")) {
+					content = listOf(
+						"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)",
+						"${numParticles.formatWithDigitGroupsSeparator()} particle(s)",
+						"Radius: ${argsValues?.detectRad ?: "(unknown)"} A"
+					).joinToString(", ")
+				}
+				add(PypStatsLine(PypStats.fromArgValues(argsValues)))
 			}
-			statsElem.add(PypStatsLine(PypStats.fromArgValues(argsValues)))
 		}
 	}
 }

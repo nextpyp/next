@@ -6,13 +6,36 @@ import io.kvision.core.Container
 import io.kvision.html.div
 
 
+/** Clears all metadata rows from the block page status bar host. */
+fun Container.clearBlockMetaBar() {
+	removeAll()
+}
+
 /**
- * Adds the metadata for a job to the receiver container, using at most two rows in
- * the block view bar — matching the layout used by micrograph/tilt-series stats + PypStatsLine.
- * Mirrors the metadata shown on the block's card in the project gallery view.
+ * Replaces metadata in the block view bar with at most two rows — matching the layout used by
+ * micrograph/tilt-series stats + PypStatsLine. Mirrors the block card gallery metadata.
  */
+fun Container.setJobMetaInfo(job: JobData) {
+	setJobMetaInfoLines(job.metaInfoLines())
+}
+
+/** Replaces metadata rows from [lines], using at most two visible lines. */
+fun Container.setJobMetaInfoLines(lines: List<String>) {
+	clearBlockMetaBar()
+	renderJobMetaInfoLines(lines)
+}
+
+/** @see setJobMetaInfo */
 fun Container.addJobMetaInfo(job: JobData) {
-	val lines = job.metaInfoLines()
+	setJobMetaInfo(job)
+}
+
+/** @see setJobMetaInfoLines */
+fun Container.addJobMetaInfoLines(lines: List<String>) {
+	setJobMetaInfoLines(lines)
+}
+
+private fun Container.renderJobMetaInfoLines(lines: List<String>) {
 	if (lines.isEmpty()) {
 		return
 	}
@@ -73,5 +96,5 @@ internal fun JobData.metaInfoLines(): List<String> {
 		lines.add("$numTiltSeries tilt-series")
 	}
 
-	return lines
+	return lines.distinct()
 }

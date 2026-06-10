@@ -50,6 +50,11 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 			routing.show(path(project, job))
 			viewport.setView(TomographyPickingView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyPickingData) {
+			TomographyPickingView(project, job as TomographyPickingData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -103,6 +108,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -116,195 +122,201 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
+		}
+	}
 
-			val data = TiltSeriesesData()
-			pickingData = data
-			val tiltSeriesStats = TiltSeriesStats()
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyPickingData) {
+		val bar = ctx.bar
+		val content = ctx.content
 
-			pickingControls.onListChange = {
-				AppScope.launch {
-					tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-					refreshGalleryOverlayCounts(data)
-					gallery?.update()
-					refreshPlotsAfterParticleCounts()
-					filterTable?.update()
-				}
-			}
+		val data = TiltSeriesesData()
+		pickingData = data
+		val tiltSeriesStats = TiltSeriesStats()
 
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					when (val particles = data.particles) {
-						null -> Unit
-						is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
-						else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
-					}
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			val args = try {
-				delayAtLeast(200) {
-					TomographyPickingNode.pypArgs.get()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			}
-			val finishedValues = job.args.finished?.values?.toArgValues(args)
-			/** Tomograms come from Denoising (eval): denoised slice thumbs live under that upstream job dir, not the picking job. */
-			val galleryDenoisedSourceJobId = job.common.inputs[TomographyPickingNodeConfig.tomograms.id]
-				?.takeIf { it.dataId == TomographyDenoisingEvalNodeConfig.outTomograms.id }
-				?.jobId
-			val hasDenoisedInput = galleryDenoisedSourceJobId != null
-
-			// show tilt series stats
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			// make the tabs panel
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyPickingTabIndex
-
-				addTab("Plots", "far fa-chart-bar") { lazyTab ->
-					plots = PreprocessingPlots(
-						data.tiltSerieses,
-						goto = { _, index ->
-							showTiltSeries(index, true)
-						},
-						tooltipImageUrl = {
-							galleryDenoisedSourceJobId?.let { jid -> it.denoisedUrl(jid, ImageSize.Small) }
-								?: it.imageUrl(job, ImageSize.Small)
-						},
-						particlePlotValue = { ts ->
-							(galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()).toDouble()
-						},
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Table", "fas fa-table") { lazyTab ->
-					filterTable = FilterTable(
-						"Tilt Series",
-						data.tiltSerieses,
-						TiltSeriesProp.tableColumns,
-						TiltSeriesProp.values().toList(),
-						writable = project.canWrite(),
-						propValueOverride = { prop, ts ->
-							if (prop == TiltSeriesProp.NumParticles) {
-								(galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()).toDouble()
-							} else {
-								null
-							}
-						},
-						showDetail = { elem, index, tiltSeries ->
-
-							// show the tilt series stuff
-							elem.div {
-								link(tiltSeries.id, classes = setOf("link"))
-									.onClick { showTiltSeries(index, true) }
-							}
-							elem.add(TiltSeriesImage(project, job, tiltSeries, galleryDenoisedSourceJobId).apply {
-								loadParticles()
-							})
-						}
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							val src = galleryDenoisedSourceJobId?.let { jid ->
-								tiltSeries.denoisedUrl(jid, ImageSize.Small)
-							} ?: tiltSeries.imageUrl(job, ImageSize.Small)
-							listenToImageSize(document.create.img(src = src))
-						}
-						overlayLabel = { ts ->
-							val count = galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()
-							"${count.formatWithDigitGroupsSeparator()} particle(s)"
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(data, tiltSeriesStats, finishedValues?.tomoPickMethod, hasDenoisedInput)
-				liveTabId = addTab("Tomograms", "fas fa-tv") {
-					liveTab?.show(it.elem)
-				}.id
-			}
-
+		pickingControls.onListChange = {
 			AppScope.launch {
+				tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
 				refreshGalleryOverlayCounts(data)
 				gallery?.update()
 				refreshPlotsAfterParticleCounts()
 				filterTable?.update()
 			}
+		}
 
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				when (val particles = data.particles) {
+					null -> Unit
+					is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
+					else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
+				}
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
 
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+		val args = try {
+			delayAtLeast(200) {
+				TomographyPickingNode.pypArgs.get()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		}
+		val finishedValues = job.args.finished?.values?.toArgValues(args)
+		/** Tomograms come from Denoising (eval): denoised slice thumbs live under that upstream job dir, not the picking job. */
+		val galleryDenoisedSourceJobId = job.common.inputs[TomographyPickingNodeConfig.tomograms.id]
+			?.takeIf { it.dataId == TomographyDenoisingEvalNodeConfig.outTomograms.id }
+			?.jobId
+		val hasDenoisedInput = galleryDenoisedSourceJobId != null
 
-				signaler.connected()
+		// show tilt series stats
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
+		bar.add(tiltSeriesStats)
 
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							liveTab?.listNav?.reshow()
-							statsLine.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
+		// show PYP stats
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
 
-							// update tabs
-							plots?.update(msg.tiltSeries)
-							filterTable?.update()
-							AppScope.launch {
-								refreshGalleryOverlayCount(msg.tiltSeries.id)
-								gallery?.update()
-								refreshPlotsAfterParticleCounts(msg.tiltSeries.id)
-								filterTable?.update()
-							}
-							liveTab?.listNav?.newItem()
-						}
-						else -> Unit
-					}
+		// make the tabs panel
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyPickingTabIndex
+
+			addTab("Plots", "far fa-chart-bar") { lazyTab ->
+				plots = PreprocessingPlots(
+					data.tiltSerieses,
+					goto = { _, index ->
+						showTiltSeries(index, true)
+					},
+					tooltipImageUrl = {
+						galleryDenoisedSourceJobId?.let { jid -> it.denoisedUrl(jid, ImageSize.Small) }
+							?: it.imageUrl(job, ImageSize.Small)
+					},
+					particlePlotValue = { ts ->
+						(galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()).toDouble()
+					},
+				).apply {
+					lazyTab.elem.add(this)
+					load()
 				}
 			}
-			this@TomographyPickingView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+
+			addTab("Table", "fas fa-table") { lazyTab ->
+				filterTable = FilterTable(
+					"Tilt Series",
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					TiltSeriesProp.values().toList(),
+					writable = project.canWrite(),
+					propValueOverride = { prop, ts ->
+						if (prop == TiltSeriesProp.NumParticles) {
+							(galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()).toDouble()
+						} else {
+							null
+						}
+					},
+					showDetail = { elem, index, tiltSeries ->
+
+						// show the tilt series stuff
+						elem.div {
+							link(tiltSeries.id, classes = setOf("link"))
+								.onClick { showTiltSeries(index, true) }
+						}
+						elem.add(TiltSeriesImage(project, job, tiltSeries, galleryDenoisedSourceJobId).apply {
+							loadParticles()
+						})
+					}
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						val src = galleryDenoisedSourceJobId?.let { jid ->
+							tiltSeries.denoisedUrl(jid, ImageSize.Small)
+						} ?: tiltSeries.imageUrl(job, ImageSize.Small)
+						listenToImageSize(document.create.img(src = src))
+					}
+					overlayLabel = { ts ->
+						val count = galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()
+						"${count.formatWithDigitGroupsSeparator()} particle(s)"
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(data, tiltSeriesStats, finishedValues?.tomoPickMethod, hasDenoisedInput)
+			liveTabId = addTab("Tomograms", "fas fa-tv") {
+				liveTab?.show(it.elem)
+			}.id
 		}
+
+		AppScope.launch {
+			refreshGalleryOverlayCounts(data)
+			gallery?.update()
+			refreshPlotsAfterParticleCounts()
+			filterTable?.update()
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						liveTab?.listNav?.reshow()
+						statsLine.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+
+						// update tabs
+						plots?.update(msg.tiltSeries)
+						filterTable?.update()
+						AppScope.launch {
+							refreshGalleryOverlayCount(msg.tiltSeries.id)
+							gallery?.update()
+							refreshPlotsAfterParticleCounts(msg.tiltSeries.id)
+							filterTable?.update()
+						}
+						liveTab?.listNav?.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyPickingView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
 	}
+
+
 
 	override fun close() {
 		plots?.close()
@@ -368,18 +380,6 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 				}
 
 				tiltSeriesesElem.removeAll()
-
-				// show metadata
-				tiltSeriesesElem.div(classes = setOf("stats")) {
-					div {
-						span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-						button("Show Log", classes = setOf("log-button")).onClick {
-							LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-								Services.jobs.getLog(job.jobId, tiltSeries.id)
-							}
-						}
-					}
-				}
 
 				val tomoPanel = TomoDualPanel(
 					project,

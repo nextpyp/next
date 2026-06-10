@@ -1,13 +1,15 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.BlockContentContext
+import edu.duke.bartesaghi.micromon.components.ImportDataGainCorrectedImage
+import edu.duke.bartesaghi.micromon.components.addJobMetaInfoLines
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Widget
 import io.kvision.html.*
 import io.kvision.navbar.navLink
-import js.getHTMLElement
 import js.micromondiagrams.MicromonDiagrams
 
 
@@ -15,6 +17,35 @@ private data class ImportDataImageViewInfo(
 	val path: String?,
 	val fileCount: String?
 )
+
+private suspend fun mountImportDataImageContent(
+	ctx: BlockContentContext,
+	job: JobData,
+	loadInfo: suspend () -> ImportDataImageViewInfo,
+) {
+	val bar = ctx.bar
+	val content = ctx.content
+
+	val info = try {
+		loadInfo()
+	} catch (t: Throwable) {
+		content.errorMessage(t)
+		return
+	}
+
+	val metaLines = mutableListOf<String>()
+	info.path?.let { path ->
+		metaLines.add(path)
+	}
+	info.fileCount?.let { count ->
+		metaLines.add(count)
+	}
+	bar.addJobMetaInfoLines(metaLines)
+
+	content.div(classes = setOf("import-data-image-content")) {
+		add(ImportDataGainCorrectedImage(job.jobId))
+	}
+}
 
 private class ImportDataImageView(
 	val project: ProjectData,
@@ -42,33 +73,9 @@ private class ImportDataImageView(
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content.apply { addCssClass("import-data-image-content") }
 
 		AppScope.launch {
-			val info = try {
-				loadInfo()
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			}
-
-			info.path?.let { path ->
-				bar.div(path, classes = setOf("job-meta-info", "ellipsis"))
-			}
-			info.fileCount?.let { count ->
-				bar.div(count, classes = setOf("job-meta-info"))
-			}
-
-			content.div(classes = setOf("import-data-image-frame")) {
-				image(
-					"/kv/jobs/${job.jobId}/gainCorrectedImage/${ImageSize.Large.id}",
-					classes = setOf(dynamicImageClassName, "large-scale-down")
-				)
-					.ifNonExistentUsePlaceholder(ImageSize.Large)
-			}
-
-			content.getHTMLElement()?.revalidateDynamicImages()
+			mountImportDataImageContent(BlockContentContext(viewport, layout, project, job), job, loadInfo)
 		}
 	}
 }
@@ -123,6 +130,19 @@ class TomographyRawDataView(override val project: ProjectData, private val job: 
 			routing.show(path(project, job))
 			viewport.setView(TomographyRawDataView(project, job))
 		}
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyRawDataData) {
+			mountImportDataImageContent(ctx, job) {
+				val (args, display) = job.newestArgsAndDisplay()
+					?: throw IllegalStateException("Job has no data")
+				val pypArgs = Args.fromJson(Services.tomographyRawData.getArgs())
+				val values = args.values.toArgValues(pypArgs)
+				ImportDataImageViewInfo(
+					path = values.dataPath,
+					fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+				)
+			}
+		}
 	}
 }
 
@@ -175,6 +195,19 @@ class SingleParticleRawDataView(override val project: ProjectData, private val j
 		fun go(viewport: Viewport, project: ProjectData, job: SingleParticleRawDataData) {
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleRawDataView(project, job))
+		}
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleRawDataData) {
+			mountImportDataImageContent(ctx, job) {
+				val (args, display) = job.newestArgsAndDisplay()
+					?: throw IllegalStateException("Job has no data")
+				val pypArgs = Args.fromJson(Services.singleParticleRawData.getArgs())
+				val values = args.values.toArgValues(pypArgs)
+				ImportDataImageViewInfo(
+					path = values.dataPath,
+					fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+				)
+			}
 		}
 	}
 }
@@ -229,6 +262,19 @@ class TomographyRelionDataView(override val project: ProjectData, private val jo
 			routing.show(path(project, job))
 			viewport.setView(TomographyRelionDataView(project, job))
 		}
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyRelionDataData) {
+			mountImportDataImageContent(ctx, job) {
+				val (args, display) = job.newestArgsAndDisplay()
+					?: throw IllegalStateException("Job has no data")
+				val pypArgs = Args.fromJson(Services.tomographyRelionData.getArgs())
+				val values = args.values.toArgValues(pypArgs)
+				ImportDataImageViewInfo(
+					path = values.importRelionPath,
+					fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+				)
+			}
+		}
 	}
 }
 
@@ -281,6 +327,19 @@ class SingleParticleRelionDataView(override val project: ProjectData, private va
 		fun go(viewport: Viewport, project: ProjectData, job: SingleParticleRelionDataData) {
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleRelionDataView(project, job))
+		}
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleRelionDataData) {
+			mountImportDataImageContent(ctx, job) {
+				val (args, display) = job.newestArgsAndDisplay()
+					?: throw IllegalStateException("Job has no data")
+				val pypArgs = Args.fromJson(Services.singleParticleRelionData.getArgs())
+				val values = args.values.toArgValues(pypArgs)
+				ImportDataImageViewInfo(
+					path = values.importRelionPath,
+					fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+				)
+			}
 		}
 	}
 }

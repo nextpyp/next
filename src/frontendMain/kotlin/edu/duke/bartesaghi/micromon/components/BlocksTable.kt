@@ -2,8 +2,6 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
-import edu.duke.bartesaghi.micromon.iconStyled
-import edu.duke.bartesaghi.micromon.routing
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.components.PathPopup
 import io.kvision.core.onEvent
@@ -65,6 +63,12 @@ class BlocksTable(
 		toKotlinObj(getData(), RowPointer::class)
 
 	private var tableRef: Tabulator<RowPointer>? = null
+	private var pendingRowOpen: Int? = null
+
+	private fun openBlock(row: RowPointer, tab: BlockPageTab) {
+		val path = rows[row.i].blockPath ?: return
+		BlockPaths.go(path, tab)
+	}
 
 	init {
 		load()
@@ -267,7 +271,18 @@ class BlocksTable(
 					paginationSize = 20,
 					rowClick = { e, row ->
 						if (!shouldIgnoreRowClickForOpenBlock(e)) {
-							rows[row.pointer.i].blockPath?.let { routing.go(it) }
+							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+							pendingRowOpen = kotlinx.browser.window.setTimeout({
+								pendingRowOpen = null
+								openBlock(row.pointer, BlockPageTab.View)
+							}, 250)
+						}
+					},
+					rowDblClick = { e, row ->
+						if (!shouldIgnoreRowClickForOpenBlock(e)) {
+							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+							pendingRowOpen = null
+							openBlock(row.pointer, BlockPageTab.Parameters)
 						}
 					}
 				)

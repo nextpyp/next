@@ -13,6 +13,7 @@ import io.kvision.html.div
 import io.kvision.toast.Toast
 import io.kvision.toast.ToastOptions
 import io.kvision.toast.ToastPosition
+import kotlin.js.Date
 import kotlin.math.abs
 
 
@@ -237,11 +238,25 @@ class TomoDualPanel(
 				}
 		}
 
+		addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+			Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
+		}
+
 	} else null
 
 	init {
 		if (!showOriginalAsTab && !hasNonOriginalTabs) {
-			addOriginalContent(this)
+			flatLazyTabPanel {
+				val self = this@TomoDualPanel
+
+				persistence = Storage::tomographyPreprocessingMultiPanelTabIndex
+				addTab("Original") { lazyTab ->
+					self.addOriginalContent(lazyTab.elem)
+				}
+				addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
+				}
+			}
 		}
 	}
 
@@ -285,5 +300,7 @@ class TomoDualPanel(
 			isonetDenoisedTomogramImage.load()
 			isonetMaskedTomogramImage.load()
 		}
+
+		reapplyLogTabAlignment()
     }
 }

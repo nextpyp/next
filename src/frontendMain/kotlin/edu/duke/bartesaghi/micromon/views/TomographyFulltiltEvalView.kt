@@ -48,6 +48,11 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 			routing.show(path(project, job))
 			viewport.setView(TomographyFulltiltEvalView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyFulltiltEvalData) {
+			TomographyFulltiltEvalView(project, job as TomographyFulltiltEvalData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -67,6 +72,7 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 
 	override fun init(viewport: Viewport) {
 
+
 		viewport.navbarElem.apply {
 			navex {
 				navLink("Dashboard", icon = "fas fa-tachometer-alt")
@@ -79,140 +85,146 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					when (val particles = data.particles) {
-						null -> Unit
-						is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
-						else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
-					}
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			val args = try {
-				delayAtLeast(200) {
-					TomographyFulltiltEvalNode.pypArgs.get()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			}
-			val finishedValues = job.args.finished?.values?.toArgValues(args)
-
-			val tiltSeriesStats = TiltSeriesStats()
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-			bar.add(tiltSeriesStats)
-
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyFulltiltEvalTabIndex
-
-				addTab("Plots", "far fa-chart-bar") { lazyTab ->
-					plots = PreprocessingPlots(
-						data.tiltSerieses,
-						goto = { _, index ->
-							showTiltSeries(index, true)
-						},
-						tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Table", "fas fa-table") { lazyTab ->
-					filterTable = FilterTable(
-						"Tilt Series",
-						data.tiltSerieses,
-						TiltSeriesProp.tableColumns,
-						TiltSeriesProp.tableColumns,
-						writable = project.canWrite(),
-						showDetail = { elem, index, tiltSeries ->
-
-							elem.div {
-								link(tiltSeries.id, classes = setOf("link"))
-									.onClick { showTiltSeries(index, true) }
-							}
-							elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
-								loadParticles()
-							})
-						}
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
-						}
-						overlayLabel = { ts ->
-							"${ts.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(data, tiltSeriesStats, showDenoised = finishedValues?.detectFulltiltUseDenoised)
-				liveTabId = addTab("Particles", "fas fa-crosshairs") {
-					liveTab?.show(it.elem)
-				}.id
-			}
-
-			val connector = WebsocketConnector(RealTimeServices.tomographyFulltiltEval) { signaler, input, output ->
-
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							liveTab?.listNav?.reshow()
-							statsLine.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-
-							plots?.update(msg.tiltSeries)
-							filterTable?.update()
-							gallery?.update()
-							liveTab?.listNav?.newItem()
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyFulltiltEvalView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyFulltiltEvalData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				when (val particles = data.particles) {
+					null -> Unit
+					is TiltSeriesesParticlesData.Data -> particles.list?.let { pickingControls.load(it) }
+					else -> console.warn("Unexpected particles data: ${particles::class.simpleName}, skipping particles list")
+				}
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		val args = try {
+			delayAtLeast(200) {
+				TomographyFulltiltEvalNode.pypArgs.get()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		}
+		val finishedValues = job.args.finished?.values?.toArgValues(args)
+
+		val tiltSeriesStats = TiltSeriesStats()
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
+		bar.add(tiltSeriesStats)
+
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyFulltiltEvalTabIndex
+
+			addTab("Plots", "far fa-chart-bar") { lazyTab ->
+				plots = PreprocessingPlots(
+					data.tiltSerieses,
+					goto = { _, index ->
+						showTiltSeries(index, true)
+					},
+					tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Table", "fas fa-table") { lazyTab ->
+				filterTable = FilterTable(
+					"Tilt Series",
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					TiltSeriesProp.tableColumns,
+					writable = project.canWrite(),
+					showDetail = { elem, index, tiltSeries ->
+
+						elem.div {
+							link(tiltSeries.id, classes = setOf("link"))
+								.onClick { showTiltSeries(index, true) }
+						}
+						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
+							loadParticles()
+						})
+					}
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
+					}
+					overlayLabel = { ts ->
+						"${ts.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(data, tiltSeriesStats, showDenoised = finishedValues?.detectFulltiltUseDenoised)
+			liveTabId = addTab("Particles", "fas fa-crosshairs") {
+				liveTab?.show(it.elem)
+			}.id
+		}
+
+		val connector = WebsocketConnector(RealTimeServices.tomographyFulltiltEval) { signaler, input, output ->
+
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						liveTab?.listNav?.reshow()
+						statsLine.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+
+						plots?.update(msg.tiltSeries)
+						filterTable?.update()
+						gallery?.update()
+						liveTab?.listNav?.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyFulltiltEvalView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		plots?.close()
@@ -269,17 +281,6 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 				}
 
 				tiltSeriesesElem.removeAll()
-
-				tiltSeriesesElem.div(classes = setOf("stats")) {
-					div {
-						span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-						button("Show Log", classes = setOf("log-button")).onClick {
-							LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-								Services.jobs.getLog(job.jobId, tiltSeries.id)
-							}
-						}
-					}
-				}
 
 				val tomoPanel = TomoDualPanel(
 					project,

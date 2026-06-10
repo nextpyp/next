@@ -28,6 +28,7 @@ class App : Application() {
 			listOf(
 				AdminView.Companion,
 				AppsView.Companion,
+				BlockView.Companion,
 				DashboardView.Companion,
 				IntegratedRefinementView.Companion,
 				SingleParticleClass2dView.Companion,

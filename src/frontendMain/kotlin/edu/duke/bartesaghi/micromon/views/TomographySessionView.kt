@@ -84,6 +84,8 @@ class TomographySessionView(
 	private val tiltSeriesStats = TiltSeriesStats()
 	private val header = Div(classes = setOf("header"))
 	private val tabs = LazyTabPanel()
+	private val viewTabs = LazyTabPanel()
+	private var sessionPage: SessionPage? = null
 	private var settingsTab: SettingsTab? = null
 	private var opsTab: SessionOps? = null
 	private var plotsTab: PlotsTab? = null
@@ -99,6 +101,7 @@ class TomographySessionView(
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
 	private var jobsDock: SessionJobsDock? = null
 	private var jobsMonitor: SessionJobsMonitor? = null
+	private var sessionActionsElem: Div? = null
 
 	override fun init(viewport: Viewport) {
 
@@ -121,6 +124,13 @@ class TomographySessionView(
 			bar.add(statsElem)
 			val content = elem.div(classes = setOf("block-view-content"))
 			content.add(tabs)
+
+			settingsTab = SettingsTab()
+			tabs.addTab("Settings", "fas fa-sliders-h") {
+				settingsTab?.show(it.elem)
+			}
+			tabs.initWithDefaultTab()
+			initNewSession()
 		} else {
 			val dock = SessionJobsDock(session)
 			jobsDock = dock
@@ -128,25 +138,12 @@ class TomographySessionView(
 			jobsMonitor = dock.jobsMonitor
 
 			val layout = dock.layout
-			layout.bar.add(header)
+			sessionPage = layout.sessionPage
 			layout.bar.add(statsElem)
-			layout.content.add(tabs)
+			initSession(session, layout)
 		}
 
 		updateStatistics()
-
-		// add the always-on tabs
-		settingsTab = SettingsTab()
-		tabs.addTab("Settings", "fas fa-sliders-h") {
-			settingsTab?.show(it.elem)
-		}
-		tabs.initWithDefaultTab()
-
-		if (session == null) {
-			initNewSession()
-		} else {
-			initSession(session, jobsDock!!.layout)
-		}
 	}
 
 	private fun initNewSession() {
@@ -166,47 +163,48 @@ class TomographySessionView(
 		nav.navLink(session.numberedName, icon = "fas fa-microscope")
 			.onGoToTomographySession(viewport, session)
 
+		installSessionActions(session, layout)
+
+		val page = layout.sessionPage ?: return
+
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
-			when (daemon) {
-				SessionDaemon.Pypd ->
-					AppScope.launch { clearPreprocessingDaemonUi() }
-				SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
-				else -> Unit
-			}
+			AppScope.launch { clearDaemonUi(daemon) }
 		}
-		val opsTabId = tabs.addTab("Resources", "fas fa-cogs") {
-			opsTab?.show(it.elem)
-		}.id
+
+		settingsTab = SettingsTab()
+		settingsTab?.show(page.parametersContent)
+		opsTab?.show(page.resourcesContent)
 
 		plotsTab = PlotsTab(session)
-		tabs.addTab("Plots", "far fa-chart-bar") {
+		viewTabs.addTab("Plots", "far fa-chart-bar") {
 			plotsTab?.show(it)
 		}
 
 		tableTab = TableTab(session)
-		tabs.addTab("Table", "fas fa-table") {
+		viewTabs.addTab("Table", "fas fa-table") {
 			tableTab?.show(it)
 		}
 
 		galleryTab = GalleryTab(session)
-		tabs.addTab("Gallery", "fas fa-image") {
+		viewTabs.addTab("Gallery", "fas fa-image") {
 			galleryTab?.show(it)
 		}
 
 		tiltSeriesTab = TiltSeriesTab(session, tiltSeriesesData)
-		tiltSeriesTabId = tabs.addTab("Tilt Series", "fas fa-desktop") {
+		tiltSeriesTabId = viewTabs.addTab("Tilt Series", "fas fa-desktop") {
 			tiltSeriesTab?.show(it)
 		}.id
 
 		twoDClassesTab = TwoDClassesTab()
-		tabs.addTab("2D Classes", "fas fa-th-large") {
+		viewTabs.addTab("2D Classes", "fas fa-th-large") {
 			twoDClassesTab?.show(it)
 		}
 
-		// start on the ops tab
-		tabs.showTab(opsTabId)
+		page.viewContent.add(viewTabs)
+		viewTabs.initWithDefaultTab()
+		page.showTab(SessionPageTab.View)
 
 		// open the websocket connection to listen for server-side updates
 		val connector = WebsocketConnector(RealTimeServices.tomographySession) { signaler, input, output ->
@@ -307,6 +305,7 @@ class TomographySessionView(
 			}
 		}
 		this.connector = connector
+		layout.barRight.add(header)
 		header.add(WebsocketControl(connector))
 		connector.connect()
 	}
@@ -318,6 +317,14 @@ class TomographySessionView(
 			twoDClassesTab?.loader?.replaceData(sessionLargeDataSnapshot!!)
 		} else {
 			twoDClassesTab?.clearTwoDClasses()
+		}
+	}
+
+	private suspend fun clearDaemonUi(daemon: SessionDaemon) {
+		when (daemon) {
+			SessionDaemon.Pypd -> clearPreprocessingDaemonUi()
+			SessionDaemon.Fypd -> clearTwoDClassesSnapshotAndUi()
+			else -> Unit
 		}
 	}
 
@@ -335,9 +342,11 @@ class TomographySessionView(
 
 	private fun showTiltSeries(index: Int, stopLive: Boolean) {
 
+		sessionPage?.showTab(SessionPageTab.View)
+
 		// make sure the tilt series tab is showing
 		tiltSeriesTabId?.let {
-			tabs.showTab(it)
+			viewTabs.showTab(it)
 		}
 
 		tiltSeriesTab?.listNav?.showItem(index, stopLive)
@@ -666,18 +675,6 @@ class TomographySessionView(
 
 			val session = session
 
-			// show metadata
-			tiltSeriesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-							Services.sessions.dataLog(session.sessionId, tiltSeries.id)
-						}
-					}
-				}
-			}
-
 			// show loading while checking for denoising/segmentation/half-reconstruction data
 			val loadingElem = tiltSeriesElem.loading("Loading …")
 			tiltSeriesPanelLoadJob = AppScope.launch {
@@ -836,12 +833,46 @@ class TomographySessionView(
 
 		jobsDock?.close()
 		jobsDock = null
+		sessionActionsElem = null
 
 		// cleanup the websocket connection
 		connector?.disconnect()
 		sendSettingsSaved = null
 
 		plotsTab?.close()
+	}
+
+	private fun installSessionActions(session: TomographySessionData, layout: JobsDockLayout) {
+		val viewport = viewport ?: return
+		val barRight = layout.barRight
+
+		val actions = sessionActionsElem?.takeIf { it.parent == barRight } ?: run {
+			sessionActionsElem?.parent?.remove(sessionActionsElem!!)
+			barRight.getChildren()
+				.toList()
+				.filter { it.hasCssClass("block-view-actions") }
+				.forEach { barRight.remove(it) }
+			barRight.div(classes = setOf("block-view-actions")).also { sessionActionsElem = it }
+		}
+		actions.removeAll()
+
+		SessionActionsMenu.build(
+			container = actions,
+			viewport = viewport,
+			session = session,
+			onRenamed = { updated ->
+				applySessionRenamed(updated as TomographySessionData, layout)
+			},
+			onClearData = { daemon -> clearDaemonUi(daemon) },
+			onDeleted = { SessionsView.go() },
+		)
+	}
+
+	private fun applySessionRenamed(updated: TomographySessionData, layout: JobsDockLayout) {
+		session = updated
+		viewport?.updateFocusJobName(updated.numberedName)
+		installSessionActions(updated, layout)
+		updateStatistics()
 	}
 
 	private fun updateStatistics() {
@@ -855,8 +886,10 @@ class TomographySessionView(
 			val argsValues = session.newestArgs?.values?.toArgValues(args)
 
 			statsElem.removeAll()
-			statsElem.add(tiltSeriesStats)
-			statsElem.add(PypStatsLine(PypStats.fromArgValues(argsValues)))
+			statsElem.div(classes = setOf("job-meta-info-group")) {
+				add(tiltSeriesStats)
+				add(PypStatsLine(PypStats.fromArgValues(argsValues)))
+			}
 		}
 	}
 }

@@ -1,0 +1,43 @@
+package edu.duke.bartesaghi.micromon.components
+
+import edu.duke.bartesaghi.micromon.routing
+import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.ProjectData
+
+
+/** Canonical URL paths for project blocks. */
+object BlockPaths {
+
+	private var pendingTab: BlockPageTab? = null
+
+	fun path(project: ProjectData, jobId: String): String =
+		"/project/${project.owner.id}/${project.projectId}/block/$jobId"
+
+	fun path(project: ProjectData, job: JobData): String =
+		path(project, job.jobId)
+
+	/** Navigate to a block page, opening [tab] once the view loads. */
+	fun go(path: String, tab: BlockPageTab = BlockPageTab.View) {
+		pendingTab = tab
+		routing.go(path)
+	}
+
+	fun go(project: ProjectData, jobId: String, tab: BlockPageTab = BlockPageTab.View) {
+		go(path(project, jobId), tab)
+	}
+
+	fun go(project: ProjectData, job: JobData, tab: BlockPageTab = BlockPageTab.View) {
+		go(project, job.jobId, tab)
+	}
+
+	/** Tab requested by the most recent [go]; defaults to View. */
+	fun consumePendingTab(): BlockPageTab {
+		val tab = pendingTab ?: BlockPageTab.View
+		pendingTab = null
+		return tab
+	}
+
+	/** Legacy type-specific block view URL, if the block type defines one. */
+	fun legacyDataViewPath(project: ProjectData, urlFragment: String, jobId: String): String =
+		"/project/${project.owner.id}/${project.projectId}/$urlFragment/$jobId"
+}

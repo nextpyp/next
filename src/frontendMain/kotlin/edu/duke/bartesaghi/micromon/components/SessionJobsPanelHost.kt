@@ -32,7 +32,7 @@ class SessionJobsDock(
 
 	fun attach(viewRoot: Container) {
 		viewRoot.addCssClass("session-view")
-		layout = viewRoot.installJobsDockLayout(panelBottom, panelRight)
+		layout = viewRoot.installSessionJobsDockLayout(panelBottom, panelRight)
 
 		jobsMonitor.parent?.remove(jobsMonitor)
 		stackPanel.add(jobsMonitor)

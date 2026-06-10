@@ -41,6 +41,11 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleDrgnView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleDrgnData) {
+			SingleParticleDrgnView(project, job as SingleParticleDrgnData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -71,6 +76,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -84,98 +90,102 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		bar.addJobMetaInfo(job)
-		val content = layout.content
 
 		AppScope.launch {
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
+		}
+	}
 
-			// load all the converenge, if any
-			val loadingElem = content.loading("Fetching analysis ...")
-			val evalParams: SingleParticleDrgnParams? = try {
-				delayAtLeast(200) {
-					Services.singleParticleDrgn.getParams(job.jobId)
-						.unwrap()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleDrgnData) {
+		val content = ctx.content
+
+		// load all the converenge, if any
+		val loadingElem = content.loading("Fetching analysis ...")
+		val evalParams: SingleParticleDrgnParams? = try {
+			delayAtLeast(200) {
+				Services.singleParticleDrgn.getParams(job.jobId)
+					.unwrap()
 			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
 
-			if (evalParams == null) {
-				content.emptyMessage("No data to show yet")
-				return@launch
-			}
+		if (evalParams == null) {
+			content.emptyMessage("No data to show yet")
+			return
+		}
 
-			// init the dimensions
-			dimensions.clear()
-			dimensions.addAll(
-				(1 .. evalParams.numDimensions)
-					.toList()
-			)
-			dimensionsNav.newItem()
+		// init the dimensions
+		dimensions.clear()
+		dimensions.addAll(
+			(1 .. evalParams.numDimensions)
+				.toList()
+		)
+		dimensionsNav.newItem()
 
-			// make the tabs panel with two top-level tabs
-			tabs = content.lazyTabPanel {
+		// make the tabs panel with two top-level tabs
+		tabs = content.lazyTabPanel {
 
-				persistence = Storage::singleParticleDrgnTabIndex
+			persistence = Storage::singleParticleDrgnTabIndex
 
-				if (!evalParams.skipumap) {
-					addTab("K-means", "fas fa-chart-pie") { lazyTab ->
-						lazyTab.elem.flatLazyTabPanel {
-							persistence = Storage::singleParticleDrgnKmeansSubTabIndex
-
-							addTab("Classes", "fas fa-th-large") { subTab ->
-								umapReconstructionTab = UmapReconstructionTab(evalParams.numClasses).also {
-									subTab.elem.add(it)
-									subTab.onActivate = { it.revalidate() }
-								}
-							}
-
-							addTab("Movie", "fas fa-film") { subTab ->
-								umapClassesMovieTab = UmapClassesMovieTab(evalParams.numClasses).also {
-									subTab.elem.add(it)
-								}
-							}
-
-							addTab("3D View", "fas fa-cube") { subTab ->
-								umapThreeDeeTab = UmapThreeDeeTab(evalParams.numClasses).also {
-									subTab.elem.add(it)
-								}
-							}
-						}
-					}
-				}
-
-				addTab("PC sampling", "fas fa-ruler-horizontal") { lazyTab ->
+			if (!evalParams.skipumap) {
+				addTab("K-means", "fas fa-chart-pie") { lazyTab ->
 					lazyTab.elem.flatLazyTabPanel {
-						persistence = Storage::singleParticleDrgnPcaSubTabIndex
+						persistence = Storage::singleParticleDrgnKmeansSubTabIndex
 
 						addTab("Classes", "fas fa-th-large") { subTab ->
-							pcaReconstructionTab = PcaReconstructionTab(10).also {
+							umapReconstructionTab = UmapReconstructionTab(evalParams.numClasses).also {
 								subTab.elem.add(it)
 								subTab.onActivate = { it.revalidate() }
 							}
 						}
 
 						addTab("Movie", "fas fa-film") { subTab ->
-							pcaClassesMovieTab = PcaClassesMovieTab(10).also {
+							umapClassesMovieTab = UmapClassesMovieTab(evalParams.numClasses).also {
 								subTab.elem.add(it)
 							}
 						}
 
 						addTab("3D View", "fas fa-cube") { subTab ->
-							pcaThreeDeeTab = PcaThreeDeeTab(10).also {
+							umapThreeDeeTab = UmapThreeDeeTab(evalParams.numClasses).also {
 								subTab.elem.add(it)
 							}
 						}
 					}
 				}
 			}
+
+			addTab("PC sampling", "fas fa-ruler-horizontal") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					persistence = Storage::singleParticleDrgnPcaSubTabIndex
+
+					addTab("Classes", "fas fa-th-large") { subTab ->
+						pcaReconstructionTab = PcaReconstructionTab(10).also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+
+					addTab("Movie", "fas fa-film") { subTab ->
+						pcaClassesMovieTab = PcaClassesMovieTab(10).also {
+							subTab.elem.add(it)
+						}
+					}
+
+					addTab("3D View", "fas fa-cube") { subTab ->
+						pcaThreeDeeTab = PcaThreeDeeTab(10).also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
 		}
 	}
+
+
 
 	override fun close() {
 		umapThreeDeeTab?.close()

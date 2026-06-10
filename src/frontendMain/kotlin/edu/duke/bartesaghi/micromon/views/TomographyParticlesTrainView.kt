@@ -46,6 +46,11 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 			routing.show(path(project, job))
 			viewport.setView(TomographyParticlesTrainView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyParticlesTrainData) {
+			TomographyParticlesTrainView(project, job as TomographyParticlesTrainData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -63,6 +68,7 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -76,106 +82,111 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-			
-			val args = try {
-				delayAtLeast(200) {
-					TomographyParticlesTrainNode.pypArgs.get()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			}
-			val finishedValues = job.args.finished?.values?.toArgValues(args)
-
-			// show tilt series stats
-			val tiltSeriesStats = TiltSeriesStats()
-			tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyParticlesTrainTabIndex
-
-				addTab("Training", "far fa-chart-bar") { lazyTab ->
-					PlotsTab(lazyTab.elem)
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(data,showDenoised=finishedValues?.detectNn3dUseDenoised)
-				liveTabId = addTab("Tomograms", "fas fa-desktop") {
-					liveTab?.show(it.elem)
-				}.id
-			}
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							liveTab?.listNav?.reshow()
-							statsLine.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedTiltSeries -> {
-							data.update(msg.tiltSeries)
-							tiltSeriesStats.increment(data, msg.tiltSeries)
-
-							// update tabs
-							gallery?.update()
-							liveTab?.listNav?.newItem()
-						}
-						else -> Unit
-					}
-				}
-			}
-			this@TomographyParticlesTrainView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
-
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyParticlesTrainData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+		
+		val args = try {
+			delayAtLeast(200) {
+				TomographyParticlesTrainNode.pypArgs.get()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		}
+		val finishedValues = job.args.finished?.values?.toArgValues(args)
+
+		// show tilt series stats
+		val tiltSeriesStats = TiltSeriesStats()
+		tiltSeriesStats.loadCounts(data, OwnerType.Project, job.jobId, pickingControls.list)
+		bar.add(tiltSeriesStats)
+
+		// show PYP stats
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyParticlesTrainTabIndex
+
+			addTab("Training", "far fa-chart-bar") { lazyTab ->
+				PlotsTab(lazyTab.elem)
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(data,showDenoised=finishedValues?.detectNn3dUseDenoised)
+			liveTabId = addTab("Tomograms", "fas fa-desktop") {
+				liveTab?.show(it.elem)
+			}.id
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						liveTab?.listNav?.reshow()
+						statsLine.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedTiltSeries -> {
+						data.update(msg.tiltSeries)
+						tiltSeriesStats.increment(data, msg.tiltSeries)
+
+						// update tabs
+						gallery?.update()
+						liveTab?.listNav?.newItem()
+					}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyParticlesTrainView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		connector?.disconnect()

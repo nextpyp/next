@@ -11,7 +11,6 @@ import io.kvision.core.onEvent
 import io.kvision.form.select.SelectInput
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
-import edu.duke.bartesaghi.micromon.routing
 
 
 class BlocksCardView(
@@ -201,10 +200,7 @@ class BlocksCardView(
 
 		for (node in filtered) {
 			val job = node.baseJob
-			val urlFragment = node.config.clientInfo.urlFragment
-			val blockPath = urlFragment?.let {
-				"/project/${project.owner.id}/${project.projectId}/$it/${job.jobId}"
-			}
+			var pendingOpen: Int? = null
 
 			val card = cardsContainer.div(classes = setOf("block-card", "dock-window")) {
 				setAttribute("data-job-id", job.jobId)
@@ -219,13 +215,23 @@ class BlocksCardView(
 				}
 
 				div(classes = setOf("block-card-body")) {
-					if (blockPath != null) {
-						onClick { event ->
-							event.stopPropagation()
-							routing.go(blockPath)
-						}
-						setAttribute("title", "Click to open block view")
+					onClick { event ->
+						event.stopPropagation()
+						pendingOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+						pendingOpen = kotlinx.browser.window.setTimeout({
+							pendingOpen = null
+							BlockPaths.go(this@BlocksCardView.project, job.jobId, BlockPageTab.View)
+						}, 250)
 					}
+					onEvent {
+						dblclick = { event ->
+							event.stopPropagation()
+							pendingOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+							pendingOpen = null
+							BlockPaths.go(this@BlocksCardView.project, job.jobId, BlockPageTab.Parameters)
+						}
+					}
+					setAttribute("title", "Click to open block · Double-click for parameters")
 					val thumbUrl = job.thumbnailUrl()
 					if (thumbUrl != null) {
 						image(thumbUrl, classes = setOf("block-card-thumbnail", dynamicImageClassName))

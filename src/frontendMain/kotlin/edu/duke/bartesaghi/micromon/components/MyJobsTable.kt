@@ -5,7 +5,6 @@ import edu.duke.bartesaghi.micromon.Session
 import edu.duke.bartesaghi.micromon.diagram.nodes.Nodes
 import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
-import edu.duke.bartesaghi.micromon.routing
 import edu.duke.bartesaghi.micromon.services.MyJobInfo
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.services.Services
@@ -206,6 +205,11 @@ class MyJobsTable(
 	}
 
 	private var tableRef: Tabulator<RowPointer>? = null
+	private var pendingRowOpen: Int? = null
+
+	private fun openBlock(row: RowPointer, tab: BlockPageTab) {
+		BlockPaths.go(pathFor(currentRows[row.i]), tab)
+	}
 
 	private lateinit var projectSelect: SelectInput
 	private lateinit var sharingSelect: SelectInput
@@ -496,7 +500,18 @@ class MyJobsTable(
 					}),
 					rowClick = { e, row ->
 						if (!shouldIgnoreRowClickForOpenBlock(e)) {
-							pathFor(currentRows[row.pointer.i])?.let { routing.go(it) }
+							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+							pendingRowOpen = kotlinx.browser.window.setTimeout({
+								pendingRowOpen = null
+								openBlock(row.pointer, BlockPageTab.View)
+							}, 250)
+						}
+					},
+					rowDblClick = { e, row ->
+						if (!shouldIgnoreRowClickForOpenBlock(e)) {
+							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
+							pendingRowOpen = null
+							openBlock(row.pointer, BlockPageTab.Parameters)
 						}
 					}
 				)
@@ -520,15 +535,8 @@ class MyJobsTable(
 	 * Build the in-app URL for opening a job's view (same pattern as ProjectView).
 	 * Falls back to the project view when the block type doesn't have its own page.
 	 */
-	private fun pathFor(row: MyJobInfo): String? {
-		val config = NodeConfigs[row.jobConfigId] ?: return projectPath(row)
-		val urlFragment = runCatching { Nodes.clientInfo(config).urlFragment }.getOrNull()
-		return if (urlFragment != null) {
-			"/project/${row.projectOwnerId}/${row.projectId}/${urlFragment}/${row.jobId}"
-		} else {
-			projectPath(row)
-		}
-	}
+	private fun pathFor(row: MyJobInfo): String =
+		"/project/${row.projectOwnerId}/${row.projectId}/block/${row.jobId}"
 
 	private fun projectPath(row: MyJobInfo): String =
 		"/project/${row.projectOwnerId}/${row.projectId}"

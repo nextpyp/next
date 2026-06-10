@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
+import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
 import edu.duke.bartesaghi.micromon.services.AuthType
 import edu.duke.bartesaghi.micromon.views.admin.Admin
@@ -137,6 +138,7 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 			}
 			projectJobsHost!!.attachPanelRight(projectJobsLeft, projectJobsRow)
 			projectJobsLayout = projectJobsHost!!.installLayout(view.elem, jobsView.focusJobId)
+			projectJobsLayout!!.blockPage!!.showTab(BlockPaths.consumePendingTab())
 			projectJobsLeft.add(view.elem)
 			viewsElem.add(projectJobsShell)
 		} else {

@@ -1,11 +1,13 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.pyp.TiltSeriesesData
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.toFixed
 import io.kvision.html.Div
 import io.kvision.html.div
+import kotlin.js.Date
 import kotlin.math.abs
 
 class SessionTomoMultiPanel(
@@ -199,6 +201,10 @@ class SessionTomoMultiPanel(
 				lazyTab.elem.add(SessionTomoSideViewSegImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
 			}
 		}
+
+		addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+			Services.sessions.dataLog(self.session.sessionId, self.tiltSeries.id)
+		}
 	}
 
 	suspend fun load() {
@@ -294,5 +300,7 @@ class SessionTomoMultiPanel(
 		if (segmentation) {
 			segmentedTomogramImage.load()
 		}
+
+		reapplyLogTabAlignment()
 	}
 }

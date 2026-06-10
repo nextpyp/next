@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
@@ -211,6 +212,7 @@ class ProjectBlockContext(
 				if (upstream != null) {
 					showUseDataForm(upstream.node, upstream.outData, upstream.inData, node.config, node)
 				} else {
+					BlockArgsForm.pendingCopyOperation = true
 					node.config.clientInfo.showImportForm(viewport, requireDiagram(), project, node, ::addSourceNode)
 				}
 			}
@@ -293,6 +295,7 @@ class ProjectBlockContext(
 		copyFrom: Node? = null,
 	) {
 		AppScope.launch {
+			BlockArgsForm.pendingCopyOperation = copyFrom != null
 			val diagram = requireDiagram()
 			val output = CommonJobData.DataId(outNode.jobId, outData.id)
 			inConfig.clientInfo.showUseDataForm(viewport, diagram, project, outNode, output, copyFrom) { inNode ->
@@ -307,7 +310,9 @@ class ProjectBlockContext(
 				diagram.addLink(outPort.link(inPort))
 				diagram.update()
 				diagram.place(inNode)
-				goToProject()
+				if (!BlockArgsForm.navigateToBlockLogsOnSaveAndRun) {
+					goToProject()
+				}
 			}
 		}
 	}

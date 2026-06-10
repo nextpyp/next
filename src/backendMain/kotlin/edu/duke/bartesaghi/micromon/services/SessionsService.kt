@@ -259,9 +259,12 @@ actual class SessionsService : ISessionsService, Service {
 		session.restart(daemon)
 	}
 
-	override suspend fun clear(sessionId: String, daemon: SessionDaemon) = sanitizeExceptions {
+	override suspend fun clear(sessionId: String, daemon: SessionDaemon, deleteSessionFiles: Boolean) = sanitizeExceptions {
 		val session = auth(sessionId, SessionPermission.Write).session
 		val id = session.idOrThrow
+		if (deleteSessionFiles && daemon == SessionDaemon.Pypd) {
+			session.deleteDataFilesExceptRaw()
+		}
 		when {
 			session is TomographySession && daemon == SessionDaemon.Pypd -> {
 				// Match TomographyPreprocessingJob / session-data wipe so reload and websocket large data stay empty.

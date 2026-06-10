@@ -34,6 +34,48 @@ interface NodeClientInfo {
 		// no implementation by default
 	}
 
+	/**
+	 * Create a new import block on the server with default arguments and return the diagram node.
+	 */
+	suspend fun createImportBlock(
+		viewport: Viewport,
+		diagram: Diagram,
+		project: ProjectData,
+	): Node {
+		val job = makeJob(project, "", null)
+		return makeNode(viewport, diagram, project, job)
+	}
+
+	/**
+	 * Create a new block connected to [input] on the server with default arguments.
+	 */
+	suspend fun createUseDataBlock(
+		viewport: Viewport,
+		diagram: Diagram,
+		project: ProjectData,
+		input: CommonJobData.DataId,
+	): Node {
+		val argValues = newArgValues(project, input)
+		val job = makeJob(project, argValues, input)
+		return makeNode(viewport, diagram, project, job)
+	}
+
+	/**
+	 * Create a copy of [copyFrom] on the server and return the new diagram node.
+	 * Used when copying from the project page so parameters can open on the block page.
+	 */
+	suspend fun copyBlock(
+		viewport: Viewport,
+		diagram: Diagram,
+		project: ProjectData,
+		input: CommonJobData.DataId?,
+		copyFrom: Node,
+	): Node {
+		val argValuesCopy = copyFrom.newestArgValues() ?: ""
+		val jobCopy = makeJob(project, argValuesCopy, input)
+		return makeNode(viewport, diagram, project, jobCopy)
+	}
+
 	/** create a job on the server, optionally with an input from another node */
 	suspend fun makeJob(project: ProjectData, argValues: ArgValuesToml, input: CommonJobData.DataId?): JobData
 

@@ -41,6 +41,11 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 			routing.show(path(project, job))
 			viewport.setView(Tomography3DAVGView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: Tomography3DAVGData) {
+			Tomography3DAVGView(project, job as Tomography3DAVGData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -80,6 +85,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -93,140 +99,144 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		bar.addJobMetaInfo(job)
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the converenge, if any
-			val loadingElem = content.loading("Fetching analysis ...")
-			val evalParams: Tomography3DAVGParams? = try {
-				delayAtLeast(200) {
-					Services.tomography3DAVG.getParams(job.jobId)
-						.unwrap()
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			if (evalParams == null) {
-				content.emptyMessage("No data to show yet")
-				return@launch
-			}
-
-			// init the iterations
-			iterations.clear()
-			iterations.addAll(
-				(1 .. evalParams.numIterations)
-					.toList()
-			)
-			iterationsNav.newItem()
-
-			// make the tabs panel (4 top-level tabs with nested sub-tabs where needed)
-			tabs = content.lazyTabPanel {
-
-				// 1. Global average: Global averages + 3D view (global averages)
-				addTab("Centering", "fas fa-circle") { lazyTab ->
-					lazyTab.elem.flatLazyTabPanel {
-						addTab("Reconstruction", "fas fa-tv") { subTab ->
-							averagesMapTab = AveragesMapTab(evalParams.centeringIterations, evalParams.applySymmetry).also {
-								subTab.elem.add(it)
-								subTab.onActivate = { it.revalidate() }
-							}
-						}
-						addTab("3D view", "fas fa-cube") { subTab ->
-							averagesThreeDeeTab = AveragesThreeDeeTab(evalParams.centeringIterations).also {
-								subTab.elem.add(it)
-							}
-						}
-					}
-				}
-
-				// 2. Classes: Classes + Movie view + 3D view
-				addTab("Classification", "fas fa-bars") { lazyTab ->
-					lazyTab.elem.flatLazyTabPanel {
-						addTab("Reconstruction", "fas fa-tv") { subTab ->
-							classesMapTab = ClassesMapTab(evalParams.classes).also {
-								subTab.elem.add(it)
-								subTab.onActivate = { it.revalidate() }
-							}
-						}
-						addTab("3D view", "fas fa-cube") { subTab ->
-							mrcThreeDeeTab = MrcThreeDeeTab(evalParams.classes).also {
-								subTab.elem.add(it)
-							}
-						}
-						addTab("Movie view", "fas fa-film") { subTab ->
-							classesMovieTab = ClassesMovieTab(evalParams.classes).also {
-								subTab.elem.add(it)
-							}
-						}
-					}
-				}
-
-				// 3. Aligned Classes: Classes (aligned) + Movie view (aligned) + 3D view (aligned)
-				addTab("Aligned classes", "fas fa-tasks") { lazyTab ->
-					lazyTab.elem.flatLazyTabPanel {
-						addTab("Reconstruction", "fas fa-tv") { subTab ->
-							refinedClassesMapTab = RefinedClassesMapTab(evalParams.classes).also {
-								subTab.elem.add(it)
-								subTab.onActivate = { it.revalidate() }
-							}
-						}
-						addTab("3D view", "fas fa-cube") { subTab ->
-							refinedMrcThreeDeeTab = RefinedMrcThreeDeeTab(evalParams.classes).also {
-								subTab.elem.add(it)
-							}
-						}
-						addTab("Movie view", "fas fa-film") { subTab ->
-							refinedClassesMovieTab = RefinedClassesMovieTab(evalParams.classes).also {
-								subTab.elem.add(it)
-							}
-						}
-					}
-				}
-
-				// 4. Reference: Test filter only
-				addTab("References", "fas fa-compass") { lazyTab ->
-					lazyTab.elem.flatLazyTabPanel {
-						addTab("Reconstruction", "fas fa-tv") { subTab ->
-							referencesMapTab = ReferencesMapTab(evalParams.numIterations).also {
-								subTab.elem.add(it)
-								subTab.onActivate = { it.revalidate() }
-							}
-						}
-						addTab("3D view", "fas fa-cube") { subTab ->
-							referencesMrcThreeDeeTab = ReferencesMrcThreeDeeTab(evalParams.numIterations).also {
-								subTab.elem.add(it)
-							}
-						}
-					}
-				}
-
-				// 4. Reference: Test filter only
-				addTab("Test filter", "fas fa-filter") { lazyTab ->
-					lazyTab.elem.flatLazyTabPanel {
-						addTab("Reconstruction", "fas fa-tv") { subTab ->
-							testMetricFilterMapTab = TestMetricFilterMapTab().also {
-								subTab.elem.add(it)
-								subTab.onActivate = { it.revalidate() }
-							}
-						}
-						addTab("3D view", "fas fa-cube") { subTab ->
-							testMetricFilterMrcThreeDeeTab = TestMetricFilterMrcThreeDeeTab().also {
-								subTab.elem.add(it)
-							}
-						}
-					}
-				}
-
-			}
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: Tomography3DAVGData) {
+		val content = ctx.content
+
+		// load all the converenge, if any
+		val loadingElem = content.loading("Fetching analysis ...")
+		val evalParams: Tomography3DAVGParams? = try {
+			delayAtLeast(200) {
+				Services.tomography3DAVG.getParams(job.jobId)
+					.unwrap()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		if (evalParams == null) {
+			content.emptyMessage("No data to show yet")
+			return
+		}
+
+		// init the iterations
+		iterations.clear()
+		iterations.addAll(
+			(1 .. evalParams.numIterations)
+				.toList()
+		)
+		iterationsNav.newItem()
+
+		// make the tabs panel (4 top-level tabs with nested sub-tabs where needed)
+		tabs = content.lazyTabPanel {
+
+			// 1. Global average: Global averages + 3D view (global averages)
+			addTab("Centering", "fas fa-circle") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					addTab("Reconstruction", "fas fa-tv") { subTab ->
+						averagesMapTab = AveragesMapTab(evalParams.centeringIterations, evalParams.applySymmetry).also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+					addTab("3D view", "fas fa-cube") { subTab ->
+						averagesThreeDeeTab = AveragesThreeDeeTab(evalParams.centeringIterations).also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
+
+			// 2. Classes: Classes + Movie view + 3D view
+			addTab("Classification", "fas fa-bars") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					addTab("Reconstruction", "fas fa-tv") { subTab ->
+						classesMapTab = ClassesMapTab(evalParams.classes).also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+					addTab("3D view", "fas fa-cube") { subTab ->
+						mrcThreeDeeTab = MrcThreeDeeTab(evalParams.classes).also {
+							subTab.elem.add(it)
+						}
+					}
+					addTab("Movie view", "fas fa-film") { subTab ->
+						classesMovieTab = ClassesMovieTab(evalParams.classes).also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
+
+			// 3. Aligned Classes: Classes (aligned) + Movie view (aligned) + 3D view (aligned)
+			addTab("Aligned classes", "fas fa-tasks") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					addTab("Reconstruction", "fas fa-tv") { subTab ->
+						refinedClassesMapTab = RefinedClassesMapTab(evalParams.classes).also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+					addTab("3D view", "fas fa-cube") { subTab ->
+						refinedMrcThreeDeeTab = RefinedMrcThreeDeeTab(evalParams.classes).also {
+							subTab.elem.add(it)
+						}
+					}
+					addTab("Movie view", "fas fa-film") { subTab ->
+						refinedClassesMovieTab = RefinedClassesMovieTab(evalParams.classes).also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
+
+			// 4. Reference: Test filter only
+			addTab("References", "fas fa-compass") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					addTab("Reconstruction", "fas fa-tv") { subTab ->
+						referencesMapTab = ReferencesMapTab(evalParams.numIterations).also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+					addTab("3D view", "fas fa-cube") { subTab ->
+						referencesMrcThreeDeeTab = ReferencesMrcThreeDeeTab(evalParams.numIterations).also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
+
+			// 4. Reference: Test filter only
+			addTab("Test filter", "fas fa-filter") { lazyTab ->
+				lazyTab.elem.flatLazyTabPanel {
+					addTab("Reconstruction", "fas fa-tv") { subTab ->
+						testMetricFilterMapTab = TestMetricFilterMapTab().also {
+							subTab.elem.add(it)
+							subTab.onActivate = { it.revalidate() }
+						}
+					}
+					addTab("3D view", "fas fa-cube") { subTab ->
+						testMetricFilterMrcThreeDeeTab = TestMetricFilterMrcThreeDeeTab().also {
+							subTab.elem.add(it)
+						}
+					}
+				}
+			}
+
+		}
+	}
+
+
 
 	override fun close() {
 		mrcThreeDeeTab?.close()

@@ -10,25 +10,47 @@ import io.kvision.form.spinner.SpinnerInput
 import io.kvision.html.*
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import io.kvision.modal.Modal
+import kotlin.js.Date
 import kotlinx.html.dom.append
 import kotlinx.html.option
+
+
+/**
+ * Layout chrome for [ClusterJobLogViewer]. Each variant has its own header; Launch / Stream /
+ * Complete job output tab bodies are shared.
+ */
+enum class ClusterJobLogChrome {
+	/** Block page Logs tab dock: segmented tabs and job start label on the tab row; no title header. */
+	BlockPageDock,
+	/** Project diagram overlay: session-style tab row with pin/unpin/close (modal popup keeps plain tabs). */
+	ProjectOverlay,
+	/** Session bottom dock: segmented tabs, job label, and close on the tab row; no title header. */
+	SessionDock,
+}
 
 
 class ClusterJobLogViewer(
 	val clusterJobId: String,
 	val name: String,
+	val chrome: ClusterJobLogChrome,
 	val panelBottom: Container? = null,
 	/**
-	 * When supplied, the logs are shown in-place filling this container (eg, the project area)
-	 * instead of as a modal popup dialog.
+	 * When supplied with [ClusterJobLogChrome.ProjectOverlay], the logs fill this container
+	 * (eg, the project main area) instead of a modal popup.
 	 */
 	val area: Container? = null,
-	/**
-	 * The owning block's numbered name (eg, "B3-Particles"), shown in the title bar
-	 * alongside the job type so docked logs are easy to tell apart.
-	 */
-	val blockName: String? = null
+	/** Block number/name shown in the project overlay tab-row label when known. */
+	val blockLabel: String? = null,
+	/** Epoch millis when the job started running; appended to the tab-row context label. */
+	val startedAtMs: Long? = null,
 ) {
+
+	private val usesTabBarChrome =
+		chrome == ClusterJobLogChrome.BlockPageDock ||
+			chrome == ClusterJobLogChrome.SessionDock ||
+			(chrome == ClusterJobLogChrome.ProjectOverlay && area != null)
+
+	private val usesSegmentedTabs = usesTabBarChrome
 
 	companion object {
 		/** The in-area logs overlay, if one is open. */
@@ -37,47 +59,110 @@ class ClusterJobLogViewer(
 		/** The log viewer tucked into the bottom bar, if any. Only one may be pinned at a time. */
 		private var currentPinnedViewer: ClusterJobLogViewer? = null
 
+		/** Called when logs are pinned to the block page logs dock. */
+		var onPinnedToDock: (() -> Unit)? = null
+
+		/** Called when pinned logs are unpinned or the dock opens/closes. */
+		var onDockStateChange: (() -> Unit)? = null
+
+		/** True when a log viewer is pinned in the bottom dock. */
+		fun hasPinnedViewer(): Boolean =
+			currentPinnedViewer != null
+
+		/** Cluster job id for the pinned viewer, if any. */
+		fun pinnedClusterJobId(): String? =
+			currentPinnedViewer?.clusterJobId
+
+		/** Close the pinned logs viewer in the bottom dock, if one is open. */
+		fun closeCurrentPinnedViewer() {
+			currentPinnedViewer?.closeViewer()
+		}
+
 		/** Close the in-area logs overlay, if one is open. Pinned logs in the bottom bar are unaffected. */
 		fun closeCurrentAreaViewer() {
 			currentAreaViewer?.closeViewer()
 		}
+
+		/**
+		 * Drop a pinned viewer whose dock DOM was removed during a layout rebuild.
+		 * Keeps the shared [panelBottom] widget alive for remounting into the new Logs tab.
+		 */
+		fun prepareDockForLayoutRebuild(panelBottom: Div) {
+			val viewer = currentPinnedViewer ?: return
+			if ((viewer.panelBottom as? Div) !== panelBottom) {
+				return
+			}
+			viewer.releasePinnedWithoutDom()
+			currentPinnedViewer = null
+		}
 	}
 
 	private val title =
-		if (blockName != null) {
-			"Logs for: $blockName · $name"
+		if (blockLabel != null) {
+			"Logs for: $blockLabel · $name"
 		} else {
 			"Logs for: $name"
 		}
 
+	private val panelCssClasses: Set<String> = buildSet {
+		add("cluster-job-logs")
+		add("cluster-job-log-panel")
+		when (chrome) {
+			ClusterJobLogChrome.BlockPageDock -> {
+				add("cluster-job-logs-chrome-dock")
+				add("cluster-job-logs-chrome-block-dock")
+				add("cluster-job-logs-segmented")
+			}
+			ClusterJobLogChrome.SessionDock -> {
+				add("cluster-job-logs-chrome-dock")
+				add("cluster-job-logs-chrome-session-dock")
+				add("cluster-job-logs-segmented")
+			}
+			ClusterJobLogChrome.ProjectOverlay -> {
+				add("cluster-job-logs-chrome-project")
+				if (area != null) {
+					add("cluster-job-logs-chrome-dock")
+					add("cluster-job-logs-segmented")
+				} else {
+					add("cluster-job-log-modal")
+				}
+			}
+		}
+	}
+
 	// show the logs either as a modal popup window, or as a panel filling the project area
 	private val win: Modal? =
-		if (area == null) {
+		if (chrome == ClusterJobLogChrome.ProjectOverlay && area == null) {
 			Modal(
 				caption = title,
 				escape = true,
 				closeButton = true,
-				classes = setOf("dashboard-popup", "cluster-job-logs", "max-height-dialog")
+				classes = setOf("dashboard-popup", "cluster-job-logs", "cluster-job-logs-popup", "max-height-dialog")
 			)
 		} else {
 			null
 		}
 
 	private val panel: Div? =
-		if (area != null) {
-			Div(classes = setOf("cluster-job-logs", "cluster-job-log-panel"))
+		if (chrome == ClusterJobLogChrome.ProjectOverlay && area != null) {
+			Div(classes = panelCssClasses)
 		} else {
 			null
 		}
 
 	/** Modal body content, or the in-area panel — the whole logs UI that can be pinned to the bottom bar. */
-	private val dockableElem: Div =
-		panel ?: Div(classes = setOf("cluster-job-logs", "cluster-job-log-panel", "cluster-job-log-modal"))
+	private val dockableElem: Div = panel ?: Div(classes = panelCssClasses)
 
 	// where loading/error indicators get added
 	private val contentElem: Container = win ?: dockableElem
 
 	private val tabs = LazyTabPanel(classes = setOf("tabs"))
+	private val logsTabBar = Div(classes = setOf("cluster-job-logs-tab-bar"))
+	private val dockContextLabel = Span(
+		classes = setOf("cluster-job-logs-dock-label"),
+	).apply {
+		content = logsDockLabel(chrome, blockLabel, name, startedAtMs)
+	}
 	private val launchContentElem = Div(classes = setOf("launch-content"))
 	private val launchElem = Div(classes = setOf("launch", "log-tab-body")).apply {
 		add(launchContentElem)
@@ -100,11 +185,11 @@ class ClusterJobLogViewer(
 		}
 
 	private val pinButton: Button? =
-		if (panelBottom != null) {
+		if (chrome == ClusterJobLogChrome.ProjectOverlay && panelBottom != null) {
 			Button("", icon = "fas fa-chevron-down", classes = setOf("pin-button", "btn-primary-chip")).apply {
 				title = "Tuck the logs panel to the bottom to keep it visible while working elsewhere."
 				onClick {
-					pinPanel()
+					pinToProjectBottomBar()
 				}
 			}
 		} else {
@@ -120,7 +205,7 @@ class ClusterJobLogViewer(
 			}
 		}
 
-	/** Close control on the dockable header; hidden in modals until pinned to the bottom bar. */
+	/** Close control on the classic project-area header; hidden in modals until pinned to the bottom bar. */
 	private val dockedCloseButton: Button =
 		Button("", icon = "fas fa-times", classes = setOf("close-button", "btn-primary-chip")).apply {
 			visible = panel != null
@@ -130,6 +215,28 @@ class ClusterJobLogViewer(
 			}
 		}
 
+	/** Close control on the tab row (session dock and project in-area overlay). */
+	private val tabRowCloseButton: Button? =
+		if (chrome == ClusterJobLogChrome.SessionDock || (chrome == ClusterJobLogChrome.ProjectOverlay && area != null)) {
+			Button("", icon = "fas fa-times", classes = setOf("close-button", "btn-primary-chip", "cluster-job-logs-close")).apply {
+				title = "Close these logs"
+				onClick {
+					closeViewer()
+				}
+			}
+		} else {
+			null
+		}
+
+	private val dockTabRowEnd = Div(classes = setOf("cluster-job-logs-dock-row-end")).apply {
+		add(dockContextLabel)
+		if (chrome == ClusterJobLogChrome.ProjectOverlay && area != null) {
+			pinButton?.let { add(it) }
+			add(unpinButton)
+		}
+		tabRowCloseButton?.let { add(it) }
+	}
+
 	private var clusterJobLog: ClusterJobLog? = null
 	private var pinned = false
 
@@ -137,39 +244,12 @@ class ClusterJobLogViewer(
 
 		(panelBottom as? Div)?.let { makeDockedLogsPanelResizable(it) }
 
-		// layout the UI
-		val launchTab = tabs.addTab("Launch") { tab ->
-			tab.elem.add(launchElem)
-		}
-		val streamTab = tabs.addTab("Stream") { tab ->
-			tab.elem.add(streamElem)
-		}
-		logStreamer.onStreamLiveChange = { live ->
-			AppScope.launch {
-				tabs.setTabLinkClass(streamTab.id, "stream-tab-live", live)
-			}
-		}
-		val logTab = tabs.addTab("Logs") { tab ->
-			tab.elem.add(logsElem)
-			tab.onActivate = {
-				AppScope.launch {
-					if (clusterJobLog == null) {
-						clusterJobLog = load()
-					}
-					refreshLogsTab()
-				}
-			}
-		}
+		val logTabs = buildSharedTabs()
+		val launchTab = logTabs.launch
+		val streamTab = logTabs.stream
+		val logTab = logTabs.logs
 
-		dockableElem.div(classes = setOf("header")) {
-			span(this@ClusterJobLogViewer.title, classes = setOf("title"))
-			span(classes = setOf("header-actions")) {
-				pinButton?.let { add(it) }
-				add(unpinButton)
-				add(dockedCloseButton)
-			}
-		}
-		dockableElem.add(tabs)
+		mountChrome()
 
 		if (win != null) {
 
@@ -189,25 +269,39 @@ class ClusterJobLogViewer(
 		}
 
 		val replacePinned = dismissOtherViewers()
-		if (replacePinned && panelBottom != null) {
-			pinPanel()
-		} else {
-			showWindow()
+		when (chrome) {
+			ClusterJobLogChrome.BlockPageDock,
+			ClusterJobLogChrome.SessionDock,
+			-> pinPanel(notifyTabSwitch = false)
+			ClusterJobLogChrome.ProjectOverlay -> when {
+				replacePinned && panelBottom != null -> pinToProjectBottomBar()
+				else -> showWindow()
+			}
 		}
 
 		AppScope.launch {
 			clusterJobLog = load()
-			clusterJobLog?.let { log ->
-
-				// show a default tab depending on the cluster job state
+			val log = clusterJobLog
+			if (log != null) {
 				val showLaunchTab = updateLaunch(log)
-				tabs.initWithDefaultTab(if (showLaunchTab) {
+				val savedTab =
+					if (usesSegmentedTabs) {
+						Storage.clusterJobLogTabIndex?.let { id: Int ->
+							listOf(launchTab, streamTab, logTab).find { it.id == id }
+						}
+					} else {
+						null
+					}
+				val defaultTab = if (showLaunchTab) {
 					launchTab
 				} else if (log.resultType != null) {
 					logTab
 				} else {
 					streamTab
-				})
+				}
+				tabs.initWithDefaultTab(savedTab ?: defaultTab, sync = true)
+			} else {
+				tabs.initWithDefaultTab(sync = true)
 			}
 		}
 	}
@@ -247,10 +341,12 @@ class ClusterJobLogViewer(
 			panelBottom?.remove(dockableElem)
 			dockableElem.removeCssClass("cluster-job-logs-pinned")
 			pinned = false
-			pinButton?.visible = true
-			unpinButton.visible = false
-			if (panel == null) {
-				dockedCloseButton.visible = false
+			if (chrome == ClusterJobLogChrome.ProjectOverlay) {
+				pinButton?.visible = true
+				unpinButton.visible = false
+				if (panel == null) {
+					dockedCloseButton.visible = false
+				}
 			}
 		}
 		close()
@@ -434,7 +530,8 @@ class ClusterJobLogViewer(
 	}
 
 	private fun refreshLogsTab() {
-		if (!logStreamer.streamEnded) {
+		val jobFinished = clusterJobLog?.resultType != null || logStreamer.streamEnded
+		if (!jobFinished) {
 			showLogsPendingMessage()
 			return
 		}
@@ -555,7 +652,53 @@ class ClusterJobLogViewer(
 		logStreamer.close()
 	}
 
-	private fun pinPanel() {
+	/** Tear down streaming state without touching DOM nodes (after a layout rebuild). */
+	private fun releasePinnedWithoutDom() {
+		if (pinned) {
+			(panelBottom as? Div)?.let { pb ->
+				pb.removeCssClass("docked-logs-open")
+				pb.remove(dockableElem)
+				dockableElem.removeCssClass("cluster-job-logs-pinned")
+			}
+		}
+		pinned = false
+		close()
+	}
+
+	private fun pinPanel(notifyTabSwitch: Boolean = true) {
+
+		val panelBottom = panelBottom as? Div
+			?: return
+
+		currentPinnedViewer?.takeIf { it !== this }?.closeViewer()
+
+		pinned = true
+		hideWindow()
+
+		dockableElem.parent?.remove(dockableElem)
+		dockableElem.addCssClass("cluster-job-logs-pinned")
+		ensureDockedLogsPanelHeight(panelBottom)
+		panelBottom.addCssClass("docked-logs-open")
+		panelBottom.add(dockableElem)
+		currentPinnedViewer = this
+
+		if (currentAreaViewer === this) {
+			currentAreaViewer = null
+		}
+
+		if (logStreamer.autoScroll.value) {
+			logStreamer.scrollToBottom()
+		}
+
+		tabs.reapplyTabLinkClasses()
+		if (notifyTabSwitch) {
+			onPinnedToDock?.invoke()
+		}
+		onDockStateChange?.invoke()
+	}
+
+	/** Tuck the classic project-area logs panel into the bottom bar. */
+	private fun pinToProjectBottomBar() {
 
 		val panelBottom = panelBottom as? Div
 			?: return
@@ -619,7 +762,134 @@ class ClusterJobLogViewer(
 
 		tabs.reapplyTabLinkClasses()
 	}
+
+	private data class LogTabHandles(
+		val launch: LazyTabPanel.LazyTab,
+		val stream: LazyTabPanel.LazyTab,
+		val logs: LazyTabPanel.LazyTab,
+	)
+
+	/** Shared Launch / Stream / Complete job output tabs; only chrome and tab styling differ. */
+	private fun buildSharedTabs(): LogTabHandles {
+		val launchTab =
+			if (usesSegmentedTabs) {
+				tabs.addTab("Launch", icon = "fas fa-rocket") { tab ->
+					tab.elem.add(launchElem)
+				}
+			} else {
+				tabs.addTab("Launch") { tab ->
+					tab.elem.add(launchElem)
+				}
+			}
+		val streamTab =
+			if (usesSegmentedTabs) {
+				tabs.addTab("Stream", icon = "fas fa-broadcast-tower") { tab ->
+					tab.elem.add(streamElem)
+				}
+			} else {
+				tabs.addTab("Stream") { tab ->
+					tab.elem.add(streamElem)
+				}
+			}
+		logStreamer.onStreamLiveChange = { live ->
+			AppScope.launch {
+				tabs.setTabLinkClass(streamTab.id, "stream-tab-live", live)
+			}
+		}
+		val logTab =
+			if (usesSegmentedTabs) {
+				tabs.addTab("Complete job output", icon = "fas fa-file-alt") { tab ->
+					tab.elem.add(logsElem)
+					tab.onActivate = {
+						activateLogsTab()
+					}
+				}
+			} else {
+				tabs.addTab("Logs") { tab ->
+					tab.elem.add(logsElem)
+					tab.onActivate = {
+						activateLogsTab()
+					}
+				}
+			}
+		if (usesSegmentedTabs) {
+			tabs.persistence = Storage::clusterJobLogTabIndex
+			Storage.clusterJobLogTabIndex?.let { id ->
+				tabs.presetActiveTab(id)
+			}
+		}
+		return LogTabHandles(launchTab, streamTab, logTab)
+	}
+
+	private fun activateLogsTab() {
+		AppScope.launch {
+			if (clusterJobLog == null) {
+				clusterJobLog = load()
+			}
+			refreshLogsTab()
+		}
+	}
+
+	private fun mountChrome() {
+		when {
+			usesTabBarChrome -> mountTabBarChrome()
+			chrome == ClusterJobLogChrome.ProjectOverlay -> mountModalChrome()
+		}
+	}
+
+	/** Segmented tab row with context label and trailing actions on the right. */
+	private fun mountTabBarChrome() {
+		logsTabBar.add(tabs)
+		logsTabBar.add(dockTabRowEnd)
+		dockableElem.add(logsTabBar)
+	}
+
+	/** Modal popup: caption carries the title; pin/unpin in a compact header when tucking is available. */
+	private fun mountModalChrome() {
+		if (panelBottom != null) {
+			dockableElem.div(classes = setOf("header")) {
+				span(classes = setOf("title"))
+				span(classes = setOf("header-actions")) {
+					pinButton?.let { add(it) }
+					add(unpinButton)
+					add(dockedCloseButton)
+				}
+			}
+		}
+		dockableElem.add(tabs)
+	}
+
 }
+
+private fun logsForJobDockLabel(jobName: String, startedAtMs: Long?): String {
+	val timestamp = startedAtMs?.let { Date(it).toLocaleString() }
+	return if (timestamp != null) {
+		"Logs for $jobName started on $timestamp"
+	} else {
+		"Logs for $jobName"
+	}
+}
+
+private fun logsDockLabel(
+	chrome: ClusterJobLogChrome,
+	blockLabel: String?,
+	clusterJobName: String,
+	startedAtMs: Long? = null,
+): String =
+	when (chrome) {
+		ClusterJobLogChrome.BlockPageDock,
+		ClusterJobLogChrome.SessionDock,
+		-> logsForJobDockLabel(clusterJobName, startedAtMs)
+		ClusterJobLogChrome.ProjectOverlay -> {
+			val jobName =
+				if (blockLabel != null) {
+					"$blockLabel - $clusterJobName"
+				} else {
+					clusterJobName
+				}
+			logsForJobDockLabel(jobName, startedAtMs)
+		}
+	}
 
 internal fun clusterJobResultGlyph(
 	resultType: ClusterJobResultType?,

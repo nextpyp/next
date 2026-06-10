@@ -27,7 +27,7 @@ class GalleryImageSubTabs(
 	init {
 		var galleryId = 0
 		var imageId = 1
-		tabPanel = flatLazyTabPanel {
+		tabPanel = LazyTabPanel(classes = setOf("tabs", "tabs-nested")).apply {
 			persistence?.let { this.persistence = it }
 			galleryId = addTab(galleryTitle, "fas fa-image") { lazyTab ->
 				lazyTab.onActivate = { this@GalleryImageSubTabs.onGalleryActivate() }
@@ -36,6 +36,7 @@ class GalleryImageSubTabs(
 			imageId = addTab(imageTitle, "fas fa-desktop") { lazyTab ->
 				lazyTab.elem.add(this@GalleryImageSubTabs.imagePane)
 			}.id
+			initWithDefaultTab()
 		}
 		galleryTabId = galleryId
 		imageTabId = imageId

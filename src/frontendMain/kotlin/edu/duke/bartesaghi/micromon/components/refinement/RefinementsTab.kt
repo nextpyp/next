@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.GalleryImageSubTabs
 import edu.duke.bartesaghi.micromon.components.HyperGallery
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
@@ -211,14 +212,23 @@ class RefinementsTab(
 		classes = setOf("image-panel")
 	)
 
+	private val subTabs = GalleryImageSubTabs(
+		persistence = Storage::refinementsGallerySubTabIndex,
+		imageTitle = imageType.title,
+	)
+
 	init {
 
 		// layout the UI
 		add(headerElem)
-		add(gallery)
-		div(classes = setOf("particles-single-image")) {
+		subTabs.galleryPane.add(gallery)
+		subTabs.imagePane.div(classes = setOf("particles-single-image")) {
 			add(this@RefinementsTab.imagePanel)
 		}
+		subTabs.onGalleryActivate = {
+			gallery.update()
+		}
+		add(subTabs)
 	}
 
 	/** call after the element has been added to the DOM */
@@ -241,6 +251,9 @@ class RefinementsTab(
 
 			updateHeader()
 			gallery.update()
+			if (targets.isNotEmpty()) {
+				showTarget(targets.lastIndex, switchTab = false)
+			}
 		}
 	}
 
@@ -278,10 +291,14 @@ class RefinementsTab(
 		targets.add(target)
 		updateHeader()
 		gallery.update()
-		updatePrevNext()
+		if (selectedIndex == null) {
+			showTarget(targets.lastIndex, switchTab = false)
+		} else {
+			updatePrevNext()
+		}
 	}
 
-	private fun showTarget(index: Int?) {
+	private fun showTarget(index: Int?, switchTab: Boolean = true) {
 
 		// unhighlight the old image, if any
 		val className = "image-selected"
@@ -303,8 +320,14 @@ class RefinementsTab(
 			imagePanel.elem.removeAll()
 			imageType.showPanel(job, target, imagePanel)
 			imagePanel.display = Display.BLOCK
+			if (switchTab) {
+				subTabs.showImageTab()
+			}
 		} else {
 			imagePanel.display = Display.NONE
+			if (switchTab) {
+				subTabs.showGalleryTab()
+			}
 		}
 		updatePrevNext()
 	}

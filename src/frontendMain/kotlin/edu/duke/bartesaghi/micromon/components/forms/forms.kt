@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.IconStyled
+import edu.duke.bartesaghi.micromon.components.BlockStatus
 import edu.duke.bartesaghi.micromon.services.JobArgs
 import js.getHTMLElementOrThrow
 import io.kvision.core.Container
@@ -123,6 +124,7 @@ fun <T:Any> T.trackChanges(form: FormPanel<T>, mapper: ArgsMapper<T>) {
 		(control.input as Widget).onEvent {
 			change = { control.updateChanged(args) }
 		}
+		(control as? ArgsForm)?.onValuesChange = { control.updateChanged(args) }
 	}
 }
 
@@ -170,6 +172,7 @@ fun <T:Any> FormPanel<T>.setDataUpdateChanged(args: T) {
 	for (control in form.fields.values) {
 		control.updateChanged(args)
 	}
+	refreshFormActions(this)
 }
 
 
@@ -209,6 +212,24 @@ fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boole
 		}
 	}
 	return true
+}
+
+fun FormPanel<*>.hasChanges(): Boolean =
+	form.fields.values.any { it.isChanged }
+
+private val formActionRefreshers = HashMap<FormPanel<*>, MutableList<() -> Unit>>()
+
+private fun registerFormActionRefresher(form: FormPanel<*>, refresh: () -> Unit) {
+	formActionRefreshers.getOrPut(form) { mutableListOf() }.add(refresh)
+}
+
+private fun refreshFormActions(form: FormPanel<*>) {
+	formActionRefreshers[form]?.forEach { it() }
+}
+
+private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean {
+	val node = BlockArgsForm.currentNode ?: return false
+	return BlockStatus.isUpToDate(node) && !form.hasChanges()
 }
 
 fun <T:Any> Modal.addSaveButton(
@@ -429,14 +450,30 @@ private fun <T:Any> resetButton(
 		}
 	}
 
-private fun <T:Any> wireSaveAndRunEnabled(
+private fun formControlsFingerprint(form: FormPanel<*>): String =
+	form.form.fields.entries
+		.sortedBy { it.key }
+		.joinToString("\u0000") { (key, control) -> "$key=${control.getValue()}" }
+
+private fun <T:Any> wireFormActionButtonEnabled(
 	form: FormPanel<T>,
 	button: Button,
 	extraValid: ExtraCanSubmit,
-	validityWatchers: List<ValidityWatcher>
+	validityWatchers: List<ValidityWatcher>,
+	blocked: () -> Boolean,
+	enabledTitle: String,
+	blockedTitle: String,
+	requireValidForm: Boolean = true,
 ): () -> Unit {
 	fun update() {
-		button.enabled = form.canSubmit(extraValid)
+		val isBlocked = blocked()
+		val valid = if (requireValidForm) {
+			form.canSubmit(extraValid)
+		} else {
+			extraValid()
+		}
+		button.enabled = valid && !isBlocked
+		button.title = if (isBlocked) blockedTitle else enabledTitle
 	}
 	update()
 	for (control in form.form.fields.values) {
@@ -444,13 +481,55 @@ private fun <T:Any> wireSaveAndRunEnabled(
 			change = { update() }
 			input = { update() }
 		}
-		(control as? ArgsForm)?.onValuesChange = { update() }
+		(control as? ArgsForm)?.let { argsForm ->
+			val prev = argsForm.onValuesChange
+			argsForm.onValuesChange = {
+				prev?.invoke()
+				update()
+			}
+		}
 	}
 	for (register in validityWatchers) {
 		register { update() }
 	}
+	registerFormActionRefresher(form, ::update)
 	return { update() }
 }
+
+private fun <T:Any> wireSaveEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+): () -> Unit {
+	val baseline = formControlsFingerprint(form)
+	return wireFormActionButtonEnabled(
+		form,
+		button,
+		extraValid,
+		validityWatchers,
+		blocked = { formControlsFingerprint(form) == baseline },
+		enabledTitle = "Save changes",
+		blockedTitle = "No changes to save",
+		requireValidForm = false,
+	)
+}
+
+private fun <T:Any> wireSaveAndRunEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+): () -> Unit =
+	wireFormActionButtonEnabled(
+		form,
+		button,
+		extraValid,
+		validityWatchers,
+		blocked = { saveAndRunBlockedByUpToDate(form) },
+		enabledTitle = "Save changes and run this block immediately",
+		blockedTitle = "Block is already up to date",
+	)
 
 /**
  * A button to validate the form and pass the results onto a save function
@@ -470,7 +549,6 @@ private fun <T:Any> saveActionButton(
 	).apply {
 		if (runAfterSave) {
 			addCssClass("btn-primary")
-			title = "Save changes and run this block immediately"
 		}
 		onClick {
 			disabled = true
@@ -480,6 +558,12 @@ private fun <T:Any> saveActionButton(
 						if (runAfterSave) {
 							BlockArgsForm.pendingSaveAndRun = true
 							BlockArgsForm.collapseJobsTreeOnNextRun = true
+							if (BlockArgsForm.pendingCopyOperation || BlockArgsForm.editingCopiedBlockOnBlockPage) {
+								BlockArgsForm.navigateToBlockLogsOnSaveAndRun = true
+							}
+						} else {
+							BlockArgsForm.pendingCopyOperation = false
+							BlockArgsForm.editingCopiedBlockOnBlockPage = false
 						}
 						onDone(mapper.fromForm(form.getData()), runAfterSave)
 						onSuccess()
@@ -493,7 +577,7 @@ private fun <T:Any> saveActionButton(
 	updateEnabled = if (runAfterSave) {
 		wireSaveAndRunEnabled(form, button, extraValid, validityWatchers)
 	} else {
-		{ button.enabled = true }
+		wireSaveEnabled(form, button, extraValid, validityWatchers)
 	}
 	return button
 }

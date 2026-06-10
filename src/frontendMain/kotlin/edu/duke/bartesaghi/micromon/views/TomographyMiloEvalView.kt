@@ -45,6 +45,11 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 			routing.show(path(project, job))
 			viewport.setView(TomographyMiloEvalView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyMiloEvalData) {
+			TomographyMiloEvalView(project, job as TomographyMiloEvalData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -63,6 +68,7 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -76,94 +82,100 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the tilt series
-			val loadingElem = content.loading("Fetching tilt-series ...")
-			val data = TiltSeriesesData()
-			val pypStats = try {
-				delayAtLeast(200) {
-					data.loadForProject(job, job.args.finished?.values)
-					Services.jobs.pypStats(job.jobId)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			// show tilt series stats
-			tiltSeriesStats.set(data)
-			bar.add(tiltSeriesStats)
-
-			// show PYP stats
-			val statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::tomographyMiloEvalTabIndex
-
-				addTab("Mapping", "far fa-chart-bar") { lazyTab ->
-					PlotsTab(lazyTab.elem)
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-						html = { tiltSeries ->
-							val url = ITomographyMiloEvalService.results3dTiltSeriesPath(job.jobId, tiltSeries.id, ImageSize.Small)
-							listenToImageSize(document.create.img(src = url))
-						}
-						linker = { _, index ->
-							showTiltSeries(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				liveTab = LiveTab(data)
-				liveTabId = addTab("Tomograms", "fas fa-tv") { lazyTab ->
-					liveTab?.show(lazyTab.elem)
-				}.id
-			}
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
-
-				// tell the server we want to listen to this session
-				output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							liveTab?.listNav?.reshow()
-							statsLine.stats = msg.pypStats
-						}
-					is RealTimeS2C.UpdatedTiltSeries -> {
-						data.update(msg.tiltSeries)
-						tiltSeriesStats.increment(data, msg.tiltSeries)
-
-						// update tabs
-						liveTab?.listNav?.newItem()
-					}
-						else -> Unit
-					}
-				}
-			}
-		this@TomographyMiloEvalView.connector = connector
-		layout.barRight.add(WebsocketControl(connector))
-		bar.visible = true
-		connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: TomographyMiloEvalData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the tilt series
+		val loadingElem = content.loading("Fetching tilt-series ...")
+		val data = TiltSeriesesData()
+		val pypStats = try {
+			delayAtLeast(200) {
+				data.loadForProject(job, job.args.finished?.values)
+				Services.jobs.pypStats(job.jobId)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		// show tilt series stats
+		tiltSeriesStats.set(data)
+		bar.add(tiltSeriesStats)
+
+		// show PYP stats
+		val statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::tomographyMiloEvalTabIndex
+
+			addTab("Mapping", "far fa-chart-bar") { lazyTab ->
+				PlotsTab(lazyTab.elem)
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+					html = { tiltSeries ->
+						val url = ITomographyMiloEvalService.results3dTiltSeriesPath(job.jobId, tiltSeries.id, ImageSize.Small)
+						listenToImageSize(document.create.img(src = url))
+					}
+					linker = { _, index ->
+						showTiltSeries(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(data)
+			liveTabId = addTab("Tomograms", "fas fa-tv") { lazyTab ->
+				liveTab?.show(lazyTab.elem)
+			}.id
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						liveTab?.listNav?.reshow()
+						statsLine.stats = msg.pypStats
+					}
+				is RealTimeS2C.UpdatedTiltSeries -> {
+					data.update(msg.tiltSeries)
+					tiltSeriesStats.increment(data, msg.tiltSeries)
+
+					// update tabs
+					liveTab?.listNav?.newItem()
+				}
+					else -> Unit
+				}
+			}
+		}
+		this@TomographyMiloEvalView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 		connector?.disconnect()
@@ -263,23 +275,17 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 				return@e
 			}
 
-			// show metadata
-			tiltSeriesesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Tilt Series: ${tiltSeries.id}") {
-							Services.jobs.getLog(job.jobId, tiltSeries.id)
-						}
+			tiltSeriesesElem.flatLazyTabPanel {
+				addTab("Tomogram") { lazyTab ->
+					val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/milopypTomogramMontage")
+					lazyTab.elem.add(particlesImage)
+					AppScope.launch {
+						particlesImage.load()
 					}
 				}
-			}
-
-			val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/milopypTomogramMontage")
-			tiltSeriesesElem.add(particlesImage)
-
-			AppScope.launch {
-				particlesImage.load()
+				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(job.jobId, tiltSeries.id)
+				}
 			}
 		}
 

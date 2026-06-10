@@ -557,6 +557,12 @@ class DashboardView : View {
 						// don't let the de-select handler run
 						event.stopPropagation()
 					}
+					onEvent {
+						dblclick = { event ->
+							event.stopPropagation()
+							routing.go(ProjectView.path(project))
+						}
+					}
 				}
 			}
 		}

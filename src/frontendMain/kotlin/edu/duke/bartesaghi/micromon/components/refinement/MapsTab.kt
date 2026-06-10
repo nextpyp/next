@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.*
+import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
 import io.kvision.toast.Toast
@@ -178,34 +179,39 @@ class MapsTab(
 
 	private fun showReconstruction(reconstruction: ReconstructionData) {
 
+		val logTabTitle =
+			"Log for Iteration ${reconstruction.iteration}, Class ${reconstruction.classNum} " +
+			"processed on ${Date(reconstruction.timestamp).toLocaleString()}"
+
+		contentElem.flatLazyTabPanel {
+			persistence = Storage::mapsTabReconstructionSubTabIndex
+			addTab("Reconstruction") { lazyTab ->
+				this@MapsTab.addReconstructionContent(lazyTab.elem, reconstruction)
+			}
+			addLogTab(logTabTitle) {
+				Services.integratedRefinement.getLog(this@MapsTab.job.jobId, reconstruction.id)
+			}
+		}.reapplyTabLinkClasses()
+	}
+
+	private fun addReconstructionContent(container: Container, reconstruction: ReconstructionData) {
+
 		// Make the downloads button
 		val lastIteration = state.reconstructions.iterations
 			.lastOrNull()
-		contentElem.add(MapDownloads(job, reconstruction, when (reconstruction.iteration) {
+		container.add(MapDownloads(job, reconstruction, when (reconstruction.iteration) {
 			lastIteration -> listOf(MRCType.HALF1, MRCType.HALF2, MRCType.CROP, MRCType.FULL)
 			else -> listOf(MRCType.CROP, MRCType.FULL)
 		}))
 
-		// show metadata
-		val me = this
-		contentElem.div(classes = setOf("reconstruction-stats")) {
-			div {
-				span("Showing refinement Iteration ${reconstruction.iteration}, Class ${reconstruction.classNum}, completed on ${Date(reconstruction.timestamp).toLocaleString()}")
-				button("Show Log", classes = setOf("log-button")).onClick {
-					LogView.showPopup("Log for Reconstruction: ${reconstruction.id}") {
-						Services.integratedRefinement.getLog(me.job.jobId, reconstruction.id)
-					}
-				}
-			}
-		}
-		contentElem.add(MapImage(job.jobId, reconstruction))
+		container.add(MapImage(job.jobId, reconstruction))
 
 		val fsc = FSCPlot()
-			.also { contentElem.add(it) }
+			.also { container.add(it) }
 		val hist = OrientationDefocusPlots()
-			.also { contentElem.add(it) }
+			.also { container.add(it) }
 		val plot = RefinementStatistics()
-			.also { contentElem.add(it) }
+			.also { container.add(it) }
 
 		// show the per-particle scores, if needed
 		if (showPerParticleScores) {
@@ -237,7 +243,7 @@ class MapsTab(
 					}
 				}
 			}
-			contentElem.add(panel)
+			container.add(panel)
 		}
 
 		AppScope.launch {

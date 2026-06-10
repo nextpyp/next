@@ -68,6 +68,20 @@ class LogView : Div(classes = setOf("log-view")) {
 				view.addMsg(log)
 			}
 		}
+
+		/** Load a log into [container] inline (same content as [showPopup], without a modal). */
+		suspend fun loadInto(container: Container, load: suspend () -> String) {
+			container.removeAll()
+			val loading = container.loading("Loading logs ...")
+			try {
+				val log = delayAtLeast(200) { load() }
+				container.remove(loading)
+				container.add(fromText(log))
+			} catch (t: Throwable) {
+				container.remove(loading)
+				container.errorMessage(t)
+			}
+		}
 	}
 
 
@@ -282,6 +296,32 @@ class LogView : Div(classes = setOf("log-view")) {
 		}
 	}
 }
+
+
+/** Load a log when this tab is activated, at most once until the tab content is rebuilt. */
+fun LazyTabPanel.LazyTab.loadLogOnActivate(load: suspend () -> String) {
+	var loaded = false
+	var inFlight = false
+	onActivate = {
+		if (!loaded && !inFlight) {
+			inFlight = true
+			AppScope.launch {
+				try {
+					LogView.loadInto(elem) { load() }
+					loaded = true
+				} finally {
+					inFlight = false
+				}
+			}
+		}
+	}
+}
+
+/** Per-item log tab, aligned to the right of nested tab bars (Tilts / Alignment / … / Logs). */
+fun LazyTabPanel.addLogTab(title: String, load: suspend () -> String): LazyTabPanel.LazyTab =
+	addTab(title, "far fa-file-alt", alignRight = true) { lazyTab ->
+		lazyTab.loadLogOnActivate(load)
+	}
 
 
 fun Container.addParsedLogLine(text: String) {

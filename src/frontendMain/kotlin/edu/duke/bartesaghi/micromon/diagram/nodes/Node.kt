@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.diagram.nodes
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.canWrite
+import edu.duke.bartesaghi.micromon.components.BlockPaths
+import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.PathPopup
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
@@ -296,12 +298,12 @@ abstract class Node(
 			Status.Running -> EditMode.ReadOnly
 		}
 
-	/** Opens the block parameter form, matching the hamburger menu Edit/Read action. */
+	/** Opens the block Parameters tab, matching the hamburger menu Edit/Read action. */
 	fun openEditFromUi() {
 		when (currentEditMode()) {
 			EditMode.None -> Unit
-			EditMode.Full -> onEdit(enabled = true)
-			EditMode.ReadOnly -> onEdit(enabled = false)
+			EditMode.Full,
+			EditMode.ReadOnly -> BlockPaths.go(project, baseJob.jobId, BlockPageTab.Parameters)
 		}
 	}
 
@@ -685,7 +687,7 @@ private fun showPypArgs(node: Node) {
 }
 
 /**
- * Block preview image: single-click opens the block detail view; double-click opens parameter edit.
+ * Block preview image: single-click opens the block view; double-click opens parameters.
  */
 fun ReactBuilder.nodeImageButton(
 	node: Node,
@@ -698,7 +700,7 @@ fun ReactBuilder.nodeImageButton(
 
 	button(
 		className = className,
-		title = "Click to open block · Double-click to edit settings",
+		title = "Click to open block · Double-click for parameters",
 		onClick = click@{
 			if (suppressNextClick) {
 				suppressNextClick = false
@@ -714,7 +716,7 @@ fun ReactBuilder.nodeImageButton(
 			pendingClick?.let { kotlinx.browser.window.clearTimeout(it) }
 			pendingClick = null
 			suppressNextClick = true
-			node.openEditFromUi()
+			BlockPaths.go(node.project, node.baseJob.jobId, BlockPageTab.Parameters)
 		},
 		block = block,
 	)
@@ -723,6 +725,7 @@ fun ReactBuilder.nodeImageButton(
 suspend fun runProjectJob(project: ProjectData, jobId: String) {
 	try {
 		Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+		BlockArgsForm.saveAndRunJobId = jobId
 		BlockArgsForm.onSaveAndRun?.invoke()
 	} catch (t: Throwable) {
 		Toast.error(t.message ?: "(Unknown error)")

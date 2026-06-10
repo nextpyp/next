@@ -414,7 +414,7 @@ interface ISessionsService {
 
 	@ExportServiceFunction(AppPermission.SessionControl)
 	@KVBindingRoute("sessions/clear")
-	suspend fun clear(sessionId: String, daemon: SessionDaemon)
+	suspend fun clear(sessionId: String, daemon: SessionDaemon, deleteSessionFiles: Boolean = false)
 
 	@ExportServiceFunction(AppPermission.SessionControl)
 	@KVBindingRoute("sessions/stop")

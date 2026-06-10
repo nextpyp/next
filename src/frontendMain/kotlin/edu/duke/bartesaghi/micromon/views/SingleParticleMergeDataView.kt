@@ -46,6 +46,11 @@ class SingleParticleMergeDataView(override val project: ProjectData, val job: Si
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleMergeDataView(project, job))
 		}
+	
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleMergeDataData) {
+			SingleParticleMergeDataView(project, job as SingleParticleMergeDataData).mountBlockContent(ctx, project, job)
+		}
 	}
 
 	override val routed = Companion
@@ -70,6 +75,7 @@ class SingleParticleMergeDataView(override val project: ProjectData, val job: Si
 
 	override fun init(viewport: Viewport) {
 
+
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
@@ -83,179 +89,185 @@ class SingleParticleMergeDataView(override val project: ProjectData, val job: Si
 		}
 
 		val layout = viewport.requireProjectJobsLayout()
-		val bar = layout.bar
-		val content = layout.content
 
 		AppScope.launch {
-
-			// load all the micrographs
-			val loadingElem = content.loading("Fetching micrographs ...")
-			val (micrographs, pypStats, args) = try {
-				delayAtLeast(200) {
-					Triple(
-						Services.jobs.getMicrographs(job.jobId)
-							.sortedBy { it.timestamp }
-							.toMutableList(),
-						Services.jobs.pypStats(job.jobId),
-						SingleParticleMergeDataNode.pypArgs.get()
-					)
-				}
-			} catch (t: Throwable) {
-				content.errorMessage(t)
-				return@launch
-			} finally {
-				content.remove(loadingElem)
-			}
-
-			val finshedValues = job.args.finished?.values?.toArgValues(args)
-
-			// show micrograph stats
-			micrographStatsElem = bar.div("", classes = setOf("micrograph-stats"))
-			updateMicrographStats(micrographs)
-
-			// show PYP stats
-			statsLine = PypStatsLine(pypStats)
-				.also { bar.add(it) }
-
-			// make the tabs panel
-			tabs = content.lazyTabPanel {
-
-				persistence = Storage::singleParticleMergeDataTabIndex
-
-				addTab("Plots", "far fa-chart-bar") { lazyTab ->
-					plots = PreprocessingPlots(
-						micrographs,
-						goto = { _, index ->
-							showMicrograph(index, true)
-						},
-						tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Table", "fas fa-table") { lazyTab ->
-					filterTable = FilterTable(
-						"Micrograph",
-						micrographs,
-						MicrographProp.tableColumns,
-						MicrographProp.values().toList(),
-						writable = project.canWrite(),
-						showDetail = { elem, index, micrograph ->
-
-							// show the micrograph stuff
-							elem.div {
-								link(micrograph.id, classes = setOf("link"))
-									.onClick { showMicrograph(index, true) }
-							}
-							elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
-								loadParticles()
-							})
-							elem.add(Micrograph1DPlot(job, micrograph).apply {
-								loadData()
-							})
-							elem.add(Micrograph2DPlot(job, micrograph))
-						},
-						filterer = FilterTable.Filterer(
-							save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
-							delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
-							names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
-							get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
-						)
-					).apply {
-						lazyTab.elem.add(this)
-						load()
-					}
-				}
-
-				addTab("Gallery", "fas fa-image") { lazyTab ->
-					gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
-						html = { micrograph ->
-							listenToImageSize(document.create.img(src = micrograph.imageUrl(job, ImageSize.Small)))
-						}
-						overlayLabel = { micrograph ->
-							"${micrograph.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
-						}
-						linker = linker@{ _, index ->
-							showMicrograph(index, true)
-						}
-						lazyTab.elem.add(this)
-						update()
-					}
-				}
-
-				val showAmyloidTab = try {
-					finshedValues?.detectMethod == DetectMethod.Amyloid
-				} catch (_: NoSuchElementException) {
-					false
-				}
-				liveTab = LiveTab(job, micrographs, finshedValues?.detectRad, showAmyloidTab)
-				liveTabId = addTab("Micrographs", "fas fa-desktop") {
-					liveTab?.show(it.elem)
-				}.id
-
-				val prismEnable = try {
-					finshedValues?.prismEnable == true
-				} catch (_: NoSuchElementException) {
-					false
-				}
-				if (prismEnable) {
-					// Default to true when arg not in schema so both tabs show; only hide when explicitly false
-					val prismTrainReal = try {
-						finshedValues?.prismTrainReal != false
-					} catch (_: NoSuchElementException) {
-						true
-					}
-					val prismTrainFft = try {
-						finshedValues?.prismTrainFft != false
-					} catch (_: NoSuchElementException) {
-						true
-					}
-					addTab("prismPYP", "fas fa-gem") { lazyTab ->
-						val nClusters = try {
-							finshedValues?.prismTrainNClusters ?: 0
-						} catch (_: NoSuchElementException) {
-							0
-						}
-						prismpypFiltersSection = PrismPypFiltersSection(
-							jobId = job.jobId,
-							nClusters = nClusters,
-							writable = project.canWrite(),
-							prismTrainReal = prismTrainReal,
-							prismTrainFft = prismTrainFft
-						).apply {
-							lazyTab.elem.add(this)
-						}
-					}
-				}
-			}
-
-			// open the websocket connection to listen for server-side updates
-			val connector = WebsocketConnector(RealTimeServices.singleParticlePreprocessing) { signaler, input, output ->
-
-				// tell the server we want to listen to this job's micrograph updates
-				output.send(RealTimeC2S.ListenToSingleParticlePreprocessing(job.jobId).toJson())
-
-				signaler.connected()
-
-				// wait for responses from the server
-				for (msgstr in input) {
-					when (val msg = RealTimeS2C.fromJson(msgstr)) {
-						is RealTimeS2C.UpdatedParameters -> {
-							statsLine?.stats = msg.pypStats
-						}
-						is RealTimeS2C.UpdatedMicrograph -> updateMicrograph(msg.micrograph, micrographs)
-						else -> Unit
-					}
-				}
-			}
-			this@SingleParticleMergeDataView.connector = connector
-			layout.barRight.add(WebsocketControl(connector))
-			bar.visible = true
-			connector.connect()
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
 		}
 	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleMergeDataData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the micrographs
+		val loadingElem = content.loading("Fetching micrographs ...")
+		val (micrographs, pypStats, args) = try {
+			delayAtLeast(200) {
+				Triple(
+					Services.jobs.getMicrographs(job.jobId)
+						.sortedBy { it.timestamp }
+						.toMutableList(),
+					Services.jobs.pypStats(job.jobId),
+					SingleParticleMergeDataNode.pypArgs.get()
+				)
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		val finshedValues = job.args.finished?.values?.toArgValues(args)
+
+		// show micrograph stats
+		micrographStatsElem = bar.div("", classes = setOf("micrograph-stats"))
+		updateMicrographStats(micrographs)
+
+		// show PYP stats
+		statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		// make the tabs panel
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::singleParticleMergeDataTabIndex
+
+			addTab("Plots", "far fa-chart-bar") { lazyTab ->
+				plots = PreprocessingPlots(
+					micrographs,
+					goto = { _, index ->
+						showMicrograph(index, true)
+					},
+					tooltipImageUrl = { it.imageUrl(job, ImageSize.Small) },
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Table", "fas fa-table") { lazyTab ->
+				filterTable = FilterTable(
+					"Micrograph",
+					micrographs,
+					MicrographProp.tableColumns,
+					MicrographProp.values().toList(),
+					writable = project.canWrite(),
+					showDetail = { elem, index, micrograph ->
+
+						// show the micrograph stuff
+						elem.div {
+							link(micrograph.id, classes = setOf("link"))
+								.onClick { showMicrograph(index, true) }
+						}
+						elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
+							loadParticles()
+						})
+						elem.add(Micrograph1DPlot(job, micrograph).apply {
+							loadData()
+						})
+						elem.add(Micrograph2DPlot(job, micrograph))
+					},
+					filterer = FilterTable.Filterer(
+						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
+						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
+						names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
+						get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
+					)
+				).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
+					html = { micrograph ->
+						listenToImageSize(document.create.img(src = micrograph.imageUrl(job, ImageSize.Small)))
+					}
+					overlayLabel = { micrograph ->
+						"${micrograph.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
+					}
+					linker = linker@{ _, index ->
+						showMicrograph(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			val showAmyloidTab = try {
+				finshedValues?.detectMethod == DetectMethod.Amyloid
+			} catch (_: NoSuchElementException) {
+				false
+			}
+			liveTab = LiveTab(job, micrographs, finshedValues?.detectRad, showAmyloidTab)
+			liveTabId = addTab("Micrographs", "fas fa-desktop") {
+				liveTab?.show(it.elem)
+			}.id
+
+			val prismEnable = try {
+				finshedValues?.prismEnable == true
+			} catch (_: NoSuchElementException) {
+				false
+			}
+			if (prismEnable) {
+				// Default to true when arg not in schema so both tabs show; only hide when explicitly false
+				val prismTrainReal = try {
+					finshedValues?.prismTrainReal != false
+				} catch (_: NoSuchElementException) {
+					true
+				}
+				val prismTrainFft = try {
+					finshedValues?.prismTrainFft != false
+				} catch (_: NoSuchElementException) {
+					true
+				}
+				addTab("prismPYP", "fas fa-gem") { lazyTab ->
+					val nClusters = try {
+						finshedValues?.prismTrainNClusters ?: 0
+					} catch (_: NoSuchElementException) {
+						0
+					}
+					prismpypFiltersSection = PrismPypFiltersSection(
+						jobId = job.jobId,
+						nClusters = nClusters,
+						writable = project.canWrite(),
+						prismTrainReal = prismTrainReal,
+						prismTrainFft = prismTrainFft
+					).apply {
+						lazyTab.elem.add(this)
+					}
+				}
+			}
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.singleParticlePreprocessing) { signaler, input, output ->
+
+			// tell the server we want to listen to this job's micrograph updates
+			output.send(RealTimeC2S.ListenToSingleParticlePreprocessing(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						statsLine?.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedMicrograph -> updateMicrograph(msg.micrograph, micrographs)
+					else -> Unit
+				}
+			}
+		}
+		this@SingleParticleMergeDataView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+
 
 	override fun close() {
 
@@ -322,18 +334,6 @@ class SingleParticleMergeDataView(override val project: ProjectData, val job: Si
 				return@e
 			}
 
-			// show metadata
-			micrographElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${micrograph.id}, processed on ${Date(micrograph.timestamp).toLocaleString()}")
-					button("Show Log", classes = setOf("log-button")).onClick {
-						LogView.showPopup("Log for Micrograph: ${micrograph.id}") {
-							Services.jobs.getLog(job.jobId, micrograph.id)
-						}
-					}
-				}
-			}
-
 			fun addPreprocessingContent(container: Container) {
 				container.add(particleControls)
 				container.add(MicrographImage(
@@ -357,18 +357,19 @@ class SingleParticleMergeDataView(override val project: ProjectData, val job: Si
 				container.add(Micrograph2DPlot(job, micrograph))
 			}
 
-			if (showAmyloidTab) {
-				micrographElem.flatLazyTabPanel {
-					persistence = Storage::singleParticleMergeDataMicrographsSubTabIndex
-					addTab("Pre-processing") { lazyTab ->
-						addPreprocessingContent(lazyTab.elem)
-					}
+			micrographElem.flatLazyTabPanel {
+				persistence = Storage::singleParticleMergeDataMicrographsSubTabIndex
+				addTab("Pre-processing") { lazyTab ->
+					addPreprocessingContent(lazyTab.elem)
+				}
+				if (showAmyloidTab) {
 					addTab("Amyloid") { lazyTab ->
 						lazyTab.elem.add(MicrographAmyloidImage(job, micrograph))
 					}
 				}
-			} else {
-				addPreprocessingContent(micrographElem)
+				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+					Services.jobs.getLog(job.jobId, micrograph.id)
+				}
 			}
 		}
 
