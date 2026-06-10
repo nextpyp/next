@@ -12,7 +12,7 @@ import io.kvision.panel.stackPanel
  * so widgets are never reparented across destroyed view roots.
  */
 class SessionJobsDock(
-	session: SessionData
+	private val session: SessionData?,
 ) {
 
 	private val panelRight = Div(classes = setOf("panel-project-right"))
@@ -32,7 +32,11 @@ class SessionJobsDock(
 
 	fun attach(viewRoot: Container) {
 		viewRoot.addCssClass("session-view")
-		layout = viewRoot.installSessionJobsDockLayout(panelBottom, panelRight)
+		layout = viewRoot.installSessionJobsDockLayout(
+			panelBottom,
+			panelRight,
+			sessionPageInitialTab = if (session == null) SessionPageTab.Parameters else null,
+		)
 
 		jobsMonitor.parent?.remove(jobsMonitor)
 		stackPanel.add(jobsMonitor)

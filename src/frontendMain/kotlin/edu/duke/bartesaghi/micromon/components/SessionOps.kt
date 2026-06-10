@@ -32,7 +32,7 @@ import kotlin.math.min
 import kotlin.reflect.KClass
 
 
-class SessionOps(val session: SessionData, val panelBottom: Container? = null, val logArea: Container? = null) {
+class SessionOps(val session: SessionData?, val panelBottom: Container? = null, val logArea: Container? = null) {
 
 	val filesystemMonitor = SessionFilesystemMonitor()
 	val transferMonitor = SessionTransferMonitor()
@@ -40,10 +40,17 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null, v
 	val exportsMonitor = SessionExportsMonitor(session, panelBottom, logArea)
 
 	fun init(@Suppress("UNUSED_PARAMETER") msg: RealTimeS2C.SessionStatus) {
-		speedsMonitor.update()
+		if (session != null) {
+			speedsMonitor.update()
+		}
 	}
 
 	fun show(elem: Container) {
+
+		if (session == null) {
+			filesystemMonitor.showEmpty("No storage information yet")
+			transferMonitor.showEmpty("No files are currently transferring")
+		}
 
 		elem.addCssClass("ops")
 
@@ -112,8 +119,13 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null, v
 				onClick { win.hide() }
 			})
 
+			val sessionId = session?.sessionId ?: run {
+				Toast.error("Save the session before exporting")
+				return@onClick
+			}
+
 			AppScope.launch {
-				Services.sessions.export(session.sessionId, request.serialize(), slurmValues)
+				Services.sessions.export(sessionId, request.serialize(), slurmValues)
 			}
 		}
 		win.addButton(exportButton)
@@ -125,11 +137,11 @@ class SessionOps(val session: SessionData, val panelBottom: Container? = null, v
 
 /** Start/stop/cancel controls for session daemons, shown in the Daemons panel. */
 class SessionDaemonControls(
-	private val session: SessionData,
+	private val session: SessionData?,
 	private val onClear: (SessionDaemon) -> Unit = {},
 ) {
 
-	private val canWrite = SessionPermission.Write in session.permissions
+	private val canWrite = session?.let { SessionPermission.Write in it.permissions } ?: true
 
 	private val cancelButton = daemonButton("Cancel", classes = setOf("cancel")).apply {
 		enabled = false
@@ -234,6 +246,14 @@ class SessionDaemonControls(
 	private fun daemonButton(label: String, classes: Set<String> = emptySet()): Button =
 		Button(label, classes = setOf("jobs-action-btn") + classes)
 
+	private fun sessionIdOrWarn(): String? {
+		val sessionId = session?.sessionId
+		if (sessionId == null) {
+			Toast.error("Save the session before managing daemons")
+		}
+		return sessionId
+	}
+
 	private fun cancel() {
 		cancelButton.enabled = false
 		for (daemon in SessionDaemon.values()) {
@@ -247,8 +267,9 @@ class SessionDaemonControls(
 		updateMainStartButton()
 
 		AppScope.launch {
+			val sessionId = sessionIdOrWarn() ?: return@launch
 			try {
-				Services.sessions.cancel(session.sessionId)
+				Services.sessions.cancel(sessionId)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("Failed to cancel session: " + t.message)
@@ -262,6 +283,10 @@ class SessionDaemonControls(
 		}
 
 		AppScope.launch {
+			val session = session ?: run {
+				sessionIdOrWarn()
+				return@launch
+			}
 			val args = when (session) {
 				is SingleParticleSessionData -> SingleParticleSessionView.pypArgs.get()
 				is TomographySessionData -> TomographySessionView.pypArgs.get()
@@ -302,8 +327,9 @@ class SessionDaemonControls(
 		}
 
 		AppScope.launch {
+			val sessionId = sessionIdOrWarn() ?: return@launch
 			try {
-				Services.sessions.restart(session.sessionId, daemon)
+				Services.sessions.restart(sessionId, daemon)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("Failed to restart session: " + t.message)
@@ -324,8 +350,9 @@ class SessionDaemonControls(
 		}
 
 		AppScope.launch {
+			val sessionId = sessionIdOrWarn() ?: return@launch
 			try {
-				Services.sessions.clear(session.sessionId, daemon)
+				Services.sessions.clear(sessionId, daemon)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("Failed to clear session: " + t.message)
@@ -344,8 +371,9 @@ class SessionDaemonControls(
 		updateCancelButton()
 
 		AppScope.launch {
+			val sessionId = sessionIdOrWarn() ?: return@launch
 			try {
-				Services.sessions.stop(session.sessionId, daemon)
+				Services.sessions.stop(sessionId, daemon)
 			} catch (t: Throwable) {
 				stoppingDaemons.remove(daemon)
 				stopButtons.getValue(daemon).enabled = true
@@ -367,6 +395,11 @@ class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor
 
 	init {
 		div("Initializing ...", classes = setOf("empty"))
+	}
+
+	fun showEmpty(message: String) {
+		removeAll()
+		div(message, classes = setOf("empty"))
 	}
 
 	fun update(msg: RealTimeS2C.SessionFilesystems) {
@@ -417,7 +450,7 @@ class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor
 	}
 }
 
-class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? = null, var logArea: Container? = null) : Div(classes = setOf("jobs-monitor", "session-jobs-monitor")) {
+class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? = null, var logArea: Container? = null) : Div(classes = setOf("jobs-monitor", "session-jobs-monitor")) {
 
 	var onClear: (SessionDaemon) -> Unit = {}
 
@@ -839,7 +872,7 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
 	private val filterPills = LinkedHashMap<RunStatus?, Span>()
 	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
-	private val filterStorageKey = "sessionJobsMonitor.statusFilter:${session.sessionId}"
+	private val filterStorageKey = "sessionJobsMonitor.statusFilter:${session?.sessionId ?: "new"}"
 
 	private lateinit var headerElem: Div
 
@@ -894,6 +927,18 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 
 		add(collapsedTab)
 		add(panelDisclosure)
+
+		if (session == null) {
+			initNewSessionLayout()
+		}
+	}
+
+	private fun initNewSessionLayout() {
+		resetCategoryLayout()
+		jobsLoading = false
+		statsElem.visible = false
+		setEmptyState("fas fa-inbox", "Save the session to manage daemons")
+		showEmptyElem()
 	}
 
 	private fun buildFilterBadges() {
@@ -1186,6 +1231,8 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 		}
 
 	private suspend fun rebuildJobs(runningJobs: List<RealTimeS2C.SessionRunningJob>) {
+		val sessionId = session?.sessionId ?: return
+
 		setJobsListPending(true)
 		hideEmptyElem()
 
@@ -1198,7 +1245,7 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 
 			for (daemon in SessionDaemon.values()) {
 				val logs = try {
-					Services.sessions.logs(session.sessionId, daemon).logs
+					Services.sessions.logs(sessionId, daemon).logs
 				} catch (t: Throwable) {
 					t.reportError()
 					emptyList()
@@ -1220,7 +1267,7 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 			}
 
 			val finishedJobs = try {
-				Services.sessions.jobsLogs(session.sessionId).jobs
+				Services.sessions.jobsLogs(sessionId).jobs
 			} catch (t: Throwable) {
 				t.reportError()
 				emptyList()
@@ -1270,6 +1317,9 @@ class SessionJobsMonitor(val session: SessionData, var panelBottom: Container? =
 	}
 
 	suspend fun init(status: RealTimeS2C.SessionStatus) {
+		if (session == null) {
+			return
+		}
 		daemonControls.init(status)
 		initJobs(status.jobsRunning)
 	}
@@ -1567,6 +1617,10 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 		updateEmpty()
 	}
 
+	fun showEmpty(message: String) {
+		emptyElem.content = message
+	}
+
 	private fun updateEmpty() {
 		emptyElem.content = if (infos.isEmpty()) {
 			"No files are currently transferring"
@@ -1577,10 +1631,13 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 }
 
 
-class SessionSpeedsMonitor(val session: SessionData) : Div(classes = setOf("session-speeds-monitor")) {
+class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("session-speeds-monitor")) {
 
 	init {
-		div("Initializing ...", classes = setOf("empty"))
+		div(
+			if (session == null) "No speeds to show yet" else "Initializing ...",
+			classes = setOf("empty"),
+		)
 	}
 
 	companion object {
@@ -1616,8 +1673,10 @@ class SessionSpeedsMonitor(val session: SessionData) : Div(classes = setOf("sess
 
 		AppScope.launch {
 
+			val sessionId = session?.sessionId ?: return@launch
+
 			val speeds = try {
-				Services.sessions.speeds(session.sessionId)
+				Services.sessions.speeds(sessionId)
 			} catch (t: Throwable) {
 				t.reportError("can't get session speeds")
 				return@launch
@@ -1738,7 +1797,7 @@ private fun SessionExportRequest.display(): ExportRequestDisplay {
 }
 
 
-class SessionExportsMonitor(val session: SessionData, val panelBottom: Container? = null, val logArea: Container? = null) : Div(classes = setOf("session-exports-monitor")) {
+class SessionExportsMonitor(val session: SessionData?, val panelBottom: Container? = null, val logArea: Container? = null) : Div(classes = setOf("session-exports-monitor")) {
 
 	companion object {
 		const val TopSize = 3
@@ -1810,7 +1869,8 @@ class SessionExportsMonitor(val session: SessionData, val panelBottom: Container
 					button("", icon = "fas fa-eye").apply {
 						title = "Show the result"
 						onClick {
-							display.show(monitor.session, result.output)
+							val session = monitor.session ?: return@onClick
+							display.show(session, result.output)
 						}
 					}
 			}

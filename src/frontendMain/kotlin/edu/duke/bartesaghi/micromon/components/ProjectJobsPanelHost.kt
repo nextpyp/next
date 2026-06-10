@@ -109,6 +109,7 @@ fun Container.installJobsDockLayout(
 fun Container.installSessionJobsDockLayout(
 	panelBottom: Div,
 	panelRight: Div,
+	sessionPageInitialTab: SessionPageTab? = null,
 ): JobsDockLayout {
 	addCssClass("project-view")
 
@@ -133,6 +134,7 @@ fun Container.installSessionJobsDockLayout(
 	val sessionPage = SessionPage(
 		panelLeft.div(classes = setOf("block-view-content")),
 		barLeft = barLeft,
+		initialTab = sessionPageInitialTab,
 	)
 	val content = sessionPage.viewContent
 

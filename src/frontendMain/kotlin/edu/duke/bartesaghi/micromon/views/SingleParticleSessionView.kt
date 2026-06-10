@@ -63,6 +63,11 @@ class SingleParticleSessionView(
 			routing.go(path(sessionId))
 		}
 
+		fun go(viewport: Viewport) {
+			routing.show(path())
+			viewport.setView(SingleParticleSessionView())
+		}
+
 		fun go(viewport: Viewport, session: SingleParticleSessionData) {
 			routing.show(path(session.sessionId))
 			viewport.setView(SingleParticleSessionView(session))
@@ -79,8 +84,7 @@ class SingleParticleSessionView(
 	private var viewport: Viewport? = null
 	private val statsElem = Div(classes = setOf("stats"))
 	private val header = Div(classes = setOf("header"))
-	private val tabs = LazyTabPanel()
-	private val viewTabs = LazyTabPanel()
+	private var viewTabs: LazyTabPanel? = null
 	private var sessionPage: SessionPage? = null
 	private var settingsTab: SettingsTab? = null
 	private var opsTab: SessionOps? = null
@@ -114,29 +118,20 @@ class SingleParticleSessionView(
 		this.viewport = viewport
 
 		val session = session
-		if (session == null) {
-			val bar = elem.div(classes = setOf("block-view-bar"))
-			bar.add(header)
-			bar.add(statsElem)
-			val content = elem.div(classes = setOf("block-view-content"))
-			content.add(tabs)
+		val dock = SessionJobsDock(session)
+		jobsDock = dock
+		dock.attach(elem)
+		jobsMonitor = dock.jobsMonitor
 
-			settingsTab = SettingsTab()
-			tabs.addTab("Settings", "fas fa-sliders-h") {
-				settingsTab?.show(it.elem)
-			}
-			tabs.initWithDefaultTab()
-			initNewSession()
-		} else {
-			val dock = SessionJobsDock(session)
-			jobsDock = dock
-			dock.attach(elem)
-			jobsMonitor = dock.jobsMonitor
-
-			val layout = dock.layout
-			sessionPage = layout.sessionPage
+		val layout = dock.layout
+		sessionPage = layout.sessionPage
+		if (session != null) {
 			layout.bar.add(statsElem)
-			initSession(session, layout)
+		}
+		initSession(session, layout)
+
+		if (session == null) {
+			initNewSession()
 		}
 
 		updateStatistics()
@@ -151,15 +146,15 @@ class SingleParticleSessionView(
 			.onGoToNewSingleParticleSession()
 	}
 
-	private fun initSession(session: SingleParticleSessionData, layout: JobsDockLayout) {
+	private fun initSession(session: SingleParticleSessionData?, layout: JobsDockLayout) {
 
-		// add the session link to the nav bar
 		val viewport = viewport ?: return
 		val nav = viewport.navbarElem.nav ?: return
-		nav.navLink(session.numberedName, icon = "fas fa-microscope")
-			.onGoToSingleParticleSession(viewport, session)
-
-		installSessionActions(session, layout)
+		if (session != null) {
+			nav.navLink(session.numberedName, icon = "fas fa-microscope")
+				.onGoToSingleParticleSession(viewport, session)
+			installSessionActions(session, layout)
+		}
 
 		val page = layout.sessionPage ?: return
 
@@ -173,33 +168,37 @@ class SingleParticleSessionView(
 		settingsTab?.show(page.parametersContent)
 		opsTab?.show(page.resourcesContent)
 
-		plotsTab = PlotsTab(session)
-		viewTabs.addTab("Plots", "far fa-chart-bar") {
-			plotsTab?.show(it)
+		viewTabs = page.viewContent.lazyTabPanel {
+			plotsTab = PlotsTab(session)
+			addTab("Plots", "far fa-chart-bar") {
+				plotsTab?.show(it)
+			}
+
+			tableTab = TableTab(session)
+			addTab("Table", "fas fa-table") {
+				tableTab?.show(it)
+			}
+
+			galleryTab = GalleryTab(session)
+			addTab("Gallery", "fas fa-image") {
+				galleryTab?.show(it)
+			}
+
+			micrographsTab = MicrographsTab(session)
+			micrographsTabId = addTab("Micrographs", "fas fa-desktop") {
+				micrographsTab?.show(it)
+			}.id
+
+			twoDClassesTab = TwoDClassesTab()
+			addTab("2D Classes", "fas fa-th-large") {
+				twoDClassesTab?.show(it)
+			}
 		}
 
-		tableTab = TableTab(session)
-		viewTabs.addTab("Table", "fas fa-table") {
-			tableTab?.show(it)
+		if (session == null) {
+			return
 		}
 
-		galleryTab = GalleryTab(session)
-		viewTabs.addTab("Gallery", "fas fa-image") {
-			galleryTab?.show(it)
-		}
-
-		micrographsTab = MicrographsTab(session)
-		micrographsTabId = viewTabs.addTab("Micrographs", "fas fa-desktop") {
-			micrographsTab?.show(it)
-		}.id
-
-		twoDClassesTab = TwoDClassesTab()
-		viewTabs.addTab("2D Classes", "fas fa-th-large") {
-			twoDClassesTab?.show(it)
-		}
-
-		page.viewContent.add(viewTabs)
-		viewTabs.initWithDefaultTab()
 		page.showTab(SessionPageTab.View)
 
 		// open the websocket connection to listen for server-side updates
@@ -343,7 +342,7 @@ class SingleParticleSessionView(
 
 		// make sure the micrographs tab is showing
 		micrographsTabId?.let {
-			viewTabs.showTab(it)
+			viewTabs?.showTab(it)
 		}
 
 		micrographsTab?.listNav?.showItem(index, stopLive)
@@ -353,10 +352,13 @@ class SingleParticleSessionView(
 
 		fun show(elem: Container) {
 
-			elem.addCssClass("settings")
+			val inlineParameters = elem.hasCssClass("block-page-parameters")
+			if (!inlineParameters) {
+				elem.addCssClass("settings")
+			}
 
-			val body = Div(classes = setOf("settings-body"))
-			val footer = Div(classes = setOf("settings-footer"))
+			val body = Div(classes = setOf(if (inlineParameters) "block-args-body" else "settings-body"))
+			val footer = Div(classes = setOf(if (inlineParameters) "block-args-footer" else "settings-footer"))
 			elem.add(body)
 			elem.add(footer)
 
@@ -500,36 +502,45 @@ class SingleParticleSessionView(
 		}
 	}
 
-	private inner class PlotsTab(val session: SessionData) : Div() {
+	private inner class PlotsTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val plots = PreprocessingPlots(
-			micrographs,
-			goto = { _, index ->
-				showMicrograph(index, true)
-			},
-			tooltipImageUrl = { it.imageUrl(session, ImageSize.Small) }
-		)
+		private val plots = session?.let { session ->
+			PreprocessingPlots(
+				micrographs,
+				goto = { _, index ->
+					showMicrograph(index, true)
+				},
+				tooltipImageUrl = { it.imageUrl(session, ImageSize.Small) }
+			)
+		}
 
 		init {
-			// start with a loading message
-			loading("Loading micrographs ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading micrographs ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(plots)
-				plots.load()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(plots!!)
+					plots.load()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
-			loader.init(lazyTab)
 			lazyTab.elem.add(this)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onMicrograph(msg: RealTimeS2C.SessionMicrograph) {
+			val plots = plots ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -537,6 +548,7 @@ class SingleParticleSessionView(
 		}
 
 		fun reloadPlotsIfLoaded() {
+			val plots = plots ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -545,62 +557,71 @@ class SingleParticleSessionView(
 		}
 
 		fun close() {
-			plots.close()
+			plots?.close()
 		}
 	}
 
-	private inner class TableTab(val session: SessionData) : Div() {
+	private inner class TableTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val table = FilterTable(
-			"Micrograph",
-			micrographs,
-			MicrographProp.tableColumns,
-			MicrographProp.values().toList(),
-			writable = SessionPermission.Write in session.permissions,
-			showDetail = { elem, index, micrograph ->
+		private val table = session?.let { session ->
+			FilterTable(
+				"Micrograph",
+				micrographs,
+				MicrographProp.tableColumns,
+				MicrographProp.values().toList(),
+				writable = SessionPermission.Write in session.permissions,
+				showDetail = { elem, index, micrograph ->
 
-				// show the micrograph stuff
-				elem.div {
-					link(micrograph.id, classes = setOf("link"))
-						.onClick { showMicrograph(index, true) }
-				}
-				elem.add(SessionMicrographImage(session, micrograph).apply {
-					loadParticles()
-				})
-				elem.add(SessionMicrograph1DPlot(session, micrograph).apply {
-					loadData()
-				})
-				elem.add(SessionMicrograph2DPlot(session, micrograph))
-			},
-			filterer = FilterTable.Filterer(
-				save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
-				delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
-				names = { Services.sessions.listFilters(session.sessionId) },
-				get = { name -> Services.sessions.getFilter(session.sessionId, name) },
-				export = { name -> opsTab?.export(SessionExportRequest.Filter(name)) }
+					// show the micrograph stuff
+					elem.div {
+						link(micrograph.id, classes = setOf("link"))
+							.onClick { showMicrograph(index, true) }
+					}
+					elem.add(SessionMicrographImage(session, micrograph).apply {
+						loadParticles()
+					})
+					elem.add(SessionMicrograph1DPlot(session, micrograph).apply {
+						loadData()
+					})
+					elem.add(SessionMicrograph2DPlot(session, micrograph))
+				},
+				filterer = FilterTable.Filterer(
+					save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
+					delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
+					names = { Services.sessions.listFilters(session.sessionId) },
+					get = { name -> Services.sessions.getFilter(session.sessionId, name) },
+					export = { name -> opsTab?.export(SessionExportRequest.Filter(name)) }
+				)
 			)
-		)
+		}
 
 		init {
-			// start with a loading message
-			loading("Loading micrographs ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading micrographs ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(table)
-				table.load()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(table!!)
+					table.load()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onMicrograph() {
+			val table = table ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -608,40 +629,49 @@ class SingleParticleSessionView(
 		}
 	}
 
-	private inner class GalleryTab(val session: SessionData) : Div() {
+	private inner class GalleryTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
-			html = { micrograph ->
-				listenToImageSize(document.create.img(src = micrograph.imageUrl(this@GalleryTab.session, ImageSize.Small)))
-			}
-			overlayLabel = { micrograph ->
-				"${micrograph.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
-			}
-			linker = { _, index ->
-				showMicrograph(index, true)
+		private val gallery = session?.let { session ->
+			HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
+				html = { micrograph ->
+					listenToImageSize(document.create.img(src = micrograph.imageUrl(session, ImageSize.Small)))
+				}
+				overlayLabel = { micrograph ->
+					"${micrograph.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
+				}
+				linker = { _, index ->
+					showMicrograph(index, true)
+				}
 			}
 		}
 
 		init {
-			// start with a loading message
-			loading("Loading micrographs ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading micrographs ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(gallery)
-				gallery.update()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(gallery!!)
+					gallery.update()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onMicrograph() {
+			val gallery = gallery ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -649,13 +679,15 @@ class SingleParticleSessionView(
 		}
 	}
 
-	private inner class MicrographsTab(val session: SessionData) : Div(classes = setOf("live")) {
+	private inner class MicrographsTab(val session: SessionData?) : Div(classes = setOf("live")) {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
 		private val micrographElem = Div()
 
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
+
+			val session = session ?: return@e
 
 			// clear the previous contents
 			micrographElem.removeAll()
@@ -666,8 +698,6 @@ class SingleParticleSessionView(
 				micrographElem.div("No micrographs to show", classes = setOf("empty"))
 				return@e
 			}
-
-			val session = session
 
 			fun addPreprocessingContent(container: Container) {
 				container.add(SessionMicrographImage(session, micrograph).apply {
@@ -694,21 +724,25 @@ class SingleParticleSessionView(
 		}
 
 		init {
-			// start with a loading message
-			loading("Loading micrographs ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading micrographs ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(listNav)
-				add(micrographElem)
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(listNav)
+					add(micrographElem)
 
-				if (micrographs.isNotEmpty()) {
-					listNav.showItem(micrographs.size - 1, false)
-				} else {
-					listNav.cleared()
-					micrographElem.removeAll()
-					micrographElem.div("No micrographs to show", classes = setOf("empty"))
+					if (micrographs.isNotEmpty()) {
+						listNav.showItem(micrographs.size - 1, false)
+					} else {
+						listNav.cleared()
+						micrographElem.removeAll()
+						micrographElem.div("No micrographs to show", classes = setOf("empty"))
+					}
 				}
 			}
 		}
@@ -724,9 +758,14 @@ class SingleParticleSessionView(
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 	}
+
+	private fun newSessionViewEmptyMessage() =
+		"No data yet. Save the session and run preprocessing to view this tab."
 
 	private inner class TwoDClassesTab : Div(classes = setOf("twod-classes")) {
 
@@ -752,41 +791,46 @@ class SingleParticleSessionView(
 		)
 
 		init {
+			if (this@SingleParticleSessionView.session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading 2D Classes ...", classes = setOf("spaced"))
 
-			// start with a loading message
-			loading("Loading 2D Classes ...", classes = setOf("spaced"))
+				// wire up events
+				loader.onData = { msg ->
 
-			// wire up events
-			loader.onData = { msg ->
+					removeAll()
 
-				removeAll()
+					// because kotlin DSLs are dumb sometimes
+					val me = this
 
-				// because kotlin DSLs are dumb sometimes
-				val me = this
+					// build the UI
+					div(classes = setOf("controls")) {
+						add(me.nav)
+						add(me.descriptionElem)
+					}
+					add(imagePanel)
+					imagePanel.add(panelElem)
 
-				// build the UI
-				div(classes = setOf("controls")) {
-					add(me.nav)
-					add(me.descriptionElem)
+					// update the list nav
+					list.clear()
+					list.addAll(msg.twoDClasses.sortedBy { it.created })
+					if (list.isEmpty()) {
+						nav.cleared()
+					} else {
+						nav.showItem(list.size - 1, false)
+					}
+					update()
 				}
-				add(imagePanel)
-				imagePanel.add(panelElem)
-
-				// update the list nav
-				list.clear()
-				list.addAll(msg.twoDClasses.sortedBy { it.created })
-				if (list.isEmpty()) {
-					nav.cleared()
-				} else {
-					nav.showItem(list.size - 1, false)
-				}
-				update()
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (this@SingleParticleSessionView.session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onTwoDClasses(msg: RealTimeS2C.SessionTwoDClasses) {

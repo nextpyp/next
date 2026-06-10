@@ -206,6 +206,8 @@ fun Path.delete(followSymlinks: Boolean = true) {
 
 fun Path.deleteDirRecursively() = apply {
 	deleteDirRecursivelyExcept(null)
+	// walkFileTree skips deleting the starting directory
+	delete(followSymlinks = false)
 }
 
 fun Path.deleteDirRecursivelyExcept(except: Path?) {

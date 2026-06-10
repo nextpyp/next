@@ -66,6 +66,11 @@ class TomographySessionView(
 			routing.go(path(sessionId))
 		}
 
+		fun go(viewport: Viewport) {
+			routing.show(path())
+			viewport.setView(TomographySessionView())
+		}
+
 		fun go(viewport: Viewport, session: TomographySessionData) {
 			routing.show(path(session.sessionId))
 			viewport.setView(TomographySessionView(session))
@@ -83,8 +88,7 @@ class TomographySessionView(
 	private val statsElem = Div(classes = setOf("stats"))
 	private val tiltSeriesStats = TiltSeriesStats()
 	private val header = Div(classes = setOf("header"))
-	private val tabs = LazyTabPanel()
-	private val viewTabs = LazyTabPanel()
+	private var viewTabs: LazyTabPanel? = null
 	private var sessionPage: SessionPage? = null
 	private var settingsTab: SettingsTab? = null
 	private var opsTab: SessionOps? = null
@@ -118,29 +122,20 @@ class TomographySessionView(
 		this.viewport = viewport
 
 		val session = session
-		if (session == null) {
-			val bar = elem.div(classes = setOf("block-view-bar"))
-			bar.add(header)
-			bar.add(statsElem)
-			val content = elem.div(classes = setOf("block-view-content"))
-			content.add(tabs)
+		val dock = SessionJobsDock(session)
+		jobsDock = dock
+		dock.attach(elem)
+		jobsMonitor = dock.jobsMonitor
 
-			settingsTab = SettingsTab()
-			tabs.addTab("Settings", "fas fa-sliders-h") {
-				settingsTab?.show(it.elem)
-			}
-			tabs.initWithDefaultTab()
-			initNewSession()
-		} else {
-			val dock = SessionJobsDock(session)
-			jobsDock = dock
-			dock.attach(elem)
-			jobsMonitor = dock.jobsMonitor
-
-			val layout = dock.layout
-			sessionPage = layout.sessionPage
+		val layout = dock.layout
+		sessionPage = layout.sessionPage
+		if (session != null) {
 			layout.bar.add(statsElem)
-			initSession(session, layout)
+		}
+		initSession(session, layout)
+
+		if (session == null) {
+			initNewSession()
 		}
 
 		updateStatistics()
@@ -155,15 +150,15 @@ class TomographySessionView(
 			.onGoToNewTomographySession()
 	}
 
-	private fun initSession(session: TomographySessionData, layout: JobsDockLayout) {
+	private fun initSession(session: TomographySessionData?, layout: JobsDockLayout) {
 
-		// add the session link to the nav bar
 		val viewport = viewport ?: return
 		val nav = viewport.navbarElem.nav ?: return
-		nav.navLink(session.numberedName, icon = "fas fa-microscope")
-			.onGoToTomographySession(viewport, session)
-
-		installSessionActions(session, layout)
+		if (session != null) {
+			nav.navLink(session.numberedName, icon = "fas fa-microscope")
+				.onGoToTomographySession(viewport, session)
+			installSessionActions(session, layout)
+		}
 
 		val page = layout.sessionPage ?: return
 
@@ -177,33 +172,37 @@ class TomographySessionView(
 		settingsTab?.show(page.parametersContent)
 		opsTab?.show(page.resourcesContent)
 
-		plotsTab = PlotsTab(session)
-		viewTabs.addTab("Plots", "far fa-chart-bar") {
-			plotsTab?.show(it)
+		viewTabs = page.viewContent.lazyTabPanel {
+			plotsTab = PlotsTab(session)
+			addTab("Plots", "far fa-chart-bar") {
+				plotsTab?.show(it)
+			}
+
+			tableTab = TableTab(session)
+			addTab("Table", "fas fa-table") {
+				tableTab?.show(it)
+			}
+
+			galleryTab = GalleryTab(session)
+			addTab("Gallery", "fas fa-image") {
+				galleryTab?.show(it)
+			}
+
+			tiltSeriesTab = TiltSeriesTab(session, tiltSeriesesData)
+			tiltSeriesTabId = addTab("Tilt Series", "fas fa-desktop") {
+				tiltSeriesTab?.show(it)
+			}.id
+
+			twoDClassesTab = TwoDClassesTab()
+			addTab("2D Classes", "fas fa-th-large") {
+				twoDClassesTab?.show(it)
+			}
 		}
 
-		tableTab = TableTab(session)
-		viewTabs.addTab("Table", "fas fa-table") {
-			tableTab?.show(it)
+		if (session == null) {
+			return
 		}
 
-		galleryTab = GalleryTab(session)
-		viewTabs.addTab("Gallery", "fas fa-image") {
-			galleryTab?.show(it)
-		}
-
-		tiltSeriesTab = TiltSeriesTab(session, tiltSeriesesData)
-		tiltSeriesTabId = viewTabs.addTab("Tilt Series", "fas fa-desktop") {
-			tiltSeriesTab?.show(it)
-		}.id
-
-		twoDClassesTab = TwoDClassesTab()
-		viewTabs.addTab("2D Classes", "fas fa-th-large") {
-			twoDClassesTab?.show(it)
-		}
-
-		page.viewContent.add(viewTabs)
-		viewTabs.initWithDefaultTab()
 		page.showTab(SessionPageTab.View)
 
 		// open the websocket connection to listen for server-side updates
@@ -346,7 +345,7 @@ class TomographySessionView(
 
 		// make sure the tilt series tab is showing
 		tiltSeriesTabId?.let {
-			viewTabs.showTab(it)
+			viewTabs?.showTab(it)
 		}
 
 		tiltSeriesTab?.listNav?.showItem(index, stopLive)
@@ -356,10 +355,13 @@ class TomographySessionView(
 
 		fun show(elem: Container) {
 
-			elem.addCssClass("settings")
+			val inlineParameters = elem.hasCssClass("block-page-parameters")
+			if (!inlineParameters) {
+				elem.addCssClass("settings")
+			}
 
-			val body = Div(classes = setOf("settings-body"))
-			val footer = Div(classes = setOf("settings-footer"))
+			val body = Div(classes = setOf(if (inlineParameters) "block-args-body" else "settings-body"))
+			val footer = Div(classes = setOf(if (inlineParameters) "block-args-footer" else "settings-footer"))
 			elem.add(body)
 			elem.add(footer)
 
@@ -505,36 +507,45 @@ class TomographySessionView(
 		}
 	}
 
-	private inner class PlotsTab(val session: SessionData) : Div() {
+	private inner class PlotsTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val plots = PreprocessingPlots(
-			tiltSeriesesData.tiltSerieses,
-			goto = { _, index ->
-				showTiltSeries(index, true)
-			},
-			tooltipImageUrl = { it.imageUrl(session, ImageSize.Small) },
-		)
+		private val plots = session?.let { session ->
+			PreprocessingPlots(
+				tiltSeriesesData.tiltSerieses,
+				goto = { _, index ->
+					showTiltSeries(index, true)
+				},
+				tooltipImageUrl = { it.imageUrl(session, ImageSize.Small) },
+			)
+		}
 
 		init {
-			// start with a loading message
-			loading("Loading tilt series ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading tilt series ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(plots)
-				plots.load()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(plots!!)
+					plots.load()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
-			loader.init(lazyTab)
 			lazyTab.elem.add(this)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onTiltSeries(msg: RealTimeS2C.SessionTiltSeries) {
+			val plots = plots ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -542,6 +553,7 @@ class TomographySessionView(
 		}
 
 		fun reloadPlotsIfLoaded() {
+			val plots = plots ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -550,62 +562,71 @@ class TomographySessionView(
 		}
 
 		fun close() {
-			plots.close()
+			plots?.close()
 		}
 	}
 
-	private inner class TableTab(val session: SessionData) : Div() {
+	private inner class TableTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val table = FilterTable(
-			"Tilt Series",
-			tiltSeriesesData.tiltSerieses,
-			TiltSeriesProp.tableColumns,
-			TiltSeriesProp.tableColumns,
-			writable = SessionPermission.Write in session.permissions,
-			showDetail = { elem, index, tiltSeries ->
+		private val table = session?.let { session ->
+			FilterTable(
+				"Tilt Series",
+				tiltSeriesesData.tiltSerieses,
+				TiltSeriesProp.tableColumns,
+				TiltSeriesProp.tableColumns,
+				writable = SessionPermission.Write in session.permissions,
+				showDetail = { elem, index, tiltSeries ->
 
-				// show the micrograph stuff
-				elem.div {
-					link(tiltSeries.id, classes = setOf("link"))
-						.onClick { showTiltSeries(index, true) }
-				}
-				elem.add(SessionTiltSeriesImage(session, tiltSeries).apply {
-					loadParticles()
-				})
-				elem.add(SessionTiltSeries1DPlot(session, tiltSeries).apply {
-					loadData()
-				})
-				elem.add(SessionTiltSeries2DPlot(session, tiltSeries))
-			},
-			filterer = FilterTable.Filterer(
-				save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
-				delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
-				names = { Services.sessions.listFilters(session.sessionId) },
-				get = { name -> Services.sessions.getFilter(session.sessionId, name) },
-				export = { name -> opsTab?.export(SessionExportRequest.Filter(name)) }
+					// show the micrograph stuff
+					elem.div {
+						link(tiltSeries.id, classes = setOf("link"))
+							.onClick { showTiltSeries(index, true) }
+					}
+					elem.add(SessionTiltSeriesImage(session, tiltSeries).apply {
+						loadParticles()
+					})
+					elem.add(SessionTiltSeries1DPlot(session, tiltSeries).apply {
+						loadData()
+					})
+					elem.add(SessionTiltSeries2DPlot(session, tiltSeries))
+				},
+				filterer = FilterTable.Filterer(
+					save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
+					delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
+					names = { Services.sessions.listFilters(session.sessionId) },
+					get = { name -> Services.sessions.getFilter(session.sessionId, name) },
+					export = { name -> opsTab?.export(SessionExportRequest.Filter(name)) }
+				)
 			)
-		)
+		}
 
 		init {
-			// start with a loading message
-			loading("Loading tilt series ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading tilt series ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(table)
-				table.load()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(table!!)
+					table.load()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
-			loader.init(lazyTab)
 			lazyTab.elem.add(this)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onTiltSeries() {
+			val table = table ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -613,40 +634,49 @@ class TomographySessionView(
 		}
 	}
 
-	private inner class GalleryTab(val session: SessionData) : Div() {
+	private inner class GalleryTab(val session: SessionData?) : Div() {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
-		private val gallery = HyperGallery(tiltSeriesesData.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
-			html = { tiltSeries ->
-				listenToImageSize(document.create.img(src = tiltSeries.imageUrl(this@GalleryTab.session, ImageSize.Small)))
-			}
-			overlayLabel = { ts ->
-				"${ts.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
-			}
-			linker = { _, index ->
-				showTiltSeries(index, true)
+		private val gallery = session?.let { session ->
+			HyperGallery(tiltSeriesesData.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
+				html = { tiltSeries ->
+					listenToImageSize(document.create.img(src = tiltSeries.imageUrl(session, ImageSize.Small)))
+				}
+				overlayLabel = { ts ->
+					"${ts.numAutoParticles.formatWithDigitGroupsSeparator()} particle(s)"
+				}
+				linker = { _, index ->
+					showTiltSeries(index, true)
+				}
 			}
 		}
 
 		init {
-			// start with a loading message
-			loading("Loading tilt series ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading tilt series ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(gallery)
-				gallery.update()
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(gallery!!)
+					gallery.update()
+				}
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onTiltSeries() {
+			val gallery = gallery ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
@@ -654,7 +684,7 @@ class TomographySessionView(
 		}
 	}
 
-	private inner class TiltSeriesTab(val session: SessionData, val tiltSeriesesData: TiltSeriesesData) : Div(classes = setOf("live")) {
+	private inner class TiltSeriesTab(val session: SessionData?, val tiltSeriesesData: TiltSeriesesData) : Div(classes = setOf("live")) {
 
 		val loader = TabDataLoader<RealTimeS2C.SessionLargeData>()
 
@@ -662,6 +692,8 @@ class TomographySessionView(
 		private var tiltSeriesPanelLoadJob: Job? = null
 
 		val listNav = BigListNav(tiltSeriesesData.tiltSerieses, onSearch=tiltSeriesesData::searchById) e@{ index ->
+
+			val session = session ?: return@e
 
 			tiltSeriesPanelLoadJob?.cancel()
 
@@ -674,8 +706,6 @@ class TomographySessionView(
 				tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
 			}
-
-			val session = session
 
 			// show loading while checking for denoising/segmentation/half-reconstruction data
 			val loadingElem = tiltSeriesElem.loading("Loading …")
@@ -698,21 +728,25 @@ class TomographySessionView(
 		}
 
 		init {
-			// start with a loading message
-			loading("Loading tilt series ...", classes = setOf("spaced"))
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading tilt series ...", classes = setOf("spaced"))
 
-			// wire up events
-			loader.onData = {
-				removeAll()
-				add(listNav)
-				add(tiltSeriesElem)
+				// wire up events
+				loader.onData = {
+					removeAll()
+					add(listNav)
+					add(tiltSeriesElem)
 
-				if (tiltSeriesesData.tiltSerieses.isNotEmpty()) {
-					listNav.showItem(tiltSeriesesData.tiltSerieses.size - 1, false)
-				} else {
-					listNav.cleared()
-					tiltSeriesElem.removeAll()
-					tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
+					if (tiltSeriesesData.tiltSerieses.isNotEmpty()) {
+						listNav.showItem(tiltSeriesesData.tiltSerieses.size - 1, false)
+					} else {
+						listNav.cleared()
+						tiltSeriesElem.removeAll()
+						tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
+					}
 				}
 			}
 		}
@@ -729,9 +763,14 @@ class TomographySessionView(
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (session != null) {
+				loader.init(lazyTab)
+			}
 		}
 	}
+
+	private fun newSessionViewEmptyMessage() =
+		"No data yet. Save the session and run preprocessing to view this tab."
 
 	private inner class TwoDClassesTab : Div(classes = setOf("twod-classes")) {
 
@@ -757,41 +796,46 @@ class TomographySessionView(
 		)
 
 		init {
+			if (this@TomographySessionView.session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			} else {
+				// start with a loading message
+				loading("Loading 2D Classes ...", classes = setOf("spaced"))
 
-			// start with a loading message
-			loading("Loading 2D Classes ...", classes = setOf("spaced"))
+				// wire up events
+				loader.onData = { msg ->
 
-			// wire up events
-			loader.onData = { msg ->
+					removeAll()
 
-				removeAll()
+					// because kotlin DSLs are dumb sometimes
+					val me = this
 
-				// because kotlin DSLs are dumb sometimes
-				val me = this
+					// build the UI
+					div(classes = setOf("controls")) {
+						add(me.nav)
+						add(me.descriptionElem)
+					}
+					add(imagePanel)
+					imagePanel.add(panelElem)
 
-				// build the UI
-				div(classes = setOf("controls")) {
-					add(me.nav)
-					add(me.descriptionElem)
+					// update the list nav
+					list.clear()
+					list.addAll(msg.twoDClasses.sortedBy { it.created })
+					if (list.isEmpty()) {
+						nav.cleared()
+					} else {
+						nav.showItem(list.size - 1, false)
+					}
+					update()
 				}
-				add(imagePanel)
-				imagePanel.add(panelElem)
-
-				// update the list nav
-				list.clear()
-				list.addAll(msg.twoDClasses.sortedBy { it.created })
-				if (list.isEmpty()) {
-					nav.cleared()
-				} else {
-					nav.showItem(list.size - 1, false)
-				}
-				update()
 			}
 		}
 
 		fun show(lazyTab: LazyTabPanel.LazyTab) {
 			lazyTab.elem.add(this)
-			loader.init(lazyTab)
+			if (this@TomographySessionView.session != null) {
+				loader.init(lazyTab)
+			}
 		}
 
 		fun onTwoDClasses(msg: RealTimeS2C.SessionTwoDClasses) {

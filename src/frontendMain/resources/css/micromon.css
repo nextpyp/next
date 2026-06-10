@@ -488,13 +488,13 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	flex-shrink: 0;
 }
 
-/* WebsocketControl lives inside the right column wrapper */
+/* WebsocketControl sits just left of the action buttons in the right column */
 .block-view-bar .websocket-control {
 	grid-column: unset;
 	grid-row: unset;
 	align-self: center;
 	margin-left: 0;
-	order: 2;
+	order: 0;
 }
 
 .project-block-context-diagram {
@@ -694,6 +694,12 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	background-color: #ffffff;
 }
 
+.block-page-parameters > .block-args-footer .buttons {
+	display: flex;
+	flex-direction: row;
+	gap: 8px;
+}
+
 .block-page-parameters > .block-args-footer .btn {
 	margin: 0;
 }
@@ -751,9 +757,11 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	flex-shrink: 0;
 }
 
-/* Shared horizontal inset for tab bars and bodies in View / Logs panes (inside block-view-content padding). */
-div.project-view .block-page-view > .tabs,
-div.session-view .block-page-view > .tabs {
+/* Shared horizontal inset and flex layout for View pane tab panels (block + session pages). */
+.block-page-view > .tabs {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
 	padding: 0 4px;
 	box-sizing: border-box;
 }
@@ -820,9 +828,8 @@ div.session-view .block-page-view > .tabs {
 	min-height: 0;
 }
 
-/* Primary tabs in block page View and Logs panes — outlined segmented style. */
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs,
+/* Primary tabs in block/session page View panes — outlined segmented style. */
+.block-page-view > .tabs > div > ul.nav-tabs,
 .cluster-job-logs-segmented ul.nav-tabs {
 	display: flex;
 	flex-direction: row;
@@ -841,8 +848,7 @@ div.session-view .block-page-view > .tabs > div > ul.nav-tabs,
 	box-sizing: border-box;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs {
+.block-page-view > .tabs > div > ul.nav-tabs {
 	margin: 0;
 }
 
@@ -855,22 +861,19 @@ div.session-view .block-page-view > .tabs > div > ul.nav-tabs {
 	margin: 0;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item,
+.block-page-view > .tabs > div > ul.nav-tabs .nav-item,
 .cluster-job-logs-segmented ul.nav-tabs .nav-item {
 	display: flex;
 	align-items: center;
 	margin-bottom: 0;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
+.block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
 .cluster-job-logs-segmented ul.nav-tabs .nav-item:not(:last-child) {
 	border-right: 1px solid #cccfd7;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link,
 .cluster-job-logs-segmented ul.nav-tabs .nav-link {
 	display: inline-flex;
 	align-items: center;
@@ -888,20 +891,27 @@ div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
 	transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link .icon,
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link i,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link .icon,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+}
+
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
 .cluster-job-logs-segmented ul.nav-tabs .nav-link:hover:not(.active),
 .cluster-job-logs-segmented ul.nav-tabs .nav-link:focus:not(.active) {
 	background: transparent;
 	color: #3d4654;
 }
 
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link.active,
-div.project-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-link.active,
-div.session-view .block-page-view > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link.active,
+.block-page-view > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
 .cluster-job-logs-segmented ul.nav-tabs .nav-link.active,
 .cluster-job-logs-segmented ul.nav-tabs .nav-item.show .nav-link {
 	color: var(--primary);
@@ -2642,7 +2652,7 @@ div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run
 }
 
 div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .websocket-control {
-	order: 3;
+	order: 0;
 }
 
 /* Session page status bar: same tab chips and metadata layout as project blocks */
@@ -2652,6 +2662,10 @@ div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left 
 	align-items: center;
 	justify-content: flex-start;
 	gap: 0;
+}
+
+div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tabs {
+	align-self: center;
 }
 
 div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active) {
@@ -6129,6 +6143,133 @@ ul.nav-tabs .nav-item.show .nav-link {
 	box-shadow: none;
 }
 
+/*
+ * Block/session View pane tabs use compact segmented sizing (not the app-wide
+ * primary tab scale above). Re-assert after generic ul.nav-tabs so font-size,
+ * padding, and borders cannot leak through from the primary tab defaults.
+ */
+.block-page-view > .tabs > div > ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	flex-shrink: 0;
+	width: fit-content;
+	max-width: 100%;
+	gap: 0;
+	padding: 0;
+	margin: 0;
+	border: 1px solid #cccfd7 !important;
+	border-radius: 7px;
+	background: transparent;
+	overflow: hidden;
+	list-style: none;
+	box-sizing: border-box;
+}
+
+.block-page-view > .tabs > div > ul.nav-tabs .nav-link {
+	gap: var(--tab-compact-gap);
+	padding: var(--tab-block-view-primary-padding);
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.2;
+	border: none !important;
+	border-radius: 0;
+}
+
+/* Your Account / Administration dock pages: compact segmented primary tabs. */
+div.your-account .block-view-content > .tabs,
+div.admin .block-view-content > .tabs {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	padding: 0 4px;
+	box-sizing: border-box;
+}
+
+div.your-account .block-view-content > .tabs > div:has(> ul.nav-tabs),
+div.admin .block-view-content > .tabs > div:has(> ul.nav-tabs) {
+	row-gap: 8px;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	flex-shrink: 0;
+	width: fit-content;
+	max-width: 100%;
+	gap: 0;
+	padding: 0;
+	margin: 0;
+	border: 1px solid #cccfd7 !important;
+	border-radius: 7px;
+	background: transparent;
+	overflow: hidden;
+	list-style: none;
+	box-sizing: border-box;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-item,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item {
+	display: flex;
+	align-items: center;
+	margin-bottom: 0;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item:not(:last-child) {
+	border-right: 1px solid #cccfd7;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--tab-compact-gap);
+	padding: var(--tab-block-view-primary-padding);
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.2;
+	color: #5c6675;
+	background: transparent;
+	border: none !important;
+	border-radius: 0;
+	margin: 0;
+	white-space: nowrap;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link .icon,
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link i,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link .icon,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active),
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link:hover:not(.active),
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link:focus:not(.active) {
+	background: transparent;
+	color: #3d4654;
+}
+
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-link.active,
+div.your-account .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-link,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-link.active,
+div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-link {
+	color: var(--primary);
+	background: var(--tabs-bar-selected);
+	box-shadow: none;
+}
+
 /* Secondary tabs nested inside a primary tab panel (underline style). */
 .tabs-nested ul.nav-tabs,
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs,
@@ -6233,8 +6374,7 @@ ul.nav-tabs .nav-item.show .nav-link {
 	row-gap: 8px;
 }
 
-div.project-view .block-page-view > .tabs > div:has(> ul.nav-tabs),
-div.session-view .block-page-view > .tabs > div:has(> ul.nav-tabs) {
+.block-page-view > .tabs > div:has(> ul.nav-tabs) {
 	row-gap: 8px;
 }
 
@@ -8559,7 +8699,7 @@ div.session-view div.project-main-left .block-view-bar .block-view-bar-right .he
 	grid-column: unset;
 	grid-row: unset;
 	text-align: right;
-	order: 2;
+	order: 0;
 	flex-shrink: 0;
 }
 
@@ -8569,8 +8709,7 @@ div.session-view div.project-main-left .block-view-bar .block-view-bar-right .he
 	float: right;
 }
 
-/* Session settings tab: form scrolls above a pinned save/reset footer */
-.session .block-page-view > .tabs,
+/* Legacy session layouts without SessionPage: tab panel fills the content card */
 .session .block-view-content > .tabs {
 	flex: 1 1 auto;
 	min-height: 0;

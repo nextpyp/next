@@ -22,6 +22,7 @@ import io.kvision.html.Icon
 import io.kvision.html.Link
 import io.kvision.html.div
 import io.kvision.modal.Modal
+import io.kvision.toast.Toast
 import js.awaitHTMLElement
 import js.getHTMLElement
 import kotlinx.browser.document
@@ -240,6 +241,35 @@ fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boole
 		}
 	}
 	return true
+}
+
+/** Validates the form for save/submit and alerts the user about missing required fields. */
+fun <T : Any> FormPanel<T>.prepareForSave(extraValid: ExtraCanSubmit = { true }): Boolean {
+	val valid = validate() && extraValid()
+	val canSubmit = canSubmit(extraValid)
+	if (valid && canSubmit) {
+		return true
+	}
+
+	val missing = mutableListOf<String>()
+	for (control in form.fields.values) {
+		when (control) {
+			is ArgsForm -> missing.addAll(control.missingRequiredArgNames())
+			else -> {
+				if (control.invalidFeedback.visible) {
+					val label = control.flabel.content?.takeIf { it.isNotBlank() } ?: control.key
+					missing.add(label)
+				}
+			}
+		}
+	}
+
+	if (missing.isNotEmpty()) {
+		Toast.error("Missing required parameters:\n${missing.distinct().joinToString("\n")}")
+	} else {
+		Toast.error("Please fill in all required fields before saving")
+	}
+	return false
 }
 
 fun FormPanel<*>.hasChanges(): Boolean =
@@ -967,7 +997,7 @@ private fun <T:Any> saveActionButton(
 			disabled = true
 			AppScope.launch {
 				try {
-					if (form.validate() && extraValid()) {
+					if (form.prepareForSave(extraValid)) {
 						if (runAfterSave) {
 							BlockArgsForm.pendingSaveAndRun = true
 							BlockArgsForm.collapseJobsTreeOnNextRun = true
@@ -1010,7 +1040,7 @@ private fun <T:Any> inlineRunActionButton(
 			cancelPendingInlineAutoSave(form)
 			AppScope.launch {
 				try {
-					if (form.validate() && extraValid()) {
+					if (form.prepareForSave(extraValid)) {
 						BlockArgsForm.pendingSaveAndRun = true
 						BlockArgsForm.collapseJobsTreeOnNextRun = true
 						if (BlockArgsForm.pendingCopyOperation || BlockArgsForm.editingCopiedBlockOnBlockPage) {

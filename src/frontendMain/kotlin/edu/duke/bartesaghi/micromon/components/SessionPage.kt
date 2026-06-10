@@ -27,6 +27,7 @@ enum class SessionPageTab(val title: String, val icon: String) {
 class SessionPage(
 	contentParent: Container,
 	barLeft: Div,
+	private val initialTab: SessionPageTab? = null,
 ) : Div(classes = setOf("block-page", "session-page")) {
 
 	val viewContent = Div(classes = setOf("block-page-pane", "block-page-view"))
@@ -65,7 +66,9 @@ class SessionPage(
 		add(viewContent)
 		add(parametersContent)
 		add(resourcesContent)
-		showTab(SessionPageTab.values().getOrElse(Storage.sessionPageTabIndex ?: 0) { SessionPageTab.View })
+		val tab = initialTab
+			?: SessionPageTab.values().getOrElse(Storage.sessionPageTabIndex ?: 0) { SessionPageTab.View }
+		showTab(tab)
 
 		contentParent.add(this)
 	}

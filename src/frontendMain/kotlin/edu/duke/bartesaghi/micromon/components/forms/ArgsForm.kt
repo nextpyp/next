@@ -33,6 +33,9 @@ class ArgsForm(
 	fun areRequiredArgsSpecified(): Boolean =
 		(input as Input).areRequiredArgsSpecified()
 
+	fun missingRequiredArgNames(): List<String> =
+		(input as Input).missingRequiredArgNames()
+
 	fun areAtSchemaDefaults(): Boolean =
 		(input as Input).areAtDefaults()
 
@@ -128,6 +131,11 @@ class ArgsForm(
 
 		fun areRequiredArgsSpecified(): Boolean =
 			controls.all { !it.control.arg.required || !it.control.isDefault() }
+
+		fun missingRequiredArgNames(): List<String> =
+			controls
+				.filter { it.control.arg.required && it.control.isDefault() }
+				.map { it.control.arg.name }
 
 		fun areAtDefaults(): Boolean =
 			controls.all { it.control.isDefault() }

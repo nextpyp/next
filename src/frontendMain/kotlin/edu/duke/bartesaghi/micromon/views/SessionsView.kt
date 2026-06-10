@@ -105,6 +105,18 @@ class SessionsView : View {
 			// NOTE: will load options later
 		)
 
+		val runningSelect = Select(
+			options = listOf(
+				"" to "(All)",
+				"running" to "Running",
+				"not-running" to "Not running"
+			),
+			value = "",
+			label = "Status:"
+		)
+
+		var runningSessionIds = emptySet<String>()
+
 		// define some selectors for the SessionData
 		fun SessionData.type(): String =
 			when (this) {
@@ -124,6 +136,9 @@ class SessionsView : View {
 				is SingleParticleSessionData -> numFrames
 				is TomographySessionData -> numTilts
 			}
+
+		fun SessionData.isRunning(): Boolean =
+			sessionId in runningSessionIds
 
 		tabulator.tabulator = Tabulator.create(
 			classes = setOf("table"),
@@ -208,6 +223,15 @@ class SessionsView : View {
 						sorterFunction = tabulator.sorter { it.group() }
 					),
 					ColumnDefinition(
+						"Running",
+						formatterComponentFunction = tabulator.formatter { session ->
+							Span {
+								content = if (session.isRunning()) "Running" else "Not running"
+							}
+						},
+						sorterFunction = tabulator.sorter { if (it.isRunning()) 0 else 1 }
+					),
+					ColumnDefinition(
 						"Micrographs/Tilt Series",
 						formatterComponentFunction = tabulator.formatter { session ->
 							Span {
@@ -249,7 +273,12 @@ class SessionsView : View {
 						is TomographySessionData -> typeSelect.value == "tomo"
 					}
 					val matchesGroup = groupSelect.value == null || groupSelect.value == "" || groupSelect.value == it.newestArgs?.groupId
-					matchesType && matchesGroup
+					val matchesRunning = runningSelect.value == null || runningSelect.value == "" || when (runningSelect.value) {
+						"running" -> it.isRunning()
+						"not-running" -> !it.isRunning()
+						else -> true
+					}
+					matchesType && matchesGroup && matchesRunning
 				}
 		}
 
@@ -264,18 +293,24 @@ class SessionsView : View {
 				updateTable()
 			}
 		}
+		runningSelect.onEvent {
+			change = {
+				updateTable()
+			}
+		}
 
 		// show the filters up-front so the selection panel isn't empty while we load
 		filtersElem.add(typeSelect)
 		filtersElem.add(groupSelect)
+		filtersElem.add(runningSelect)
 
 		// make buttons to start new sessions
 		val startSpaButton = Button("Start Single-Particle", icon = "fas fa-plus").onClick {
-			SingleParticleSessionView.go()
+			SingleParticleSessionView.go(viewport)
 		}
 
 		val startTomoButton = Button("Start Tomography", icon = "fas fa-plus").onClick {
-			TomographySessionView.go()
+			TomographySessionView.go(viewport)
 		}
 
 		// get the sessions
@@ -326,6 +361,13 @@ class SessionsView : View {
 
 			// populate the table panel
 			tablePanel.add(tabulator.tabulatorOrThrow)
+
+			runningSessionIds = runningSessions?.let { running ->
+				buildSet {
+					running.singleParticle.forEach { add(it.sessionId) }
+					running.tomography.forEach { add(it.sessionId) }
+				}
+			} ?: emptySet()
 
 			updateTable()
 
