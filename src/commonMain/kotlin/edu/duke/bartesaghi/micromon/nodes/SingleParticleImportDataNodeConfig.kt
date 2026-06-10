@@ -11,6 +11,7 @@ object SingleParticleImportDataNodeConfig : NodeConfig {
 	override val configId = "spr_import"
 	override val name = "Single Particle (from Project)"
 	override val hasFiles = true
+	override val status = NodeConfig.NodeStatus.Legacy
 	override val type = NodeType.SingleParticleRawData
 
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)

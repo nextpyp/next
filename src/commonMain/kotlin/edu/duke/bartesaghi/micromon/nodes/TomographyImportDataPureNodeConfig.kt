@@ -11,6 +11,7 @@ object TomographyImportDataPureNodeConfig : NodeConfig {
 	override val configId = "tomo_import_pure"
 	override val name = "Tomography (from Project)"
 	override val hasFiles = true
+	override val status = NodeConfig.NodeStatus.Legacy
 	override val type = NodeType.TomographyRawData
 
 	val tomograms = NodeConfig.Data("tomograms", NodeConfig.Data.Type.Tomograms)

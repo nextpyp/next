@@ -11,6 +11,7 @@ object TomographyImportDataNodeConfig : NodeConfig {
 	override val configId = "tomo_import"
 	override val name = "Tomography (from legacy Project)"
 	override val hasFiles = true
+	override val status = NodeConfig.NodeStatus.Legacy
 	override val type = NodeType.TomographyRawData
 
 	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinement)
