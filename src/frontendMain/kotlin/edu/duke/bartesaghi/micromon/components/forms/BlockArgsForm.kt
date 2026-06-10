@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import io.kvision.core.Container
 import io.kvision.core.Widget
+import io.kvision.core.onEvent
 import io.kvision.form.FormPanel
 import io.kvision.form.FormType
 import io.kvision.form.formPanel
@@ -25,6 +26,9 @@ object BlockArgsForm {
 
 	/** When set, block parameter forms render inline in this container (block page Parameters tab). */
 	var inlineContainer: Container? = null
+
+	/** Host for the inline Parameters-tab run button in the block status bar. */
+	var runButtonHost: Div? = null
 
 	internal var currentHost: BlockArgsFormHost? = null
 
@@ -67,6 +71,21 @@ object BlockArgsForm {
 	/** Job started by the most recent Save and Run; cleared in [handleSaveAndRun]. */
 	var saveAndRunJobId: String? = null
 
+	/** Inline parameters form driving footer actions and the status-bar Run button. */
+	var currentInlineForm: FormPanel<*>? = null
+
+	/** Refreshes Make runnable / Mark up to date buttons on the block page status bar. */
+	var refreshBlockRunnableBarButtons: (() -> Unit)? = null
+
+	/** Refreshes the loading Run placeholder before the inline parameters form is ready. */
+	var refreshRunButtonHost: (() -> Unit)? = null
+
+	/**
+	 * Set when the user marks the block up to date or a run finishes, accepting the current
+	 * parameters even if upstream blocks still have pending changes.
+	 */
+	var inlineRunAcceptedCurrentState = false
+
 	/** Default handler for [onSaveAndRun]: show Jobs tab, or open the copied block's Logs tab. */
 	fun handleSaveAndRun(project: ProjectData, jobsMonitor: JobsMonitor) {
 		pendingSaveAndRun = false
@@ -92,6 +111,49 @@ object BlockArgsForm {
 	fun closeCurrent() {
 		currentHost?.close()
 	}
+
+	fun clearInlineRun() {
+		clearInlineFormActionState(currentInlineForm)
+		currentInlineForm = null
+		inlineRunAcceptedCurrentState = false
+		refreshRunButtonHost = null
+		runButtonHost?.removeAll()
+		runButtonHost?.visible = false
+		refreshBlockRunnableBarButtons?.invoke()
+	}
+
+	/** Show a disabled Run chip while the inline parameters form is loading. */
+	fun showInlineRunPlaceholder() {
+		val host = runButtonHost ?: return
+		if (host.getChildren().isEmpty()) {
+			host.add(
+				Button("Run", icon = "fas fa-play", classes = setOf("block-action-btn", "block-page-run-btn")).apply {
+					enabled = false
+					onEvent { mousedown = { it.stopPropagation() } }
+				},
+			)
+		}
+		host.visible = true
+		refreshRunButtonHost = {
+			val button = host.getChildren().firstOrNull() as? Button
+			if (button != null) {
+				val blocked = isInlineRunBlocked(null)
+				button.enabled = false
+				button.title = if (blocked) {
+					"Block is already up to date"
+				} else {
+					"Loading parameters..."
+				}
+			}
+		}
+		refreshRunButtonHost?.invoke()
+		refreshBlockRunnableBarButtons?.invoke()
+	}
+
+	internal fun detachInlineRun() {
+		clearInlineFormActionState(currentInlineForm)
+		currentInlineForm = null
+	}
 }
 
 
@@ -105,6 +167,8 @@ class BlockArgsFormHost internal constructor(
 	private val footer: Container,
 	private val dismiss: () -> Unit,
 ) {
+
+	internal val isInlineParameters: Boolean get() = panel === BlockArgsForm.inlineContainer
 
 	val content: Container get() = body
 
@@ -131,11 +195,15 @@ class BlockArgsFormHost internal constructor(
 
 	fun close() {
 		val wasEmbedded = panel != null
+		val wasInlineParameters = isInlineParameters
 		dismiss()
 		if (BlockArgsForm.currentHost === this) {
 			BlockArgsForm.currentHost = null
 			BlockArgsForm.currentNode = null
 			BlockArgsForm.pendingCopyOperation = false
+			if (wasInlineParameters) {
+				BlockArgsForm.detachInlineRun()
+			}
 			if (wasEmbedded) {
 				BlockArgsForm.onBlockActionsVisibilityChange?.invoke(true)
 			}
@@ -149,6 +217,7 @@ class BlockArgsFormHost internal constructor(
 				BlockArgsForm.area?.add(panel)
 			}
 		}
+		body.refreshArgsFormResourcesTabAlignment()
 	}
 }
 
@@ -191,6 +260,8 @@ suspend fun showBlockArgsForm(blockName: String, configure: suspend (BlockArgsFo
 		host.attach()
 		return
 	}
+
+	BlockArgsForm.clearInlineRun()
 
 	val area = BlockArgsForm.area
 	if (area != null) {

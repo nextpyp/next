@@ -561,63 +561,45 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	border-radius: 0;
 }
 
-.block-page-status-icon-host {
+.block-page-run-button-host {
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
 	order: 2;
-	--jobs-waiting: #9a8f3c;
-	--jobs-running: #2563d4;
-	--jobs-succeeded: #2d8f47;
-	--jobs-failed: #c72e2e;
-	--jobs-canceled: #9296a6;
-	--jobs-muted: #767b90;
 }
 
-.block-page-status-icon-host .block-view-status-icon {
-	position: static;
-	top: auto;
-	right: auto;
-	transform: none;
-	z-index: auto;
-	margin: 0;
-	border: none;
-	background: transparent;
-	pointer-events: none;
-	box-sizing: border-box;
-	width: var(--chrome-bar-btn-size);
+.block-page-run-button-host .btn.block-page-run-btn {
+	font-size: 1rem;
+	font-weight: 400;
 	height: var(--chrome-bar-btn-size);
-	min-width: var(--chrome-bar-btn-size);
 	min-height: var(--chrome-bar-btn-size);
-	padding: 0;
+	padding: 0 0.6rem;
+	line-height: 1;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	font-size: 1rem;
-	line-height: 1;
-	border-radius: 0;
+	gap: 0.35rem;
+	white-space: nowrap;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	border: 1px solid #9eceab;
+	background-color: #e8f5ec;
+	color: #2d8f47;
+	box-shadow: inset 0 0 0 1px rgba(45, 143, 71, 0.08);
+	transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
-.block-page-status-icon-host .block-view-status-icon.status-waiting {
-	color: var(--jobs-waiting);
+.block-page-run-button-host .btn.block-page-run-btn:hover:not(:disabled) {
+	background-color: #d4eddc;
+	border-color: #2d8f47;
+	color: #246b38;
 }
 
-.block-page-status-icon-host .block-view-status-icon.status-running,
-.block-page-status-icon-host .block-view-status-icon.status-running.job-running-indicator {
-	color: var(--jobs-running);
-}
-
-.block-page-status-icon-host .block-view-status-icon.status-succeeded {
-	color: var(--jobs-succeeded);
-}
-
-.block-page-status-icon-host .block-view-status-icon.status-failed {
-	color: var(--jobs-failed);
-}
-
-.block-page-status-icon-host .block-view-status-icon.status-canceled,
-.block-page-status-icon-host .block-view-status-icon.status-unknown {
-	color: var(--jobs-muted);
+.block-page-run-button-host .btn.block-page-run-btn:disabled {
+	border-color: #d0d4da;
+	background-color: #eef0f2;
+	color: #9dadba;
+	box-shadow: none;
 }
 
 .block-page-pane {
@@ -2651,15 +2633,15 @@ div.project-view div.project-main-left .block-page-meta-host > .pyp-stats {
 	white-space: nowrap;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .block-view-actions {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-view-actions {
 	order: 1;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .block-page-status-icon-host {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-page-run-button-host {
 	order: 2;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-status-icon-host) .websocket-control {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .websocket-control {
 	order: 3;
 }
 
@@ -2670,10 +2652,6 @@ div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left 
 	align-items: center;
 	justify-content: flex-start;
 	gap: 0;
-}
-
-div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tabs {
-	align-self: center;
 }
 
 div.session-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active) {
@@ -2748,7 +2726,8 @@ div.session-view div.project-main-left .block-view-bar .block-view-bar-right {
 }
 
 div.project-view div.project-main-left .block-view-bar .block-view-actions .btn,
-div.session-view div.project-main-left .block-view-bar .block-view-actions .btn {
+div.session-view div.project-main-left .block-view-bar .block-view-actions .btn,
+div.project-view div.project-main-left .block-view-bar .block-page-run-button-host .btn.block-page-run-btn {
 	/* Match the project toolbar buttons: full Bootstrap btn size, not the 0.85em bar scale */
 	font-size: 1rem;
 	/* uniform height across icon-only and labeled buttons */
@@ -3309,7 +3288,7 @@ div.project-view div.diagram div.node div.title span.icon {
 }
 
 div.project-view div.diagram div.node div.title span.buttons .job-running-indicator {
-	color: #000000;
+	color: #2563d4;
 }
 
 div.project-view div.diagram div.node div.title span.text {
@@ -3602,9 +3581,6 @@ span.merge-sources-filter-label {
 	opacity: 0.9;
 }
 
-div.merge-sources-filters .form-group {
-	margin-bottom: 0;
-}
 
 div.merge-sources-filters .labeled-toggle {
 	display: inline-flex;
@@ -6174,14 +6150,20 @@ ul.nav-tabs .nav-item.show .nav-link {
 
 .tabs-nested ul.nav-tabs > li.tab-align-right,
 .tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs-nested ul.nav-tabs > li[data-resources-tab],
+.tabs-nested ul.nav-tabs .nav-item[data-resources-tab],
 .tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
 .tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt),
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li.tab-align-right,
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li[data-resources-tab],
+.tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item[data-resources-tab],
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
 .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt),
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li.tab-align-right,
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item.tab-align-right,
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li[data-resources-tab],
+.tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item[data-resources-tab],
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs > li:has(> a.nav-link .fa-file-alt),
 .tabs ul.nav-tabs + div .tabs ul.nav-tabs + div .tabs-nested ul.nav-tabs .nav-item:has(> a.nav-link .fa-file-alt) {
 	margin-left: auto;
@@ -7918,6 +7900,9 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 .blocks-table .block-type-cell .icon,
 .blocks-table .block-state-cell .icon {
 	flex-shrink: 0;
+}
+.blocks-table .block-state-cell .job-running-indicator {
+	color: #2563d4;
 }
 
 /* Actions column – single overflow ("kebab") button that opens a floating actions menu */
@@ -10089,6 +10074,9 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	line-height: 1.2;
 	margin-left: 6px;
 	flex-shrink: 0;
+}
+.blocks-card-view .block-card-header .block-card-status .job-running-indicator {
+	color: #2563d4;
 }
 
 /* Gallery view: card body (thumbnail area) */

@@ -4,6 +4,10 @@ import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.components.ToggleSwitch
+import edu.duke.bartesaghi.micromon.components.addArgsFormTab
+import edu.duke.bartesaghi.micromon.components.isResourcesTab
+import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
+import io.kvision.panel.TabPanel
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.pyp.*
@@ -28,6 +32,9 @@ class ArgsForm(
 
 	fun areRequiredArgsSpecified(): Boolean =
 		(input as Input).areRequiredArgsSpecified()
+
+	fun areAtSchemaDefaults(): Boolean =
+		(input as Input).areAtDefaults()
 
 	companion object {
 		private var counter = 0
@@ -84,6 +91,13 @@ class ArgsForm(
 		)
 
 		private val tabs = HashMap<String?, ArgsInputs>()
+		private var tabsPanel: TabPanel? = null
+		private var resourcesTabIndexes: List<Int> = emptyList()
+
+		fun refreshResourcesTabSeparation() {
+			val panel = tabsPanel ?: return
+			panel.scheduleResourcesTabSeparation(resourcesTabIndexes)
+		}
 
 		override fun blur() {}
 		override fun focus() {}
@@ -115,6 +129,20 @@ class ArgsForm(
 		fun areRequiredArgsSpecified(): Boolean =
 			controls.all { !it.control.arg.required || !it.control.isDefault() }
 
+		fun areAtDefaults(): Boolean =
+			controls.all { it.control.isDefault() }
+
+		fun resetToDefaults() {
+			values.clear()
+			batch {
+				for (info in controls) {
+					info.control.argValue = null
+					info.updateIcon()
+				}
+			}
+			refreshAllTabs(animate = true)
+		}
+
 		private fun makeArgsInputs(groupArgs: List<Arg>): ArgsInputs =
 			ArgsInputs(
 				args = groupArgs,
@@ -141,9 +169,20 @@ class ArgsForm(
 			val useTabPanel = me.form.args.groups.isNotEmpty() || me.form.extraTabs.isNotEmpty()
 
 			if (useTabPanel) {
-				me.tabPanel(classes = setOf("tabs", "tabs-nested")) {
+				val resourcesTabIndexes = mutableListOf<Int>()
+				var nextTabIndex = 0
+
+				fun trackTab(name: String, groupId: String?, groupArgs: List<Arg>?) {
+					if (isResourcesTab(name, groupId, groupArgs)) {
+						resourcesTabIndexes.add(nextTabIndex)
+					}
+					nextTabIndex++
+				}
+
+				val tabsPanel = me.tabPanel(classes = setOf("tabs", "tabs-nested")) {
 					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.Before }) {
-						addTab(tab.name, tab.elem)
+						trackTab(tab.name, null, null)
+						addArgsFormTab(tab.name, tab.elem)
 					}
 
 					if (me.form.args.groups.isNotEmpty()) {
@@ -154,18 +193,24 @@ class ArgsForm(
 							}
 							val tab = me.makeArgsInputs(groupArgs)
 							me.tabs[group.groupId] = tab
-							addTab(group.name, tab)
+							trackTab(group.name, group.groupId, groupArgs)
+							addArgsFormTab(group.name, tab, group.groupId, groupArgs)
 						}
 					} else if (me.form.args.args.isNotEmpty()) {
 						val tab = me.makeArgsInputs(me.form.args.args)
 						me.tabs[null] = tab
-						addTab("Parameters", tab)
+						trackTab("Parameters", null, me.form.args.args)
+						addArgsFormTab("Parameters", tab)
 					}
 
 					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.After }) {
-						addTab(tab.name, tab.elem)
+						trackTab(tab.name, null, null)
+						addArgsFormTab(tab.name, tab.elem)
 					}
 				}
+				me.tabsPanel = tabsPanel
+				me.resourcesTabIndexes = resourcesTabIndexes
+				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
 			} else {
 				val tab = me.makeArgsInputs(me.form.args.args)
 				me.tabs[null] = tab
@@ -198,6 +243,16 @@ class ArgsForm(
 		throw Error("not implemented")
 	}
 
+	/** Reset every parameter to its schema default value. */
+	fun resetToDefaults() {
+		input.resetToDefaults()
+		onValuesChange?.invoke()
+	}
+
+	fun refreshResourcesTabSeparation() {
+		input.refreshResourcesTabSeparation()
+	}
+
 	init {
 		add(input)
 	}
@@ -214,6 +269,31 @@ class ArgsForm(
 		enum class Position {
 			Before,
 			After
+		}
+	}
+}
+
+
+/** Re-apply Resources tab right alignment on every ArgsForm under [container]. */
+fun Container.refreshArgsFormResourcesTabAlignment() {
+	fun apply() {
+		forEachArgsForm { it.refreshResourcesTabSeparation() }
+	}
+	apply()
+	window.requestAnimationFrame {
+		apply()
+		window.requestAnimationFrame { apply() }
+	}
+}
+
+/** Re-apply Resources tab right alignment after the form is mounted (inline parameters load asynchronously). */
+internal fun Container.forEachArgsForm(block: (ArgsForm) -> Unit) {
+	for (child in getChildren()) {
+		if (child is ArgsForm) {
+			block(child)
+		}
+		if (child is Container) {
+			child.forEachArgsForm(block)
 		}
 	}
 }

@@ -295,7 +295,7 @@ class BlocksTable(
 		Node.Status.Unknown -> "fas fa-spinner fa-pulse"
 		Node.Status.Changed -> "fas fa-asterisk"
 		Node.Status.Waiting -> "fas fa-clock"
-		Node.Status.Running -> "fas fa-dot-circle job-running-indicator"
+		Node.Status.Running -> JobsMonitor.IconRunning
 		Node.Status.Ended -> "fas fa-check"
 	}
 

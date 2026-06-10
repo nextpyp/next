@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
+import edu.duke.bartesaghi.micromon.components.forms.wireBlockBarRunnableButtons
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.JobData
@@ -34,6 +35,7 @@ object BlockActionsMenu {
 		node: Node,
 		onRename: suspend (String) -> Unit,
 		onRunnableStateChanged: () -> Unit = {},
+		syncRunnableWithRun: Boolean = false,
 		includeCopy: Boolean = true,
 		includeEdit: Boolean = true,
 		onEdit: (() -> Unit)? = null,
@@ -102,26 +104,45 @@ object BlockActionsMenu {
 			onEvent { mousedown = ::stopBarDismiss }
 		})
 
-		container.actionButton(icon = "fas fa-recycle") {
-			title = "Make this block runnable"
+		val makeRunnableButton = container.actionButton(icon = "fas fa-recycle") {
 			onEvent { mousedown = ::stopBarDismiss }
-			enableClickIf(project.canWrite() && !job.common.stale) {
-				node.onMakeRunnableClick?.invoke()
-				AppScope.launch {
-					delay(500)
+		}
+		val markUpToDateButton = container.actionButton(icon = "fas fa-check-double") {
+			onEvent { mousedown = ::stopBarDismiss }
+		}
+		if (syncRunnableWithRun) {
+			wireBlockBarRunnableButtons(
+				project = project,
+				makeRunnable = makeRunnableButton,
+				markUpToDate = markUpToDateButton,
+				onMakeRunnable = {
+					node.onMakeRunnableClick?.invoke()
 					onRunnableStateChanged()
+				},
+				onMarkUpToDate = {
+					node.onMakeUpToDateClick?.invoke()
+					onRunnableStateChanged()
+				},
+			)
+		} else {
+			makeRunnableButton.apply {
+				title = "Make this block runnable"
+				enableClickIf(project.canWrite() && !job.common.stale) {
+					node.onMakeRunnableClick?.invoke()
+					AppScope.launch {
+						delay(500)
+						onRunnableStateChanged()
+					}
 				}
 			}
-		}
-
-		container.actionButton(icon = "fas fa-check-double") {
-			title = "Mark this block as up to date"
-			onEvent { mousedown = ::stopBarDismiss }
-			enableClickIf(project.canWrite() && job.common.stale) {
-				node.onMakeUpToDateClick?.invoke()
-				AppScope.launch {
-					delay(500)
-					onRunnableStateChanged()
+			markUpToDateButton.apply {
+				title = "Mark this block as up to date"
+				enableClickIf(project.canWrite() && job.common.stale) {
+					node.onMakeUpToDateClick?.invoke()
+					AppScope.launch {
+						delay(500)
+						onRunnableStateChanged()
+					}
 				}
 			}
 		}

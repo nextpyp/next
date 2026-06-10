@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
+import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
+import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineFromCurrentForm
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.Viewport
@@ -76,9 +78,7 @@ fun Container.installJobsDockLayout(
 
 	bar.onClick {
 		ClusterJobLogViewer.closeCurrentAreaViewer()
-		val keepInlineParameters =
-			blockPageTabsInBar && blockPage.currentTab() == BlockPageTab.Parameters
-		if (!keepInlineParameters) {
+		if (!blockPageTabsInBar) {
 			BlockArgsForm.closeCurrent()
 		}
 	}
@@ -185,7 +185,6 @@ class ProjectJobsPanelHost(
 	private var blockActionsVisible = true
 	private var currentBarRight: Div? = null
 	private var currentContent: Div? = null
-	private var blockStatusIcon: IconStyled? = null
 	private var focusJobIdForStatus: String? = null
 	private var latestProjectStatus: RealTimeS2C.ProjectStatus? = null
 	private var blockPage: BlockPage? = null
@@ -227,7 +226,6 @@ class ProjectJobsPanelHost(
 		blockActionsElem = null
 		blockActionsVisible = BlockArgsForm.currentHost == null
 		currentContent = layout.content
-		blockStatusIcon = null
 		blockPage = layout.blockPage!!
 		currentLayout = layout
 		prepareLogsDockForLayoutRebuild(panelBottom)
@@ -295,10 +293,8 @@ class ProjectJobsPanelHost(
 				latestProjectStatus?.let { context.applyProjectStatus(it) }
 				actions.removeAll()
 				if (node == null) {
-					removeBlockStatusIcon()
 					return@ensureLoaded
 				}
-				updateBlockStatusIcon(blockPage?.statusIconHost, node)
 				bindBlockPage(node)
 				BlockActionsMenu.build(
 					container = actions,
@@ -309,11 +305,14 @@ class ProjectJobsPanelHost(
 						applyJobRenamed(node.baseJob, viewport)
 					},
 					onRunnableStateChanged = {
-						installBlockActions(viewport, barRight, focusJobId)
+						refreshInlineBlockFormActions()
 					},
+					syncRunnableWithRun = true,
 					includeCopy = false,
 					includeEdit = false,
 				)
+				BlockArgsForm.currentNode = node
+				refreshInlineBlockFormActions()
 			}
 		}
 	}
@@ -340,30 +339,17 @@ class ProjectJobsPanelHost(
 		showBlockLogsTab()
 	}
 
-	private fun updateBlockStatusIcon(host: Div?, node: Node) {
-		val iconHost = host ?: return
-		val latestRunStatus = focusJobIdForStatus?.let { jobsMonitor.latestJobEntryStatus(it) }
-		val icon = blockStatusIcon
-		if (icon != null && icon.parent == iconHost) {
-			BlockStatus.updateIcon(icon, node, latestRunStatus)
-			return
-		}
-		removeBlockStatusIcon()
-		blockStatusIcon = BlockStatus.renderIcon(iconHost, node, latestRunStatus).apply {
-			addCssClass("block-view-status-icon")
-		}
-	}
-
-	private fun removeBlockStatusIcon() {
-		val icon = blockStatusIcon ?: return
-		icon.parent?.remove(icon)
-		blockStatusIcon = null
-	}
-
-	private fun refreshFocusBlockStatus() {
+	private fun refreshFocusBlockStatus(syncFinishedBaseline: Boolean = false) {
 		val jobId = focusJobIdForStatus ?: return
 		val node = blockContext?.findNode(jobId) ?: return
-		updateBlockStatusIcon(blockPage?.statusIconHost, node)
+		if (BlockArgsForm.currentNode?.jobId == jobId) {
+			BlockArgsForm.currentNode = node
+			if (syncFinishedBaseline && !node.baseJob.common.stale) {
+				syncInlineFinishedBaselineFromCurrentForm()
+				BlockArgsForm.inlineRunAcceptedCurrentState = true
+			}
+			refreshInlineBlockFormActions()
+		}
 	}
 
 	/** Retry opening logs when cluster job data arrives while the Logs tab is active. */
@@ -419,7 +405,7 @@ class ProjectJobsPanelHost(
 					is RealTimeS2C.JobFinish -> {
 						jobsMonitor.finishJob(realtimeMsg)
 						blockContext?.onJobFinish(realtimeMsg)
-						refreshFocusBlockStatus()
+						refreshFocusBlockStatus(syncFinishedBaseline = true)
 					}
 					is RealTimeS2C.ProjectRunFinish -> jobsMonitor.finishRun(realtimeMsg)
 					is RealTimeS2C.ClusterJobSubmit -> {
@@ -456,7 +442,6 @@ class ProjectJobsPanelHost(
 		blockActionsBuildJob?.cancel()
 		blockActionsElem = null
 		blockActionsVisible = true
-		blockStatusIcon = null
 		focusJobIdForStatus = null
 		latestProjectStatus = null
 		currentContent = null

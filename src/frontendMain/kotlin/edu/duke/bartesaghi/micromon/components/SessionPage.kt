@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.components.forms.refreshArgsFormResourcesTabAlignment
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import io.kvision.core.Container
 import io.kvision.core.onEvent
@@ -44,7 +45,12 @@ class SessionPage(
 		barLeft.div(classes = setOf("block-page-tabs")) {
 			val tabButtonsRow = div(classes = setOf("block-page-tab-buttons"))
 			for (tab in SessionPageTab.values()) {
-				val tabLink = tabButtonsRow.button(tab.title, icon = tab.icon, classes = setOf("btn-primary-chip")).apply {
+				// Status-bar Resources matches View/Parameters: text chip only, no separator or extra spacing.
+				val tabLink = tabButtonsRow.button(
+					tab.title,
+					icon = if (tab == SessionPageTab.Resources) null else tab.icon,
+					classes = setOf("btn-primary-chip"),
+				).apply {
 					onEvent { mousedown = { it.stopPropagation() } }
 					onClick {
 						it.stopPropagation()
@@ -59,7 +65,7 @@ class SessionPage(
 		add(viewContent)
 		add(parametersContent)
 		add(resourcesContent)
-		showTab(SessionPageTab.View)
+		showTab(SessionPageTab.values().getOrElse(Storage.sessionPageTabIndex ?: 0) { SessionPageTab.View })
 
 		contentParent.add(this)
 	}
@@ -80,8 +86,10 @@ class SessionPage(
 		setPaneVisible(parametersContent, tab == SessionPageTab.Parameters)
 		setPaneVisible(resourcesContent, tab == SessionPageTab.Resources)
 
-		if (tab == SessionPageTab.View) {
-			activateViewTab()
+		when (tab) {
+			SessionPageTab.View -> activateViewTab()
+			SessionPageTab.Parameters -> parametersContent.refreshArgsFormResourcesTabAlignment()
+			SessionPageTab.Resources -> Unit
 		}
 	}
 

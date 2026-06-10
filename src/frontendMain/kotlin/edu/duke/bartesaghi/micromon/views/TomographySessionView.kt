@@ -458,6 +458,8 @@ class TomographySessionView(
 						}
 					}
 				}
+
+				elem.refreshArgsFormResourcesTabAlignment()
 			}
 		}
 

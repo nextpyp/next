@@ -40,7 +40,8 @@ class MergeSourcesInput<S>(
 			"myProjects" to "My projects",
 			"sharedProjects" to "Projects shared with me",
 			"sessions" to "Sessions"
-		)
+		),
+		inline = true
 	).apply {
 		value = "project"
 	}

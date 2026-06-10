@@ -209,8 +209,10 @@ class BlocksCardView(
 					iconStyled(node.type.iconClass, classes = setOf("block-type-icon"))
 					span(job.numberedName, classes = setOf("block-card-title"))
 
-					div(classes = setOf("block-card-status")) {
-						BlockStatus.renderIcon(this, node)
+					BlockStatus.createStatusIcon(node)?.let { statusIcon ->
+						div(classes = setOf("block-card-status")) {
+							add(statusIcon)
+						}
 					}
 				}
 

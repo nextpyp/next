@@ -102,6 +102,12 @@ class Args(
 		return Args(emptyList(), groups, args)
 	}
 
+	/** Like [filter], but uses [fallbackBlockId] when [primaryBlockId] is not in the PYP config. */
+	fun filterBlockOrFallback(primaryBlockId: String, fallbackBlockId: String): Args {
+		val blockId = block(primaryBlockId)?.blockId ?: fallbackBlockId
+		return filter(blockId)
+	}
+
 	fun filterArgs(fullIds: List<String>): Args {
 
 		val fullIdLookup = fullIds.toSet()

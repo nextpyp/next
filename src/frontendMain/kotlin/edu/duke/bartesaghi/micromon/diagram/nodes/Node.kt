@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.BlockPageTab
+import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.components.PathPopup
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
@@ -327,7 +328,7 @@ abstract class Node(
 				}
 
 				Status.Running -> {
-					i("fas fa-cog fa-spin")
+					i(JobsMonitor.IconRunning, title = "This block is running")
 				}
 
 				Status.Ended -> {

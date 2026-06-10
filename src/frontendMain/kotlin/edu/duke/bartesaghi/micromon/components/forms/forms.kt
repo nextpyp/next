@@ -1,9 +1,11 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.IconStyled
-import edu.duke.bartesaghi.micromon.components.BlockStatus
+import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.JobArgs
+import edu.duke.bartesaghi.micromon.services.ProjectData
 import js.getHTMLElementOrThrow
 import io.kvision.core.Container
 import io.kvision.core.Widget
@@ -23,6 +25,7 @@ import io.kvision.modal.Modal
 import js.awaitHTMLElement
 import js.getHTMLElement
 import kotlinx.browser.document
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import org.w3c.dom.*
 import org.w3c.dom.events.MouseEvent
@@ -108,9 +111,30 @@ var FormControl.isChanged: Boolean
 	}
 
 
+private val formFinishedBaselines = HashMap<FormPanel<*>, Any>()
+private val formFieldChangeListeners = HashMap<FormPanel<*>, MutableList<() -> Unit>>()
+
+private fun FormPanel<*>.notifyFormFieldChange() {
+	BlockArgsForm.inlineRunAcceptedCurrentState = false
+	refreshFormActions(this)
+	formFieldChangeListeners[this]?.forEach { it() }
+}
+
+private fun FormPanel<*>.onFieldChange(listener: () -> Unit) {
+	formFieldChangeListeners.getOrPut(this) { mutableListOf() }.add(listener)
+}
+
+private fun FormPanel<*>.refreshChangedIndicatorsAgainstFinished() {
+	val baseline = formFinishedBaselines[this] ?: return
+	for (control in form.fields.values) {
+		control.isChanged = control.getValue() != baseline.asDynamic()[control.key]
+	}
+}
+
 fun <T:Any> T.trackChanges(form: FormPanel<T>, mapper: ArgsMapper<T>) {
 
 	val args = mapper.toForm(this)
+	formFinishedBaselines[form] = args
 
 	for ((key, control) in form.form.fields) {
 
@@ -122,9 +146,15 @@ fun <T:Any> T.trackChanges(form: FormPanel<T>, mapper: ArgsMapper<T>) {
 
 		// hook events to keep the icons up to date
 		(control.input as Widget).onEvent {
-			change = { control.updateChanged(args) }
+			change = {
+				control.updateChanged(args)
+				form.notifyFormFieldChange()
+			}
 		}
-		(control as? ArgsForm)?.onValuesChange = { control.updateChanged(args) }
+		(control as? ArgsForm)?.onValuesChange = {
+			control.updateChanged(args)
+			form.notifyFormFieldChange()
+		}
 	}
 }
 
@@ -169,9 +199,7 @@ fun <T:Any> FormPanel<T>.setSubmitButton(button: Button) {
  */
 fun <T:Any> FormPanel<T>.setDataUpdateChanged(args: T) {
 	setData(args)
-	for (control in form.fields.values) {
-		control.updateChanged(args)
-	}
+	refreshChangedIndicatorsAgainstFinished()
 	refreshFormActions(this)
 }
 
@@ -217,6 +245,15 @@ fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boole
 fun FormPanel<*>.hasChanges(): Boolean =
 	form.fields.values.any { it.isChanged }
 
+private fun <T : Any> FormPanel<T>.hasChangesFromFinishedBaseline(): Boolean {
+	if (this !in formFinishedBaselines) {
+		return hasChanges()
+	}
+	// Use change indicators rather than getData() equality; ArgsForm/mapper forms can
+	// compare unequal even when values match (e.g. Calculate reconstruction filter mapping).
+	return form.fields.values.any { it.isChanged }
+}
+
 private val formActionRefreshers = HashMap<FormPanel<*>, MutableList<() -> Unit>>()
 
 private fun registerFormActionRefresher(form: FormPanel<*>, refresh: () -> Unit) {
@@ -225,11 +262,106 @@ private fun registerFormActionRefresher(form: FormPanel<*>, refresh: () -> Unit)
 
 private fun refreshFormActions(form: FormPanel<*>) {
 	formActionRefreshers[form]?.forEach { it() }
+	BlockArgsForm.refreshBlockRunnableBarButtons?.invoke()
 }
 
-private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean {
-	val node = BlockArgsForm.currentNode ?: return false
-	return BlockStatus.isUpToDate(node) && !form.hasChanges()
+/** Refresh inline Parameters footer buttons, Run, and block-bar runnable controls. */
+fun refreshInlineBlockFormActions() {
+	val form = BlockArgsForm.currentInlineForm
+	if (form != null) {
+		refreshFormActions(form)
+	} else {
+		BlockArgsForm.refreshRunButtonHost?.invoke()
+		BlockArgsForm.refreshBlockRunnableBarButtons?.invoke()
+	}
+}
+
+/** After the block is up to date, treat current parameter values as matching the last run. */
+fun syncInlineFinishedBaselineFromCurrentForm() {
+	val form = BlockArgsForm.currentInlineForm ?: return
+	@Suppress("UNCHECKED_CAST")
+	val data = (form as FormPanel<Any>).getData()
+	formFinishedBaselines[form] = data
+	for (control in form.form.fields.values) {
+		control.isChanged = false
+	}
+}
+
+internal fun clearInlineFormActionState(form: FormPanel<*>?) {
+	if (form == null) {
+		return
+	}
+	formActionRefreshers.remove(form)
+	formFieldChangeListeners.remove(form)
+	inlineAutoSaveStates.remove(form)?.cancel()
+}
+
+/** True when Run should stay disabled (block up to date and parameters match the last run). */
+internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlineForm): Boolean {
+	val node = BlockArgsForm.currentNode ?: return true
+
+	when (node.status) {
+		Node.Status.Waiting,
+		Node.Status.Running -> return true
+		else -> Unit
+	}
+
+	// Runnable while stale or upstream blocks need re-running (unless current state was accepted).
+	if (node.baseJob.common.stale) {
+		return false
+	}
+	if (form?.hasChangesFromFinishedBaseline() == true) {
+		BlockArgsForm.inlineRunAcceptedCurrentState = false
+		return false
+	}
+	if (!BlockArgsForm.inlineRunAcceptedCurrentState &&
+		node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }
+	) {
+		return false
+	}
+
+	return true
+}
+
+private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean =
+	isInlineRunBlocked(form)
+
+/** Keep Make runnable / Mark up to date aligned with the Run button on the block page bar. */
+fun wireBlockBarRunnableButtons(
+	project: ProjectData,
+	makeRunnable: Button,
+	markUpToDate: Button,
+	onMakeRunnable: () -> Unit,
+	onMarkUpToDate: () -> Unit,
+) {
+	fun update() {
+		val canWrite = project.canWrite()
+		val runBlocked = isInlineRunBlocked()
+		makeRunnable.enabled = canWrite && runBlocked
+		makeRunnable.title = if (runBlocked) {
+			"Make this block runnable"
+		} else {
+			"Disabled while this block can be run"
+		}
+		markUpToDate.enabled = canWrite && !runBlocked
+		markUpToDate.title = if (!runBlocked) {
+			"Mark this block as up to date"
+		} else {
+			"Disabled while this block is already up to date"
+		}
+	}
+	makeRunnable.onClick {
+		if (makeRunnable.enabled) {
+			onMakeRunnable()
+		}
+	}
+	markUpToDate.onClick {
+		if (markUpToDate.enabled) {
+			onMarkUpToDate()
+		}
+	}
+	BlockArgsForm.refreshBlockRunnableBarButtons = ::update
+	update()
 }
 
 fun <T:Any> Modal.addSaveButton(
@@ -312,6 +444,18 @@ fun <T:Any> BlockArgsFormHost.addSaveResetButtons(
 	validityWatchers: List<ValidityWatcher> = emptyList(),
 	onDone: FormOnDone<T>
 ) {
+	if (isInlineParameters) {
+		formActionRefreshers.remove(form)
+		formFieldChangeListeners.remove(form)
+		BlockArgsForm.currentInlineForm = form
+		wireInlineParametersAutoSave(form, args, mapper, onDone, extraValid, validityWatchers)
+		addButton(inlineResetButton(form))
+		addButton(lastRunButton(form, args, mapper))
+		registerInlineParametersRun(form, mapper, onDone, extraValid, validityWatchers)
+		wireInlineNodeRefresh(form, BlockArgsForm.currentNode)
+		refreshFormActions(form)
+		return
+	}
 	addButton(resetButton(form, args, mapper))
 	addButton(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid) { close() })
 	if (saveAndRun) {
@@ -426,7 +570,12 @@ fun <T:Any> FormPanel<T>.init(
 	}
 
 	// track changes against the finished args, if any
-	args?.finished?.trackChanges(this, mapper)
+	val finishedArgs = args?.finished
+	if (finishedArgs != null) {
+		finishedArgs.trackChanges(this, mapper)
+	} else {
+		formFinishedBaselines.remove(this)
+	}
 }
 
 /**
@@ -450,20 +599,212 @@ private fun <T:Any> resetButton(
 		}
 	}
 
+private fun FormPanel<*>.areAtInlineResetDefaults(): Boolean {
+	val argsForms = form.fields.values.filterIsInstance<ArgsForm>()
+	if (argsForms.isEmpty()) {
+		return true
+	}
+	return argsForms.all { it.areAtSchemaDefaults() }
+}
+
+private fun <T:Any> inlineResetButton(
+	form: FormPanel<T>,
+): Button {
+	val argsForms = form.form.fields.values.filterIsInstance<ArgsForm>()
+	val button = Button("Reset", classes = setOf("reset-button")).apply {
+		if (argsForms.isNotEmpty()) {
+			onClick {
+				form.suppressingInlineAutoSave {
+					for (argsForm in argsForms) {
+						argsForm.resetToDefaults()
+					}
+					form.refreshChangedIndicatorsAgainstFinished()
+					refreshFormActions(form)
+				}
+			}
+		} else {
+			enabled = false
+			title = "Disabled since this form has no parameters to reset"
+		}
+	}
+	if (argsForms.isNotEmpty()) {
+		wireInlineResetEnabled(form, button)
+	}
+	return button
+}
+
+private fun wireInlineResetEnabled(
+	form: FormPanel<*>,
+	button: Button,
+): () -> Unit =
+	registerFormActionButtonEnabled(
+		form,
+		button,
+		extraValid = { true },
+		blocked = { form.areAtInlineResetDefaults() },
+		enabledTitle = "Reset all parameters to their default values.",
+		blockedTitle = "Parameters are already at their default values",
+		requireValidForm = false,
+	)
+
+private fun <T:Any> lastRunButton(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+): Button {
+	val finishedArgs = args?.finished
+	val button = Button("Retrieve from last run", classes = setOf("last-run-button")).apply {
+		if (finishedArgs != null) {
+			onClick {
+				form.suppressingInlineAutoSave {
+					form.setDataUpdateChanged(mapper.toForm(finishedArgs))
+				}
+			}
+		} else {
+			enabled = false
+			title = "Disabled since this block has not been run yet"
+		}
+	}
+	if (finishedArgs != null) {
+		wireLastRunEnabled(form, button)
+	}
+	return button
+}
+
+private fun <T:Any> wireLastRunEnabled(
+	form: FormPanel<T>,
+	button: Button,
+): () -> Unit =
+	registerFormActionButtonEnabled(
+		form,
+		button,
+		extraValid = { true },
+		blocked = { !form.hasChangesFromFinishedBaseline() },
+		enabledTitle = "Set the form to match the values used at the last run of this job",
+		blockedTitle = "Parameters already match the last run",
+		requireValidForm = false,
+	)
+
+private fun <T : Any> wireInlineNodeRefresh(form: FormPanel<T>, node: Node?) {
+	if (node == null) {
+		return
+	}
+	val previous = node.onEdited
+	node.onEdited = {
+		previous?.invoke()
+		if (BlockArgsForm.currentNode?.jobId == node.jobId) {
+			BlockArgsForm.currentNode = node
+		}
+		refreshFormActions(form)
+	}
+}
+
+private class InlineAutoSaveState {
+	var saveJob: Job? = null
+	var suppressCount = 0
+
+	fun cancel() {
+		saveJob?.cancel()
+		saveJob = null
+	}
+}
+
+private val inlineAutoSaveStates = HashMap<FormPanel<*>, InlineAutoSaveState>()
+
+fun cancelInlineParametersAutoSave() {
+	for (state in inlineAutoSaveStates.values) {
+		state.cancel()
+	}
+	inlineAutoSaveStates.clear()
+}
+
+private fun cancelPendingInlineAutoSave(form: FormPanel<*>) {
+	inlineAutoSaveStates[form]?.saveJob?.cancel()
+	inlineAutoSaveStates[form]?.saveJob = null
+}
+
+private fun <T:Any> FormPanel<T>.suppressingInlineAutoSave(block: () -> Unit) {
+	val state = inlineAutoSaveStates[this]
+	if (state == null) {
+		block()
+		return
+	}
+	state.suppressCount++
+	try {
+		block()
+	} finally {
+		state.suppressCount--
+	}
+}
+
+private fun <T:Any> wireInlineParametersAutoSave(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T>,
+	onDone: FormOnDone<T>,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+) {
+	cancelInlineParametersAutoSave()
+	if (args == null) {
+		return
+	}
+
+	val state = InlineAutoSaveState()
+	inlineAutoSaveStates[form] = state
+
+	fun scheduleSave() {
+		if (state.suppressCount > 0) {
+			return
+		}
+		state.saveJob?.cancel()
+		state.saveJob = AppScope.launch {
+			delay(600)
+			if (state.suppressCount > 0) {
+				return@launch
+			}
+			if (!form.validate() || !extraValid()) {
+				return@launch
+			}
+			val data = mapper.fromForm(form.getData())
+			if (!args.diff(data).shouldSave) {
+				return@launch
+			}
+			state.suppressCount++
+			try {
+				onDone(data, false)
+			} finally {
+				state.suppressCount--
+				refreshFormActions(form)
+			}
+		}
+	}
+
+	form.onFieldChange { scheduleSave() }
+
+	if (form !in formFinishedBaselines) {
+		wireFormFieldEvents(form, ::scheduleSave, validityWatchers)
+	} else {
+		for (register in validityWatchers) {
+			register { scheduleSave() }
+		}
+	}
+}
+
 private fun formControlsFingerprint(form: FormPanel<*>): String =
 	form.form.fields.entries
 		.sortedBy { it.key }
 		.joinToString("\u0000") { (key, control) -> "$key=${control.getValue()}" }
 
-private fun <T:Any> wireFormActionButtonEnabled(
+private fun <T:Any> registerFormActionButtonEnabled(
 	form: FormPanel<T>,
 	button: Button,
 	extraValid: ExtraCanSubmit,
-	validityWatchers: List<ValidityWatcher>,
 	blocked: () -> Boolean,
 	enabledTitle: String,
 	blockedTitle: String,
 	requireValidForm: Boolean = true,
+	registerRefresher: Boolean = true,
 ): () -> Unit {
 	fun update() {
 		val isBlocked = blocked()
@@ -476,24 +817,77 @@ private fun <T:Any> wireFormActionButtonEnabled(
 		button.title = if (isBlocked) blockedTitle else enabledTitle
 	}
 	update()
+	if (registerRefresher) {
+		registerFormActionRefresher(form, ::update)
+	}
+	return ::update
+}
+
+private fun <T : Any> registerInlineRunButtonEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+): () -> Unit {
+	val update = registerFormActionButtonEnabled(
+		form,
+		button,
+		extraValid,
+		blocked = { saveAndRunBlockedByUpToDate(form) },
+		enabledTitle = "Run this block with the current parameters",
+		blockedTitle = "Block is already up to date",
+		registerRefresher = true,
+	)
+	for (register in validityWatchers) {
+		register(update)
+	}
+	return update
+}
+
+private fun wireFormFieldEvents(
+	form: FormPanel<*>,
+	onChange: () -> Unit,
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+) {
 	for (control in form.form.fields.values) {
 		(control.input as? Widget)?.onEvent {
-			change = { update() }
-			input = { update() }
+			change = { onChange() }
+			input = { onChange() }
 		}
 		(control as? ArgsForm)?.let { argsForm ->
 			val prev = argsForm.onValuesChange
 			argsForm.onValuesChange = {
 				prev?.invoke()
-				update()
+				onChange()
 			}
 		}
 	}
 	for (register in validityWatchers) {
-		register { update() }
+		register(onChange)
 	}
-	registerFormActionRefresher(form, ::update)
-	return { update() }
+}
+
+private fun <T:Any> wireFormActionButtonEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+	blocked: () -> Boolean,
+	enabledTitle: String,
+	blockedTitle: String,
+	requireValidForm: Boolean = true,
+): () -> Unit {
+	val update = registerFormActionButtonEnabled(
+		form,
+		button,
+		extraValid,
+		blocked,
+		enabledTitle,
+		blockedTitle,
+		requireValidForm,
+	)
+	wireFormFieldEvents(form, update, validityWatchers)
+	return update
 }
 
 private fun <T:Any> wireSaveEnabled(
@@ -520,16 +914,35 @@ private fun <T:Any> wireSaveAndRunEnabled(
 	button: Button,
 	extraValid: ExtraCanSubmit,
 	validityWatchers: List<ValidityWatcher>,
-): () -> Unit =
-	wireFormActionButtonEnabled(
+	wireFieldEvents: Boolean = true,
+): () -> Unit {
+	val update = registerFormActionButtonEnabled(
 		form,
 		button,
 		extraValid,
-		validityWatchers,
 		blocked = { saveAndRunBlockedByUpToDate(form) },
 		enabledTitle = "Save changes and run this block immediately",
 		blockedTitle = "Block is already up to date",
 	)
+	if (wireFieldEvents) {
+		wireFormFieldEvents(form, update, validityWatchers)
+	}
+	return update
+}
+
+fun <T:Any> registerInlineParametersRun(
+	form: FormPanel<T>,
+	mapper: ArgsMapper<T>,
+	onDone: FormOnDone<T>,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+) {
+	val host = BlockArgsForm.runButtonHost ?: return
+	BlockArgsForm.refreshRunButtonHost = null
+	host.removeAll()
+	host.add(inlineRunActionButton(form, mapper, onDone, extraValid, validityWatchers))
+	host.visible = true
+}
 
 /**
  * A button to validate the form and pass the results onto a save function
@@ -579,6 +992,39 @@ private fun <T:Any> saveActionButton(
 	} else {
 		wireSaveEnabled(form, button, extraValid, validityWatchers)
 	}
+	return button
+}
+
+private fun <T:Any> inlineRunActionButton(
+	form: FormPanel<T>,
+	mapper: ArgsMapper<T>,
+	onDone: FormOnDone<T>,
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+): Button {
+	val button = Button("Run", icon = "fas fa-play", classes = setOf("block-action-btn", "block-page-run-btn")).apply {
+		onEvent { mousedown = { it.stopPropagation() } }
+		onClick {
+			it.stopPropagation()
+			disabled = true
+			cancelPendingInlineAutoSave(form)
+			AppScope.launch {
+				try {
+					if (form.validate() && extraValid()) {
+						BlockArgsForm.pendingSaveAndRun = true
+						BlockArgsForm.collapseJobsTreeOnNextRun = true
+						if (BlockArgsForm.pendingCopyOperation || BlockArgsForm.editingCopiedBlockOnBlockPage) {
+							BlockArgsForm.navigateToBlockLogsOnSaveAndRun = true
+						}
+						onDone(mapper.fromForm(form.getData()), true)
+					}
+				} finally {
+					refreshFormActions(form)
+				}
+			}
+		}
+	}
+	registerInlineRunButtonEnabled(form, button, extraValid, validityWatchers)
 	return button
 }
 

@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
+import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
+import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineFromCurrentForm
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
@@ -404,8 +406,12 @@ class ProjectBlockContext(
 				return@launch
 			}
 			node.baseJob = newJob
+			if (node.status == Node.Status.Changed && !node.baseJob.isChanged()) {
+				node.status = Node.Status.Ended
+			}
 			node.renderButtons()
 			requireDiagram().update()
+			syncInlineFormActions(node, refreshFinishedBaseline = true)
 		}
 	}
 
@@ -425,9 +431,24 @@ class ProjectBlockContext(
 				} else {
 					n.renderButtons()
 				}
+				syncInlineFormActions(n)
 			}
 			requireDiagram().update()
 		}
+	}
+
+	private fun syncInlineFormActions(node: Node, refreshFinishedBaseline: Boolean = false) {
+		if (BlockArgsForm.currentNode?.jobId != node.jobId) {
+			return
+		}
+		BlockArgsForm.currentNode = node
+		if (refreshFinishedBaseline) {
+			syncInlineFinishedBaselineFromCurrentForm()
+			BlockArgsForm.inlineRunAcceptedCurrentState = true
+		} else if (node.baseJob.common.stale) {
+			BlockArgsForm.inlineRunAcceptedCurrentState = false
+		}
+		refreshInlineBlockFormActions()
 	}
 
 	private fun goToProject() {

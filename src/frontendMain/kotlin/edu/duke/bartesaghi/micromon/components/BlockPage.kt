@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
+import edu.duke.bartesaghi.micromon.components.forms.refreshArgsFormResourcesTabAlignment
+import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
@@ -23,7 +25,7 @@ enum class BlockPageTab(val title: String, val icon: String) {
 
 /**
  * Block page shell: data view, inline parameters, and logs.
- * When [barLeft] is set, tab controls and the status icon host live in the status bar.
+ * When [barLeft] is set, tab controls and the Run button host live in the status bar.
  * [viewContent] is what block views populate.
  */
 class BlockPage(
@@ -44,10 +46,13 @@ class BlockPage(
 			null
 		}
 
-	/** Host for the block status icon on the right side of the status bar. */
-	val statusIconHost: Div? =
+	/** Host for the Run control in the block page status bar. */
+	val runButtonHost: Div? =
 		if (barRight != null) {
-			Div(classes = setOf("block-page-status-icon-host")).also { barRight.add(it) }
+			Div(classes = setOf("block-page-run-button-host")).also {
+				it.visible = false
+				barRight.add(it)
+			}
 		} else {
 			null
 		}
@@ -74,6 +79,8 @@ class BlockPage(
 
 	init {
 		if (tabsEnabled) {
+			BlockArgsForm.runButtonHost = runButtonHost
+			BlockArgsForm.inlineContainer = parametersContent
 			val page = this@BlockPage
 			barLeft!!.addCssClass("block-page-bar-left")
 			barLeft.div(classes = setOf("block-page-tabs")) {
@@ -134,21 +141,36 @@ class BlockPage(
 		jobsMonitor: JobsMonitor,
 		panelBottom: Div,
 	) {
-		if (this.job?.jobId != job.jobId) {
+		val sameJob = this.job?.jobId == job.jobId
+		if (!sameJob) {
 			logsAutoLoadPendingRetry = false
 		}
 		focusJobId = job.jobId
 		this.project = project
 		this.job = job
+		val previousNode = this.node
 		this.node = node
 		this.jobsMonitor = jobsMonitor
 		attachLogsDock(panelBottom)
+
+		val sameParametersBinding = sameJob &&
+			parametersLoaded &&
+			parametersContent.getChildren().isNotEmpty() &&
+			parametersEditKey(previousNode) == parametersEditKey(node)
+
+		if (sameParametersBinding) {
+			BlockArgsForm.currentNode = node
+			refreshInlineBlockFormActions()
+			if (activeTab == BlockPageTab.Logs) {
+				activateLogsTab()
+			}
+			return
+		}
+
 		parametersLoaded = false
 		BlockArgsForm.closeCurrent()
 		parametersContent.removeAll()
-		if (activeTab == BlockPageTab.Parameters) {
-			activateParametersTab()
-		}
+		loadParametersFormIfNeeded()
 		if (activeTab == BlockPageTab.Logs) {
 			activateLogsTab()
 		}
@@ -175,10 +197,17 @@ class BlockPage(
 		setPaneVisible(logsContent, tab == BlockPageTab.Logs)
 
 		when (tab) {
-			BlockPageTab.Parameters -> activateParametersTab()
+			BlockPageTab.Parameters -> {
+				loadParametersFormIfNeeded()
+				refreshParametersResourcesTabAlignment()
+			}
 			BlockPageTab.Logs -> activateLogsTab()
 			BlockPageTab.View -> activateViewTab()
 		}
+	}
+
+	private fun refreshParametersResourcesTabAlignment() {
+		parametersContent.refreshArgsFormResourcesTabAlignment()
 	}
 
 	fun currentTab(): BlockPageTab = activeTab
@@ -234,8 +263,12 @@ class BlockPage(
 		ensureDockedLogsPanelHeight(panelBottom)
 	}
 
-	private fun activateParametersTab() {
+	private fun parametersEditKey(node: Node?): String? =
+		node?.let { "${it.status}:${it.currentEditMode()}" }
+
+	private fun loadParametersFormIfNeeded() {
 		val node = node ?: run {
+			BlockArgsForm.clearInlineRun()
 			parametersContent.removeAll()
 			parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
 			parametersLoaded = false
@@ -243,11 +276,15 @@ class BlockPage(
 		}
 
 		if (parametersLoaded && parametersContent.getChildren().isNotEmpty()) {
+			BlockArgsForm.currentNode = node
+			refreshInlineBlockFormActions()
+			refreshParametersResourcesTabAlignment()
 			return
 		}
 
 		val editMode = node.currentEditMode()
 		if (!editMode.enabled) {
+			BlockArgsForm.clearInlineRun()
 			parametersContent.removeAll()
 			parametersContent.div(
 				when (node.status) {
@@ -262,7 +299,7 @@ class BlockPage(
 		}
 
 		parametersLoaded = true
-		BlockArgsForm.inlineContainer = parametersContent
+		BlockArgsForm.showInlineRunPlaceholder()
 		BlockArgsForm.closeCurrent()
 		BlockArgsForm.currentNode = node
 		node.onEdit(enabled = editMode == Node.EditMode.Full)
@@ -338,6 +375,8 @@ class BlockPage(
 
 	fun close() {
 		BlockArgsForm.inlineContainer = null
+		BlockArgsForm.runButtonHost = null
+		BlockArgsForm.clearInlineRun()
 		BlockArgsForm.closeCurrent()
 		val dock = panelBottom
 		dock?.parent?.remove(dock)

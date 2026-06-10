@@ -455,6 +455,8 @@ class SingleParticleSessionView(
 						}
 					}
 				}
+
+				elem.refreshArgsFormResourcesTabAlignment()
 			}
 		}
 
