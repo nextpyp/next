@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.TomographyImportDataPureNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyImportDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyMergeDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyPreprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyPurePreprocessingNodeConfig
@@ -39,7 +40,9 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
-		validateSources(user, userId, projectId, args.sources)
+		if (args.sources.isNotEmpty()) {
+			validateSources(user, userId, projectId, args.sources)
+		}
 
 		val job = TomographyMergeDataJob(userId, projectId)
 		job.args.next = args
@@ -55,7 +58,7 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 
 		val job = jobId.authJob(ProjectPermission.Write).job
 
-		args?.sources?.let { sources ->
+		args?.sources?.takeIf { it.isNotEmpty() }?.let { sources ->
 			val user = call.authOrThrow()
 			validateSources(user, job.userId, job.projectId, sources)
 		}
@@ -75,7 +78,10 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 
 	override suspend fun getArgs(): String = sanitizeExceptions {
 		val pypArgs = Backend.instance.pypArgsWithMicromon
-		var args = TomographyMergeDataJob.args()
+		var args = pypArgs.filterBlockOrFallback(
+			TomographyMergeDataNodeConfig.configId,
+			TomographyImportDataNodeConfig.configId
+		)
 		for (fullId in listOf("data_retrieve", "detect_rad", "detect_method")) {
 			val arg = pypArgs.arg(fullId)
 			if (arg != null && !args.hasArg(arg)) {

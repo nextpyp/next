@@ -58,7 +58,7 @@ class TomographyMergeDataJob(
 
 		private fun mergeDataArgsFromDoc(doc: Document) =
 			TomographyMergeDataArgs(
-				doc.getList("sources", Document::class.java).map { sourceDoc ->
+				doc.getList("sources", Document::class.java)?.map { sourceDoc ->
 					val type = when (sourceDoc.getString("type")) {
 						"session" -> TomographyMergeSourceType.Session
 						"preprocessing" -> TomographyMergeSourceType.Preprocessing
@@ -69,8 +69,8 @@ class TomographyMergeDataJob(
 						sourceDoc.getString("id"),
 						sourceDoc.getString("gainReference")
 					)
-				},
-				doc.getString("values")
+				} ?: emptyList(),
+				doc.getString("values") ?: ""
 			)
 
 		val eventListeners = TiltSeriesEventListeners(this)

@@ -72,6 +72,8 @@ object MockPyp {
 				+ SingleParticlePurePreprocessingMockArgs.all
 				+ SingleParticlePickingMockArgs.all
 				+ SingleParticleImportDataMockArgs.all
+				+ SingleParticleMergeDataMockArgs.all
+				+ TomographyMergeDataMockArgs.all
 				// sessions
 				+ TomographySessionMockArgs.all
 				+ SingleParticleSessionMockArgs.all
@@ -302,6 +304,24 @@ object SingleParticleImportDataMockArgs : JobMockArgs(SingleParticleImportDataJo
 	val micrigraphHeight = mockArg("micrograph_height", ArgType.TInt(), ArgValue.VInt(8192))
 	val numParticles = mockArg("num_particles", ArgType.TInt(), ArgValue.VInt(20))
 	val particleRadius = mockArg("particle_radius", ArgType.TFloat(), ArgValue.VFloat(100.0))
+}
+
+object SingleParticleMergeDataMockArgs : JobMockArgs(SingleParticleMergeDataJob) {
+	val numMicrographs = mockArg("num_micrographs", ArgType.TInt(), ArgValue.VInt(4))
+	val micrographWidth = mockArg("micrograph_width", ArgType.TInt(), ArgValue.VInt(8192))
+	val micrigraphHeight = mockArg("micrograph_height", ArgType.TInt(), ArgValue.VInt(8192))
+	val numParticles = mockArg("num_particles", ArgType.TInt(), ArgValue.VInt(20))
+	val particleRadius = mockArg("particle_radius", ArgType.TFloat(), ArgValue.VFloat(100.0))
+}
+
+object TomographyMergeDataMockArgs : JobMockArgs(TomographyMergeDataJob) {
+	val numTiltSeries = mockArg("num_tilt_series", ArgType.TInt(), ArgValue.VInt(4))
+	val numTilts = mockArg("num_tilts", ArgType.TInt(), ArgValue.VInt(4))
+	val tomogramWidth = mockArg("tomogram_width", ArgType.TInt(), ArgValue.VInt(8192))
+	val tomogramHeight = mockArg("tomogram_height", ArgType.TInt(), ArgValue.VInt(8192))
+	val numVirions = mockArg("num_virions", ArgType.TInt(), ArgValue.VInt(5))
+	val numSpikes = mockArg("num_spikes", ArgType.TInt(), ArgValue.VInt(10))
+	val tiltAngleMagnitde = mockArg("tilt_angle_magnitude", ArgType.TInt(), ArgValue.VInt(45))
 }
 
 object SingleParticleSessionMockArgs : SessionMockArgs(SingleParticleSession) {

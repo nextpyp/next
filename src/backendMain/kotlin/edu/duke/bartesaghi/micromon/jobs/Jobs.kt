@@ -9,6 +9,7 @@ object Jobs {
 	// map nodes to jobs on the backend
 	private val infos = mapOf(
 		SingleParticleRawDataNodeConfig to SingleParticleRawDataJob.Companion,
+		SingleParticleMergeDataNodeConfig to SingleParticleMergeDataJob.Companion,
 		SingleParticleRelionDataNodeConfig to SingleParticleRelionDataJob.Companion,
 		SingleParticleImportDataNodeConfig to SingleParticleImportDataJob.Companion,
 		SingleParticleSessionDataNodeConfig to SingleParticleSessionDataJob.Companion,
@@ -25,6 +26,7 @@ object Jobs {
 		SingleParticleMaskingNodeConfig to SingleParticleMaskingJob.Companion,
 		Tomography3DAVGNodeConfig to Tomography3DAVGJob.Companion,
 		TomographyRawDataNodeConfig to TomographyRawDataJob.Companion,
+		TomographyMergeDataNodeConfig to TomographyMergeDataJob.Companion,
 		TomographyRelionDataNodeConfig to TomographyRelionDataJob.Companion,
 		TomographyImportDataNodeConfig to TomographyImportDataJob.Companion,
 		TomographyImportDataPureNodeConfig to TomographyImportDataPureJob.Companion,

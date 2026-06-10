@@ -6,6 +6,8 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleImportDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleMergeDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePreprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.sessions.Session
@@ -27,7 +29,9 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
-		validateSources(user, userId, projectId, args.sources)
+		if (args.sources.isNotEmpty()) {
+			validateSources(user, userId, projectId, args.sources)
+		}
 
 		val job = SingleParticleMergeDataJob(userId, projectId)
 		job.args.next = args
@@ -43,7 +47,7 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 
 		val job = jobId.authJob(ProjectPermission.Write).job
 
-		args?.sources?.let { sources ->
+		args?.sources?.takeIf { it.isNotEmpty() }?.let { sources ->
 			val user = call.authOrThrow()
 			validateSources(user, job.userId, job.projectId, sources)
 		}
@@ -63,7 +67,10 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 
 	override suspend fun getArgs(): String = sanitizeExceptions {
 		val pypArgs = Backend.instance.pypArgsWithMicromon
-		var args = SingleParticleMergeDataJob.args()
+		var args = pypArgs.filterBlockOrFallback(
+			SingleParticleMergeDataNodeConfig.configId,
+			SingleParticleImportDataNodeConfig.configId
+		)
 		for (fullId in listOf("data_retrieve", "detect_rad", "detect_method")) {
 			val arg = pypArgs.arg(fullId)
 			if (arg != null && !args.hasArg(arg)) {

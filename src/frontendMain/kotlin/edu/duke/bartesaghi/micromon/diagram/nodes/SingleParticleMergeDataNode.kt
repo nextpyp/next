@@ -39,15 +39,29 @@ class SingleParticleMergeDataNode(
 		override fun makeNode(viewport: Viewport, diagram: Diagram, project: ProjectData, job: JobData) =
 			SingleParticleMergeDataNode(viewport, diagram, project, job as SingleParticleMergeDataData)
 
+		override suspend fun createImportBlock(
+			viewport: Viewport,
+			diagram: Diagram,
+			project: ProjectData,
+		): Node {
+			val job = Services.singleParticleMergeData.import(
+				project.owner.id,
+				project.projectId,
+				SingleParticleMergeDataArgs(sources = emptyList(), values = "")
+			)
+			return makeNode(viewport, diagram, project, job)
+		}
+
 		override fun showImportForm(viewport: Viewport, diagram: Diagram, project: ProjectData, copyFrom: Node?, callback: (Node) -> Unit) {
-			form(config.name, null, true, project) { args, runAfterSave ->
-				AppScope.launch {
-					val job = Services.singleParticleMergeData.import(project.owner.id, project.projectId, args)
-					callback(SingleParticleMergeDataNode(viewport, diagram, project, job))
-				if (runAfterSave) {
-					runProjectJob(project, job.jobId)
+			AppScope.launch {
+				val copiedArgs = (copyFrom as? SingleParticleMergeDataNode)?.job?.args?.newest()?.args
+				val node = if (copiedArgs != null) {
+					val job = Services.singleParticleMergeData.import(project.owner.id, project.projectId, copiedArgs)
+					makeNode(viewport, diagram, project, job)
+				} else {
+					createImportBlock(viewport, diagram, project)
 				}
-				}
+				callback(node)
 			}
 		}
 

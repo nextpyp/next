@@ -55,7 +55,7 @@ class SingleParticleMergeDataJob(
 
 		private fun mergeDataArgsFromDoc(doc: Document) =
 			SingleParticleMergeDataArgs(
-				doc.getList("sources", Document::class.java).map { sourceDoc ->
+				doc.getList("sources", Document::class.java)?.map { sourceDoc ->
 					val type = when (sourceDoc.getString("type")) {
 						"session" -> SingleParticleMergeSourceType.Session
 						"preprocessing" -> SingleParticleMergeSourceType.Preprocessing
@@ -66,8 +66,8 @@ class SingleParticleMergeDataJob(
 						sourceDoc.getString("id"),
 						sourceDoc.getString("gainReference")
 					)
-				},
-				doc.getString("values")
+				} ?: emptyList(),
+				doc.getString("values") ?: ""
 			)
 
 		val eventListeners = MicrographEventListeners(this)

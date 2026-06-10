@@ -5,6 +5,7 @@ object NodeConfigs {
 
 	val nodes = listOf(
 		SingleParticleRawDataNodeConfig,
+		SingleParticleMergeDataNodeConfig,
 		SingleParticleRelionDataNodeConfig,
 		SingleParticleImportDataNodeConfig,
 		SingleParticleSessionDataNodeConfig,
@@ -21,6 +22,7 @@ object NodeConfigs {
 		SingleParticleMaskingNodeConfig,
 		Tomography3DAVGNodeConfig,
 		TomographyRawDataNodeConfig,
+		TomographyMergeDataNodeConfig,
 		TomographyRelionDataNodeConfig,
 		TomographyImportDataNodeConfig,
 		TomographyImportDataPureNodeConfig,
