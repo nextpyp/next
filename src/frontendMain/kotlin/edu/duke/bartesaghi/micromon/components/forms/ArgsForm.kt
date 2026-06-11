@@ -565,6 +565,7 @@ class ArgsInputs(
 	private val rowLayouts = computeArgRowLayouts(args, excludeArgFullIds)
 	private val layoutIndexByArg = rowLayouts.withIndex().associate { (index, layout) -> layout.arg to index }
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
+	private val tabControlInfos = ArrayList<ControlInfo>()
 
 	init {
 		add(filteredEmptyMessage)
@@ -685,6 +686,7 @@ class ArgsInputs(
 
 			val info = ControlInfo(control, icon, row)
 			controls[arg] = info
+			tabControlInfos.add(info)
 			treeContainerStack.parentForDepth(depth).add(row)
 
 			if (condition != null && depth > 0) {
@@ -749,26 +751,13 @@ class ArgsInputs(
 		val showOnlySpecified = showOnlySpecified()
 
 		batch {
-			for (arg in args) {
-				val info = controls[arg]
-					?: continue
-
-				var visible = true
-
-				if (arg.advanced && !showAdvanced) {
-					visible = false
-				}
-
-				if (arg.condition != null) {
-					if (!arg.condition.met()) {
-						visible = false
-					}
-				}
-
-				if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
-					visible = false
-				}
-
+			for (info in tabControlInfos) {
+				val visible = isRowLogicallyVisible(
+					info.control.arg,
+					info,
+					showAdvanced,
+					showOnlySpecified,
+				)
 				info.setRowVisible(visible, animate)
 			}
 		}
@@ -776,9 +765,29 @@ class ArgsInputs(
 		updateFilteredEmptyMessage(showAdvanced, showOnlySpecified)
 	}
 
-	private fun hasVisibleRowsInTab(): Boolean =
-		args.any { arg ->
-			controls[arg]?.isRowShown() == true
+	private fun isRowLogicallyVisible(
+		arg: Arg,
+		info: ControlInfo,
+		showAdvanced: Boolean,
+		showOnlySpecified: Boolean,
+	): Boolean {
+		if (!isEligibleByCondition(arg)) {
+			return false
+		}
+		if (isHiddenByFilters(arg, info, showAdvanced, showOnlySpecified)) {
+			return false
+		}
+		return true
+	}
+
+	private fun hasVisibleRowsInTab(showAdvanced: Boolean, showOnlySpecified: Boolean): Boolean =
+		tabControlInfos.any { info ->
+			isRowLogicallyVisible(
+				info.control.arg,
+				info,
+				showAdvanced,
+				showOnlySpecified,
+			)
 		}
 
 	private fun isEligibleByCondition(arg: Arg): Boolean {
@@ -803,14 +812,13 @@ class ArgsInputs(
 	}
 
 	private fun updateFilteredEmptyMessage(showAdvanced: Boolean, showOnlySpecified: Boolean) {
-		if (hasVisibleRowsInTab()) {
+		if (hasVisibleRowsInTab(showAdvanced, showOnlySpecified)) {
 			filteredEmptyMessage.visible = false
 			return
 		}
 
-		val hiddenByFilters = args.any { arg ->
-			val info = controls[arg]
-				?: return@any false
+		val hiddenByFilters = tabControlInfos.any { info ->
+			val arg = info.control.arg
 			if (!isEligibleByCondition(arg)) {
 				return@any false
 			}
