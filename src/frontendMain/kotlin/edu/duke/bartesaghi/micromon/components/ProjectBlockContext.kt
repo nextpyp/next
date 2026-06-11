@@ -38,6 +38,9 @@ class ProjectBlockContext(
 	private var loaded = false
 	private var loadJob: Job? = null
 
+	/** Called when files and data are deleted for a block shown in the block page. */
+	var onFocusBlockDataWiped: ((Node) -> Unit)? = null
+
 	private fun requireDiagram(): Diagram =
 		diagram ?: error("block context diagram not loaded")
 
@@ -428,6 +431,7 @@ class ProjectBlockContext(
 				n.baseJob = newJob
 				if (deleteFilesAndData) {
 					n.status = Node.Status.Changed
+					onFocusBlockDataWiped?.invoke(n)
 				} else {
 					n.renderButtons()
 				}

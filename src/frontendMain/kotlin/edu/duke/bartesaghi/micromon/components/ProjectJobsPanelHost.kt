@@ -5,8 +5,11 @@ import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
 import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineFromCurrentForm
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.Viewport
+import kotlinx.coroutines.Job
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
@@ -193,6 +196,9 @@ class ProjectJobsPanelHost(
 	private var blockPage: BlockPage? = null
 	private var currentLayout: ProjectJobsLayout? = null
 	private var pendingOpenLogs = false
+	private var viewport: Viewport? = null
+	private var blockViewReloadJob: Job? = null
+	private var blockViewReloadToken = 0
 
 	init {
 		stackPanel.add(jobsMonitorElem)
@@ -253,6 +259,7 @@ class ProjectJobsPanelHost(
 	}
 
 	private fun installBlockActions(viewport: Viewport, barRight: Div, focusJobId: String) {
+		this.viewport = viewport
 		blockActionsBuildJob?.cancel()
 		focusJobIdForStatus = focusJobId
 
@@ -280,6 +287,7 @@ class ProjectJobsPanelHost(
 			jobsMonitor,
 			hiddenDiagramHost,
 		).also { blockContext = it }
+		context.onFocusBlockDataWiped = { node -> refreshFocusBlockView(node) }
 
 		blockActionsBuildJob = AppScope.launch {
 			context.ensureLoaded(focusJobId) { node ->
@@ -323,6 +331,77 @@ class ProjectJobsPanelHost(
 			job = node.baseJob,
 			node = node,
 		)
+	}
+
+	/** Reloads the focused block's View tab after files and data are deleted. */
+	fun refreshFocusBlockView(node: Node) {
+		val focusJobId = focusJobIdForStatus ?: return
+		if (node.jobId != focusJobId) {
+			return
+		}
+
+		val layout = currentLayout ?: return
+		val viewport = viewport ?: return
+
+		val token = ++blockViewReloadToken
+		blockViewReloadJob?.cancel()
+		blockViewReloadJob = AppScope.launch {
+			clearBlockViewContent(layout)
+
+			val content = layout.content
+			val loadingElem = content.loading("Loading block ...")
+			val job = try {
+				delayAtLeast(200) {
+					loadBlockJob(focusJobId)
+				}
+			} catch (t: Throwable) {
+				content.errorMessage(t)
+				return@launch
+			} finally {
+				content.remove(loadingElem)
+			}
+
+			if (token != blockViewReloadToken) {
+				return@launch
+			}
+
+			node.baseJob = job
+			jobsById[job.jobId] = job
+
+			val ctx = BlockContentContext(viewport, layout, project, job, node)
+			if (!BlockViewContents.mount(ctx)) {
+				layout.bar.clearBlockMetaBar()
+				content.add(BlockDetailsPanel(project, job, job.clientInfo.config, node = node))
+				layout.bar.setJobMetaInfo(job)
+			}
+
+			if (token != blockViewReloadToken) {
+				return@launch
+			}
+
+			bindBlockPage(node)
+			layout.blockPage?.refreshViewTab()
+			refreshInlineBlockFormActions()
+		}
+	}
+
+	private fun clearBlockViewContent(layout: ProjectJobsLayout) {
+		layout.content.removeAll()
+		layout.bar.clearBlockMetaBar()
+		for (child in layout.barRight.getChildren().toList()) {
+			if (child.hasCssClass("websocket-control")) {
+				(child as? WebsocketControl)?.connector?.disconnect()
+				layout.barRight.remove(child)
+			}
+		}
+	}
+
+	private suspend fun loadBlockJob(jobId: String): JobData {
+		val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
+			.map { JobData.deserialize(it) }
+		val base = jobs.find { it.jobId == jobId }
+			?: throw NoSuchElementException("Block not found: $jobId")
+		return base.clientInfo.getJob(jobId)
 	}
 
 	/** Open logs for the focused block once cluster job data is available. */
@@ -441,6 +520,8 @@ class ProjectJobsPanelHost(
 	fun close() {
 		BlockArgsForm.onBlockActionsVisibilityChange = null
 		BlockArgsForm.onSaveAndRun = null
+		blockViewReloadJob?.cancel()
+		viewport = null
 		blockActionsBuildJob?.cancel()
 		blockActionsElem = null
 		blockActionsVisible = true
