@@ -105,7 +105,7 @@ fun Container.installJobsDockLayout(
 }
 
 
-/** Builds the session jobs dock with View / Parameters / Resources tabs in the status bar. */
+/** Builds the session jobs dock with View / Parameters / Data I/O tabs in the status bar. */
 fun Container.installSessionJobsDockLayout(
 	panelBottom: Div,
 	panelRight: Div,

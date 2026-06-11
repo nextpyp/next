@@ -446,7 +446,7 @@ class SingleParticleSessionView(
 				}
 
 				if (writeable) {
-					footer.addSaveResetButtons(form, session?.args) { args ->
+					footer.addSaveResetSettingsButtons(form, session?.args) { args ->
 
 						// save the changes
 						val session = this@SingleParticleSessionView.session

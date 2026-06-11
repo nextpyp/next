@@ -159,6 +159,19 @@ fun <T:Any> T.trackChanges(form: FormPanel<T>, mapper: ArgsMapper<T>) {
 	}
 }
 
+/** Which stored args to compare against and restore on Reset. */
+enum class ArgsChangeBaseline {
+	/** Args from the last job run (processing blocks). */
+	Finished,
+	/** Last saved settings (`newest` args; sessions and similar). */
+	Saved,
+}
+
+/** Re-baseline change indicators to the form's current values. */
+fun <T:Any> FormPanel<T>.trackChangesAgainstCurrent(mapper: ArgsMapper<T> = ArgsMapper.nop()) {
+	mapper.fromForm(getData()).trackChanges(this, mapper)
+}
+
 val FormControl.key: String
 	get() = name ?: throw IllegalStateException("form control \"${flabel.content}\" has not been initialized to track changes")
 
@@ -590,7 +603,8 @@ fun <T:Any> FormPanel<T>.addSaveResetButtons(
  */
 fun <T:Any> FormPanel<T>.init(
 	args: JobArgs<T>?,
-	mapper: ArgsMapper<T> = ArgsMapper.nop()
+	mapper: ArgsMapper<T> = ArgsMapper.nop(),
+	baseline: ArgsChangeBaseline = ArgsChangeBaseline.Finished,
 ) {
 
 	// init the form with the newest args, if needed
@@ -599,14 +613,46 @@ fun <T:Any> FormPanel<T>.init(
 		form.setData(mapper.toForm(newestArgs))
 	}
 
-	// track changes against the finished args, if any
-	val finishedArgs = args?.finished
-	if (finishedArgs != null) {
-		finishedArgs.trackChanges(this, mapper)
+	val baselineArgs = when (baseline) {
+		ArgsChangeBaseline.Finished -> args?.finished
+		ArgsChangeBaseline.Saved -> newestArgs
+	}
+	if (baselineArgs != null) {
+		baselineArgs.trackChanges(this, mapper)
 	} else {
 		formFinishedBaselines.remove(this)
 	}
 }
+
+/** [init] with change tracking against last saved settings instead of last run. */
+fun <T:Any> FormPanel<T>.initSaved(
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T> = ArgsMapper.nop(),
+) =
+	init(args, mapper, ArgsChangeBaseline.Saved)
+
+fun <T:Any> Container.addSaveResetSettingsButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	mapper: ArgsMapper<T> = ArgsMapper.nop(),
+	extraValid: ExtraCanSubmit = { true },
+	validityWatchers: List<ValidityWatcher> = emptyList(),
+	onDone: FormOnDone<T>,
+) {
+	div(classes = setOf("buttons")) {
+		add(inlineResetButton(form))
+		add(lastRunButton(form, args, mapper))
+		add(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid, validityWatchers = validityWatchers))
+	}
+	refreshFormActions(form)
+}
+
+fun <T:Any> Container.addSaveResetSettingsButtons(
+	form: FormPanel<T>,
+	args: JobArgs<T>?,
+	onDone: (T) -> Unit,
+) =
+	addSaveResetSettingsButtons(form, args, ArgsMapper.nop(), onDone = { data, _ -> onDone(data) })
 
 /**
  * a button to reset the form to the finished state, if needed
@@ -614,18 +660,37 @@ fun <T:Any> FormPanel<T>.init(
 private fun <T:Any> resetButton(
 	form: FormPanel<T>,
 	args: JobArgs<T>?,
-	mapper: ArgsMapper<T>
+	mapper: ArgsMapper<T>,
+	baseline: ArgsChangeBaseline = ArgsChangeBaseline.Finished,
 ): Button =
 	Button("Reset", classes = setOf("reset-button")).apply {
-		title = "Set the form to match the values used at the last run of this job, erasing any current changes."
-		val finishedArgs = args?.finished
-		if (finishedArgs != null) {
+		val (enabledTitle, disabledSuffix) = when (baseline) {
+			ArgsChangeBaseline.Finished -> Pair(
+				"Set the form to match the values used at the last run of this job, erasing any current changes.",
+				" (Disabled since there are no previous values to restore)"
+			)
+			ArgsChangeBaseline.Saved -> Pair(
+				"Discard unsaved changes and restore the last saved settings.",
+				" (Disabled since there are no saved settings to restore)"
+			)
+		}
+		title = enabledTitle
+		val resetArgs = when (baseline) {
+			ArgsChangeBaseline.Finished -> args?.finished
+			ArgsChangeBaseline.Saved -> args?.newest()?.args
+		}
+		if (resetArgs != null) {
 			onClick {
-				form.setDataUpdateChanged(mapper.toForm(finishedArgs))
+				form.setDataUpdateChanged(mapper.toForm(resetArgs))
+			}
+		} else if (baseline == ArgsChangeBaseline.Saved && form in formFinishedBaselines) {
+			onClick {
+				@Suppress("UNCHECKED_CAST")
+				form.setDataUpdateChanged(formFinishedBaselines[form] as T)
 			}
 		} else {
 			enabled = false
-			title += " (Disabled since there are no previous values to restore)"
+			title += disabledSuffix
 		}
 	}
 

@@ -114,7 +114,7 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 			win.removeAll()
 			win.removeAllButtons()
 			win.h2("Export started")
-			win.div("The export has started. You can track progress and view the results on the Resources tab.")
+			win.div("The export has started. You can track progress and view the results on the Data I/O tab.")
 			win.addButton(Button("Ok").apply {
 				onClick { win.hide() }
 			})

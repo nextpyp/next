@@ -13,7 +13,7 @@ import io.kvision.html.*
 enum class SessionPageTab(val title: String, val icon: String) {
 	View("View", "fas fa-eye"),
 	Parameters("Parameters", "fas fa-sliders-h"),
-	Resources("Resources", "fas fa-cogs"),
+	Resources("Data I/O", "fas fa-exchange-alt"),
 	;
 
 	val id: Int get() = ordinal
@@ -21,7 +21,7 @@ enum class SessionPageTab(val title: String, val icon: String) {
 
 
 /**
- * Session page shell: data views, inline parameters, and resources.
+ * Session page shell: data views, inline parameters, and data I/O.
  * When [barLeft] is set, tab controls live in the status bar and [metaHost] sits to their right.
  */
 class SessionPage(
@@ -46,10 +46,9 @@ class SessionPage(
 		barLeft.div(classes = setOf("block-page-tabs")) {
 			val tabButtonsRow = div(classes = setOf("block-page-tab-buttons"))
 			for (tab in SessionPageTab.values()) {
-				// Status-bar Resources matches View/Parameters: text chip only, no separator or extra spacing.
 				val tabLink = tabButtonsRow.button(
 					tab.title,
-					icon = if (tab == SessionPageTab.Resources) null else tab.icon,
+					icon = tab.icon,
 					classes = setOf("btn-primary-chip"),
 				).apply {
 					onEvent { mousedown = { it.stopPropagation() } }
