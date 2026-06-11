@@ -1165,9 +1165,13 @@ class JobsMonitor(
 		}
 	}
 
-	/** Show a per-status count on each filter badge (total on "All") */
+	/** Show a per-status count on each filter badge (total on "All"). */
 	private fun updateFilterCounts() {
-		val allJobs = runEntries.values.flatMap { it.jobEntries.values }
+		val allJobs = runEntries.values.flatMap { run ->
+			run.jobEntries.entries
+				.filter { (jid, _) -> jobFilter == null || jid == jobFilter }
+				.map { it.value }
+		}
 		for ((status, countElem) in filterPillCounts) {
 			val count = if (status == null) allJobs.size else allJobs.count { it.status == status }
 			countElem.content = count.toString()
@@ -1669,6 +1673,7 @@ class JobsMonitor(
 	 */
 	fun filterByJob(jobId: String?) {
 		jobFilter = jobId
+		updateFilterCounts()
 		applyFilters()
 	}
 
