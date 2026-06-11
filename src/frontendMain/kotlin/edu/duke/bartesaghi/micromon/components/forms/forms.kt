@@ -264,6 +264,24 @@ fun refreshArgIcon(icon: ArgIcon, isSpecified: Boolean, required: Boolean = true
 	}
 }
 
+/** Highlight an ArgsForm extra tab when [hasMissingRequired] is true. */
+fun wireExtraTabValidation(
+	argsForm: ArgsForm,
+	extraTab: ArgsForm.ExtraTab,
+	hasMissingRequired: () -> Boolean,
+	vararg refreshOnChange: Widget,
+) {
+	extraTab.hasMissingRequired = hasMissingRequired
+	val refresh = { argsForm.refreshParameterTabValidationStyles() }
+	for (widget in refreshOnChange) {
+		widget.onEvent {
+			change = { refresh() }
+			input = { refresh() }
+		}
+	}
+	refresh()
+}
+
 /** Highlight the Sources tab and refresh when raw-data path inputs change. */
 fun wireSourcesTabValidation(
 	argsForm: ArgsForm,

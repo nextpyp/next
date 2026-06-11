@@ -8,37 +8,41 @@ import io.kvision.form.text.Text
 
 class CreateFolderChooser(
 	name: String? = null,
-	value: String? = null
+	value: String? = null,
+	private val splitLayout: Boolean = false,
 ): BaseFormInput(name, classes = setOf("create-folder-chooser")) {
 
-	private val parentPicker = FilesystemPicker.Single.Control(
-		FilesystemPicker.Single(
-			target = FilesystemPicker.Target.Folders,
-		),
-		label = "Parent"
+	val locationPicker = FilesystemPicker.Single(
+		target = FilesystemPicker.Target.Folders,
 	)
 
-	private val nameText = Text(
-		label = "Name"
+	val locationControl = FilesystemPicker.Single.Control(
+		locationPicker,
+		label = if (splitLayout) null else "Parent",
+	)
+
+	val folderNameText = Text(
+		label = if (splitLayout) null else "Name",
 	)
 
 	private var path: String? = value
 
 	init {
 
-		// layout
-		add(parentPicker)
-		add(nameText)
+		if (!splitLayout) {
+			add(locationControl)
+			add(folderNameText)
+		}
 
 		// wire up events
-		parentPicker.onEvent {
+		locationPicker.onEvent {
 			change = {
 				if (!parsing) {
 					assemble()
 				}
 			}
 		}
-		nameText.onEvent {
+		folderNameText.onEvent {
 			input = {
 				if (!parsing) {
 					assemble()
@@ -56,9 +60,9 @@ class CreateFolderChooser(
 
 		path = null
 
-		val parent = parentPicker.value
+		val parent = locationControl.value
 			?: return
-		val name = nameText.value
+		val name = folderNameText.value
 			?.takeIf { it.isNotBlank() }
 			?: return
 
@@ -72,8 +76,8 @@ class CreateFolderChooser(
 		parsing = true
 		try {
 
-			nameText.value = null
-			parentPicker.value = null
+			folderNameText.value = null
+			locationControl.value = null
 
 			val path = path
 				?: return
@@ -81,8 +85,8 @@ class CreateFolderChooser(
 			parent
 				?: return
 
-			parentPicker.value = parent
-			nameText.value = name
+			locationControl.value = parent
+			folderNameText.value = name
 
 		} finally {
 			parsing = false
@@ -100,7 +104,7 @@ class CreateFolderChooser(
 	fun setFolderName(name: String?) {
 		parsing = true
 		try {
-			nameText.value = name
+			folderNameText.value = name
 			assemble()
 		} finally {
 			parsing = false
@@ -110,12 +114,12 @@ class CreateFolderChooser(
 	override var enabled: Boolean = true
 		set(value) {
 			field = value
-			parentPicker.disabled = !value
-			nameText.disabled = !value
+			locationControl.disabled = !value
+			folderNameText.disabled = !value
 		}
 
-	override fun blur() = nameText.blur()
-	override fun focus() = nameText.focus()
+	override fun blur() = folderNameText.blur()
+	override fun focus() = folderNameText.focus()
 
 
 	class Control(override val input: CreateFolderChooser, label: String? = null) : BaseFormControl<CreateFolderChooser>(label), StringFormControl {

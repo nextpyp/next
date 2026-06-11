@@ -31,9 +31,12 @@ data class DataPathEntry(
 class DataPathsInput(
 	initial: List<DataPathEntry> = emptyList(),
 	private val fileTypeLabel: String = "movies",
-	private val showMdoc: Boolean = false
+	private val showMdoc: Boolean = false,
+	private val gainRequired: Boolean = false,
+	private val mdocRequired: Boolean = false,
 ) : SimplePanel(setOf("data-paths-input")) {
 
+	private val pathsIcon = ArgIcon(ArgIcon.State.Required)
 	private val selectedElem = div(classes = setOf("data-paths-selected"))
 	private val selectedSummaryElem = span(classes = setOf("data-paths-selected-summary"))
 	private val addPathButton = button("Add path", classes = setOf("data-paths-add"))
@@ -46,12 +49,7 @@ class DataPathsInput(
 		if (showMdoc) {
 			append(" and mdoc locations")
 		}
-		append(" after paths are added. Values are stored as comma-separated ")
-		append("data_path and gain_reference")
-		if (showMdoc) {
-			append(", and data_path_mdoc")
-		}
-		append(" lists (aligned by index).")
+		append(" after paths are added.")
 	}
 
 	var onChange: (() -> Unit)? = null
@@ -77,18 +75,25 @@ class DataPathsInput(
 		get() = value.isNotEmpty()
 
 	init {
-		div(classes = setOf("data-paths-section")) {
-			span("Selected paths", classes = setOf("data-paths-section-label"))
-			add(selectedSummaryElem)
-			add(selectedElem)
-		}
-		div(classes = setOf("data-paths-section")) {
-			div(classes = setOf("data-paths-add-row")) {
-				add(addPathButton)
-				span(addPathHintText, classes = setOf("data-paths-hint"))
+		div(classes = setOf("data-paths-layout")) {
+			div(classes = setOf("data-paths-icon-col")) {
+				add(pathsIcon)
+			}
+			div(classes = setOf("data-paths-content")) {
+				div(classes = setOf("data-paths-section")) {
+					span("Selected paths", classes = setOf("data-paths-section-label"))
+					add(selectedSummaryElem)
+					add(selectedElem)
+				}
+				div(classes = setOf("data-paths-section")) {
+					div(classes = setOf("data-paths-add-row")) {
+						add(addPathButton)
+						span(addPathHintText, classes = setOf("data-paths-hint"))
+					}
+				}
+				add(validationElem)
 			}
 		}
-		add(validationElem)
 
 		addPathButton.onClick {
 			browseForPath()
@@ -96,7 +101,21 @@ class DataPathsInput(
 
 		renderSelected()
 		refreshPathCounts()
+		refreshIcons()
 	}
+
+	private fun refreshIcons() {
+		refreshArgIcon(pathsIcon, value.isNotEmpty())
+	}
+
+	private fun mdocIcon(entry: DataPathEntry): ArgIcon =
+		ArgIcon(
+			when {
+				!entry.mdoc.isNullOrBlank() -> ArgIcon.State.Specified
+				mdocRequired -> ArgIcon.State.Required
+				else -> ArgIcon.State.Default
+			}
+		)
 
 	private fun browseForPath() {
 		if (!enabled) {
@@ -159,6 +178,7 @@ class DataPathsInput(
 				entry
 			}
 		}
+		renderSelected()
 	}
 
 	private fun updateMdoc(path: String, mdoc: String?) {
@@ -172,6 +192,7 @@ class DataPathsInput(
 				entry
 			}
 		}
+		renderSelected()
 	}
 
 	private fun updateSelectedSummary() {
@@ -255,6 +276,7 @@ class DataPathsInput(
 					}
 					if (showMdoc) {
 						div(classes = setOf("data-paths-mdoc-row")) {
+							add(mdocIcon(entry))
 							span("Location of mdoc files", classes = setOf("data-paths-field-label"))
 							val mdocPicker = FilesystemPicker.Single(
 								target = FilesystemPicker.Target.FilesGlob
@@ -277,6 +299,7 @@ class DataPathsInput(
 		}
 
 		updateValidation()
+		refreshIcons()
 	}
 
 	private fun refreshPathCounts() {
@@ -349,7 +372,9 @@ class DataPathsInput(
 			dataGain: String?,
 			dataPathMdoc: String? = null,
 			fileTypeLabel: String = "movies",
-			showMdoc: Boolean = false
+			showMdoc: Boolean = false,
+			gainRequired: Boolean = false,
+			mdocRequired: Boolean = false,
 		): DataPathsInput {
 			val paths = parseDataPathCommaSeparated(dataPath)
 			val gains = parseCommaSeparatedAligned(dataGain)
@@ -363,7 +388,7 @@ class DataPathsInput(
 					recursive = recursive
 				)
 			}
-			return DataPathsInput(entries, fileTypeLabel, showMdoc)
+			return DataPathsInput(entries, fileTypeLabel, showMdoc, gainRequired, mdocRequired)
 		}
 	}
 

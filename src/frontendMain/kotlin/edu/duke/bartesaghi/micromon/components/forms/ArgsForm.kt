@@ -11,6 +11,7 @@ import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
 import io.kvision.panel.TabPanel
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
+import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
@@ -291,7 +292,7 @@ class ArgsForm(
 			}
 			me.specifiedToggle.onChange = { value ->
 				Storage.showOnlySpecifiedArgs = value
-				me.refreshAllTabs()
+				me.refreshAllTabs(animate = true)
 			}
 		}
 	}
@@ -556,12 +557,19 @@ class ArgsInputs(
 ) : Div(classes = setOf("args-inputs")) {
 
 	private val paramGrid = Div(classes = setOf("param-grid"))
+	private val filteredEmptyText = Span()
+	private val filteredEmptyMessage = Div(classes = setOf("args-form-filtered-empty", "empty")) {
+		iconStyled("fas fa-filter", classes = setOf("icon"))
+		add(this@ArgsInputs.filteredEmptyText)
+	}
 	private val rowLayouts = computeArgRowLayouts(args, excludeArgFullIds)
 	private val layoutIndexByArg = rowLayouts.withIndex().associate { (index, layout) -> layout.arg to index }
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 
 	init {
+		add(filteredEmptyMessage)
 		add(paramGrid)
+		filteredEmptyMessage.visible = false
 
 		val conditionTargetStack = ArrayList<ControlInfo>()
 
@@ -663,10 +671,11 @@ class ArgsInputs(
 				div(classes = setOf("param-label")) {
 					div(classes = setOf("label-inner")) {
 						add(icon)
-						fieldLabel(control.labelTarget ?: "(no label target)", arg.name)
+						argParamLabel(control.labelTarget ?: "(no label target)", arg.name)
 					}
 				}
 				div(classes = setOf("param-control")) {
+					wireArgParamValueTooltips()
 					add(control)
 				}
 				div(classes = setOf("param-description")) {
@@ -764,7 +773,68 @@ class ArgsInputs(
 			}
 		}
 
+		updateFilteredEmptyMessage(showAdvanced, showOnlySpecified)
 	}
+
+	private fun hasVisibleRowsInTab(): Boolean =
+		args.any { arg ->
+			controls[arg]?.isRowShown() == true
+		}
+
+	private fun isEligibleByCondition(arg: Arg): Boolean {
+		val condition = arg.condition
+			?: return true
+		return condition.met()
+	}
+
+	private fun isHiddenByFilters(
+		arg: Arg,
+		info: ControlInfo,
+		showAdvanced: Boolean,
+		showOnlySpecified: Boolean,
+	): Boolean {
+		if (arg.advanced && !showAdvanced) {
+			return true
+		}
+		if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
+			return true
+		}
+		return false
+	}
+
+	private fun updateFilteredEmptyMessage(showAdvanced: Boolean, showOnlySpecified: Boolean) {
+		if (hasVisibleRowsInTab()) {
+			filteredEmptyMessage.visible = false
+			return
+		}
+
+		val hiddenByFilters = args.any { arg ->
+			val info = controls[arg]
+				?: return@any false
+			if (!isEligibleByCondition(arg)) {
+				return@any false
+			}
+			isHiddenByFilters(arg, info, showAdvanced, showOnlySpecified)
+		}
+
+		if (!hiddenByFilters) {
+			filteredEmptyMessage.visible = false
+			return
+		}
+
+		filteredEmptyText.content = filteredEmptyMessageText(showAdvanced, showOnlySpecified)
+		filteredEmptyMessage.visible = true
+	}
+
+	private fun filteredEmptyMessageText(showAdvanced: Boolean, showOnlySpecified: Boolean): String =
+		when {
+			showOnlySpecified && !showAdvanced ->
+				"No non-default parameters match the current filters. Turn off Non-default only or enable Advanced options."
+			showOnlySpecified ->
+				"All parameters are set to their default values. Turn off Non-default only to show them."
+			else ->
+				"All parameters in this group are advanced. Enable Advanced options to show them."
+		}
 
 	private fun ArgCondition.met(): Boolean {
 

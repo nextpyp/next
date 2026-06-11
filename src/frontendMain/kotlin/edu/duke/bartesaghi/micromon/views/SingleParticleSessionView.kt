@@ -371,31 +371,100 @@ class SingleParticleSessionView(
 
 				val argsConfig = pypArgs.get()
 
-				val nameText = Text(
-					label = "Name"
-				).apply {
+				val nameText = Text().apply {
 					disabled = !writeable
 				}
 
-				val folderChooser = CreateFolderChooser()
-					.control("Folder")
-					.apply {
-						enabled = writeable
-							// The folder is only writable when creating a new session.
-							// It can't be changed after the session is created
-							&& session == null
-					}
+				val folderInput = CreateFolderChooser(splitLayout = true).apply {
+					enabled = writeable
+						// The folder is only writable when creating a new session.
+						// It can't be changed after the session is created
+						&& session == null
+				}
+				val folderChooser = folderInput.control(null)
 
 				val groupSelect = SelectRemote(
 					serviceManager = SessionsServiceManager,
 					function = ISessionsService::groupOptions,
-					label = "Group"
 				).apply {
 					disabled = !writeable
 					// HACKHACK: fix defaults on remote select controls
 					lookupDefault { groupId ->
 						Services.sessions.groupOptions(null, groupId, null)
 					}
+				}
+
+				val nameRow = ArgFormFieldRow(
+					name = "Name",
+					control = nameText,
+					isSpecified = { !nameText.value.isNullOrBlank() },
+				)
+				wireArgFormFieldRowRefresh(nameRow, nameText)
+
+				val locationRow = ArgFormFieldRow(
+					name = "Location",
+					control = folderInput.locationControl,
+					isSpecified = { !folderInput.locationControl.value.isNullOrBlank() },
+				)
+				wireArgFormFieldRowRefresh(locationRow, folderInput.locationControl, folderInput.locationPicker)
+
+				val folderNameRow = ArgFormFieldRow(
+					name = "Folder name",
+					control = folderInput.folderNameText,
+					isSpecified = { !folderInput.folderNameText.value.isNullOrBlank() },
+				)
+				wireArgFormFieldRowRefresh(folderNameRow, folderInput.folderNameText)
+
+				val groupRow = ArgFormFieldRow(
+					name = "Group",
+					control = groupSelect,
+					isSpecified = { !groupSelect.value.isNullOrBlank() },
+				)
+				wireArgFormFieldRowRefresh(groupRow, groupSelect)
+
+				val extraTab = ArgsForm.ExtraTab(
+					"Session",
+					ArgsForm.ExtraTab.Position.Before,
+					classes = setOf("mainTab")
+				) {
+					div(classes = setOf("param-grid")) {
+						add(nameRow)
+						add(locationRow)
+						add(folderNameRow)
+						add(groupRow)
+					}
+				}
+
+				val form = body.formPanel<SingleParticleSessionArgs> {
+					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
+					add(SingleParticleSessionArgs::path, folderChooser.proxy(), required = true)
+					add(SingleParticleSessionArgs::groupId, groupSelect.proxy(), required = true)
+					add(SingleParticleSessionArgs::values, ArgsForm(argsConfig, enabled = writeable, extraTabs = listOf(extraTab)))
+				}
+
+				val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()
+				wireExtraTabValidation(
+					argsForm,
+					extraTab,
+					hasMissingRequired = {
+						nameText.value.isNullOrBlank() ||
+							folderInput.locationControl.value.isNullOrBlank() ||
+							folderInput.folderNameText.value.isNullOrBlank() ||
+							groupSelect.value.isNullOrBlank()
+					},
+					nameText,
+					folderInput.locationControl,
+					folderInput.locationPicker,
+					folderInput.folderNameText,
+					groupSelect,
+				)
+
+				fun refreshSessionFieldIcons() {
+					nameRow.refreshIcon()
+					locationRow.refreshIcon()
+					folderNameRow.refreshIcon()
+					groupRow.refreshIcon()
+					argsForm.refreshParameterTabValidationStyles()
 				}
 
 				// sync folder name with session name using backend's toSafeFileName rule (when creating)
@@ -406,33 +475,18 @@ class SingleParticleSessionView(
 							AppScope.launch {
 								if (name.isNotBlank()) {
 									val suggested = Services.sessions.suggestFolderName(name)
-									folderChooser.input.setFolderName(suggested)
+									folderInput.setFolderName(suggested)
 								} else {
-									folderChooser.input.setFolderName("")
+									folderInput.setFolderName("")
 								}
+								refreshSessionFieldIcons()
 							}
 						}
 					}
 				}
 
-				val extraTab = ArgsForm.ExtraTab(
-					"Session",
-					ArgsForm.ExtraTab.Position.Before,
-					classes = setOf("sub-form", "grid", "mainTab")
-				) {
-					add(nameText)
-					add(folderChooser)
-					add(groupSelect)
-				}
-
-				val form = body.formPanel<SingleParticleSessionArgs> {
-					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
-					add(SingleParticleSessionArgs::path, folderChooser.proxy(), required = true)
-					add(SingleParticleSessionArgs::groupId, groupSelect.proxy(), required = true)
-					add(SingleParticleSessionArgs::values, ArgsForm(argsConfig, enabled = writeable, extraTabs = listOf(extraTab)))
-				}
-
 				form.init(session?.args)
+				refreshSessionFieldIcons()
 
 				if (newSession) {
 
@@ -441,7 +495,8 @@ class SingleParticleSessionView(
 					AppScope.launch {
 						folderChooser.value = Services.sessions.pickFolder()
 						val suggested = Services.sessions.suggestFolderName(nameText.value ?: "")
-						folderChooser.input.setFolderName(suggested)
+						folderInput.setFolderName(suggested)
+						refreshSessionFieldIcons()
 					}
 				}
 

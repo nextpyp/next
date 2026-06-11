@@ -70,7 +70,7 @@ class SingleParticleRawDataNode(
 			Args.fromJson(Services.singleParticleRawData.getArgs())
 		}
 
-		private fun form(caption: String, args: JobArgs<SingleParticleRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleRawDataArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, args: JobArgs<SingleParticleRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleRawDataArgs, Boolean) -> Unit) = launchBlockParametersForm {
 
 			val pypArgs = pypArgs.get()
 			val gainReferenceArg = pypArgs.gainReference
@@ -83,7 +83,9 @@ class SingleParticleRawDataNode(
 				initialArgValues?.dataPath,
 				initialArgValues?.gainReference,
 				initialArgValues?.dataPathMdoc,
-				showMdoc = dataPathMdocArg != null
+				showMdoc = dataPathMdocArg != null,
+				gainRequired = gainReferenceArg?.required == true,
+				mdocRequired = dataPathMdocArg?.required == true,
 			).apply {
 				this.enabled = enabled
 			}
@@ -115,13 +117,16 @@ class SingleParticleRawDataNode(
 			}
 
 			form.init(args)
+			val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()
 			if (enabled) {
 				host.addSaveResetButtons(
 					form,
 					args,
 					saveAndRun = saveAndRun,
 					extraValid = { dataPathsInput.isValid },
-					validityWatchers = listOf { update -> dataPathsInput.onChange = update }
+					validityWatchers = listOf { update ->
+						wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput, update)
+					},
 				) { formValues, runAfterSave ->
 					if (dataPathsInput.value.isEmpty()) {
 						Toast.error("Add at least one path or wildcard pattern.")
@@ -131,6 +136,8 @@ class SingleParticleRawDataNode(
 						onDone(SingleParticleRawDataArgs(values = argValues.toToml()), runAfterSave)
 					}
 				}
+			} else {
+				wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput)
 			}
 			}
 		}

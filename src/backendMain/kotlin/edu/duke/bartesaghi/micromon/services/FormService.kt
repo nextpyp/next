@@ -9,7 +9,7 @@ import edu.duke.bartesaghi.micromon.auth.dir
 import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.linux.Filesystem
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
-import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
 import edu.duke.bartesaghi.micromon.linux.userprocessor.listFolderFastAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.Database
@@ -140,9 +140,8 @@ actual class FormService : IFormService, Service {
 		val user = call.authOrThrow()
 		val p = path.allowedPathOrThrow(user)
 
-		return p.globCountAs(user.osUsername, recursive).let {
-			GlobCount(it.matched, it.total)
-		}
+		return p.globCountAsOrNull(user.osUsername, recursive)
+			?: GlobCount(0, 0)
 	}
 
 

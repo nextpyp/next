@@ -29,8 +29,12 @@ class ArgInputClusterTemplate(override val arg: Arg) : ArgInputControl, NativeSe
 
 		// we don't have options yet, but load them ASAP
 		AppScope.launch {
-
-			val templates = clusterTemplates.get()
+			val templates = try {
+				clusterTemplates.get()
+			} catch (t: Throwable) {
+				console.error("Failed to load cluster templates", t)
+				emptyList()
+			}
 
 			// add the options
 			for (template in templates) {

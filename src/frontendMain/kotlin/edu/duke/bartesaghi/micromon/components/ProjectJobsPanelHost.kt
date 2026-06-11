@@ -295,6 +295,7 @@ class ProjectJobsPanelHost(
 				latestProjectStatus?.let { context.applyProjectStatus(it) }
 				actions.removeAll()
 				if (node == null) {
+					blockPage?.onParametersNodeUnavailable()
 					return@ensureLoaded
 				}
 				bindBlockPage(node)

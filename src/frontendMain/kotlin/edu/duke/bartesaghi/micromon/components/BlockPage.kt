@@ -73,6 +73,7 @@ class BlockPage(
 	private var jobsMonitor: JobsMonitor? = null
 	private var panelBottom: Div? = null
 	private var parametersLoaded = false
+	private var parametersNodeLoadFailed = false
 	private var logsDockMounted = false
 	private var logsAutoLoadPendingRetry = false
 	private var showLatestLogsInProgress = false
@@ -127,6 +128,7 @@ class BlockPage(
 	) {
 		if (this.focusJobId != focusJobId) {
 			logsAutoLoadPendingRetry = false
+			parametersNodeLoadFailed = false
 		}
 		this.project = project
 		this.jobsMonitor = jobsMonitor
@@ -144,6 +146,7 @@ class BlockPage(
 		val sameJob = this.job?.jobId == job.jobId
 		if (!sameJob) {
 			logsAutoLoadPendingRetry = false
+			parametersNodeLoadFailed = false
 		}
 		focusJobId = job.jobId
 		this.project = project
@@ -266,11 +269,33 @@ class BlockPage(
 	private fun parametersEditKey(node: Node?): String? =
 		node?.let { "${it.status}:${it.currentEditMode()}" }
 
+	/** Called when the diagram node for the focused block could not be loaded. */
+	fun onParametersNodeUnavailable() {
+		parametersNodeLoadFailed = true
+		if (activeTab != BlockPageTab.Parameters) {
+			return
+		}
+		BlockArgsForm.clearInlineRun()
+		parametersContent.removeAll()
+		parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
+		parametersLoaded = false
+	}
+
+	private fun showParametersLoading() {
+		BlockArgsForm.showInlineRunPlaceholder()
+		parametersContent.removeAll()
+		parametersContent.loading("Loading parameters...")
+	}
+
 	private fun loadParametersFormIfNeeded() {
 		val node = node ?: run {
 			BlockArgsForm.clearInlineRun()
 			parametersContent.removeAll()
-			parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
+			if (focusJobId != null && !parametersNodeLoadFailed) {
+				showParametersLoading()
+			} else {
+				parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
+			}
 			parametersLoaded = false
 			return
 		}
@@ -299,8 +324,8 @@ class BlockPage(
 		}
 
 		parametersLoaded = true
-		BlockArgsForm.showInlineRunPlaceholder()
 		BlockArgsForm.closeCurrent()
+		showParametersLoading()
 		BlockArgsForm.currentNode = node
 		node.onEdit(enabled = editMode == Node.EditMode.Full)
 	}

@@ -3617,10 +3617,28 @@ span.merge-sources-added-badge {
 }
 
 div.data-paths-input {
+	min-width: 420px;
+}
+
+div.data-paths-layout {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	gap: 10px;
+	min-width: 0;
+}
+
+div.data-paths-icon-col {
+	flex-shrink: 0;
+	padding-top: 1px;
+}
+
+div.data-paths-content {
+	flex: 1 1 auto;
+	min-width: 0;
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	min-width: 420px;
 }
 
 div.data-paths-section {
@@ -3780,6 +3798,13 @@ span.data-paths-empty {
 	font-size: 90%;
 	opacity: 0.75;
 	padding: 4px 10px;
+}
+
+/* Align Sources tab inset with other parameter tabs (--args-row-padding-x). */
+div.args-form div.data-paths-tab > .data-paths-input {
+	padding-left: var(--args-row-padding-x);
+	padding-right: var(--args-row-padding-x);
+	box-sizing: border-box;
 }
 
 div.import-data-popup {
@@ -6378,6 +6403,11 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	row-gap: 12px;
 }
 
+/* TabPanel without a wrapper (e.g. ArgsForm): nav-tabs is a direct child of .tabs */
+.tabs.tabs-nested:has(> ul.nav-tabs) {
+	row-gap: 12px;
+}
+
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
 	row-gap: 12px;
 }
@@ -7016,7 +7046,6 @@ div.args-form div.data-paths-tab div.form-group label {
 	margin-bottom: 0;
 }
 
-
 .block-args-panel > .block-args-body:has(.args-form) > form:has(.args-form) {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -7132,6 +7161,25 @@ div.args-form-popup form:has(.args-form) {
 	flex-direction: column;
 	gap: 0;
 	min-width: 0;
+}
+
+.args-form .args-form-filtered-empty {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	justify-content: flex-start;
+	gap: 8px;
+	padding: 0;
+	flex: 0 0 auto;
+	color: #666666;
+	font-style: italic;
+	text-align: left;
+}
+
+.args-form .args-form-filtered-empty > span.icon {
+	font-size: 22px;
+	opacity: 0.45;
+	font-style: normal;
 }
 
 /* Nested parameter groups: vertical guide lines like the Jobs panel tree */
@@ -7402,18 +7450,18 @@ div.args-form-popup form:has(.args-form) {
 }
 
 .args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required {
-	color: #8e1a1a;
+	color: #c95959;
 }
 
 .args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required:hover:not(.active),
 .args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required:focus:not(.active) {
-	color: #8e1a1a;
+	color: #c95959;
 }
 
 .args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required.active,
 .args-form .tabs-nested ul.nav-tabs .nav-item.show .nav-link.tab-missing-required {
-	color: #8e1a1a;
-	border-bottom-color: #be4141 !important;
+	color: #c95959;
+	border-bottom-color: #e08a8a !important;
 }
 
 .args-form .filesystem-picker .path {
@@ -8819,25 +8867,20 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 			padding-top: 1em;
 			padding-bottom: 1em;
 
-			/* undo the label-hiding of the args form */
-			label {
-				display: inline-block;
+			.param-grid {
+				display: flex;
+				flex-direction: column;
+				gap: 0;
+				min-width: 0;
 			}
 
-			> .form-group {
-				max-width: 600px;
-
-				> label {
-					min-width: 140px;
-				}
+			/* Row layout supplies the field name; hide wrapper labels on nested form controls. */
+			.param-control > .form-group > label {
+				display: none;
 			}
 
-			/*
-				The folder chooser has nested fields,
-				of which the path can be very long,
-				so let it use unlimited size.
-			*/
-			> .form-group:has(.create-folder-chooser) {
+			/* Location paths can be very long, so let them use unlimited width. */
+			.param-control .filesystem-picker > .path {
 				max-width: inherit;
 			}
 

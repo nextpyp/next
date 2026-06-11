@@ -236,21 +236,32 @@ suspend fun Path.symlinkAs(username: String?, link: Path) {
 }
 
 
-suspend fun Path.globCountAs(username: String?, recursive: Boolean = false): GlobCount =
-	if (recursive) {
+suspend fun Path.globCountAs(username: String?, recursive: Boolean = false): GlobCount {
+	val parentDir = parent
+		?: return GlobCount(0, 0)
+
+	return if (recursive) {
 		val pattern = fileName.toString()
-		val searchDir = parent ?: this
-		globCountRecursiveInDir(searchDir, pattern, username)
+		globCountRecursiveInDir(parentDir, pattern, username)
 	} else if (username != null) {
 		Backend.instance.userProcessors.get(username)
-			.listFolder(parent)
+			.listFolder(parentDir)
 			.map { it.toFile() }
 			.toList()
 			.globCount(fileName.toString())
 	} else {
-		(Filesystem.listFolderFast(parent.toString())
+		(Filesystem.listFolderFast(parentDir.toString())
 			?: emptyList())
 			.globCount(fileName.toString())
+	}
+}
+
+suspend fun Path.globCountAsOrNull(username: String?, recursive: Boolean = false): GlobCount? =
+	try {
+		globCountAs(username, recursive)
+	} catch (t: Throwable) {
+		Backend.log.warn("Failed to count GLOB: $this", t.cleanupStackTrace())
+		null
 	}
 
 

@@ -70,7 +70,7 @@ class TomographyRawDataNode(
 			Args.fromJson(Services.tomographyRawData.getArgs())
 		}
 
-		private fun form(caption: String, args: JobArgs<TomographyRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyRawDataArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, args: JobArgs<TomographyRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyRawDataArgs, Boolean) -> Unit) = launchBlockParametersForm {
 
 			val pypArgs = pypArgs.get()
 			val gainReferenceArg = pypArgs.gainReference
@@ -84,7 +84,9 @@ class TomographyRawDataNode(
 				initialArgValues?.gainReference,
 				initialArgValues?.dataPathMdoc,
 				fileTypeLabel = "tilt-series",
-				showMdoc = dataPathMdocArg != null
+				showMdoc = dataPathMdocArg != null,
+				gainRequired = gainReferenceArg?.required == true,
+				mdocRequired = dataPathMdocArg?.required == true,
 			).apply {
 				this.enabled = enabled
 			}
@@ -116,13 +118,16 @@ class TomographyRawDataNode(
 			}
 
 			form.init(args)
+			val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()
 			if (enabled) {
 				host.addSaveResetButtons(
 					form,
 					args,
 					saveAndRun = saveAndRun,
 					extraValid = { dataPathsInput.isValid },
-					validityWatchers = listOf { update -> dataPathsInput.onChange = update }
+					validityWatchers = listOf { update ->
+						wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput, update)
+					},
 				) { formValues, runAfterSave ->
 					if (dataPathsInput.value.isEmpty()) {
 						Toast.error("Add at least one path or wildcard pattern.")
@@ -132,6 +137,8 @@ class TomographyRawDataNode(
 						onDone(TomographyRawDataArgs(values = argValues.toToml()), runAfterSave)
 					}
 				}
+			} else {
+				wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput)
 			}
 			}
 		}

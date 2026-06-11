@@ -1,12 +1,16 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
+import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.ClusterJobLogViewer
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.onClick
+import edu.duke.bartesaghi.micromon.reportError
 import edu.duke.bartesaghi.micromon.services.ProjectData
+import io.kvision.toast.Toast
 import io.kvision.core.Container
 import io.kvision.core.Widget
 import io.kvision.core.onEvent
@@ -156,6 +160,20 @@ object BlockArgsForm {
 	}
 }
 
+/** Load an inline block parameters form, showing errors in the Parameters tab instead of leaving a spinner. */
+fun launchBlockParametersForm(block: suspend () -> Unit) = AppScope.launch {
+	try {
+		block()
+	} catch (t: Throwable) {
+		t.reportError()
+		BlockArgsForm.inlineContainer?.let { container ->
+			container.removeAll()
+			container.errorMessage(t)
+		}
+		BlockArgsForm.clearInlineRun()
+		Toast.error("Failed to load parameters: ${t.message ?: "(unknown)"}")
+	}
+}
 
 /**
  * Host for a block parameter form, either embedded in the project area or in a modal fallback.
