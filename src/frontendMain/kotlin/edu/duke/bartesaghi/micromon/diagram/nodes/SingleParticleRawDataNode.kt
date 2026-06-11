@@ -9,10 +9,13 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleRawDataNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.dataPath
-import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.pyp.dataPathMdoc
+import edu.duke.bartesaghi.micromon.pyp.gainReference
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
+import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.SingleParticleRawDataView
 import edu.duke.bartesaghi.micromon.views.Viewport
+import io.kvision.toast.Toast
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 import js.getHTMLElement
@@ -70,16 +73,64 @@ class SingleParticleRawDataNode(
 		private fun form(caption: String, args: JobArgs<SingleParticleRawDataArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleRawDataArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
+			val gainReferenceArg = pypArgs.gainReference
+			val dataPathMdocArg = pypArgs.dataPathMdoc
+			val initialArgValues = args?.newest()?.args?.values?.toArgValues(pypArgs)
 
 			showBlockArgsForm(caption) { host ->
 
+			val dataPathsInput = DataPathsInput.fromDataPathAndGain(
+				initialArgValues?.dataPath,
+				initialArgValues?.gainReference,
+				initialArgValues?.dataPathMdoc,
+				showMdoc = dataPathMdocArg != null
+			).apply {
+				this.enabled = enabled
+			}
+
+			val sourcesTab = ArgsForm.ExtraTab(
+				"Sources",
+				ArgsForm.ExtraTab.Position.Before,
+				classes = setOf("data-paths-tab")
+			) {
+				add(dataPathsInput)
+			}
+
 			val form = host.formPanel<SingleParticleRawDataArgs> {
-				add(SingleParticleRawDataArgs::values, ArgsForm(pypArgs, emptyList(), enabled, config.configId))
+				add(
+					SingleParticleRawDataArgs::values,
+					ArgsForm(
+						pypArgs,
+						emptyList(),
+						enabled,
+						config.configId,
+						extraTabs = listOf(sourcesTab),
+						excludeArgFullIds = buildSet {
+							add(pypArgs.dataPath.fullId)
+							gainReferenceArg?.let { add(it.fullId) }
+							dataPathMdocArg?.let { add(it.fullId) }
+						}
+					)
+				)
 			}
 
 			form.init(args)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(
+					form,
+					args,
+					saveAndRun = saveAndRun,
+					extraValid = { dataPathsInput.isValid },
+					validityWatchers = listOf { update -> dataPathsInput.onChange = update }
+				) { formValues, runAfterSave ->
+					if (dataPathsInput.value.isEmpty()) {
+						Toast.error("Add at least one path or wildcard pattern.")
+					} else {
+						val argValues = formValues.values.toArgValues(pypArgs)
+						dataPathsInput.value.applyToArgValues(argValues, pypArgs)
+						onDone(SingleParticleRawDataArgs(values = argValues.toToml()), runAfterSave)
+					}
+				}
 			}
 			}
 		}

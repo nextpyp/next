@@ -64,6 +64,13 @@ fun parseCommaSeparatedAligned(value: String?): List<String> =
 		?.map { it.trim() }
 		?: emptyList()
 
+val Args.dataPathMdoc: Arg?
+	get() = arg("data", "path_mdoc")
+
+val ArgValues.dataPathMdoc: String?
+	get() = args.dataPathMdoc
+		?.let { get(it) as String? }
+
 val Args.gainReference: Arg?
 	get() = arg("gain", "reference")
 

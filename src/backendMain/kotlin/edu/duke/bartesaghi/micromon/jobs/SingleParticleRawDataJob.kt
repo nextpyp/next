@@ -1,7 +1,7 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
-import edu.duke.bartesaghi.micromon.globCountOrNull
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAs
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRawDataNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
@@ -78,14 +78,23 @@ class SingleParticleRawDataJob(
 
 		val values = values.toArgValues(args())
 
-		// count the movies
-		val numMovies = values.dataPath
-			?.let { glob ->
-				// lookup how many files match the glob
-				Paths.get(glob).globCountOrNull()?.matched
-			}
+		val paths = parseDataPathCommaSeparated(values.dataPath)
+		if (paths.isEmpty()) {
+			return SingleParticleRawDataDisplay(null)
+		}
 
-		return SingleParticleRawDataDisplay(numMovies)
+		val project = this@SingleParticleRawDataJob.projectOrThrow()
+		var total = 0
+		var countedAny = false
+		for (storedPath in paths) {
+			val (displayPath, recursive) = parseDisplayDataPath(storedPath)
+			Paths.get(displayPath).globCountAs(project.osUsername, recursive).matched.let { matched ->
+				total += matched
+				countedAny = true
+			}
+		}
+
+		return SingleParticleRawDataDisplay(total.takeIf { countedAny })
 	}
 
 	override suspend fun launch(runId: Int) {
