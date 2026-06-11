@@ -227,6 +227,7 @@ fun Application.main(config: Config.Web) {
 		TomographyDrgnEvalVolsService.init(this)
 		SingleParticleDrgnService.init(this)
 		Tomography3DAVGService.init(this)
+		SingleParticleClass2dRefinementService.init(this)
 
 		// only enable the debug service in debug mode
 		if (config.debug) {

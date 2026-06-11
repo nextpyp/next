@@ -5,11 +5,46 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
-import io.ktor.application.ApplicationCall
+import io.ktor.application.*
+import io.ktor.http.*
+import io.ktor.response.*
+import io.ktor.routing.*
+import io.ktor.util.*
+import io.ktor.util.pipeline.*
+import kotlin.io.path.div
+import kotlin.io.path.exists
 
 
 actual class SingleParticleClass2dRefinementService : ISingleParticleClass2dRefinementService, Service {
+
+	companion object {
+
+		fun init(routing: Routing) {
+
+			routing.route("kv/node/${SingleParticleClass2dRefinementNodeConfig.ID}/{jobId}") {
+
+				fun PipelineContext<Unit, ApplicationCall>.authJob(permission: ProjectPermission): AuthInfo<SingleParticleClass2dRefinementJob> {
+					val jobId = call.parameters.getOrFail("jobId")
+					return call.authJob(jobId, permission)
+				}
+
+				get("relion/logfile.pdf") {
+					call.respondExceptions {
+
+						val job = authJob(ProjectPermission.Read).job
+						val path = job.dir / "relion" / "Select" / "logfile.pdf"
+						if (path.exists()) {
+							call.respondFile(path, ContentType.Application.Pdf)
+						} else {
+							call.respond(HttpStatusCode.NotFound)
+						}
+					}
+				}
+			}
+		}
+	}
 
 	@Inject
 	override lateinit var call: ApplicationCall

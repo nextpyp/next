@@ -8988,6 +8988,38 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	margin-left: 10px;
 }
 
+.class2d-view .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow-y: auto;
+}
+
+.class2d-view .tabs .pdf-tab {
+	display: flex !important;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: hidden !important;
+}
+
+.class2d-view .pdf-viewer {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+}
+
+.class2d-view .pdf-embed {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	width: 100%;
+}
+
 
 /* BIG LIST NAV */
 

@@ -4,8 +4,13 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Widget
 import io.kvision.html.*
 import io.kvision.navbar.navLink
+import js.unshadow
+import kotlinx.browser.document
+import kotlinx.html.dom.create
+import kotlinx.html.js.iframe
 import kotlin.js.Date
 
 
@@ -165,11 +170,24 @@ class SingleParticleClass2dView(
 
 		imagePanel.add(panelElem)
 
-		content.div(classes = setOf("controls")) {
-			add(nav)
-			add(descriptionElem)
+		content.lazyTabPanel {
+			persistence = Storage::singleParticleClass2dRefinementTabIndex
+
+			addTab("2D Classes", "fas fa-th-large") { lazyTab ->
+				lazyTab.elem.div(classes = setOf("controls")) {
+					add(nav)
+					add(descriptionElem)
+				}
+				lazyTab.elem.add(imagePanel)
+			}
+
+			addTab("Bi-hierarchical clustering", "fas fa-file-pdf") { lazyTab ->
+				lazyTab.elem.addCssClass("pdf-tab")
+				lazyTab.elem.div(classes = setOf("pdf-viewer")) {
+					add(pdfViewer(ISingleParticleClass2dRefinementService.logfilePdfPath(job.jobId)))
+				}
+			}
 		}
-		content.add(imagePanel)
 
 		updateImage()
 	}
@@ -205,4 +223,14 @@ class SingleParticleClass2dView(
 	override fun close() {
 		connector?.disconnect()
 	}
+}
+
+private fun pdfViewer(url: String): Widget {
+	val iframe = document.create.iframe {
+		src = url
+	}
+	iframe.style.width = "100%"
+	iframe.style.height = "100%"
+	iframe.style.border = "none"
+	return unshadow(iframe, setOf("pdf-embed"))
 }

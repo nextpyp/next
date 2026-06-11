@@ -24,6 +24,12 @@ interface ISingleParticleClass2dRefinementService {
 
 	@KVBindingRoute("node/${SingleParticleClass2dRefinementNodeConfig.ID}/getTwoDClasses")
 	suspend fun getTwoDClasses(jobId: String): List<TwoDClassesData>
+
+	companion object {
+
+		fun logfilePdfPath(jobId: String): String =
+			"/kv/node/${SingleParticleClass2dRefinementNodeConfig.ID}/$jobId/relion/logfile.pdf"
+	}
 }
 
 @Serializable
