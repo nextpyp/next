@@ -4984,6 +4984,14 @@ div.project-view div.jobs-monitor div.job div.disclosure-label > span.name {
 	margin: 0;
 }
 
+div.project-view div.jobs-monitor div.job div.disclosure-label > span.name.jobs-block-name-link {
+	cursor: pointer;
+}
+
+div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link:hover > div.disclosure-content > div.disclosure-label {
+	background: #edf4fc;
+}
+
 /* cumulative component runtime on finished blocks */
 div.project-view div.jobs-monitor div.job div.disclosure-label > span.timing {
 	flex-shrink: 0;

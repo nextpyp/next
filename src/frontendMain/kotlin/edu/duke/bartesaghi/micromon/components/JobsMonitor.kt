@@ -31,7 +31,11 @@ class JobsMonitor(
 	var area: Container? = null,
 	/** When false, only the Jobs tab is shown (e.g. project block views). */
 	runTabEnabled: Boolean = true,
+	/** When true, block names in job rows link to the block page (project page only). */
+	linkBlockNames: Boolean = false,
 ) {
+
+	private val linkBlockNames = linkBlockNames
 
 	/** Whether the Run tab is available; can be toggled at runtime. */
 	var runTabEnabled: Boolean = runTabEnabled
@@ -296,13 +300,12 @@ class JobsMonitor(
 			updateCancelable()
 		}
 
-		fun init(data: ProjectRunData) {
+		fun init(data: ProjectRunData, jobsById: Map<String, JobData>) {
 
 			setStatus(data.status)
 
-			val jobs = getJobs().associateBy { it.jobId }
 			for (jobData in data.jobs) {
-				val entry = JobEntry(jobData.jobId, jobs[jobData.jobId])
+				val entry = JobEntry(jobData.jobId, jobsById[jobData.jobId])
 				jobEntries[jobData.jobId] = entry
 				jobsElem.add(entry.elem)
 				entry.init(jobData)
@@ -375,7 +378,20 @@ class JobsMonitor(
 			val statusElem = IconStyled("", classes = setOf("status-icon"))
 			val clusterJobsElem = Div(classes = setOf("cluster-jobs"))
 
-			val nameElem = Span(job?.numberedName ?: DeletedLabel, classes = setOf("name"))
+			val blockNameLinkable = linkBlockNames && job != null
+
+			val nameElem = Span(
+				job?.numberedName ?: DeletedLabel,
+				classes = setOf("name") + if (blockNameLinkable) setOf("jobs-block-name-link") else emptySet(),
+			).apply {
+				if (blockNameLinkable) {
+					title = "Open block page"
+					onClick { event ->
+						event.stopPropagation()
+						BlockPaths.go(project, jobId, BlockPageTab.View)
+					}
+				}
+			}
 			val timingElem = Span("", classes = setOf("timing")).apply {
 				visible = false
 				title = "Total component runtime"
@@ -390,7 +406,8 @@ class JobsMonitor(
 				disclosed = {
 					add(clusterJobsElem)
 				},
-				classes = setOf("job", "jobs-tree-row")
+				classes = setOf("job", "jobs-tree-row") +
+					if (blockNameLinkable) setOf("jobs-has-block-link") else emptySet(),
 			)
 
 			/** Tally for a job with no cluster jobs yet: a single unit in its current state */
@@ -442,6 +459,11 @@ class JobsMonitor(
 			fun updateJob(job: JobData) {
 				this.job = job
 				nameElem.content = job.numberedName
+				if (linkBlockNames) {
+					nameElem.addCssClass("jobs-block-name-link")
+					elem.addCssClass("jobs-has-block-link")
+					nameElem.title = "Open block page"
+				}
 			}
 
 			fun init(data: JobRunData) {
@@ -1335,11 +1357,12 @@ class JobsMonitor(
 	private fun addRuns(runs: List<ProjectRunData>, now: Date) {
 		setJobsListPending(true)
 		try {
+			val jobsById = getJobs().associateBy { it.jobId }
 			for (run in runs) {
 
 				val entry = RunEntry(run.runId, Date(run.timestamp))
 				runEntries[run.runId] = entry
-				entry.init(run)
+				entry.init(run, jobsById)
 
 				// open the run if it's still runnung
 				entry.elem.open = run.status in listOf(RunStatus.Waiting, RunStatus.Running)

@@ -421,6 +421,7 @@ class ProjectView(val project: ProjectData) : View {
 			elem = Div(classes = setOf("jobs-monitor")).also { stackPanel.add(it) },
 			getJobs = { diagram.nodes().map { it.baseJob } },
 			area = logArea,
+			linkBlockNames = true,
 		).also {
 			it.onRunTabActivated = { activateRunTab() }
 		}
