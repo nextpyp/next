@@ -1,7 +1,6 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
-import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.ClusterJobLogViewer
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
@@ -106,7 +105,7 @@ object BlockArgsForm {
 		saveAndRunJobId = null
 
 		if (navigateToLogs && jobId != null) {
-			BlockPaths.go(project, jobId, BlockPageTab.Logs)
+			BlockPaths.go(project, jobId, openLogs = true)
 		} else {
 			jobsMonitor.showJobsTab(openPanel = true)
 		}
@@ -114,6 +113,14 @@ object BlockArgsForm {
 
 	fun closeCurrent() {
 		currentHost?.close()
+	}
+
+	/** Close an overlay parameters form in [area], but not the inline Parameters tab form. */
+	fun closeOverlay() {
+		val host = currentHost ?: return
+		if (!host.isInlineParameters) {
+			host.close()
+		}
 	}
 
 	fun clearInlineRun() {

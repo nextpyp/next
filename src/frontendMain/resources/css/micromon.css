@@ -2937,7 +2937,8 @@ div.session-view > div.project-main-row div.panel-project-left > .panel-project-
 }
 
 /* Session bottom dock sits on the page chrome (not inside .block-view-content) — restore the card surface */
-div.session-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned {
+div.session-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned,
+div.project-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-chrome-project.cluster-job-logs-pinned {
 	background-color: #ffffff;
 	border-radius: 6px;
 	border: solid 1px #bdc1da;
@@ -6052,7 +6053,10 @@ div.block-page-view > .import-data-image-content {
 	left: auto;
 	right: auto;
 	bottom: auto;
-	height: auto;
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: 100%;
+	overflow: hidden;
 	padding: 10px 6px;
 	/* sits below .block-view-content, which already has a 7px bottom margin — no top margin here
 	   so the gap matches other gutters (7px), not 14px; right margin removed so the gap to the
@@ -6652,7 +6656,13 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 }
 
 .log-streamer > .log-view {
-	flex-grow: 1;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.log-streamer > .log-view > .log-scroller {
+	flex: 1 1 auto;
 	min-height: 0;
 }
 

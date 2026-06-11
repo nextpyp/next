@@ -20,8 +20,6 @@ import kotlinx.html.option
  * Complete job output tab bodies are shared.
  */
 enum class ClusterJobLogChrome {
-	/** Block page Logs tab dock: segmented tabs and job start label on the tab row; no title header. */
-	BlockPageDock,
 	/** Project diagram overlay: session-style tab row with pin/unpin/close (modal popup keeps plain tabs). */
 	ProjectOverlay,
 	/** Session bottom dock: segmented tabs, job label, and close on the tab row; no title header. */
@@ -46,8 +44,7 @@ class ClusterJobLogViewer(
 ) {
 
 	private val usesTabBarChrome =
-		chrome == ClusterJobLogChrome.BlockPageDock ||
-			chrome == ClusterJobLogChrome.SessionDock ||
+		chrome == ClusterJobLogChrome.SessionDock ||
 			(chrome == ClusterJobLogChrome.ProjectOverlay && area != null)
 
 	private val usesSegmentedTabs = usesTabBarChrome
@@ -108,11 +105,6 @@ class ClusterJobLogViewer(
 		add("cluster-job-logs")
 		add("cluster-job-log-panel")
 		when (chrome) {
-			ClusterJobLogChrome.BlockPageDock -> {
-				add("cluster-job-logs-chrome-dock")
-				add("cluster-job-logs-chrome-block-dock")
-				add("cluster-job-logs-segmented")
-			}
 			ClusterJobLogChrome.SessionDock -> {
 				add("cluster-job-logs-chrome-dock")
 				add("cluster-job-logs-chrome-session-dock")
@@ -270,13 +262,8 @@ class ClusterJobLogViewer(
 
 		val replacePinned = dismissOtherViewers()
 		when (chrome) {
-			ClusterJobLogChrome.BlockPageDock,
-			ClusterJobLogChrome.SessionDock,
-			-> pinPanel(notifyTabSwitch = false)
-			ClusterJobLogChrome.ProjectOverlay -> when {
-				replacePinned && panelBottom != null -> pinToProjectBottomBar()
-				else -> showWindow()
-			}
+			ClusterJobLogChrome.SessionDock -> pinPanel(notifyTabSwitch = false)
+			ClusterJobLogChrome.ProjectOverlay -> openProjectLogsWithSavedLayout(replacePinned)
 		}
 
 		AppScope.launch {
@@ -314,7 +301,7 @@ class ClusterJobLogViewer(
 		val hadPinned = currentPinnedViewer != null && currentPinnedViewer !== this
 		currentPinnedViewer?.takeIf { it !== this }?.closeViewer()
 		currentAreaViewer?.takeIf { it !== this }?.closeViewer()
-		BlockArgsForm.closeCurrent()
+		BlockArgsForm.closeOverlay()
 		return hadPinned
 	}
 
@@ -336,6 +323,9 @@ class ClusterJobLogViewer(
 
 	/** Close the logs UI: tear down the websocket connection and remove the panel. */
 	private fun closeViewer() {
+		if (usesProjectLogsDock()) {
+			saveLogsLayoutPreference(expanded = !pinned)
+		}
 		if (pinned) {
 			panelBottom?.removeCssClass("docked-logs-open")
 			panelBottom?.remove(dockableElem)
@@ -698,6 +688,25 @@ class ClusterJobLogViewer(
 		onDockStateChange?.invoke()
 	}
 
+	private fun usesProjectLogsDock(): Boolean =
+		chrome == ClusterJobLogChrome.ProjectOverlay && panelBottom != null && area != null
+
+	private fun saveLogsLayoutPreference(expanded: Boolean) {
+		if (usesProjectLogsDock()) {
+			Storage.clusterJobLogsExpanded = expanded
+		}
+	}
+
+	/** Open project/block logs using the saved layout, defaulting to the bottom dock. */
+	private fun openProjectLogsWithSavedLayout(replacePinned: Boolean) {
+		when {
+			panelBottom == null -> showWindow()
+			replacePinned -> pinToProjectBottomBar()
+			Storage.clusterJobLogsExpanded == true -> showWindow()
+			else -> pinToProjectBottomBar()
+		}
+	}
+
 	/** Tuck the classic project-area logs panel into the bottom bar. */
 	private fun pinToProjectBottomBar() {
 
@@ -706,6 +715,7 @@ class ClusterJobLogViewer(
 
 		currentPinnedViewer?.takeIf { it !== this }?.closeViewer()
 
+		saveLogsLayoutPreference(expanded = false)
 		pinned = true
 		hideWindow()
 		pinButton?.visible = false
@@ -737,6 +747,7 @@ class ClusterJobLogViewer(
 		val panelBottom = panelBottom as? Div
 			?: return
 
+		saveLogsLayoutPreference(expanded = true)
 		pinned = false
 		panelBottom.removeCssClass("docked-logs-open")
 		panelBottom.remove(dockableElem)
@@ -880,9 +891,7 @@ private fun logsDockLabel(
 	startedAtMs: Long? = null,
 ): String =
 	when (chrome) {
-		ClusterJobLogChrome.BlockPageDock,
-		ClusterJobLogChrome.SessionDock,
-		-> logsForJobDockLabel(clusterJobName, startedAtMs)
+		ClusterJobLogChrome.SessionDock -> logsForJobDockLabel(clusterJobName, startedAtMs)
 		ClusterJobLogChrome.ProjectOverlay -> {
 			val jobName =
 				if (blockLabel != null) {

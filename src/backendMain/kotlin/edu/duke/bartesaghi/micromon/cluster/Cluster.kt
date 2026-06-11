@@ -346,11 +346,6 @@ interface Cluster {
 				set("result", result.toDoc())
 			)
 
-			// send stream log events, if needed
-			if (arrayId == null || arrayId == 1) {
-				StreamLog.end(clusterJobId, result)
-			}
-
 			// update array progress, if needed
 			if (arrayId != null) {
 				val updates = mutableListOf(
@@ -399,6 +394,10 @@ interface Cluster {
 			}
 
 			if (jobAllEnded) {
+
+				clusterJob.aggregateStreamLogResult()?.let { streamResult ->
+					StreamLog.end(clusterJobId, streamResult)
+				}
 
 				// send events to listeners
 				for (listener in ClusterJob.listeners()) {

@@ -14,6 +14,7 @@ import io.kvision.panel.Side
 import io.kvision.panel.dockPanel
 import io.kvision.panel.stackPanel
 import io.kvision.utils.px
+import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import kotlinx.browser.document
 import org.w3c.dom.events.Event
@@ -165,7 +166,7 @@ class ProjectJobsPanelHost(
 ) {
 
 	private val panelRight = Div(classes = setOf("panel-project-right"))
-	private val panelBottom = Div(classes = setOf("panel-project-bottom", "block-page-logs-dock"))
+	private val panelBottom = Div(classes = setOf("panel-project-bottom"))
 	private val stackPanel = panelRight.stackPanel(activateLast = false)
 	private val jobsMonitorElem = Div(classes = setOf("jobs-monitor"))
 	private lateinit var logArea: Div
@@ -191,15 +192,13 @@ class ProjectJobsPanelHost(
 	private var latestProjectStatus: RealTimeS2C.ProjectStatus? = null
 	private var blockPage: BlockPage? = null
 	private var currentLayout: ProjectJobsLayout? = null
+	private var pendingOpenLogs = false
 
 	init {
 		stackPanel.add(jobsMonitorElem)
 		panelRight.add(hiddenDiagramHost)
 		makeJobsPanelResizable(panelRight)
 		makeDockedLogsPanelResizable(panelBottom)
-		jobsMonitor.onShowLogsDock = { showBlockLogsTab() }
-		ClusterJobLogViewer.onPinnedToDock = { focusBlockLogsTab() }
-		ClusterJobLogViewer.onDockStateChange = { blockPage?.refreshLogsEmptyHint() }
 	}
 
 	/** Mounts [panelRight] beside [leftColumn] in a persistent row that is not destroyed between block views. */
@@ -216,7 +215,6 @@ class ProjectJobsPanelHost(
 	fun installLayout(viewRoot: Container, focusJobId: String): ProjectJobsLayout {
 		val layout = viewRoot.installJobsDockLayout(
 			panelBottom,
-			attachPanelBottom = false,
 			blockPageTabsInBar = true,
 		)
 
@@ -231,7 +229,6 @@ class ProjectJobsPanelHost(
 		blockPage = layout.blockPage!!
 		currentLayout = layout
 		prepareLogsDockForLayoutRebuild(panelBottom)
-		layout.blockPage!!.attachJobsContext(project, jobsMonitor, focusJobId, panelBottom)
 
 		BlockArgsForm.onBlockActionsVisibilityChange = { visible ->
 			setBlockActionsVisible(visible)
@@ -323,23 +320,28 @@ class ProjectJobsPanelHost(
 	private fun bindBlockPage(node: Node) {
 		val page = blockPage ?: return
 		page.bind(
-			project = project,
 			job = node.baseJob,
 			node = node,
-			jobsMonitor = jobsMonitor,
-			panelBottom = panelBottom,
 		)
 	}
 
-	private fun showBlockLogsTab() {
-		val page = blockPage ?: currentLayout?.blockPage ?: return
-		page.focusLogsTab(panelBottom)
-		ensureDockedLogsPanelHeight(panelBottom)
-		page.refreshLogsEmptyHint()
+	/** Open logs for the focused block once cluster job data is available. */
+	fun requestOpenLogsForFocusJob() {
+		pendingOpenLogs = true
+		tryOpenPendingLogs()
 	}
 
-	private fun focusBlockLogsTab() {
-		showBlockLogsTab()
+	private fun tryOpenPendingLogs(jobId: String? = null) {
+		if (!pendingOpenLogs) {
+			return
+		}
+		if (jobId != null && jobId != focusJobIdForStatus) {
+			return
+		}
+		val focusJobId = focusJobIdForStatus ?: return
+		if (jobsMonitor.openLatestLogsForBlock(focusJobId)) {
+			pendingOpenLogs = false
+		}
 	}
 
 	private fun refreshFocusBlockStatus(syncFinishedBaseline: Boolean = false) {
@@ -355,12 +357,9 @@ class ProjectJobsPanelHost(
 		}
 	}
 
-	/** Retry opening logs when cluster job data arrives while the Logs tab is active. */
-	private fun retryLogsAutoLoadForFocusJob(jobId: String? = null) {
-		if (jobId != null && jobId != focusJobIdForStatus) {
-			return
-		}
-		blockPage?.retryPendingLogsAutoLoad()
+	/** Retry opening logs when cluster job data arrives after a pending open request. */
+	private fun retryOpenLogsForFocusJob(jobId: String? = null) {
+		tryOpenPendingLogs(jobId)
 	}
 
 	private fun applyJobRenamed(job: JobData, viewport: Viewport) {
@@ -384,7 +383,7 @@ class ProjectJobsPanelHost(
 			jobsMonitor.init(msg)
 			blockContext?.applyProjectStatus(msg)
 			refreshFocusBlockStatus()
-			retryLogsAutoLoadForFocusJob()
+			retryOpenLogsForFocusJob()
 
 			signaler.connected()
 
@@ -395,7 +394,7 @@ class ProjectJobsPanelHost(
 						blockContext?.onRunInit(realtimeMsg.jobIds)
 						refreshFocusBlockStatus()
 						if (focusJobIdForStatus in realtimeMsg.jobIds) {
-							retryLogsAutoLoadForFocusJob()
+							retryOpenLogsForFocusJob()
 						}
 					}
 					is RealTimeS2C.ProjectRunStart -> jobsMonitor.startRun(realtimeMsg)
@@ -403,7 +402,7 @@ class ProjectJobsPanelHost(
 						jobsMonitor.startJob(realtimeMsg)
 						blockContext?.onJobStart(realtimeMsg.jobId)
 						refreshFocusBlockStatus()
-						retryLogsAutoLoadForFocusJob(realtimeMsg.jobId)
+						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
 					is RealTimeS2C.JobFinish -> {
 						jobsMonitor.finishJob(realtimeMsg)
@@ -413,11 +412,11 @@ class ProjectJobsPanelHost(
 					is RealTimeS2C.ProjectRunFinish -> jobsMonitor.finishRun(realtimeMsg)
 					is RealTimeS2C.ClusterJobSubmit -> {
 						jobsMonitor.submitClusterJob(realtimeMsg)
-						retryLogsAutoLoadForFocusJob(realtimeMsg.jobId)
+						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
 					is RealTimeS2C.ClusterJobStart -> {
 						jobsMonitor.startClusterJob(realtimeMsg)
-						retryLogsAutoLoadForFocusJob(realtimeMsg.jobId)
+						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
 					is RealTimeS2C.ClusterJobArrayStart -> jobsMonitor.startClusterJobArray(realtimeMsg)
 					is RealTimeS2C.ClusterJobArrayEnd -> jobsMonitor.finishClusterJobArray(realtimeMsg)
@@ -453,9 +452,7 @@ class ProjectJobsPanelHost(
 		blockPage?.close()
 		blockPage = null
 		currentLayout = null
-		jobsMonitor.onShowLogsDock = null
-		ClusterJobLogViewer.onPinnedToDock = null
-		ClusterJobLogViewer.onDockStateChange = null
+		pendingOpenLogs = false
 		connector?.disconnect()
 		connector = null
 		jobsById.clear()
@@ -529,10 +526,14 @@ fun makeJobsPanelResizable(panelRight: Div) {
 
 
 private fun prepareLogsDockForLayoutRebuild(panelBottom: Div) {
-	panelBottom.parent?.remove(panelBottom)
 	panelBottom.removeCssClass("docked-logs-open")
+	panelBottom.getHTMLElement()?.style?.removeProperty("height")
 	ClusterJobLogViewer.prepareDockForLayoutRebuild(panelBottom)
-	panelBottom.removeAll()
+	for (child in panelBottom.getChildren().toList()) {
+		if (!child.hasCssClass("logs-resize-handle")) {
+			panelBottom.remove(child)
+		}
+	}
 }
 
 private const val dockedLogsPanelMinHeight = 120
@@ -545,10 +546,6 @@ private fun dockedLogsPanelMaxHeight(panelBottom: Div): Int {
 
 /** Apply stored (or default) height when tucking logs into the bottom dock. */
 fun ensureDockedLogsPanelHeight(panelBottom: Div) {
-	if (panelBottom.hasCssClass("block-page-logs-dock")) {
-		panelBottom.getHTMLElementOrThrow().style.removeProperty("height")
-		return
-	}
 	val maxHeight = dockedLogsPanelMaxHeight(panelBottom)
 	val height = (Storage.dockedLogsPanelHeight ?: dockedLogsPanelDefaultHeight)
 		.coerceIn(dockedLogsPanelMinHeight, maxHeight)

@@ -323,6 +323,44 @@ class ClusterJob(
 	fun getLogOrThrow(arrayId: Int? = null): Log =
 		getLog(arrayId) ?: throw NoSuchElementException("no log for SLURM job $id")
 
+	/** True when live stream-log clients should treat this cluster job as finished. */
+	fun isStreamLogComplete(): Boolean {
+		val log = getLog() ?: return false
+		if (!commands.isArray) {
+			return log.result != null
+		}
+		val progress = log.arrayProgress ?: return false
+		val size = commands.arraySize ?: return false
+		return progress.numEnded == size
+			|| (log.wasCanceled() && progress.numStarted == progress.numEnded)
+	}
+
+	/** Representative result for stream-log init/end once [isStreamLogComplete] is true. */
+	fun aggregateStreamLogResult(): Result? {
+		if (!isStreamLogComplete()) {
+			return null
+		}
+		if (!commands.isArray) {
+			return getLog()?.result
+		}
+		val arraySize = commands.arraySize ?: return null
+		val aggregatedType = (1 .. arraySize)
+			.map { i -> getLog(i)?.result?.type ?: ClusterJobResultType.Failure }
+			.reduce { acc, type ->
+				when (acc) {
+					ClusterJobResultType.Success -> when (type) {
+						ClusterJobResultType.Success -> acc
+						else -> type
+					}
+					else -> acc
+				}
+			}
+		val exitCode = (1 .. arraySize)
+			.mapNotNull { getLog(it)?.result?.exitCode }
+			.firstOrNull { it != 0 }
+		return Result(type = aggregatedType, out = null, exitCode = exitCode)
+	}
+
 	fun pushHistory(status: Status, arrayId: Int? = null) {
 		Database.instance.cluster.log.update(idOrThrow, arrayId,
 			push("history", HistoryEntry(status).toDBList())

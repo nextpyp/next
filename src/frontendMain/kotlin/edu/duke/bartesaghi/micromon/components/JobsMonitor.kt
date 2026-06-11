@@ -27,10 +27,8 @@ class JobsMonitor(
 	val project: ProjectData,
 	val elem: Container,
 	val getJobs: () -> Iterable<JobData>,
-	/** When supplied, logs fill this container (eg, the project main area) instead of the bottom dock. */
+	/** When supplied, logs fill this container (eg, the project main area) instead of a modal popup. */
 	var area: Container? = null,
-	/** Called when the user should focus the block page Logs tab for [jobId]. */
-	var onShowLogsDock: ((jobId: String) -> Unit)? = null,
 	/** When false, only the Jobs tab is shown (e.g. project block views). */
 	runTabEnabled: Boolean = true,
 ) {
@@ -643,21 +641,12 @@ class JobsMonitor(
 						title = "Show the logs"
 						onClick { event ->
 							event.stopPropagation()
-							val dockInTab = onShowLogsDock != null
-							if (dockInTab) {
-								onShowLogsDock?.invoke(this@JobEntry.jobId)
-							}
 							ClusterJobLogViewer(
 								clusterJobId,
 								name,
-								chrome =
-									if (dockInTab) {
-										ClusterJobLogChrome.BlockPageDock
-									} else {
-										ClusterJobLogChrome.ProjectOverlay
-									},
+								chrome = ClusterJobLogChrome.ProjectOverlay,
 								panelBottom = panelBottom,
-								area = if (dockInTab) null else area,
+								area = area,
 								blockLabel = this@JobEntry.job?.numberedName,
 								startedAtMs = launchedAtMs,
 							)
@@ -1581,7 +1570,6 @@ class JobsMonitor(
 			return
 		}
 		jobEntry.highlight()
-		onShowLogsDock?.invoke(jobId)
 	}
 
 	/** True when pinned logs in the dock belong to [jobId]. */
@@ -1591,11 +1579,8 @@ class JobsMonitor(
 	}
 
 	/**
-	 * Open the most recent cluster job logs for [jobId] in the logs dock.
+	 * Open the most recent cluster job logs for [jobId].
 	 * Returns true when a viewer was opened or already shows this block's logs.
-	 *
-	 * Callers that need the block page Logs tab focused must switch tabs themselves;
-	 * this method must not invoke [onShowLogsDock] or tab activation will recurse.
 	 */
 	fun openLatestLogsForBlock(jobId: String): Boolean {
 		if (ClusterJobLogViewer.hasPinnedViewer()) {
@@ -1605,21 +1590,15 @@ class JobsMonitor(
 			ClusterJobLogViewer.closeCurrentPinnedViewer()
 		}
 		val clusterJob = findLatestClusterJob(jobId) ?: return false
-		val dockInTab = onShowLogsDock != null
 		val blockLabel = runEntries.values.firstNotNullOfOrNull { run ->
 			run.jobEntries[jobId]?.job?.numberedName
 		}
 		ClusterJobLogViewer(
 			clusterJob.clusterJobId,
 			clusterJob.name,
-			chrome =
-				if (dockInTab) {
-					ClusterJobLogChrome.BlockPageDock
-				} else {
-					ClusterJobLogChrome.ProjectOverlay
-				},
+			chrome = ClusterJobLogChrome.ProjectOverlay,
 			panelBottom = panelBottom,
-			area = if (dockInTab) null else area,
+			area = area,
 			blockLabel = blockLabel,
 			startedAtMs = clusterJob.launchedAtMs,
 		)

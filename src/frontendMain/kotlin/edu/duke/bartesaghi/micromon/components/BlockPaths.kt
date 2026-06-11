@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.services.ProjectData
 object BlockPaths {
 
 	private var pendingTab: BlockPageTab? = null
+	private var pendingOpenLogs = false
 
 	fun path(project: ProjectData, jobId: String): String =
 		"/project/${project.owner.id}/${project.projectId}/block/$jobId"
@@ -17,17 +18,18 @@ object BlockPaths {
 		path(project, job.jobId)
 
 	/** Navigate to a block page, opening [tab] once the view loads. */
-	fun go(path: String, tab: BlockPageTab = BlockPageTab.View) {
+	fun go(path: String, tab: BlockPageTab = BlockPageTab.View, openLogs: Boolean = false) {
 		pendingTab = tab
+		pendingOpenLogs = openLogs
 		routing.go(path)
 	}
 
-	fun go(project: ProjectData, jobId: String, tab: BlockPageTab = BlockPageTab.View) {
-		go(path(project, jobId), tab)
+	fun go(project: ProjectData, jobId: String, tab: BlockPageTab = BlockPageTab.View, openLogs: Boolean = false) {
+		go(path(project, jobId), tab, openLogs)
 	}
 
-	fun go(project: ProjectData, job: JobData, tab: BlockPageTab = BlockPageTab.View) {
-		go(project, job.jobId, tab)
+	fun go(project: ProjectData, job: JobData, tab: BlockPageTab = BlockPageTab.View, openLogs: Boolean = false) {
+		go(project, job.jobId, tab, openLogs)
 	}
 
 	/** Tab requested by the most recent [go]; defaults to View. */
@@ -35,6 +37,13 @@ object BlockPaths {
 		val tab = pendingTab ?: BlockPageTab.View
 		pendingTab = null
 		return tab
+	}
+
+	/** Whether the most recent [go] asked to open logs for the block once the view loads. */
+	fun consumePendingOpenLogs(): Boolean {
+		val open = pendingOpenLogs
+		pendingOpenLogs = false
+		return open
 	}
 
 	/** Legacy type-specific block view URL, if the block type defines one. */

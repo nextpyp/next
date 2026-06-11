@@ -313,16 +313,12 @@ object RealTimeService {
 			}
 
 			// get all the current log entries from the stream log,
-			// and the representative result, eg the first array job or the main job
-			val representativeLog = clusterJob.getLog(if (clusterJob.commands.isArray) {
-				1
-			} else {
-				null
-			})
+			// and the representative result once the whole job (all array tasks) has finished
+			val streamResult = clusterJob.aggregateStreamLogResult()
 			outgoing.sendMessage(RealTimeS2C.StreamLogInit(
 				messages = StreamLog.getAll(clusterJob.idOrThrow),
-				resultType = representativeLog?.result?.type,
-				exitCode = representativeLog?.result?.exitCode
+				resultType = streamResult?.type,
+				exitCode = streamResult?.exitCode,
 			))
 
 			// route log entries to the client

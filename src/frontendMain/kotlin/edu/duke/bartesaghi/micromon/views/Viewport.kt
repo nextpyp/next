@@ -139,8 +139,12 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 			projectJobsHost!!.attachPanelRight(projectJobsLeft, projectJobsRow)
 			projectJobsLayout = projectJobsHost!!.installLayout(view.elem, jobsView.focusJobId)
 			projectJobsLayout!!.blockPage!!.showTab(BlockPaths.consumePendingTab())
+			val openLogs = BlockPaths.consumePendingOpenLogs()
 			projectJobsLeft.add(view.elem)
 			viewsElem.add(projectJobsShell)
+			if (openLogs) {
+				projectJobsHost!!.requestOpenLogsForFocusJob()
+			}
 		} else {
 			projectJobsHost?.close()
 			projectJobsHost = null

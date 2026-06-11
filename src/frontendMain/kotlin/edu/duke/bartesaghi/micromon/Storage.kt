@@ -245,4 +245,6 @@ object Storage {
 	var projectViewTabIndex by IntStorageItem("projectViewTabIndex")
 	var projectJobsPanelWidth by IntStorageItem("projectJobsPanelWidth")
 	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")
+	/** When true, job logs open expanded over the main area; when false/null, tucked into the bottom dock. */
+	var clusterJobLogsExpanded by BoolStorageItem("clusterJobLogsExpanded")
 }
