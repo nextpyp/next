@@ -110,6 +110,12 @@ object BlockActionsMenu {
 		val markUpToDateButton = container.actionButton(icon = "fas fa-check-double") {
 			onEvent { mousedown = ::stopBarDismiss }
 		}
+		val deleteFilesButton = container.actionButton(icon = "fas fa-eraser") {
+			onEvent { mousedown = ::stopBarDismiss }
+		}
+		val deleteBlockButton = container.actionButton(icon = "fas fa-trash") {
+			onEvent { mousedown = ::stopBarDismiss }
+		}
 		if (syncRunnableWithRun) {
 			wireBlockBarRunnableButtons(
 				project = project,
@@ -123,6 +129,10 @@ object BlockActionsMenu {
 					node.onMakeUpToDateClick?.invoke()
 					onRunnableStateChanged()
 				},
+				deleteFiles = deleteFilesButton,
+				onDeleteFiles = { node.onDeleteFilesClick?.invoke() },
+				deleteBlock = deleteBlockButton,
+				onDelete = { node.onDeleteClick?.invoke() },
 			)
 		} else {
 			makeRunnableButton.apply {
@@ -145,21 +155,17 @@ object BlockActionsMenu {
 					}
 				}
 			}
-		}
-
-		container.actionButton(icon = "fas fa-eraser") {
-			title = "Delete files and data produced by this block, but keep the block configuration"
-			onEvent { mousedown = ::stopBarDismiss }
-			enableClickIf(project.canWrite()) {
-				node.onDeleteFilesClick?.invoke()
+			deleteFilesButton.apply {
+				title = "Delete files and data produced by this block, but keep the block configuration"
+				enableClickIf(project.canWrite()) {
+					node.onDeleteFilesClick?.invoke()
+				}
 			}
-		}
-
-		container.actionButton(icon = "fas fa-trash") {
-			title = "Delete this block"
-			onEvent { mousedown = ::stopBarDismiss }
-			enableClickIf(project.canWrite()) {
-				node.onDeleteClick?.invoke()
+			deleteBlockButton.apply {
+				title = "Delete this block"
+				enableClickIf(project.canWrite()) {
+					node.onDeleteClick?.invoke()
+				}
 			}
 		}
 	}

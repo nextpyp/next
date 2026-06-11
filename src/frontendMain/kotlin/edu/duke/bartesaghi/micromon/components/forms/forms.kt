@@ -382,6 +382,10 @@ internal fun clearInlineFormActionState(form: FormPanel<*>?) {
 	inlineAutoSaveStates.remove(form)?.cancel()
 }
 
+/** True while the block is queued or actively running on the cluster. */
+internal fun isBlockRunningOrWaiting(node: Node): Boolean =
+	node.status == Node.Status.Waiting || node.status == Node.Status.Running
+
 /** True when Run should stay disabled (block up to date and parameters match the last run). */
 internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlineForm): Boolean {
 	val node = BlockArgsForm.currentNode ?: return true
@@ -412,29 +416,42 @@ internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlin
 private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean =
 	isInlineRunBlocked(form)
 
-/** Keep Make runnable / Mark up to date aligned with the Run button on the block page bar. */
+/** Keep block page status bar actions aligned with block run state. */
 fun wireBlockBarRunnableButtons(
 	project: ProjectData,
 	makeRunnable: Button,
 	markUpToDate: Button,
 	onMakeRunnable: () -> Unit,
 	onMarkUpToDate: () -> Unit,
+	deleteFiles: Button? = null,
+	onDeleteFiles: (() -> Unit)? = null,
+	deleteBlock: Button? = null,
+	onDelete: (() -> Unit)? = null,
 ) {
+	val deleteFilesTitle = "Delete files and data produced by this block, but keep the block configuration"
+	val deleteBlockTitle = "Delete this block"
+	val runningTitle = "Disabled while this block is running"
+
 	fun update() {
 		val canWrite = project.canWrite()
+		val running = BlockArgsForm.currentNode?.let(::isBlockRunningOrWaiting) == true
 		val runBlocked = isInlineRunBlocked()
-		makeRunnable.enabled = canWrite && runBlocked
-		makeRunnable.title = if (runBlocked) {
-			"Make this block runnable"
-		} else {
-			"Disabled while this block can be run"
+		makeRunnable.enabled = canWrite && runBlocked && !running
+		makeRunnable.title = when {
+			running -> runningTitle
+			runBlocked -> "Make this block runnable"
+			else -> "Disabled while this block can be run"
 		}
-		markUpToDate.enabled = canWrite && !runBlocked
-		markUpToDate.title = if (!runBlocked) {
-			"Mark this block as up to date"
-		} else {
-			"Disabled while this block is already up to date"
+		markUpToDate.enabled = canWrite && !runBlocked && !running
+		markUpToDate.title = when {
+			running -> runningTitle
+			!runBlocked -> "Mark this block as up to date"
+			else -> "Disabled while this block is already up to date"
 		}
+		deleteFiles?.enabled = canWrite && !running
+		deleteFiles?.title = if (running) runningTitle else deleteFilesTitle
+		deleteBlock?.enabled = canWrite && !running
+		deleteBlock?.title = if (running) runningTitle else deleteBlockTitle
 	}
 	makeRunnable.onClick {
 		if (makeRunnable.enabled) {
@@ -444,6 +461,16 @@ fun wireBlockBarRunnableButtons(
 	markUpToDate.onClick {
 		if (markUpToDate.enabled) {
 			onMarkUpToDate()
+		}
+	}
+	deleteFiles?.onClick {
+		if (deleteFiles.enabled) {
+			onDeleteFiles?.invoke()
+		}
+	}
+	deleteBlock?.onClick {
+		if (deleteBlock.enabled) {
+			onDelete?.invoke()
 		}
 	}
 	BlockArgsForm.refreshBlockRunnableBarButtons = ::update
