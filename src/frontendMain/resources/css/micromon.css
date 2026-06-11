@@ -5801,15 +5801,15 @@ div.block-page-view > .import-data-image-content {
 	min-height: 0;
 }
 
+/* Space below the tab row when this pane has no top-level LogView controls bar. */
+.cluster-job-logs .log-tab-body:not(:has(> .log-streamer > .log-view > .controls)):not(:has(> .logs-content > .log-view > .controls)) {
+	padding-top: var(--log-tabs-controls-gap);
+}
+
 .cluster-job-logs .launch-content {
 	flex-grow: 1;
 	min-height: 0;
 	overflow-y: auto;
-	padding-top: 8px;
-}
-
-.cluster-job-logs-segmented .launch-content {
-	padding-top: var(--log-tabs-controls-gap);
 }
 
 .cluster-job-logs .logs-content {
@@ -5825,12 +5825,8 @@ div.block-page-view > .import-data-image-content {
 	display: flex;
 	align-items: flex-start;
 	justify-content: flex-start;
-	padding: 8px 0 0 0;
-	text-align: left;
-}
-
-.cluster-job-logs-segmented .logs-content > .logs-pending {
 	padding: 0;
+	text-align: left;
 }
 
 .cluster-job-logs .stream.log-tab-body > .log-streamer,
