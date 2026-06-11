@@ -530,19 +530,20 @@ class ClusterJobLogViewer(
 	}
 
 	private fun refreshLogsTab() {
-		val jobFinished = clusterJobLog?.resultType != null || logStreamer.streamEnded
-		if (!jobFinished) {
+		val log = clusterJobLog
+		if (log == null) {
 			showLogsPendingMessage()
 			return
 		}
-		if (clusterJobLog?.resultType == null) {
-			AppScope.launch {
-				clusterJobLog = load()
-				clusterJobLog?.let { updateLogs(it) }
-			}
+
+		// Still running with nothing to show from the log API yet — stream tab has live output.
+		val hasStaticLog = log.log != null || log.arraySize != null
+		if (log.resultType == null && !hasStaticLog && !logStreamer.streamEnded) {
+			showLogsPendingMessage()
 			return
 		}
-		clusterJobLog?.let { updateLogs(it) }
+
+		updateLogs(log)
 	}
 
 	private fun loadArrayLog(
@@ -823,7 +824,9 @@ class ClusterJobLogViewer(
 
 	private fun activateLogsTab() {
 		AppScope.launch {
-			if (clusterJobLog == null) {
+			// Reload while the job is still running so partial/array logs from the API are available
+			// without waiting for the live stream to finish (or for another job's stream to end).
+			if (clusterJobLog == null || clusterJobLog?.resultType == null) {
 				clusterJobLog = load()
 			}
 			refreshLogsTab()
