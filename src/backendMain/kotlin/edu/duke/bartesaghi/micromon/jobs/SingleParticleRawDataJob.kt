@@ -1,7 +1,7 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
-import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRawDataNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
@@ -88,7 +88,7 @@ class SingleParticleRawDataJob(
 		var countedAny = false
 		for (storedPath in paths) {
 			val (displayPath, recursive) = parseDisplayDataPath(storedPath)
-			Paths.get(displayPath).globCountAs(project.osUsername, recursive).matched.let { matched ->
+			Paths.get(displayPath).globCountAsOrNull(project.osUsername, recursive)?.matched?.let { matched ->
 				total += matched
 				countedAny = true
 			}

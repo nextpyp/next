@@ -4,8 +4,10 @@ import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.components.ToggleSwitch
+import edu.duke.bartesaghi.micromon.components.ArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
+import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
 import io.kvision.panel.TabPanel
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
@@ -78,6 +80,7 @@ class ArgsForm(
 				}
 
 				refreshAllTabs()
+				refreshParameterTabValidationStyles()
 			}
 
 		private val controls = Controls()
@@ -96,11 +99,54 @@ class ArgsForm(
 		private val tabs = HashMap<String?, ArgsInputs>()
 		private var tabsPanel: TabPanel? = null
 		private var resourcesTabIndexes: List<Int> = emptyList()
+		private val parameterTabInfos = ArrayList<ArgsFormParameterTabInfo>()
 
 		fun refreshResourcesTabSeparation() {
 			val panel = tabsPanel ?: return
 			panel.scheduleResourcesTabSeparation(resourcesTabIndexes)
+			refreshParameterTabValidationStyles()
 		}
+
+		fun refreshParameterTabValidationStyles() {
+			val panel = tabsPanel ?: return
+			val validations = ArrayList<ArgsFormTabValidation>()
+
+			for (tab in form.extraTabs) {
+				if (tab.tabIndex < 0) {
+					continue
+				}
+				val check = tab.hasMissingRequired
+					?: continue
+				validations.add(
+					ArgsFormTabValidation(
+						tabIndex = tab.tabIndex,
+						hasMissingRequired = check(),
+					)
+				)
+			}
+
+			for (info in parameterTabInfos) {
+				validations.add(
+					ArgsFormTabValidation(
+						tabIndex = info.tabIndex,
+						hasMissingRequired = hasMissingRequiredArgs(info.groupArgs),
+					)
+				)
+			}
+
+			if (validations.isEmpty()) {
+				return
+			}
+
+			panel.scheduleArgsFormTabValidation(validations)
+		}
+
+		private fun hasMissingRequiredArgs(groupArgs: List<Arg>): Boolean =
+			groupArgs.any { arg ->
+				val info = controls[arg]
+					?: return@any false
+				info.control.arg.required && info.control.isDefault()
+			}
 
 		override fun blur() {}
 		override fun focus() {}
@@ -149,6 +195,7 @@ class ArgsForm(
 				}
 			}
 			refreshAllTabs(animate = true)
+			refreshParameterTabValidationStyles()
 		}
 
 		private fun makeArgsInputs(groupArgs: List<Arg>): ArgsInputs =
@@ -161,7 +208,10 @@ class ArgsForm(
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
 				excludeArgFullIds = form.excludeArgFullIds,
-				onValuesChange = { this@ArgsForm.onValuesChange?.invoke() },
+				onValuesChange = {
+					refreshParameterTabValidationStyles()
+					this@ArgsForm.onValuesChange?.invoke()
+				},
 			)
 
 		init {
@@ -180,16 +230,25 @@ class ArgsForm(
 				val resourcesTabIndexes = mutableListOf<Int>()
 				var nextTabIndex = 0
 
-				fun trackTab(name: String, groupId: String?, groupArgs: List<Arg>?) {
+				fun trackTab(
+					name: String,
+					groupId: String?,
+					groupArgs: List<Arg>?,
+					extraTab: ExtraTab? = null,
+				) {
 					if (isResourcesTab(name, groupId, groupArgs)) {
 						resourcesTabIndexes.add(nextTabIndex)
+					}
+					extraTab?.tabIndex = nextTabIndex
+					if (!groupArgs.isNullOrEmpty()) {
+						parameterTabInfos.add(ArgsFormParameterTabInfo(nextTabIndex, groupArgs))
 					}
 					nextTabIndex++
 				}
 
 				val tabsPanel = me.tabPanel(classes = setOf("tabs", "tabs-nested")) {
 					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.Before }) {
-						trackTab(tab.name, null, null)
+						trackTab(tab.name, null, null, tab)
 						addArgsFormTab(tab.name, tab.elem)
 					}
 
@@ -212,13 +271,14 @@ class ArgsForm(
 					}
 
 					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.After }) {
-						trackTab(tab.name, null, null)
+						trackTab(tab.name, null, null, tab)
 						addArgsFormTab(tab.name, tab.elem)
 					}
 				}
 				me.tabsPanel = tabsPanel
 				me.resourcesTabIndexes = resourcesTabIndexes
 				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
+				refreshParameterTabValidationStyles()
 			} else {
 				val tab = me.makeArgsInputs(me.form.args.args)
 				me.tabs[null] = tab
@@ -261,6 +321,10 @@ class ArgsForm(
 		input.refreshResourcesTabSeparation()
 	}
 
+	fun refreshParameterTabValidationStyles() {
+		input.refreshParameterTabValidationStyles()
+	}
+
 	init {
 		add(input)
 	}
@@ -270,9 +334,14 @@ class ArgsForm(
 		val name: String,
 		val position: Position,
 		classes: Set<String> = emptySet(),
-		val initer: Container.() -> Unit
+		val initer: Container.() -> Unit,
 	) {
 		val elem = Div(classes = classes).apply(initer)
+
+		var tabIndex: Int = -1
+
+		/** When set, the tab link turns red while this returns true. */
+		var hasMissingRequired: (() -> Boolean)? = null
 
 		enum class Position {
 			Before,
@@ -306,6 +375,11 @@ internal fun Container.forEachArgsForm(block: (ArgsForm) -> Unit) {
 	}
 }
 
+
+private data class ArgsFormParameterTabInfo(
+	val tabIndex: Int,
+	val groupArgs: List<Arg>,
+)
 
 data class ControlInfo(
 	val control: ArgInputControl,

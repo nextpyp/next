@@ -256,6 +256,31 @@ fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boole
 	return true
 }
 
+fun refreshArgIcon(icon: ArgIcon, isSpecified: Boolean, required: Boolean = true) {
+	icon.state = when {
+		isSpecified -> ArgIcon.State.Specified
+		required -> ArgIcon.State.Required
+		else -> ArgIcon.State.Default
+	}
+}
+
+/** Highlight the Sources tab and refresh when raw-data path inputs change. */
+fun wireSourcesTabValidation(
+	argsForm: ArgsForm,
+	sourcesTab: ArgsForm.ExtraTab,
+	dataPathsInput: DataPathsInput,
+	onChange: (() -> Unit)? = null,
+) {
+	sourcesTab.hasMissingRequired = { !dataPathsInput.isValid }
+	val prev = dataPathsInput.onChange
+	dataPathsInput.onChange = {
+		prev?.invoke()
+		onChange?.invoke()
+		argsForm.refreshParameterTabValidationStyles()
+	}
+	argsForm.refreshParameterTabValidationStyles()
+}
+
 /** Validates the form for save/submit and alerts the user about missing required fields. */
 fun <T : Any> FormPanel<T>.prepareForSave(extraValid: ExtraCanSubmit = { true }): Boolean {
 	val valid = validate() && extraValid()

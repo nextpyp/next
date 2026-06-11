@@ -2,7 +2,12 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.onClick
+import edu.duke.bartesaghi.micromon.pyp.ArgValues
+import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.applyRecursiveDataPath
+import edu.duke.bartesaghi.micromon.pyp.dataPath
+import edu.duke.bartesaghi.micromon.pyp.dataPathMdoc
+import edu.duke.bartesaghi.micromon.pyp.gainReference
 import edu.duke.bartesaghi.micromon.pyp.parseCommaSeparatedAligned
 import edu.duke.bartesaghi.micromon.pyp.parseDataPathCommaSeparated
 import edu.duke.bartesaghi.micromon.pyp.parseDisplayDataPath
@@ -389,4 +394,10 @@ fun List<DataPathEntry>.toDataPathMdocCommaSeparatedOrNull(): String? {
 	} else {
 		null
 	}
+}
+
+fun List<DataPathEntry>.applyToArgValues(argValues: ArgValues, pypArgs: Args) {
+	argValues[pypArgs.dataPath] = toDataPathCommaSeparated()
+	pypArgs.gainReference?.let { argValues[it] = toDataGainCommaSeparatedOrNull() }
+	pypArgs.dataPathMdoc?.let { argValues[it] = toDataPathMdocCommaSeparatedOrNull() }
 }

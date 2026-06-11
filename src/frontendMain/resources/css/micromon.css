@@ -7401,6 +7401,21 @@ div.args-form-popup form:has(.args-form) {
 	font-size: var(--tab-secondary-font-size);
 }
 
+.args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required {
+	color: #8e1a1a;
+}
+
+.args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required:hover:not(.active),
+.args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required:focus:not(.active) {
+	color: #8e1a1a;
+}
+
+.args-form .tabs-nested ul.nav-tabs .nav-link.tab-missing-required.active,
+.args-form .tabs-nested ul.nav-tabs .nav-item.show .nav-link.tab-missing-required {
+	color: #8e1a1a;
+	border-bottom-color: #be4141 !important;
+}
+
 .args-form .filesystem-picker .path {
 	max-width: none;
 }
