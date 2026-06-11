@@ -910,6 +910,7 @@ class JobsMonitor(
 	private val filterPills = LinkedHashMap<RunStatus?, Span>()
 	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
 	private val filterStorageKey = "jobsMonitor.statusFilter:${project.owner.id}/${project.projectId}"
+	private val panelOpenStorageKey = "jobsMonitor.panelOpen:${project.owner.id}/${project.projectId}"
 
 	private lateinit var headerElem: Div
 
@@ -966,6 +967,7 @@ class JobsMonitor(
 		}
 
 		loadPersistedFilter()
+		loadPersistedPanelOpen()
 		buildFilterBadges()
 
 		// Drive the panel collapse ourselves with a CSS class on the root element.
@@ -1195,6 +1197,23 @@ class JobsMonitor(
 		}
 	}
 
+	private fun loadPersistedPanelOpen() {
+		try {
+			val raw = localStorage.getItem(panelOpenStorageKey) ?: return
+			setPanelOpen(raw.toBoolean())
+		} catch (t: Throwable) {
+			// localStorage may be unavailable (e.g. private mode); ignore
+		}
+	}
+
+	private fun persistPanelOpen() {
+		try {
+			localStorage.setItem(panelOpenStorageKey, panelOpen.toString())
+		} catch (t: Throwable) {
+			// localStorage may be unavailable (e.g. private mode); ignore
+		}
+	}
+
 	private fun setJobsListPending(pending: Boolean) {
 		if (pending) {
 			runsElem.addCssClass("jobs-list-pending")
@@ -1216,6 +1235,7 @@ class JobsMonitor(
 			panelDisclosure.visible = false
 		}
 		syncStatsVisibility()
+		persistPanelOpen()
 	}
 
 	private fun syncStatsVisibility() {
