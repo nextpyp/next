@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.components.PathPopup
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
+import edu.duke.bartesaghi.micromon.components.forms.isInlineRunBlocked
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
@@ -332,7 +333,7 @@ abstract class Node(
 				}
 
 				Status.Ended -> {
-					if (baseJob.common.stale || getUpstreamNodesIteratively().any { it.baseJob.isChanged() }) {
+					if (baseJob.common.stale || baseJob.isChanged() || getUpstreamNodesIteratively().any { it.baseJob.isChanged() }) {
 						i("fas fa-recycle", title = "This block is out-of-date")
 					}
 				}
@@ -425,7 +426,7 @@ abstract class Node(
 					dropdownDivider()
 
 					// wipe links
-					dropdownItem(enabled = project.canWrite() && !baseJob.common.stale, title = "Make this block runnable", onClick = {
+					dropdownItem(enabled = project.canWrite() && isInlineRunBlocked(this@Node, null), title = "Make this block runnable", onClick = {
 						onMakeRunnableClick?.invoke()
 					}) {
 						icon("fas fa-recycle", className = "icon")

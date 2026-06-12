@@ -148,7 +148,7 @@ object BlockArgsForm {
 		refreshRunButtonHost = {
 			val button = host.getChildren().firstOrNull() as? Button
 			if (button != null) {
-				val blocked = isInlineRunBlocked(null)
+				val blocked = isInlineRunBlocked(form = null)
 				button.enabled = false
 				button.title = if (blocked) {
 					"Block is already up to date"

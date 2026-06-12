@@ -897,6 +897,10 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun wipeNodes(nodes: List<Node>, deleteFilesAndData: Boolean) {
 			AppScope.launch e@{
+				if (deleteFilesAndData) {
+					val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
+					Toast.info("Deleting files and data. When complete, $blockLabel will become runnable again.")
+				}
 
 				for (n in nodes) {
 					val newJob = try {
@@ -915,6 +919,10 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 				diagram.update()
+				if (deleteFilesAndData) {
+					val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
+					Toast.success("Files and data deleted. $blockLabel now runnable.")
+				}
 			}
 		}
 

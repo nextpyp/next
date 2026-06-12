@@ -381,6 +381,9 @@ class ProjectJobsPanelHost(
 
 			bindBlockPage(node)
 			layout.blockPage?.refreshViewTab()
+			if (node.baseJob.isChanged() || node.baseJob.common.stale) {
+				BlockArgsForm.inlineRunAcceptedCurrentState = false
+			}
 			refreshInlineBlockFormActions()
 		}
 	}

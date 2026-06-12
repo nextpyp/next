@@ -387,8 +387,13 @@ internal fun isBlockRunningOrWaiting(node: Node): Boolean =
 	node.status == Node.Status.Waiting || node.status == Node.Status.Running
 
 /** True when Run should stay disabled (block up to date and parameters match the last run). */
-internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlineForm): Boolean {
-	val node = BlockArgsForm.currentNode ?: return true
+internal fun isInlineRunBlocked(
+	node: Node? = BlockArgsForm.currentNode,
+	form: FormPanel<*>? = BlockArgsForm.currentInlineForm,
+): Boolean {
+	if (node == null) {
+		return true
+	}
 
 	when (node.status) {
 		Node.Status.Waiting,
@@ -396,8 +401,8 @@ internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlin
 		else -> Unit
 	}
 
-	// Runnable while stale or upstream blocks need re-running (unless current state was accepted).
-	if (node.baseJob.common.stale) {
+	// Runnable while stale, pending server-side changes, or upstream blocks need re-running.
+	if (node.baseJob.common.stale || node.baseJob.isChanged()) {
 		return false
 	}
 	if (form?.hasChangesFromFinishedBaseline() == true) {
@@ -414,7 +419,7 @@ internal fun isInlineRunBlocked(form: FormPanel<*>? = BlockArgsForm.currentInlin
 }
 
 private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean =
-	isInlineRunBlocked(form)
+	isInlineRunBlocked(form = form)
 
 /** Keep block page status bar actions aligned with block run state. */
 fun wireBlockBarRunnableButtons(

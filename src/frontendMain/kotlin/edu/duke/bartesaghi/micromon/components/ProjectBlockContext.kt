@@ -420,6 +420,10 @@ class ProjectBlockContext(
 
 	private fun wipeNodes(nodes: List<Node>, deleteFilesAndData: Boolean) {
 		AppScope.launch e@{
+			if (deleteFilesAndData) {
+				val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
+				Toast.info("Deleting files and data. When complete, $blockLabel will become runnable again.")
+			}
 			for (n in nodes) {
 				val newJob = try {
 					Services.projects.wipeJob(n.jobId, deleteFilesAndData)
@@ -432,12 +436,15 @@ class ProjectBlockContext(
 				if (deleteFilesAndData) {
 					n.status = Node.Status.Changed
 					onFocusBlockDataWiped?.invoke(n)
-				} else {
-					n.renderButtons()
 				}
+				n.renderButtons()
 				syncInlineFormActions(n)
 			}
 			requireDiagram().update()
+			if (deleteFilesAndData) {
+				val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
+				Toast.success("Files and data deleted. $blockLabel now runnable.")
+			}
 		}
 	}
 
@@ -449,7 +456,7 @@ class ProjectBlockContext(
 		if (refreshFinishedBaseline) {
 			syncInlineFinishedBaselineFromCurrentForm()
 			BlockArgsForm.inlineRunAcceptedCurrentState = true
-		} else if (node.baseJob.common.stale) {
+		} else if (node.baseJob.common.stale || node.baseJob.isChanged()) {
 			BlockArgsForm.inlineRunAcceptedCurrentState = false
 		}
 		refreshInlineBlockFormActions()

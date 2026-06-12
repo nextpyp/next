@@ -14,7 +14,9 @@ object BlockStatus {
 	)
 
 	fun isOutOfDate(node: Node): Boolean =
-		node.baseJob.common.stale || node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }
+		node.baseJob.common.stale ||
+			node.baseJob.isChanged() ||
+			node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }
 
 	fun isUpToDate(node: Node): Boolean =
 		node.status == Node.Status.Ended && !isOutOfDate(node)
