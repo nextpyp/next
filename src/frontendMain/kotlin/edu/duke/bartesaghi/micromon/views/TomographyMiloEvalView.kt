@@ -277,7 +277,14 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 
 			tiltSeriesesElem.flatLazyTabPanel {
 				addTab("Tomogram") { lazyTab ->
-					val particlesImage = TomoParticlesImage.forProject(project, job, data, tiltSeries, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/milopypTomogramMontage")
+					val particlesImage = TomoParticlesImage.forProject(
+						project,
+						job,
+						data,
+						tiltSeries,
+						particleControls = ShowListParticleControls(ParticlesList.autoParticles3D(job.jobId)),
+						spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/milopypTomogramMontage"
+					)
 					lazyTab.elem.add(particlesImage)
 					AppScope.launch {
 						particlesImage.load()

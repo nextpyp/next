@@ -42,11 +42,14 @@ data class TiltSeriesesData(
 					)
 				}
 
-			is TomographyParticlesEvalData ->
-				particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
+		is TomographyParticlesEvalData ->
+			particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
 
-			is TomographyFulltiltEvalData ->
-				particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
+		is TomographyMiloEvalData ->
+			particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
+
+		is TomographyFulltiltEvalData ->
+			particles = TiltSeriesesParticlesData.Data(ParticlesList.autoParticles3D(job.jobId))
 
 			is TomographySegmentationClosedData ->
 				particles = TiltSeriesesParticlesData.VirusMode(
