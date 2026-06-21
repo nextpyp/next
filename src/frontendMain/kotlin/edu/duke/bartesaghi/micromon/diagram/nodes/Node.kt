@@ -7,10 +7,10 @@ import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.components.PathPopup
+import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
-import edu.duke.bartesaghi.micromon.components.forms.isInlineRunBlocked
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
@@ -21,6 +21,7 @@ import edu.duke.bartesaghi.micromon.services.JobArgs
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
+import edu.duke.bartesaghi.micromon.services.jobArgs
 import edu.duke.bartesaghi.micromon.views.Viewport
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.form.text.textInput
@@ -333,7 +334,7 @@ abstract class Node(
 				}
 
 				Status.Ended -> {
-					if (baseJob.common.stale || baseJob.isChanged() || getUpstreamNodesIteratively().any { it.baseJob.isChanged() }) {
+					if (BlockRunState.isServerRunnable(this@Node)) {
 						i("fas fa-recycle", title = "This block is out-of-date")
 					}
 				}
@@ -426,14 +427,14 @@ abstract class Node(
 					dropdownDivider()
 
 					// wipe links
-					dropdownItem(enabled = project.canWrite() && isInlineRunBlocked(this@Node, null), title = "Make this block runnable", onClick = {
+					dropdownItem(enabled = project.canWrite() && BlockRunState.canMakeRunnableServer(this@Node), title = "Make this block runnable", onClick = {
 						onMakeRunnableClick?.invoke()
 					}) {
 						icon("fas fa-recycle", className = "icon")
 						text("Make runnable")
 					}
 
-					dropdownItem(enabled = project.canWrite() && baseJob.common.stale, title = "Reset runnable state and mark this block as up to date", onClick = {
+					dropdownItem(enabled = project.canWrite() && BlockRunState.canMarkUpToDateServerMenu(this@Node), title = "Reset runnable state and mark this block as up to date", onClick = {
 						onMakeUpToDateClick?.invoke()
 					}) {
 						icon("fas fa-check-double", className = "icon")
@@ -497,12 +498,12 @@ abstract class Node(
 	}
 
 	protected suspend fun <T : Any> saveEditsAndMaybeRun(
-		currentArgs: JobArgs<T>,
+		getArgs: () -> JobArgs<T>,
 		newArgs: T,
 		edit: suspend (String, T?) -> JobData,
 		runAfterSave: Boolean
 	) {
-		val diff = currentArgs.diff(newArgs)
+		val diff = getArgs().diff(newArgs)
 		if (diff.shouldSave) {
 			baseJob = edit(baseJob.jobId, diff.newNextArgs(newArgs))
 			edited()
@@ -513,11 +514,23 @@ abstract class Node(
 	}
 
 	protected fun <T : Any> makeEditOnDone(
-		currentArgs: JobArgs<T>,
 		edit: suspend (String, T?) -> JobData
 	): suspend (T, Boolean) -> Unit = { newArgs, runAfterSave ->
-		saveEditsAndMaybeRun(currentArgs, newArgs, edit, runAfterSave)
+		saveEditsAndMaybeRun(
+			getArgs = {
+				baseJob.jobArgs() as? JobArgs<T>
+					?: error("No job args for ${baseJob::class.simpleName}")
+			},
+			newArgs,
+			edit,
+			runAfterSave,
+		)
 	}
+
+	protected fun <T : Any> makeEditOnDone(
+		currentArgs: JobArgs<T>,
+		edit: suspend (String, T?) -> JobData
+	): suspend (T, Boolean) -> Unit = makeEditOnDone(edit)
 
 	/**
 	 * called after onEdit() overrides have made changes to this node/job

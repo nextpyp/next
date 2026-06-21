@@ -46,6 +46,8 @@ class ScriptView : Div(classes = setOf("log-view")) {
 		}
 	}
 
+	private val fontSizeControl = LogFontSizeControl()
+
 	private val lines = Table()
 
 	private var nextLineNum = 1
@@ -60,6 +62,7 @@ class ScriptView : Div(classes = setOf("log-view")) {
 
 		// layout the elements
 		div(classes = setOf("controls")) {
+			add(this@ScriptView.fontSizeControl)
 			add(this@ScriptView.wrapPill)
 		}
 		add(lines)

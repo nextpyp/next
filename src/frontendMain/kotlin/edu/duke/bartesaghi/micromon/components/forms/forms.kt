@@ -3,9 +3,11 @@ package edu.duke.bartesaghi.micromon.components.forms
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.IconStyled
+import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.JobArgs
 import edu.duke.bartesaghi.micromon.services.ProjectData
+import edu.duke.bartesaghi.micromon.services.jobArgs
 import js.getHTMLElementOrThrow
 import io.kvision.core.Container
 import io.kvision.core.Widget
@@ -116,7 +118,6 @@ private val formFinishedBaselines = HashMap<FormPanel<*>, Any>()
 private val formFieldChangeListeners = HashMap<FormPanel<*>, MutableList<() -> Unit>>()
 
 private fun FormPanel<*>.notifyFormFieldChange() {
-	BlockArgsForm.inlineRunAcceptedCurrentState = false
 	refreshFormActions(this)
 	formFieldChangeListeners[this]?.forEach { it() }
 }
@@ -358,6 +359,15 @@ fun refreshInlineBlockFormActions() {
 		refreshFormActions(form)
 	} else {
 		BlockArgsForm.refreshRunButtonHost?.invoke()
+		val node = BlockArgsForm.currentNode
+		if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+			syncBlockPageRunButtonWhenRunning()
+		} else if (BlockArgsForm.refreshRunButtonHost == null) {
+			BlockArgsForm.runButtonHost?.let { host ->
+				host.removeAll()
+				host.visible = false
+			}
+		}
 		BlockArgsForm.refreshBlockRunnableBarButtons?.invoke()
 	}
 }
@@ -380,50 +390,133 @@ internal fun clearInlineFormActionState(form: FormPanel<*>?) {
 	formActionRefreshers.remove(form)
 	formFieldChangeListeners.remove(form)
 	inlineAutoSaveStates.remove(form)?.cancel()
+	inlineFormSaveContexts.remove(form)
+	inlineFormSyncJobs.remove(form)?.cancel()
 }
 
-/** True while the block is queued or actively running on the cluster. */
-internal fun isBlockRunningOrWaiting(node: Node): Boolean =
-	node.status == Node.Status.Waiting || node.status == Node.Status.Running
+/** Inline form for [node], if the block page is showing that block's parameters. */
+internal fun inlineFormFor(node: Node): FormPanel<*>? =
+	BlockArgsForm.currentInlineForm.takeIf { BlockArgsForm.currentNode?.jobId == node.jobId }
+
+/** True when Run should be enabled for this block (server state + optional inline form). */
+internal fun isInlineRunnable(
+	node: Node?,
+	form: FormPanel<*>? = node?.let(::inlineFormFor),
+): Boolean {
+	if (node == null) {
+		return false
+	}
+	if (BlockRunState.isRunningOrWaiting(node)) {
+		return false
+	}
+	if (node.baseJob.common.stale) {
+		return true
+	}
+	if (form != null && form in formFinishedBaselines) {
+		return form.hasChangesFromFinishedBaseline()
+	}
+	return node.baseJob.isChanged()
+}
+
+private const val BLOCK_PAGE_RUN_BTN_STOP_CLASS = "block-page-run-btn-stop"
+
+/** Show Stop on the block page status bar when the focused block is running without an inline form. */
+internal fun syncBlockPageRunButtonWhenRunning() {
+	val node = BlockArgsForm.currentNode ?: return
+	if (!BlockRunState.isRunningOrWaiting(node)) {
+		return
+	}
+	if (BlockArgsForm.currentInlineForm != null) {
+		return
+	}
+	if (BlockArgsForm.refreshRunButtonHost != null) {
+		return
+	}
+	val host = BlockArgsForm.runButtonHost ?: return
+	var button = host.getChildren().firstOrNull() as? Button
+	if (button == null) {
+		button = createStandaloneBlockPageRunButton()
+		host.removeAll()
+		host.add(button)
+	} else {
+		updateBlockPageRunButton(button, form = null)
+	}
+	host.visible = true
+}
+
+internal fun updateBlockPageRunButton(
+	button: Button,
+	form: FormPanel<*>?,
+	extraValid: ExtraCanSubmit = { true },
+) {
+	val node = BlockArgsForm.currentNode
+	val stopping = node?.let { BlockArgsForm.isRunStoppingForBlock?.invoke(it.jobId) } == true
+
+	if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+		button.text = if (stopping) "Stopping…" else "Stop"
+		button.icon = "fas fa-stop"
+		button.addCssClass(BLOCK_PAGE_RUN_BTN_STOP_CLASS)
+		button.enabled = node.project.canWrite()
+		button.title = if (stopping) {
+			"Click to send the stop signal again"
+		} else {
+			"Stop this block's run"
+		}
+		return
+	}
+
+	button.text = "Run"
+	button.icon = "fas fa-play"
+	button.removeCssClass(BLOCK_PAGE_RUN_BTN_STOP_CLASS)
+
+	if (form != null) {
+		val blocked = isInlineRunBlocked(node, form)
+		val valid = form.canSubmit(extraValid)
+		button.enabled = valid && !blocked
+		button.title = if (blocked) {
+			"Block is already up to date"
+		} else {
+			"Run this block with the current parameters"
+		}
+	} else {
+		val blocked = isInlineRunBlocked(node, form = null)
+		button.enabled = false
+		button.title = if (blocked) {
+			"Block is already up to date"
+		} else {
+			"Loading parameters..."
+		}
+	}
+}
+
+internal fun createStandaloneBlockPageRunButton(): Button =
+	Button("Run", icon = "fas fa-play", classes = setOf("block-action-btn", "block-page-run-btn")).apply {
+		onEvent { mousedown = { it.stopPropagation() } }
+		onClick {
+			it.stopPropagation()
+			val node = BlockArgsForm.currentNode
+			if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+				BlockArgsForm.onStopRunningBlock?.invoke(node.jobId)
+				refreshInlineBlockFormActions()
+			}
+		}
+	}
 
 /** True when Run should stay disabled (block up to date and parameters match the last run). */
 internal fun isInlineRunBlocked(
 	node: Node? = BlockArgsForm.currentNode,
-	form: FormPanel<*>? = BlockArgsForm.currentInlineForm,
-): Boolean {
-	if (node == null) {
-		return true
-	}
+	form: FormPanel<*>? = node?.let(::inlineFormFor),
+): Boolean = !isInlineRunnable(node, form)
 
-	when (node.status) {
-		Node.Status.Waiting,
-		Node.Status.Running -> return true
-		else -> Unit
-	}
-
-	// Runnable while stale, pending server-side changes, or upstream blocks need re-running.
-	if (node.baseJob.common.stale || node.baseJob.isChanged()) {
-		return false
-	}
-	if (form?.hasChangesFromFinishedBaseline() == true) {
-		BlockArgsForm.inlineRunAcceptedCurrentState = false
-		return false
-	}
-	if (!BlockArgsForm.inlineRunAcceptedCurrentState &&
-		node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }
-	) {
-		return false
-	}
-
-	return true
+private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean {
+	val node = BlockArgsForm.currentNode ?: return true
+	return !isInlineRunnable(node, form)
 }
-
-private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean =
-	isInlineRunBlocked(form = form)
 
 /** Keep block page status bar actions aligned with block run state. */
 fun wireBlockBarRunnableButtons(
 	project: ProjectData,
+	node: Node,
 	makeRunnable: Button,
 	markUpToDate: Button,
 	onMakeRunnable: () -> Unit,
@@ -439,18 +532,21 @@ fun wireBlockBarRunnableButtons(
 
 	fun update() {
 		val canWrite = project.canWrite()
-		val running = BlockArgsForm.currentNode?.let(::isBlockRunningOrWaiting) == true
-		val runBlocked = isInlineRunBlocked()
-		makeRunnable.enabled = canWrite && runBlocked && !running
+		val running = BlockRunState.isRunningOrWaiting(node)
+		val form = inlineFormFor(node)
+		val runnable = isInlineRunnable(node, form)
+		val canMakeRunnable = !running && !runnable
+		val canMarkUpToDate = !running && runnable
+		makeRunnable.enabled = canWrite && canMakeRunnable
 		makeRunnable.title = when {
 			running -> runningTitle
-			runBlocked -> "Make this block runnable"
+			canMakeRunnable -> "Make this block runnable"
 			else -> "Disabled while this block can be run"
 		}
-		markUpToDate.enabled = canWrite && !runBlocked && !running
+		markUpToDate.enabled = canWrite && canMarkUpToDate
 		markUpToDate.title = when {
 			running -> runningTitle
-			!runBlocked -> "Mark this block as up to date"
+			canMarkUpToDate -> "Mark this block as up to date"
 			else -> "Disabled while this block is already up to date"
 		}
 		deleteFiles?.enabled = canWrite && !running
@@ -829,6 +925,7 @@ private fun <T:Any> lastRunButton(
 				form.suppressingInlineAutoSave {
 					form.setDataUpdateChanged(mapper.toForm(finishedArgs))
 				}
+				maybeSyncInlineFormWhenMatchesFinished(form, immediate = true)
 			}
 		} else {
 			enabled = false
@@ -881,6 +978,58 @@ private class InlineAutoSaveState {
 
 private val inlineAutoSaveStates = HashMap<FormPanel<*>, InlineAutoSaveState>()
 
+private class InlineFormSaveContext<T : Any>(
+	val getArgs: () -> JobArgs<T>?,
+	val mapper: ArgsMapper<T>,
+	val onDone: FormOnDone<T>,
+)
+
+private val inlineFormSaveContexts = HashMap<FormPanel<*>, InlineFormSaveContext<*>>()
+private val inlineFormSyncJobs = HashMap<FormPanel<*>, Job>()
+
+private fun <T : Any> inlineFormGetArgs(fallbackArgs: JobArgs<T>?): JobArgs<T>? {
+	@Suppress("UNCHECKED_CAST")
+	return BlockArgsForm.currentNode?.baseJob?.jobArgs() as? JobArgs<T> ?: fallbackArgs
+}
+
+/** Clear pending next args on the server when the inline form matches the last run. */
+private fun maybeSyncInlineFormWhenMatchesFinished(form: FormPanel<*>, immediate: Boolean = false) {
+	if (!immediate) {
+		return
+	}
+	@Suppress("UNCHECKED_CAST")
+	val context = inlineFormSaveContexts[form] as? InlineFormSaveContext<Any> ?: return
+	val args = context.getArgs() ?: return
+	if (args.finished == null) {
+		return
+	}
+	if (form !in formFinishedBaselines) {
+		return
+	}
+	if (form.hasChangesFromFinishedBaseline()) {
+		return
+	}
+	if (!args.hasNext()) {
+		return
+	}
+	@Suppress("UNCHECKED_CAST")
+	val data = context.mapper.fromForm((form as FormPanel<Any>).getData())
+	if (args.diff(data) != JobArgs.Diff.DeleteNext) {
+		return
+	}
+
+	inlineFormSyncJobs.remove(form)?.cancel()
+	inlineAutoSaveStates[form]?.saveJob?.cancel()
+	inlineFormSyncJobs[form] = AppScope.launch {
+		try {
+			context.onDone(data, false)
+		} finally {
+			inlineFormSyncJobs.remove(form)
+			refreshFormActions(form)
+		}
+	}
+}
+
 fun cancelInlineParametersAutoSave() {
 	for (state in inlineAutoSaveStates.values) {
 		state.cancel()
@@ -909,16 +1058,19 @@ private fun <T:Any> FormPanel<T>.suppressingInlineAutoSave(block: () -> Unit) {
 
 private fun <T:Any> wireInlineParametersAutoSave(
 	form: FormPanel<T>,
-	args: JobArgs<T>?,
+	fallbackArgs: JobArgs<T>?,
 	mapper: ArgsMapper<T>,
 	onDone: FormOnDone<T>,
 	extraValid: ExtraCanSubmit,
 	validityWatchers: List<ValidityWatcher>,
 ) {
 	cancelInlineParametersAutoSave()
-	if (args == null) {
+	if (fallbackArgs == null) {
 		return
 	}
+
+	val getArgs = { inlineFormGetArgs(fallbackArgs) }
+	inlineFormSaveContexts[form] = InlineFormSaveContext(getArgs, mapper, onDone)
 
 	val state = InlineAutoSaveState()
 	inlineAutoSaveStates[form] = state
@@ -936,8 +1088,10 @@ private fun <T:Any> wireInlineParametersAutoSave(
 			if (!form.validate() || !extraValid()) {
 				return@launch
 			}
+			val args = getArgs() ?: return@launch
 			val data = mapper.fromForm(form.getData())
-			if (!args.diff(data).shouldSave) {
+			val diff = args.diff(data)
+			if (!diff.shouldSave) {
 				return@launch
 			}
 			state.suppressCount++
@@ -999,18 +1153,14 @@ private fun <T : Any> registerInlineRunButtonEnabled(
 	extraValid: ExtraCanSubmit,
 	validityWatchers: List<ValidityWatcher>,
 ): () -> Unit {
-	val update = registerFormActionButtonEnabled(
-		form,
-		button,
-		extraValid,
-		blocked = { saveAndRunBlockedByUpToDate(form) },
-		enabledTitle = "Run this block with the current parameters",
-		blockedTitle = "Block is already up to date",
-		registerRefresher = true,
-	)
+	val update = {
+		updateBlockPageRunButton(button, form, extraValid)
+	}
+	registerFormActionRefresher(form, update)
 	for (register in validityWatchers) {
 		register(update)
 	}
+	update()
 	return update
 }
 
@@ -1176,6 +1326,12 @@ private fun <T:Any> inlineRunActionButton(
 		onEvent { mousedown = { it.stopPropagation() } }
 		onClick {
 			it.stopPropagation()
+			val node = BlockArgsForm.currentNode
+			if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+				BlockArgsForm.onStopRunningBlock?.invoke(node.jobId)
+				refreshInlineBlockFormActions()
+				return@onClick
+			}
 			disabled = true
 			cancelPendingInlineAutoSave(form)
 			AppScope.launch {

@@ -146,6 +146,8 @@ class LogView : Div(classes = setOf("log-view")) {
 		}
 	}
 
+	private val fontSizeControl = LogFontSizeControl()
+
 	private val lines = Table()
 	private val scroller = Div(classes = setOf("log-scroller"))
 	private val controlsElem = Div(classes = setOf("controls"))
@@ -186,6 +188,7 @@ class LogView : Div(classes = setOf("log-view")) {
 
 		// layout the elements
 		controlsElem.apply {
+			add(this@LogView.fontSizeControl)
 			add(this@LogView.wrapPill)
 			add(this@LogView.showTimestampPill)
 			add(this@LogView.showDebugPill)

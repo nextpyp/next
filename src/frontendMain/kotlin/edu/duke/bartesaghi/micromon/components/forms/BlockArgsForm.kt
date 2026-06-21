@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.BlockPaths
+import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.components.ClusterJobLogViewer
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
@@ -56,6 +57,12 @@ object BlockArgsForm {
 	/** Called after a block is started via Save and Run so the UI can show the Jobs tab. */
 	var onSaveAndRun: (() -> Unit)? = null
 
+	/** Cancel the active run containing [jobId], when the block page Stop button is clicked. */
+	var onStopRunningBlock: ((jobId: String) -> Unit)? = null
+
+	/** True while a stop signal was sent for a run that includes [jobId]. */
+	var isRunStoppingForBlock: ((jobId: String) -> Boolean)? = null
+
 	/**
 	 * Set while a copy-block parameter form is open ([pendingCopyOperation]).
 	 * When Save and Run succeeds, navigate to that block's Logs tab instead of the Jobs tab.
@@ -82,12 +89,6 @@ object BlockArgsForm {
 
 	/** Refreshes the loading Run placeholder before the inline parameters form is ready. */
 	var refreshRunButtonHost: (() -> Unit)? = null
-
-	/**
-	 * Set when the user marks the block up to date or a run finishes, accepting the current
-	 * parameters even if upstream blocks still have pending changes.
-	 */
-	var inlineRunAcceptedCurrentState = false
 
 	/** Default handler for [onSaveAndRun]: show Jobs tab, or open the copied block's Logs tab. */
 	fun handleSaveAndRun(project: ProjectData, jobsMonitor: JobsMonitor) {
@@ -126,8 +127,13 @@ object BlockArgsForm {
 	fun clearInlineRun() {
 		clearInlineFormActionState(currentInlineForm)
 		currentInlineForm = null
-		inlineRunAcceptedCurrentState = false
 		refreshRunButtonHost = null
+		val node = currentNode
+		if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+			syncBlockPageRunButtonWhenRunning()
+			refreshBlockRunnableBarButtons?.invoke()
+			return
+		}
 		runButtonHost?.removeAll()
 		runButtonHost?.visible = false
 		refreshBlockRunnableBarButtons?.invoke()
@@ -137,24 +143,13 @@ object BlockArgsForm {
 	fun showInlineRunPlaceholder() {
 		val host = runButtonHost ?: return
 		if (host.getChildren().isEmpty()) {
-			host.add(
-				Button("Run", icon = "fas fa-play", classes = setOf("block-action-btn", "block-page-run-btn")).apply {
-					enabled = false
-					onEvent { mousedown = { it.stopPropagation() } }
-				},
-			)
+			host.add(createStandaloneBlockPageRunButton())
 		}
 		host.visible = true
 		refreshRunButtonHost = {
 			val button = host.getChildren().firstOrNull() as? Button
 			if (button != null) {
-				val blocked = isInlineRunBlocked(form = null)
-				button.enabled = false
-				button.title = if (blocked) {
-					"Block is already up to date"
-				} else {
-					"Loading parameters..."
-				}
+				updateBlockPageRunButton(button, form = null)
 			}
 		}
 		refreshRunButtonHost?.invoke()

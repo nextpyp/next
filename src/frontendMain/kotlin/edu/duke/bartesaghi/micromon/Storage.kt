@@ -168,6 +168,7 @@ object Storage {
 	var logWrapLines by BoolStorageItem("logWrapLines")
 	var logShowDebugInfo by BoolStorageItem("logShowDebugInfo")
 	var logShowTimestampInfo by BoolStorageItem("logShowTimestampInfo")
+	var logFontSizePx by IntStorageItem("logFontSizePx")
 	var projectSharingFilter by StringStorageItem("projectSharingFilter")
 	var projectSortOrder by EnumStorageItem("projectSortOrder", DashboardView.SortOrder.values())
 	var projectSharingFilterUserId by StringStorageItem("projectSharingFilterUserId")

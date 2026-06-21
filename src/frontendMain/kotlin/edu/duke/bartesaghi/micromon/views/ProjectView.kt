@@ -451,6 +451,13 @@ class ProjectView(val project: ProjectData) : View {
 				BlockArgsForm.handleSaveAndRun(project, jobsMonitor)
 			}
 
+			BlockArgsForm.onStopRunningBlock = { jobId ->
+				jobsMonitor.cancelActiveRunForBlock(jobId)
+			}
+			BlockArgsForm.isRunStoppingForBlock = { jobId ->
+				jobsMonitor.isStoppingRunForBlock(jobId)
+			}
+
 			AppScope.launch {
 				try {
 					importWorkflows = Services.projects.workflows()
@@ -672,11 +679,11 @@ class ProjectView(val project: ProjectData) : View {
 				)
 
 				// Run Block — compute up-to-date check lazily
-				val isUpToDate = BlockStatus.isUpToDate(node)
+				val runnable = BlockRunState.isRunnableForRunPanel(node)
 				ctx.button("Run Block", icon = "fas fa-play").apply {
-					title = if (isUpToDate) "Block is already up to date" else "Run this block immediately"
+					title = if (runnable) "Run this block immediately" else "Block is already up to date"
 					addCssClass("btn-primary")
-					enableClickIf(project.canWrite() && !isUpToDate) {
+					enableClickIf(project.canWrite() && runnable && !BlockRunState.isRunningOrWaiting(node)) {
 						AppScope.launch {
 							try {
 								Services.projects.run(project.owner.id, project.projectId, listOf(node.jobId))
@@ -871,11 +878,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		private fun Node.isRunnable(): Boolean =
-			status in listOf(Node.Status.Changed, Node.Status.Ended)
-				&& (baseJob.isChanged() || baseJob.common.stale || getUpstreamNodesIteratively().any { it.baseJob.isChanged() })
-			// TODO: will this be too slow? Do we need to do something less stupid?
-
 		private fun Node.wipe(deleteFilesAndData: Boolean) {
 			wipeNodes(listOf(this), deleteFilesAndData)
 		}
@@ -890,8 +892,12 @@ class ProjectView(val project: ProjectData) : View {
 					return@launch
 				}
 				node.baseJob = newJob
+				if (node.status == Node.Status.Changed && !node.baseJob.isChanged()) {
+					node.status = Node.Status.Ended
+				}
 				node.renderButtons()
 				diagram.update()
+				refreshRunPanelIfActive()
 			}
 		}
 
@@ -914,11 +920,11 @@ class ProjectView(val project: ProjectData) : View {
 					n.baseJob = newJob
 					if (deleteFilesAndData) {
 						n.status = Node.Status.Changed
-					} else {
-						n.renderButtons()
 					}
+					n.renderButtons()
 				}
 				diagram.update()
+				refreshRunPanelIfActive()
 				if (deleteFilesAndData) {
 					val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
 					Toast.success("Files and data deleted. $blockLabel now runnable.")
@@ -967,7 +973,7 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun activateRunTab() {
-			val nodes = diagram.nodes().filter { it.isRunnable() }
+			val nodes = diagram.nodes().filter { BlockRunState.isRunnableForRunPanel(it) }
 			if (nodes.isEmpty()) {
 				showRunPanelEmpty()
 				return
@@ -1920,7 +1926,7 @@ class ProjectView(val project: ProjectData) : View {
 			bodyContainer.removeAll()
 			footerContainer.removeAll()
 
-			val (changedNodes, downstreamNodes) = nodes.partition { it.baseJob.isChanged() }
+			val (changedNodes, markedRunnableNodes) = nodes.partition { it.baseJob.isChanged() }
 			val validationMsg = Div(classes = setOf("validation-message"))
 			val startButton = Button("").apply {
 				addCssClass("jobs-run-start-btn")
@@ -2032,7 +2038,7 @@ class ProjectView(val project: ProjectData) : View {
 						.filter { nodeFlags[it.jobId] == true }
 						.map { it.jobId }
 					)
-					jobIds.addAll(downstreamNodes
+					jobIds.addAll(markedRunnableNodes
 						.filter { nodeFlags[it.jobId] == true }
 						.map { it.jobId }
 					)
@@ -2083,21 +2089,21 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					)
 					bodyContainer.showRunConfigGroup(
-						groupTitle = "Runnable blocks",
-						nodes = downstreamNodes,
+						groupTitle = "Marked runnable blocks",
+						nodes = markedRunnableNodes,
 						nodeFlags = nodeFlags,
 						pillElems = pillElems,
 						blockElems = blockElems,
 						nodeValid = nodeValid,
-						emptyMessage = "No other blocks are runnable",
+						emptyMessage = "No blocks marked as runnable",
 						onChange = { update() },
 						setAll = {
-							downstreamNodes.forEach { nodeFlags[it.jobId] = true }
+							markedRunnableNodes.forEach { nodeFlags[it.jobId] = true }
 							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
 							update()
 						},
 						setNone = {
-							downstreamNodes.forEach { nodeFlags[it.jobId] = false }
+							markedRunnableNodes.forEach { nodeFlags[it.jobId] = false }
 							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
 							update()
 						},
@@ -2141,7 +2147,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		/** Runs [selectedNodes] that are runnable, without opening the run dialog (same job set as the dialog would allow). */
 		fun runSelectedNodes(selectedNodes: List<Node>) {
-			val runnable = selectedNodes.filter { it.isRunnable() }
+			val runnable = selectedNodes.filter { BlockRunState.isRunnableForRunPanel(it) }
 			if (runnable.isEmpty()) {
 				Toast.info("None of the selected blocks are runnable (nothing to run or already up to date).")
 				return

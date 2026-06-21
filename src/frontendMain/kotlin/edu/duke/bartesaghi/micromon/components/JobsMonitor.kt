@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.IconStyled
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.enabled
+import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
 import io.kvision.core.Widget
@@ -350,6 +351,12 @@ class JobsMonitor(
 
 			AppScope.launch {
 				Services.projects.cancelRun(project.owner.id, project.projectId, runId)
+			}
+
+			BlockArgsForm.currentNode?.jobId?.let { jobId ->
+				if (jobId in jobEntries) {
+					refreshInlineBlockFormActions()
+				}
 			}
 		}
 
@@ -1667,6 +1674,31 @@ class JobsMonitor(
 			run.jobEntries[jobId]?.let { return it.status }
 		}
 		return null
+	}
+
+	/** Cancel the active run that includes [jobId], if any. */
+	fun cancelActiveRunForBlock(jobId: String): Boolean {
+		for (run in runEntries.values.sortedByDescending { it.runId }) {
+			val jobEntry = run.jobEntries[jobId] ?: continue
+			if (jobEntry.status == RunStatus.Waiting || jobEntry.status == RunStatus.Running) {
+				run.cancel()
+				return true
+			}
+		}
+		return false
+	}
+
+	/** True after a stop signal was sent for a run that includes [jobId]. */
+	fun isStoppingRunForBlock(jobId: String): Boolean {
+		for (run in runEntries.values.sortedByDescending { it.runId }) {
+			if (jobId !in run.jobEntries) {
+				continue
+			}
+			if (run.elem.hasCssClass("stopping")) {
+				return true
+			}
+		}
+		return false
 	}
 
 	/**

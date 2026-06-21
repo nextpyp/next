@@ -31,9 +31,13 @@ class BlockDetailsPanel(
 			addDetailRow("Type", config.name)
 			addDetailRow("Block ID", job.jobId)
 			node?.let { addDetailRow("State", BlockStatus.title(it)) }
-			addDetailRow("Runnable", if (job.common.stale) "Out-of-date" else "Ready")
+			if (node != null) {
+				addDetailRow("Runnable", if (BlockRunState.isServerRunnable(node)) "Yes" else "No")
+			}
 			if (job.isChanged()) {
 				addDetailRow("Changes", "Unsaved parameter changes")
+			} else if (job.common.stale) {
+				addDetailRow("Changes", "Marked as runnable")
 			}
 		}
 

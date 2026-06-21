@@ -455,9 +455,6 @@ class ProjectBlockContext(
 		BlockArgsForm.currentNode = node
 		if (refreshFinishedBaseline) {
 			syncInlineFinishedBaselineFromCurrentForm()
-			BlockArgsForm.inlineRunAcceptedCurrentState = true
-		} else if (node.baseJob.common.stale || node.baseJob.isChanged()) {
-			BlockArgsForm.inlineRunAcceptedCurrentState = false
 		}
 		refreshInlineBlockFormActions()
 	}

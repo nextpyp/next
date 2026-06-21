@@ -500,6 +500,64 @@ interface JobData {
 	}
 }
 
+/** [JobArgs] for any concrete [JobData], for parameter diff and auto-save. */
+fun JobData.jobArgs(): JobArgs<*>? = when (this) {
+	is SingleParticleRawDataData -> args
+	is SingleParticleRelionDataData -> args
+	is SingleParticleImportDataData -> args
+	is SingleParticleMergeDataData -> args
+	is SingleParticleSessionDataData -> args
+	is SingleParticlePreprocessingData -> args
+	is SingleParticlePurePreprocessingData -> args
+	is SingleParticleDenoisingData -> args
+	is SingleParticlePickingData -> args
+	is SingleParticleDrgnData -> args
+	is SingleParticleCoarseRefinementData -> args
+	is SingleParticleClass2dRefinementData -> args
+	is SingleParticleFineRefinementData -> args
+	is SingleParticleFlexibleRefinementData -> args
+	is SingleParticlePostprocessingData -> args
+	is SingleParticleMaskingData -> args
+	is Tomography3DAVGData -> args
+	is TomographyRawDataData -> args
+	is TomographyRelionDataData -> args
+	is TomographyImportDataData -> args
+	is TomographyImportDataPureData -> args
+	is TomographyMergeDataData -> args
+	is TomographySessionDataData -> args
+	is TomographyPreprocessingData -> args
+	is TomographyPurePreprocessingData -> args
+	is TomographyWarpPreprocessingData -> args
+	is TomographyRelionRefinementData -> args
+	is TomographyDenoisingTrainingData -> args
+	is TomographyDenoisingEvalData -> args
+	is TomographyPickingData -> args
+	is TomographyPickingOpenData -> args
+	is TomographyPickingClosedData -> args
+	is TomographySegmentationOpenData -> args
+	is TomographySegmentationClosedData -> args
+	is TomographyMiloTrainData -> args
+	is TomographyMiloEvalData -> args
+	is TomographyParticlesTrainData -> args
+	is TomographyParticlesEvalData -> args
+	is TomographyFulltiltEvalData -> args
+	is TomographyDrgnTrainData -> args
+	is TomographyDrgnEvalData -> args
+	is TomographyDrgnEvalVolsData -> args
+	is TomographyDrgnFilteringData -> args
+	is TomographyInitialRefinementData -> args
+	is TomographyReferenceFreeRefinementData -> args
+	is TomographyReferenceBasedRefinementData -> args
+	is TomographyNewCoarseRefinementData -> args
+	is TomographyNewCoarseClassificationData -> args
+	is TomographyCoarseRefinementData -> args
+	is TomographyFineRefinementData -> args
+	is TomographyMovieCleaningData -> args
+	is TomographyFlexibleRefinementData -> args
+	is TomographyAfterFlexibleRefinementData -> args
+	else -> null
+}
+
 @Serializable
 data class JobPosition(
 	val jobId: String,

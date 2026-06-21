@@ -244,6 +244,13 @@ class ProjectJobsPanelHost(
 			BlockArgsForm.handleSaveAndRun(project, jobsMonitor)
 		}
 
+		BlockArgsForm.onStopRunningBlock = { jobId ->
+			jobsMonitor.cancelActiveRunForBlock(jobId)
+		}
+		BlockArgsForm.isRunStoppingForBlock = { jobId ->
+			jobsMonitor.isStoppingRunForBlock(jobId)
+		}
+
 		return layout
 	}
 
@@ -381,9 +388,6 @@ class ProjectJobsPanelHost(
 
 			bindBlockPage(node)
 			layout.blockPage?.refreshViewTab()
-			if (node.baseJob.isChanged() || node.baseJob.common.stale) {
-				BlockArgsForm.inlineRunAcceptedCurrentState = false
-			}
 			refreshInlineBlockFormActions()
 		}
 	}
@@ -431,9 +435,8 @@ class ProjectJobsPanelHost(
 		val node = blockContext?.findNode(jobId) ?: return
 		if (BlockArgsForm.currentNode?.jobId == jobId) {
 			BlockArgsForm.currentNode = node
-			if (syncFinishedBaseline && !node.baseJob.common.stale) {
+			if (syncFinishedBaseline && BlockRunState.isServerUpToDate(node)) {
 				syncInlineFinishedBaselineFromCurrentForm()
-				BlockArgsForm.inlineRunAcceptedCurrentState = true
 			}
 			refreshInlineBlockFormActions()
 		}

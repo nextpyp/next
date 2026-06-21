@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.services
 
+import com.mongodb.client.model.Updates
 import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.allowedPathOrThrow
@@ -347,12 +348,19 @@ actual class ProjectsService : IProjectsService {
 
 		// authenticate the user for this job
 		val user = call.authOrThrow()
-		val job = user.authJobOrThrow(ProjectPermission.Write, jobId)
+		user.authJobOrThrow(ProjectPermission.Write, jobId)
 
-		job.stale = false
-		job.update()
+		// Clear staleness and accept pending args as the finished baseline without running.
+		val updates = mutableListOf(
+			Updates.set("stale", false),
+		)
+		Database.instance.jobs.get(jobId)?.getDocument("nextArgs")?.let { nextArgs ->
+			updates.add(Updates.set("finishedArgs", nextArgs))
+			updates.add(Updates.unset("nextArgs"))
+		}
+		Database.instance.jobs.update(jobId, updates)
 
-		job.data().serialize()
+		Job.fromIdOrThrow(jobId).data().serialize()
 	}
 
 	override suspend fun olderRuns(userId: String, projectId: String): List<ProjectRunData> = sanitizeExceptions {

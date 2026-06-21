@@ -42,6 +42,7 @@
 	--log-controls-after-gap: 6px;
 	--log-controls-inline-gap: 12px;
 	--log-tabs-controls-gap: 12px;
+	--log-body-font-size: 11px;
 }
 
 
@@ -566,6 +567,7 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	display: flex;
 	align-items: center;
 	order: 2;
+	--block-page-run-btn-width: calc(1.2rem + 0.35rem + 1em + 9ch);
 }
 
 .block-page-run-button-host .btn.block-page-run-btn {
@@ -573,6 +575,8 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	font-weight: 400;
 	height: var(--chrome-bar-btn-size);
 	min-height: var(--chrome-bar-btn-size);
+	width: var(--block-page-run-btn-width);
+	min-width: var(--block-page-run-btn-width);
 	padding: 0 0.6rem;
 	line-height: 1;
 	display: inline-flex;
@@ -589,6 +593,14 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
+.block-page-run-button-host .btn.block-page-run-btn > i,
+.block-page-run-button-host .btn.block-page-run-btn > span.icon {
+	flex: 0 0 1em;
+	width: 1em;
+	min-width: 1em;
+	text-align: center;
+}
+
 .block-page-run-button-host .btn.block-page-run-btn:hover:not(:disabled) {
 	background-color: #d4eddc;
 	border-color: #2d8f47;
@@ -599,6 +611,27 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	border-color: #d0d4da;
 	background-color: #eef0f2;
 	color: #9dadba;
+	box-shadow: none;
+}
+
+.block-page-run-button-host .btn.block-page-run-btn.block-page-run-btn-stop {
+	border: 1px solid #e8a8a8;
+	background-color: #fce8e8;
+	color: #c72e2e;
+	box-shadow: inset 0 0 0 1px rgba(199, 46, 46, 0.08);
+}
+
+.block-page-run-button-host .btn.block-page-run-btn.block-page-run-btn-stop:hover:not(:disabled) {
+	background-color: #f9d7d7;
+	border-color: #c72e2e;
+	color: #a82424;
+}
+
+.block-page-run-button-host .btn.block-page-run-btn.block-page-run-btn-stop:disabled {
+	border-color: #e8c4c4;
+	background-color: #fce8e8;
+	color: #c72e2e;
+	opacity: 0.45;
 	box-shadow: none;
 }
 
@@ -2747,6 +2780,8 @@ div.project-view div.project-main-left .block-view-bar .block-page-run-button-ho
 	/* uniform height across icon-only and labeled buttons */
 	height: var(--chrome-bar-btn-size);
 	min-height: var(--chrome-bar-btn-size);
+	width: var(--block-page-run-btn-width);
+	min-width: var(--block-page-run-btn-width);
 	padding: 0 0.6rem;
 	line-height: 1;
 	display: inline-flex;
@@ -9269,6 +9304,46 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	height: var(--log-control-height);
 }
 
+.log-view .controls .log-font-size-control {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: var(--log-control-height);
+	padding-left: 4px;
+}
+
+.log-view .controls .log-font-size-btn {
+	width: var(--log-control-height);
+	min-width: var(--log-control-height);
+	height: var(--log-control-height);
+	min-height: var(--log-control-height);
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
+.log-view .controls .log-font-size-btn:first-child {
+	padding-left: 2px;
+}
+
+.log-view .controls .log-font-size-glyph {
+	font-family: Georgia, "Times New Roman", serif;
+	font-weight: 700;
+	line-height: 1;
+	color: #767b90;
+	user-select: none;
+}
+
+.log-view .controls .log-font-size-glyph-sm {
+	font-size: 11px;
+}
+
+.log-view .controls .log-font-size-glyph-lg {
+	font-size: 17px;
+}
+
 .log-view .log-line {
 	line-height: 1.2;
 	vertical-align: baseline;
@@ -9279,13 +9354,23 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	padding-right: 14px;
 	color: #999999;
 	font-family: monospace;
-	font-size: 80%;
+	font-size: 0.94em;
 }
 
 .log-view .log-line td:last-child { /* the line text */
 	white-space: pre-wrap; /* wrapping should be on by default */
 	font-family: monospace;
-	font-size: 85%;
+	font-size: 1em;
+}
+
+.log-view .log-scroller {
+	overflow: auto;
+	padding-bottom: var(--log-controls-padding-y);
+	font-size: var(--log-body-font-size);
+}
+
+.log-view > table {
+	font-size: var(--log-body-font-size);
 }
 
 .log-view table.nowrap .log-line td:last-child {
@@ -9304,11 +9389,6 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 .log-view table.show-timestamp-info .log-line .timestamp {
 	display: inline-block;
-}
-
-.log-view .log-scroller {
-	overflow: auto;
-	padding-bottom: var(--log-controls-padding-y);
 }
 
 .single-particle-preprocessing .live .tabs-nested .log-view,

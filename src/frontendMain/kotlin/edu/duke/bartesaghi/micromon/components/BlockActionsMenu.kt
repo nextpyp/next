@@ -116,58 +116,38 @@ object BlockActionsMenu {
 		val deleteBlockButton = container.actionButton(icon = "fas fa-trash") {
 			onEvent { mousedown = ::stopBarDismiss }
 		}
-		if (syncRunnableWithRun) {
-			wireBlockBarRunnableButtons(
-				project = project,
-				makeRunnable = makeRunnableButton,
-				markUpToDate = markUpToDateButton,
-				onMakeRunnable = {
-					node.onMakeRunnableClick?.invoke()
+		wireBlockBarRunnableButtons(
+			project = project,
+			node = node,
+			makeRunnable = makeRunnableButton,
+			markUpToDate = markUpToDateButton,
+			onMakeRunnable = {
+				node.onMakeRunnableClick?.invoke()
+				if (syncRunnableWithRun) {
 					onRunnableStateChanged()
-				},
-				onMarkUpToDate = {
-					node.onMakeUpToDateClick?.invoke()
-					onRunnableStateChanged()
-				},
-				deleteFiles = deleteFilesButton,
-				onDeleteFiles = { node.onDeleteFilesClick?.invoke() },
-				deleteBlock = deleteBlockButton,
-				onDelete = { node.onDeleteClick?.invoke() },
-			)
-		} else {
-			makeRunnableButton.apply {
-				title = "Make this block runnable"
-				enableClickIf(project.canWrite() && !job.common.stale) {
-					node.onMakeRunnableClick?.invoke()
+				} else {
 					AppScope.launch {
 						delay(500)
 						onRunnableStateChanged()
 					}
 				}
-			}
-			markUpToDateButton.apply {
-				title = "Mark this block as up to date"
-				enableClickIf(project.canWrite() && job.common.stale) {
-					node.onMakeUpToDateClick?.invoke()
+			},
+			onMarkUpToDate = {
+				node.onMakeUpToDateClick?.invoke()
+				if (syncRunnableWithRun) {
+					onRunnableStateChanged()
+				} else {
 					AppScope.launch {
 						delay(500)
 						onRunnableStateChanged()
 					}
 				}
-			}
-			deleteFilesButton.apply {
-				title = "Delete files and data produced by this block, but keep the block configuration"
-				enableClickIf(project.canWrite()) {
-					node.onDeleteFilesClick?.invoke()
-				}
-			}
-			deleteBlockButton.apply {
-				title = "Delete this block"
-				enableClickIf(project.canWrite()) {
-					node.onDeleteClick?.invoke()
-				}
-			}
-		}
+			},
+			deleteFiles = deleteFilesButton,
+			onDeleteFiles = { node.onDeleteFilesClick?.invoke() },
+			deleteBlock = deleteBlockButton,
+			onDelete = { node.onDeleteClick?.invoke() },
+		)
 	}
 
 	suspend fun defaultRename(node: Node, name: String) {

@@ -14,12 +14,10 @@ object BlockStatus {
 	)
 
 	fun isOutOfDate(node: Node): Boolean =
-		node.baseJob.common.stale ||
-			node.baseJob.isChanged() ||
-			node.getUpstreamNodesIteratively().any { it.baseJob.isChanged() }
+		BlockRunState.isServerRunnable(node)
 
 	fun isUpToDate(node: Node): Boolean =
-		node.status == Node.Status.Ended && !isOutOfDate(node)
+		node.status == Node.Status.Ended && !isOutOfDate(node) && !BlockRunState.isRunningOrWaiting(node)
 
 	/** Status display aligned with diagram node indicators in [Node.renderButtons]. */
 	private fun display(node: Node): Display {
