@@ -583,7 +583,13 @@ fun <T:Any> Modal.addSaveButton(
 	mapper: ArgsMapper<T>,
 	onDone: (T) -> Unit
 ) {
-	addButton(saveActionButton(form, mapper, onDone = { data, _ -> onDone(data) }, runAfterSave = false) {
+	addButton(saveActionButton(
+		form,
+		mapper,
+		onDone = { data, _ -> onDone(data) },
+		runAfterSave = false,
+		requireChanges = false,
+	) {
 		hide()
 	})
 }
@@ -1229,6 +1235,23 @@ private fun <T:Any> wireSaveEnabled(
 	)
 }
 
+private fun <T:Any> wireSubmitEnabled(
+	form: FormPanel<T>,
+	button: Button,
+	extraValid: ExtraCanSubmit,
+	validityWatchers: List<ValidityWatcher>,
+): () -> Unit {
+	return wireFormActionButtonEnabled(
+		form,
+		button,
+		extraValid,
+		validityWatchers,
+		blocked = { false },
+		enabledTitle = "Save",
+		blockedTitle = "",
+	)
+}
+
 private fun <T:Any> wireSaveAndRunEnabled(
 	form: FormPanel<T>,
 	button: Button,
@@ -1274,6 +1297,7 @@ private fun <T:Any> saveActionButton(
 	runAfterSave: Boolean,
 	extraValid: ExtraCanSubmit = { true },
 	validityWatchers: List<ValidityWatcher> = emptyList(),
+	requireChanges: Boolean = true,
 	onSuccess: () -> Unit = {}
 ): Button {
 	lateinit var updateEnabled: () -> Unit
@@ -1307,10 +1331,10 @@ private fun <T:Any> saveActionButton(
 			}
 		}
 	}
-	updateEnabled = if (runAfterSave) {
-		wireSaveAndRunEnabled(form, button, extraValid, validityWatchers)
-	} else {
-		wireSaveEnabled(form, button, extraValid, validityWatchers)
+	updateEnabled = when {
+		runAfterSave -> wireSaveAndRunEnabled(form, button, extraValid, validityWatchers)
+		requireChanges -> wireSaveEnabled(form, button, extraValid, validityWatchers)
+		else -> wireSubmitEnabled(form, button, extraValid, validityWatchers)
 	}
 	return button
 }
