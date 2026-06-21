@@ -289,6 +289,9 @@ class JobsMonitor(
 
 		fun init(msg: RealTimeS2C.ProjectRunInit) {
 
+			jobsElem.removeAll()
+			jobEntries.clear()
+
 			val jobs = getJobs().associateBy { it.jobId }
 			for (jobId in msg.jobIds) {
 
@@ -304,6 +307,9 @@ class JobsMonitor(
 		fun init(data: ProjectRunData, jobsById: Map<String, JobData>) {
 
 			setStatus(data.status)
+
+			jobsElem.removeAll()
+			jobEntries.clear()
 
 			for (jobData in data.jobs) {
 				val entry = JobEntry(jobData.jobId, jobsById[jobData.jobId])
@@ -920,8 +926,8 @@ class JobsMonitor(
 	/** an older-runs fetch is in progress */
 	private var olderRunsLoading = false
 
-	/** active filters: null status = show all, null jobId = no job focus */
-	private var statusFilter: RunStatus? = RunStatus.Running
+	/** active status filters; empty = show all. null jobId = no job focus */
+	private val statusFilters = mutableSetOf(RunStatus.Running)
 	private var jobFilter: String? = null
 	/** the filter options offered by the header badges */
 	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
@@ -1110,7 +1116,7 @@ class JobsMonitor(
 				onClick { e ->
 					// don't let the click bubble up to the header and toggle the panel
 					e.stopPropagation()
-					setStatusFilter(status)
+					toggleStatusFilter(status)
 				}
 				iconStyled(icon, classes = setOf("badge-icon"))
 				val countElem = span("0", classes = setOf("count"))
@@ -1130,11 +1136,17 @@ class JobsMonitor(
 		updateFilterCounts()
 	}
 
-	private fun setStatusFilter(status: RunStatus?) {
+	private fun toggleStatusFilter(status: RunStatus?) {
 		if (filtersDisabled()) {
 			return
 		}
-		statusFilter = status
+		if (status == null) {
+			statusFilters.clear()
+		} else if (status in statusFilters) {
+			statusFilters.remove(status)
+		} else {
+			statusFilters.add(status)
+		}
 		persistFilter()
 		updateFilterPills()
 		applyFilters()
@@ -1148,12 +1160,36 @@ class JobsMonitor(
 
 	private fun filterPillTitle(status: RunStatus?): String =
 		when (status) {
-			null -> "Show all jobs"
-			RunStatus.Waiting -> "Show waiting jobs"
-			RunStatus.Running -> "Show running jobs"
-			RunStatus.Succeeded -> "Show completed jobs"
-			RunStatus.Failed -> "Show failed jobs"
-			RunStatus.Canceled -> "Show canceled jobs"
+			null -> if (statusFilters.isEmpty()) {
+				"Showing all jobs"
+			} else {
+				"Show all jobs"
+			}
+			RunStatus.Waiting -> if (RunStatus.Waiting in statusFilters) {
+				"Hide waiting jobs"
+			} else {
+				"Show waiting jobs"
+			}
+			RunStatus.Running -> if (RunStatus.Running in statusFilters) {
+				"Hide running jobs"
+			} else {
+				"Show running jobs"
+			}
+			RunStatus.Succeeded -> if (RunStatus.Succeeded in statusFilters) {
+				"Hide completed jobs"
+			} else {
+				"Show completed jobs"
+			}
+			RunStatus.Failed -> if (RunStatus.Failed in statusFilters) {
+				"Hide failed jobs"
+			} else {
+				"Show failed jobs"
+			}
+			RunStatus.Canceled -> if (RunStatus.Canceled in statusFilters) {
+				"Hide canceled jobs"
+			} else {
+				"Show canceled jobs"
+			}
 		}
 
 	private fun updateFilterAvailability() {
@@ -1175,10 +1211,17 @@ class JobsMonitor(
 
 	private fun updateFilterPills() {
 		for ((status, btn) in filterPills) {
-			if (status == statusFilter) {
+			val active = when (status) {
+				null -> statusFilters.isEmpty()
+				else -> status in statusFilters
+			}
+			if (active) {
 				btn.addCssClass("active")
 			} else {
 				btn.removeCssClass("active")
+			}
+			if (!btn.hasCssClass("disabled")) {
+				btn.title = filterPillTitle(status)
 			}
 		}
 	}
@@ -1197,23 +1240,42 @@ class JobsMonitor(
 	}
 
 	private fun loadPersistedFilter() {
-		val raw = localStorage.getItem(filterStorageKey) ?: return
-		val parsed = if (raw == "all") {
+		val raw = try {
+			localStorage.getItem(filterStorageKey)
+		} catch (t: Throwable) {
 			null
-		} else {
+		} ?: return
+
+		statusFilters.clear()
+		if (raw == "all") {
+			return
+		}
+
+		val selectable = filterStatuses.filterNotNull().toSet()
+		for (part in raw.split(",")) {
+			val trimmed = part.trim()
+			if (trimmed.isEmpty()) {
+				continue
+			}
 			try {
-				RunStatus[raw]
+				val status = RunStatus[trimmed]
+				if (status in selectable) {
+					statusFilters.add(status)
+				}
 			} catch (t: Throwable) {
-				null
+				// ignore invalid segment
 			}
 		}
-		// only honor filters we still offer
-		statusFilter = parsed.takeIf { it in filterStatuses }
 	}
 
 	private fun persistFilter() {
 		try {
-			localStorage.setItem(filterStorageKey, statusFilter?.id ?: "all")
+			val value = if (statusFilters.isEmpty()) {
+				"all"
+			} else {
+				statusFilters.joinToString(",") { it.id }
+			}
+			localStorage.setItem(filterStorageKey, value)
 		} catch (t: Throwable) {
 			// localStorage may be unavailable (e.g. private mode); ignore
 		}
@@ -1367,6 +1429,14 @@ class JobsMonitor(
 			val jobsById = getJobs().associateBy { it.jobId }
 			for (run in runs) {
 
+				// replace an existing run entry instead of stacking duplicates in the tree
+				runEntries.remove(run.runId)?.let { oldEntry ->
+					val periodElem = periodElems.entries
+						.find { (_, elem) -> oldEntry.elem in elem.disclosedElem.getChildren() }
+						?.value
+					periodElem?.disclosedElem?.remove(oldEntry.elem)
+				}
+
 				val entry = RunEntry(run.runId, Date(run.timestamp))
 				runEntries[run.runId] = entry
 				entry.init(run, jobsById)
@@ -1387,6 +1457,14 @@ class JobsMonitor(
 		// clear the empty message if needed
 		if (runEntries.isEmpty()) {
 			runsElem.removeAll()
+		}
+
+		// replace an existing run entry instead of stacking duplicates in the tree
+		runEntries.remove(msg.runId)?.let { oldEntry ->
+			val periodElem = periodElems.entries
+				.find { (_, elem) -> oldEntry.elem in elem.disclosedElem.getChildren() }
+				?.value
+			periodElem?.disclosedElem?.remove(oldEntry.elem)
 		}
 
 		val entry = RunEntry(msg.runId, Date(msg.timestamp))
@@ -1735,7 +1813,7 @@ class JobsMonitor(
 	}
 
 	private fun filtersActive(): Boolean =
-		statusFilter != null || jobFilter != null
+		statusFilters.isNotEmpty() || jobFilter != null
 
 	private fun statusFilterLabel(status: RunStatus): String =
 		when (status) {
@@ -1747,7 +1825,11 @@ class JobsMonitor(
 		}
 
 	private fun filteredEmptyMessage(): String {
-		val statusPart = statusFilter?.let { "No ${statusFilterLabel(it)} jobs" }
+		val statusPart = when {
+			statusFilters.isEmpty() -> null
+			statusFilters.size == 1 -> "No ${statusFilterLabel(statusFilters.first())} jobs"
+			else -> "No jobs match the current filters"
+		}
 		return when {
 			jobFilter != null && statusPart != null -> "$statusPart for this block"
 			jobFilter != null -> "No jobs for this block match the current filters"
@@ -1791,14 +1873,14 @@ class JobsMonitor(
 
 	private fun applyFilters() {
 
-		val noFilters = statusFilter == null && jobFilter == null
+		val noFilters = statusFilters.isEmpty() && jobFilter == null
 
 		for ((_, runEntry) in runEntries) {
 
 			var anyJobVisible = false
 			for ((jid, jobEntry) in runEntry.jobEntries) {
 				val matchesJob = jobFilter == null || jid == jobFilter
-				val matchesStatus = statusFilter == null || jobEntry.status == statusFilter
+				val matchesStatus = statusFilters.isEmpty() || jobEntry.status in statusFilters
 				val visible = matchesJob && matchesStatus
 				jobEntry.elem.visible = visible
 				if (visible) {

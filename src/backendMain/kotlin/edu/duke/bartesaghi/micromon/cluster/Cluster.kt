@@ -14,10 +14,13 @@ import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
 import edu.duke.bartesaghi.micromon.services.StreamLog
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 
 interface Cluster {
@@ -180,6 +183,13 @@ interface Cluster {
 			// send events to listeners
 			for (listener in ClusterJob.listeners()) {
 				listener.onSubmit(clusterJob)
+			}
+
+			// a newly submitted child job may unblock owner completion for its block
+			val ownerId = clusterJob.ownerId
+			val ownerListener = clusterJob.ownerListener
+			if (ownerId != null && ownerListener != null) {
+				notifyOwnerIfAllClusterJobsDone(ownerId, ownerListener)
 			}
 
 			// the job launcher checks arguments already,
@@ -414,67 +424,109 @@ interface Cluster {
 
 				// does this have an owner that's listening?
 				if (clusterJob.ownerId != null && clusterJob.ownerListener != null) {
+					notifyOwnerIfAllClusterJobsDone(clusterJob.ownerId, clusterJob.ownerListener)
+				}
+			}
+		}
 
-					// yup, are all the jobs for this owner ended too?
-					val jobs = ClusterJob.getByOwner(clusterJob.ownerId)
-					val logs = jobs.associateWith { it.getLog() }
-					val endedJobsAndLogs = jobs
-						.mapNotNull { job -> logs[job]?.let { job to it } }
-						.filter { (_, log) -> log.status() in listOf(ClusterJob.Status.Ended, ClusterJob.Status.Abandoned) }
-						// NOTE: assumes only one group of jobs is running per owner at a time
+		private val ownerNotifyRecheckPending = ConcurrentHashMap.newKeySet<String>()
 
-					/* DEBUG
-					println("\tall jobs for owner ended? $allOwnerJobsEnded")
-					for (job in jobs) {
-						println("\t\tjob ${job.name}(${job.dbidOrThrow})  status? ${logs[job]?.status()}")
-					}
-					*/
+		private fun isTerminalClusterJob(log: ClusterJob.Log?): Boolean =
+			log?.status() in listOf(ClusterJob.Status.Ended, ClusterJob.Status.Abandoned)
 
-					if (endedJobsAndLogs.size >= jobs.size) {
+		private fun launchJobsEndedWithFailure(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): Boolean =
+			jobs.filter { it.type == "launch" }.all { job ->
+				val log = logs[job]
+				log?.wasCanceled() == true
+					|| log?.result?.type == ClusterJobResultType.Failure
+					|| log?.result?.type == ClusterJobResultType.Canceled
+			}
 
-						// the resultType for the owner is the resultType of the most recently-ended cluster job
-						val lastJobAndLog = endedJobsAndLogs
-							.maxByOrNull { (_, log) ->
-								log.history
-									.filter { log.status() in listOf(ClusterJob.Status.Ended, ClusterJob.Status.Abandoned) }
-									.maxOfOrNull { it.timestamp }
-									?: Instant.EPOCH.toEpochMilli()
+		private fun ownerResultType(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): ClusterJobResultType {
+			val endedJobsAndLogs = jobs
+				.mapNotNull { job -> logs[job]?.let { job to it } }
+				.filter { (_, log) -> isTerminalClusterJob(log) }
+
+			val lastJobAndLog = endedJobsAndLogs
+				.maxByOrNull { (_, log) ->
+					log.history
+						.filter { isTerminalClusterJob(log) }
+						.maxOfOrNull { it.timestamp }
+						?: Instant.EPOCH.toEpochMilli()
+				}
+
+			return lastJobAndLog
+				?.let { (job, log) ->
+					val arraySize = job.commands.arraySize
+					if (arraySize != null) {
+						(1 .. arraySize)
+							.map { i ->
+								job.getLog(i)
+									?.result
+									?.type
+									?: ClusterJobResultType.Failure
 							}
-						val resultType = lastJobAndLog
-							?.let { (job, log) ->
-								val arraySize = job.commands.arraySize
-								if (arraySize != null) {
-									// array job: aggregate over the array elements to get result type,
-									//            since the log of the non-array entry won't have any results
-									(1 .. arraySize)
-										.map { i ->
-											// NOTE: for large arrays, doing this many database lookups could potentially be slow
-											//       do we need to do a more optimized query here?
-											job.getLog(i)
-												?.result
-												?.type
-												?: ClusterJobResultType.Failure
-										}
-										.reduceOrNull { acc, t ->
-											// reduction rules: promote cancels and failures over successes
-											when (acc) {
-												ClusterJobResultType.Success -> when (t) {
-													ClusterJobResultType.Success -> acc
-													else -> t
-												}
-												else -> acc
-											}
-										}
-								} else {
-									// not an array job: use the log result
-									log.result?.type
+							.reduceOrNull { acc, t ->
+								when (acc) {
+									ClusterJobResultType.Success -> when (t) {
+										ClusterJobResultType.Success -> acc
+										else -> t
+									}
+									else -> acc
 								}
 							}
-							?: ClusterJobResultType.Failure
-
-						clusterJob.ownerListener.ended(clusterJob.ownerId, resultType)
+					} else {
+						log.result?.type
 					}
 				}
+				?: ClusterJobResultType.Failure
+		}
+
+		/**
+		 * Notifies [ownerListener] when every cluster job for [ownerId] has reached a terminal state.
+		 *
+		 * Uses "no active jobs remain" rather than counting ended jobs, so jobs with missing logs or
+		 * leftover duplicate submissions cannot block completion forever.
+		 *
+		 * When only a successful launch job has finished and no child jobs exist yet, waits once
+		 * (5s) before notifying so split/merge jobs submitted via webrpc can register.
+		 */
+		suspend fun notifyOwnerIfAllClusterJobsDone(
+			ownerId: String,
+			ownerListener: ClusterJob.OwnerListener,
+			allowLaunchOnlyDefer: Boolean = true
+		) {
+			val jobs = ClusterJob.getByOwner(ownerId)
+			if (jobs.isEmpty()) {
+				return
+			}
+
+			val logs = jobs.associateWith { it.getLog() }
+
+			if (jobs.any { job -> !isTerminalClusterJob(logs[job]) }) {
+				return
+			}
+
+			val nonLaunchJobs = jobs.filter { it.type != "launch" }
+			if (nonLaunchJobs.isEmpty() && allowLaunchOnlyDefer) {
+				if (!launchJobsEndedWithFailure(jobs, logs)) {
+					scheduleOneTimeOwnerRecheck(ownerId, ownerListener)
+					return
+				}
+			}
+
+			ownerNotifyRecheckPending.remove(ownerId)
+			ownerListener.ended(ownerId, ownerResultType(jobs, logs))
+		}
+
+		private fun scheduleOneTimeOwnerRecheck(ownerId: String, ownerListener: ClusterJob.OwnerListener) {
+			if (!ownerNotifyRecheckPending.add(ownerId)) {
+				return
+			}
+			Backend.instance.scope.launch {
+				delay(5_000)
+				ownerNotifyRecheckPending.remove(ownerId)
+				notifyOwnerIfAllClusterJobsDone(ownerId, ownerListener, allowLaunchOnlyDefer = false)
 			}
 		}
 

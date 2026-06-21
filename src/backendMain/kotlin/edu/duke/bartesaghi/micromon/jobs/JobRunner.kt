@@ -14,6 +14,8 @@ import edu.duke.bartesaghi.micromon.uniqueKey
 import io.kvision.remote.ServiceException
 import java.time.Instant
 import java.util.*
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 /**
@@ -22,6 +24,8 @@ import java.util.*
 class JobRunner(val project: Project) {
 
 	constructor (userId: String, projectId: String) : this(Database.instance.projects.getProjectOrThrow(userId, projectId))
+
+	private val scheduler = Companion.schedulerFor(project.userId, project.projectId)
 
 	/** All job IDs currently running in this project (across all runs). */
 	private fun getRunningJobIdsInProject(): Set<String> =
@@ -86,8 +90,58 @@ class JobRunner(val project: Project) {
 	 * chains to run in parallel when they have no dependency relationship.
 	 * Will start project runs as needed. Project runs are only finished when they have no jobs left.
 	 * When [Config.instance.web.allowParallelJobRuns] is false, uses serial mode (one job per project at a time).
+	 *
+	 * Concurrent callers are coalesced: only one scheduler runs at a time per project, and any
+	 * requests that arrive while it is running are picked up before it exits.
 	 */
 	private suspend fun tryRunNextJobs() {
+		if (!scheduler.running.compareAndSet(false, true)) {
+			scheduler.needsRun.set(true)
+			return
+		}
+		try {
+			do {
+				scheduler.needsRun.set(false)
+				tryRunNextJobsOnce()
+			} while (scheduler.needsRun.get())
+		} finally {
+			scheduler.running.set(false)
+		}
+		if (scheduler.needsRun.get()) {
+			tryRunNextJobs()
+		}
+	}
+
+	private fun hasActiveClusterJobs(ownerId: String): Boolean {
+		val jobs = ClusterJob.getByOwner(ownerId)
+		if (jobs.isEmpty()) {
+			return false
+		}
+		val logs = jobs.associateWith { it.getLog() }
+		return jobs.any { job ->
+			val log = logs[job]
+			log == null || log.status() !in listOf(ClusterJob.Status.Ended, ClusterJob.Status.Abandoned)
+		}
+	}
+
+	/** Unblocks runs where cluster work finished but owner notification was missed. */
+	private suspend fun recoverStuckRunningBlocks() {
+		for (run in project.getRuns()) {
+			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
+				continue
+			}
+			for (jobRun in run.jobs) {
+				if (jobRun.status != RunStatus.Running) {
+					continue
+				}
+				val ownerId = JobOwner(jobRun.jobId, run.idOrThrow).toString()
+				Cluster.notifyOwnerIfAllClusterJobsDone(ownerId, JobRunner)
+			}
+		}
+	}
+
+	private suspend fun tryRunNextJobsOnce() {
+		recoverStuckRunningBlocks()
 
 		if (!Config.instance.web.allowParallelJobRuns) {
 			tryRunNextJobSerial()
@@ -96,13 +150,14 @@ class JobRunner(val project: Project) {
 
 		var runningJobIds = getRunningJobIdsInProject()
 		val startedJobIds = mutableSetOf<String>()
+		var startedAny = false
 
 		for (run in project.getRuns()) {
 
-			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running)
+			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
 				continue
+			}
 
-			// should we start this run (transition Waiting -> Running)?
 			if (run.status == RunStatus.Waiting) {
 				run.status = RunStatus.Running
 				project.updateRun(run)
@@ -111,66 +166,51 @@ class JobRunner(val project: Project) {
 				}
 			}
 
-			// no waiting jobs in this run; finish run if nothing running, then process other runs
 			val waitingJobs = run.jobs.filter { it.status == RunStatus.Waiting }
 			if (waitingJobs.isEmpty()) {
 				if (run.jobs.none { it.status == RunStatus.Waiting } && run.jobs.none { it.status == RunStatus.Running }) {
 					finishRun(run)
-					tryRunNextJobs()
 				}
 				continue
 			}
 
-			// try each waiting job in order; start any that are independent of running/started jobs
 			for (jobRun in waitingJobs) {
 				val job = Job.fromIdOrThrow(jobRun.jobId)
-				if (!isIndependentOf(job, runningJobIds + startedJobIds))
-					continue
 
-				// mark this job and all downstream jobs as stale
-				val jobsToUpdate = mutableListOf(job)
-				jobsToUpdate += project.downstreamInfo().jobsIterative(jobsToUpdate)
-				for (j in jobsToUpdate) {
-					if (!j.stale) {
-						j.stale = true
-						j.update()
-					}
+				val freshJobRun = project.getRun(run.idOrThrow)
+					?.jobs
+					?.find { it.jobId == job.idOrThrow }
+					?: continue
+				if (freshJobRun.status != RunStatus.Waiting) {
+					continue
+				}
+
+				if (!isIndependentOf(job, runningJobIds + startedJobIds)) {
+					continue
+				}
+
+				val ownerId = JobOwner(job.idOrThrow, run.idOrThrow).toString()
+				if (hasActiveClusterJobs(ownerId)) {
+					// cluster work is already in flight for this block (eg from a duplicate launch attempt)
+					run.getJob(job.idOrThrow).status = RunStatus.Running
+					project.updateRun(run)
+					startedJobIds.add(job.idOrThrow)
+					runningJobIds = runningJobIds + job.idOrThrow
+					continue
 				}
 
 				run.getJob(job.idOrThrow).status = RunStatus.Running
 				project.updateRun(run)
 				startedJobIds.add(job.idOrThrow)
 				runningJobIds = runningJobIds + job.idOrThrow
+				startedAny = true
 
-				for (listener in listeners.values) {
-					listener.onStartJob(project.userId, project.projectId, run.idOrThrow, job.idOrThrow)
-				}
-
-				try {
-					job.launch(run.idOrThrow)
-				} catch (t: Throwable) {
-					val errorMessage = when (t) {
-						is ServiceException -> {
-							Backend.log.debug("Job failed to launch with user error", t.cleanupStackTrace())
-							t.message
-						}
-						else -> {
-							Backend.log.error("Job failed to launch", t.cleanupStackTrace())
-							null
-						}
-					}
-					try {
-						finished(run.idOrThrow, job.idOrThrow, RunStatus.Failed, errorMessage)
-					} catch (t2: Throwable) {
-						Backend.log.error("Failed to finish failed job run", t2)
-					}
-				}
+				launchJob(run, job)
 			}
 		}
 
-		// if we started any job, try again to start more (e.g. another independent chain in the same run)
-		if (startedJobIds.isNotEmpty()) {
-			tryRunNextJobs()
+		if (startedAny) {
+			tryRunNextJobsOnce()
 		}
 	}
 
@@ -180,44 +220,62 @@ class JobRunner(val project: Project) {
 	 */
 	private suspend fun tryRunNextJobSerial() {
 
-		if (getRunningJobIdsInProject().isNotEmpty())
+		if (getRunningJobIdsInProject().isNotEmpty()) {
 			return
+		}
 
 		val run = project.getRuns()
 			.firstOrNull { it.status == RunStatus.Waiting || it.status == RunStatus.Running }
 			?: return
 
-		// should we start a new project run?
 		if (run.status == RunStatus.Waiting) {
-
-			// yup, update the project run status
 			run.status = RunStatus.Running
 			project.updateRun(run)
-
-			// notify listeners
 			for (listener in listeners.values) {
 				listener.onStart(project.userId, project.projectId, run.idOrThrow)
 			}
 		}
 
-		// if this run already has a running job, there's nothing to do here
 		if (run.jobs.any { it.status == RunStatus.Running }) {
 			return
 		}
 
-		// get the next waiting job, if any
-		val job = run.jobs
-			.firstOrNull { it.status == RunStatus.Waiting }
-			?.let { Job.fromIdOrThrow(it.jobId) }
+		val waitingJobRun = run.jobs.firstOrNull { it.status == RunStatus.Waiting }
 			?: run {
 				if (run.jobs.none { it.status == RunStatus.Running }) {
 					finishRun(run)
-					tryRunNextJobs()
 				}
 				return
 			}
 
-		// mark this job and all downstream jobs as stale
+		val freshJobRun = project.getRun(run.idOrThrow)
+			?.jobs
+			?.find { it.jobId == waitingJobRun.jobId }
+			?: return
+		if (freshJobRun.status != RunStatus.Waiting) {
+			return
+		}
+
+		val ownerId = JobOwner(waitingJobRun.jobId, run.idOrThrow).toString()
+		if (hasActiveClusterJobs(ownerId)) {
+			run.getJob(waitingJobRun.jobId).status = RunStatus.Running
+			project.updateRun(run)
+			return
+		}
+
+		run.getJob(waitingJobRun.jobId).status = RunStatus.Running
+		project.updateRun(run)
+
+		launchJob(run, Job.fromIdOrThrow(waitingJobRun.jobId))
+	}
+
+	private suspend fun launchJob(run: ProjectRun, job: Job) {
+
+		val ownerId = JobOwner(job.idOrThrow, run.idOrThrow).toString()
+		if (hasActiveClusterJobs(ownerId)) {
+			return
+		}
+
 		val jobsToUpdate = mutableListOf(job)
 		jobsToUpdate += project.downstreamInfo().jobsIterative(jobsToUpdate)
 		for (j in jobsToUpdate) {
@@ -227,37 +285,23 @@ class JobRunner(val project: Project) {
 			}
 		}
 
-		// mark the job as running
-		run.getJob(job.idOrThrow).status = RunStatus.Running
-		project.updateRun(run)
-
-		// notify listeners
 		for (listener in listeners.values) {
 			listener.onStartJob(project.userId, project.projectId, run.idOrThrow, job.idOrThrow)
 		}
 
-		// finally, actually launch the job
-		// but in a try block, since job launches can be very error-prone
-		// and errors can even be caused by user input
 		try {
 			job.launch(run.idOrThrow)
 		} catch (t: Throwable) {
-
-			// if the error is a ServiceException, show it to the user
 			val errorMessage = when (t) {
 				is ServiceException -> {
 					Backend.log.debug("Job failed to launch with user error", t.cleanupStackTrace())
 					t.message
 				}
 				else -> {
-					// otherwise, only show it to admins
 					Backend.log.error("Job failed to launch", t.cleanupStackTrace())
 					null
 				}
 			}
-
-			// job couldn't be launched, so the whole run is stalled now
-			// best thing we can do is mark the job as failed
 			try {
 				finished(run.idOrThrow, job.idOrThrow, RunStatus.Failed, errorMessage)
 			} catch (t2: Throwable) {
@@ -328,7 +372,7 @@ class JobRunner(val project: Project) {
 		}
 
 		// finish the run if needed
-		if (run.jobs.none { it.status == RunStatus.Waiting }) {
+		if (run.jobs.none { it.status == RunStatus.Waiting || it.status == RunStatus.Running }) {
 			finishRun(run)
 		}
 
@@ -414,6 +458,16 @@ class JobRunner(val project: Project) {
 	companion object : ClusterJob.OwnerListener {
 
 		override val id = "job"
+
+		private class SchedulerState {
+			val running = AtomicBoolean(false)
+			val needsRun = AtomicBoolean(false)
+		}
+
+		private val schedulers = ConcurrentHashMap<String, SchedulerState>()
+
+		private fun schedulerFor(userId: String, projectId: String): SchedulerState =
+			schedulers.getOrPut("$userId/$projectId") { SchedulerState() }
 
 		fun init() {
 			// register as an ClusterJob owner listener
