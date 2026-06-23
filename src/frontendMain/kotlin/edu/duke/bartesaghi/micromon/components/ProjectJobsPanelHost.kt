@@ -325,8 +325,6 @@ class ProjectJobsPanelHost(
 		).also { blockContext = it }
 		context.onFocusBlockDataWiped = { node -> refreshFocusBlockView(node) }
 
-		context.registerPendingBlockIfAny(focusJobId)?.let { bindBlockPage(it) }
-
 		blockActionsBuildJob = AppScope.launch {
 			context.ensureLoaded(focusJobId) { node ->
 

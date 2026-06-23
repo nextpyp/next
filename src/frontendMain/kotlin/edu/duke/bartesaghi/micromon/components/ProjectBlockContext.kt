@@ -137,7 +137,13 @@ class ProjectBlockContext(
 				}
 				var node = findNode(focusJobId)
 				if (node == null) {
-					node = fetchAndAddJob(focusJobId)
+					node = registerPendingBlockIfAny(focusJobId) ?: fetchAndAddJob(focusJobId)
+				} else {
+					// Drop a stale pending entry when the diagram already has this block.
+					BlockPaths.consumePendingCreatedBlock(focusJobId)
+				}
+				if (node != null) {
+					ensureInputLinks(node)
 				}
 				onReady(node)
 			} catch (t: Throwable) {
@@ -148,10 +154,10 @@ class ProjectBlockContext(
 	}
 
 	/**
-	 * Registers a block just created on the project page so the parameters tab can bind immediately.
-	 * Safe to call before [ensureLoaded].
+	 * Registers a block just created on the project page so the parameters tab can bind.
+	 * Must run only after the diagram is loaded so upstream blocks are available for linking.
 	 */
-	fun registerPendingBlockIfAny(jobId: String): Node? {
+	private fun registerPendingBlockIfAny(jobId: String): Node? {
 		findNode(jobId)?.let { return it }
 		val pending = BlockPaths.consumePendingCreatedBlock(jobId) ?: return null
 		return addJobToDiagram(pending.job, pending.status)
@@ -196,6 +202,28 @@ class ProjectBlockContext(
 			val outData = outNode.config.getOutputOrThrow(inputId.dataId)
 			val outPort = outNode.getOutPortOrThrow(outData)
 			diagram.addLink(outPort.link(inPort))
+		}
+	}
+
+	/** Ensures diagram links exist for any inputs that are recorded on the job but not yet wired. */
+	private suspend fun ensureInputLinks(inNode: Node) {
+		val diagram = requireDiagram()
+		val job = inNode.baseJob
+		var updated = false
+		for (inputData in inNode.config.inputs) {
+			val inPort = inNode.getInPortOrThrow(inputData)
+			if (inPort.getLinks().values.isNotEmpty()) {
+				continue
+			}
+			val inputId = job.common.inputs[inputData.id] ?: continue
+			val outNode = findNode(inputId.jobId) ?: fetchAndAddJob(inputId.jobId) ?: continue
+			val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+			val outPort = outNode.getOutPortOrThrow(outData)
+			diagram.addLink(outPort.link(inPort))
+			updated = true
+		}
+		if (updated) {
+			diagram.update()
 		}
 	}
 
