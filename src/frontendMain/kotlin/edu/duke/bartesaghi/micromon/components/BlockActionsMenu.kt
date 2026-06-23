@@ -5,11 +5,16 @@ import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.wireBlockBarRunnableButtons
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
 import io.kvision.core.Container
 import io.kvision.core.onEvent
+import io.kvision.dropdown.ddLink
+import io.kvision.dropdown.dropDown
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
@@ -152,5 +157,49 @@ object BlockActionsMenu {
 
 	suspend fun defaultRename(node: Node, name: String) {
 		node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
+	}
+
+	/** Dropdown to create a new block downstream of [node], matching the gallery context menu. */
+	fun buildAddBlockDropdown(
+		container: Container,
+		project: ProjectData,
+		node: Node,
+		onCreate: (
+			inConfig: NodeConfig,
+			outNode: Node,
+			outData: NodeConfig.Data,
+			inData: NodeConfig.Data,
+		) -> Unit,
+	) {
+		val outputDatas = node.config.outputs
+		if (outputDatas.isEmpty() || !project.canWrite()) {
+			return
+		}
+
+		data class AddBlockEntry(
+			val outData: NodeConfig.Data,
+			val inData: NodeConfig.Data,
+			val inConfig: NodeConfig,
+		)
+
+		val entries = mutableListOf<AddBlockEntry>()
+		for (data in outputDatas) {
+			for ((nodeConfig, usingInputs) in NodeConfigs.findNodesUsing(data)) {
+				if (nodeConfig.enabled && nodeConfig.status == NodeConfig.NodeStatus.Regular) {
+					entries.add(AddBlockEntry(data, usingInputs.first(), nodeConfig))
+				}
+			}
+		}
+		if (entries.isEmpty()) {
+			return
+		}
+
+		container.dropDown("Add Block", icon = "fas fa-plus") {
+			for (entry in entries.distinctBy { it.inConfig.configId }.sortedBy { it.inConfig.name }) {
+				ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass).onClick {
+					onCreate(entry.inConfig, node, entry.outData, entry.inData)
+				}
+			}
+		}
 	}
 }

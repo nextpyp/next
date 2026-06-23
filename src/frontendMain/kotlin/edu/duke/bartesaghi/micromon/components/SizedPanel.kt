@@ -5,6 +5,7 @@ import io.kvision.html.Button
 import io.kvision.html.Div
 import io.kvision.html.div
 import io.kvision.utils.px
+import js.plotly.Plot
 import kotlinx.browser.window
 
 
@@ -82,9 +83,15 @@ open class SizedPanel(
 
 			updateSize()
 
-			// bubble events back to the caller
-			fireResize()
+			// redraw plots after the browser applies the new panel width
+			window.requestAnimationFrame {
+				fireResize()
+			}
 		}
+
+	/** Width in pixels for plotly layouts inside this panel. */
+	val plotWidth: Int
+		get() = size.approxWidth
 
 	private fun updateSize() {
 
@@ -110,6 +117,15 @@ open class SizedPanel(
 		onResize(size)
 	}
 
+	/** Default plot height for standard refinement charts. */
+	fun defaultPlotHeight(): Int =
+		when (size) {
+			ImageSize.Small -> 250
+			ImageSize.Medium -> 300
+			ImageSize.Large -> 350
+			ImageSize.XLarge -> 400
+		}
+
 	init {
 
 		// build the DOM
@@ -122,4 +138,10 @@ open class SizedPanel(
 
 		updateSize()
 	}
+}
+
+/** Purge plotly plots before clearing their container. */
+fun MutableList<Plot>.purgeAll() {
+	forEach { it.purge() }
+	clear()
 }

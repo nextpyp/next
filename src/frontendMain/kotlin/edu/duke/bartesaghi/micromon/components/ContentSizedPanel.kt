@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.components.forms.enabled
 import io.kvision.html.Button
 import io.kvision.html.Div
 import io.kvision.html.div
+import kotlinx.browser.window
 
 
 /**
@@ -30,7 +31,9 @@ open class ContentSizedPanel(
 		set(value) {
 			field = value
 			updateSize()
-			fireResize()
+			window.requestAnimationFrame {
+				fireResize()
+			}
 		}
 
 	val rightDiv = Div(classes = setOf("right"))

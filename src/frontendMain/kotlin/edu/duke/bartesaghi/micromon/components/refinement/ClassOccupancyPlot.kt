@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.SizedPanel
+import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.components.indexToClassNum
 import edu.duke.bartesaghi.micromon.services.*
 import js.plotly.plot
@@ -11,6 +12,7 @@ import io.kvision.html.span
 import js.plotly.LegendClickEvent
 import js.plotly.PlotData
 import js.plotly.TitleFormat
+import js.plotly.Plot
 import kotlinx.coroutines.delay
 
 
@@ -23,6 +25,7 @@ open class ClassOccupancyPlot : SizedPanel("Occupancy", Storage.ClassOccPlotSize
 	var onDoubleClick: (classNum: Int) -> Unit = {}
 
 	private val container = div()
+	private val plots = mutableListOf<Plot>()
 
 	init {
 
@@ -40,6 +43,7 @@ open class ClassOccupancyPlot : SizedPanel("Occupancy", Storage.ClassOccPlotSize
 
     fun update() {
 
+		plots.purgeAll()
 		container.removeAll()
 
 		container.div {
@@ -89,12 +93,8 @@ open class ClassOccupancyPlot : SizedPanel("Occupancy", Storage.ClassOccPlotSize
             }.toTypedArray(),
 
             layout = jsObject {
-                height = when (size) {
-                    ImageSize.Small -> 250
-                    ImageSize.Medium -> 300
-                    ImageSize.Large -> 350
-                    ImageSize.XLarge -> 400
-                }
+                width = plotWidth
+                height = defaultPlotHeight()
                 xaxis = jsObject {
 					title = jsObject<TitleFormat> {
 						text = "Particles (100x)"
@@ -114,7 +114,7 @@ open class ClassOccupancyPlot : SizedPanel("Occupancy", Storage.ClassOccPlotSize
                 margin = jsObject {
                     l = 40
                     r = 10
-                    b = 30
+                    b = 50
                     t = 10
                 }
             },
@@ -122,6 +122,7 @@ open class ClassOccupancyPlot : SizedPanel("Occupancy", Storage.ClassOccPlotSize
                 responsive = true
             }
         )
+		plots.add(plot)
 
 		var wasDoubleClick: Boolean
 

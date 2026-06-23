@@ -87,6 +87,7 @@ class ProjectView(val project: ProjectData) : View {
 	override val elem = Div(classes = setOf("project-view"))
 
 	private var connector: WebsocketConnector? = null
+	private var diagramDriver: DiagramDriver? = null
 	private var blocksTable: BlocksTable? = null
 	private var blocksCardView: BlocksCardView? = null
 	private var tableTabElem: Div? = null
@@ -105,9 +106,8 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		// layout: project toolbar on the left, jobs panel on the right (same row at the top)
-		val mainRow = elem.div(classes = setOf("project-main-row"))
-		val leftColumn = mainRow.div(classes = setOf("project-main-left"))
+		// layout: project toolbar on the left; jobs panel is shared in the viewport shell
+		val leftColumn = elem
 
 		val toolbar = leftColumn.div(classes = setOf("toolbar", "dock-window"))
 		val toolbarLeft = toolbar.div(classes = setOf("toolbar-left"))
@@ -120,10 +120,12 @@ class ProjectView(val project: ProjectData) : View {
 		val dock = leftColumn.dockPanel(classes = setOf("panel-project"))
 		val panelLeft = Div(classes = setOf("panel-project-left")).also { dock.add(it, Side.CENTER) }
 
-		val panelRight = Div(classes = setOf("panel-project-right")).also { mainRow.add(it) }
-
-		// let the user resize the jobs panel with a vertical drag handle on its left edge
-		makeJobsPanelResizable(panelRight)
+		val panelRight = viewport.sharedProjectJobsPanelRight
+		for (child in panelRight.getChildren().toList()) {
+			if (child.hasCssClass("project-jobs-panel-mount")) {
+				panelRight.remove(child)
+			}
+		}
 
 		// Stack diagram and table in the same area; use CSS visibility (not display:none) so the
 		// diagram canvas keeps its dimensions and renders correctly when switching back
@@ -215,7 +217,9 @@ class ProjectView(val project: ProjectData) : View {
 			2 -> showGalleryView()
 		}
 
-		val driver = DiagramDriver(viewport, diagram, panelRight, panelBottom, logArea)
+		val driver = DiagramDriver(viewport, diagram, panelRight, panelBottom, logArea).also {
+			diagramDriver = it
+		}
 
 		// Wire up view toggle events (after driver: gallery selection filters the jobs panel)
 		diagramViewButton.onClick {
@@ -396,6 +400,9 @@ class ProjectView(val project: ProjectData) : View {
 
 	override fun close() {
 
+		diagramDriver?.detachJobsPanel()
+		diagramDriver = null
+
 		BlockArgsForm.closeCurrent()
 		BlockArgsForm.onBlockActionsVisibilityChange = null
 		BlockArgsForm.onSaveAndRun = null
@@ -414,7 +421,9 @@ class ProjectView(val project: ProjectData) : View {
 		val logArea: Container
 	) {
 
-		private val stackPanel = panelRight.stackPanel(activateLast = false)
+		private val stackPanel = panelRight.stackPanel(activateLast = false).apply {
+			addCssClass("project-jobs-panel-mount")
+		}
 		private val jobsMonitor = JobsMonitor(
 			panelBottom,
 			project,
@@ -465,6 +474,12 @@ class ProjectView(val project: ProjectData) : View {
 					importWorkflowsError = t
 				}
 			}
+
+			stackPanel.visible = true
+		}
+
+		fun detachJobsPanel() {
+			stackPanel.visible = false
 		}
 
 		/** Clears the per-block filter applied when a gallery card is selected ([buildCardContextMenu]). */
@@ -694,36 +709,12 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 
-				// 10. Add Block dropdown
-				val outputDatas = node.config.outputs
-				if (outputDatas.isNotEmpty() && project.canWrite()) {
-					data class AddBlockEntry(
-						val outData: NodeConfig.Data,
-						val inData: NodeConfig.Data,
-						val inConfig: NodeConfig
-					)
-					val entries = mutableListOf<AddBlockEntry>()
-					for (data in outputDatas) {
-						for ((nodeConfig, usingInputs) in NodeConfigs.findNodesUsing(data)) {
-							if (nodeConfig.enabled && nodeConfig.status == NodeConfig.NodeStatus.Regular) {
-								entries.add(AddBlockEntry(data, usingInputs.first(), nodeConfig))
-							}
-						}
-					}
-					if (entries.isNotEmpty()) {
-						ctx.dropDown("Add Block", icon = "fas fa-plus") {
-							for (entry in entries.distinctBy { it.inConfig.configId }.sortedBy { it.inConfig.name }) {
-								ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass).onClick {
-									createBlockAndOpenParameters(
-										entry.inConfig,
-										node,
-										entry.outData,
-										entry.inData,
-									)
-								}
-							}
-						}
-					}
+				BlockActionsMenu.buildAddBlockDropdown(
+					container = ctx,
+					project = project,
+					node = node,
+				) { inConfig, outNode, outData, inData ->
+					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
 				}
 
 				// Date modified and size — render placeholders before the suspend so the bar
@@ -1482,6 +1473,7 @@ class ProjectView(val project: ProjectData) : View {
 			diagram.update()
 			diagram.place(inNode)
 			refreshAllViews()
+			BlockPaths.setPendingCreatedBlock(inNode.baseJob, inNode.status)
 			BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
 		}
 

@@ -135,7 +135,11 @@ class ProjectBlockContext(
 					loadDiagram()
 					loaded = true
 				}
-				onReady(findNode(focusJobId))
+				var node = findNode(focusJobId)
+				if (node == null) {
+					node = fetchAndAddJob(focusJobId)
+				}
+				onReady(node)
 			} catch (t: Throwable) {
 				t.reportError()
 				onReady(null)
@@ -143,8 +147,67 @@ class ProjectBlockContext(
 		}
 	}
 
+	/**
+	 * Registers a block just created on the project page so the parameters tab can bind immediately.
+	 * Safe to call before [ensureLoaded].
+	 */
+	fun registerPendingBlockIfAny(jobId: String): Node? {
+		findNode(jobId)?.let { return it }
+		val pending = BlockPaths.consumePendingCreatedBlock(jobId) ?: return null
+		return addJobToDiagram(pending.job, pending.status)
+	}
+
+	private suspend fun fetchAndAddJob(jobId: String): Node? {
+		findNode(jobId)?.let { return it }
+		val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
+			.map { JobData.deserialize(it) }
+		val base = jobs.find { it.jobId == jobId } ?: return null
+		val job = try {
+			base.clientInfo.getJob(jobId)
+		} catch (_: Throwable) {
+			base
+		}
+		return addJobToDiagram(
+			job,
+			if (job.isChanged()) Node.Status.Changed else Node.Status.Ended,
+		)
+	}
+
+	private fun addJobToDiagram(job: JobData, status: Node.Status): Node {
+		val diagram = diagram ?: Diagram(hiddenHost).also {
+			this.diagram = it
+			loaded = true
+		}
+		val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+		wireEvents(node)
+		node.status = status
+		diagram.addNode(node)
+		wireJobInputs(job, node)
+		diagram.update()
+		return node
+	}
+
+	private fun wireJobInputs(job: JobData, inNode: Node) {
+		val diagram = diagram ?: return
+		for (inputData in job.clientInfo.config.inputs) {
+			val inPort = inNode.getInPortOrThrow(inputData)
+			val inputId = job.common.inputs[inputData.id] ?: continue
+			val outNode = findNode(inputId.jobId) ?: continue
+			val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+			val outPort = outNode.getOutPortOrThrow(outData)
+			diagram.addLink(outPort.link(inPort))
+		}
+	}
+
 	private suspend fun loadDiagram() {
-		val diagram = diagram ?: Diagram(hiddenHost).also { this.diagram = it }
+		if (diagram == null) {
+			diagram = Diagram(hiddenHost)
+		}
+		populateDiagram()
+	}
+
+	private suspend fun populateDiagram() {
+		val diagram = requireDiagram()
 
 		val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
 			.map { JobData.deserialize(it) }
@@ -462,6 +525,75 @@ class ProjectBlockContext(
 	private fun goToProject() {
 		routing.show(ProjectView.path(project))
 		viewport.setView(ProjectView(project))
+	}
+
+	fun createBlockAndOpenParameters(
+		inConfig: NodeConfig,
+		outNode: Node? = null,
+		outData: NodeConfig.Data? = null,
+		inData: NodeConfig.Data? = null,
+	) {
+		AppScope.launch {
+			try {
+				if (!loaded) {
+					loadDiagram()
+					loaded = true
+				}
+				val diagram = requireDiagram()
+				val inNode = if (outNode != null && outData != null) {
+					val input = CommonJobData.DataId(outNode.jobId, outData.id)
+					inConfig.clientInfo.createUseDataBlock(viewport, diagram, project, input)
+				} else {
+					inConfig.clientInfo.createImportBlock(viewport, diagram, project)
+				}
+				openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+			} catch (t: Throwable) {
+				if (outNode != null && outData != null && inData != null) {
+					showUseDataFormForCreate(outNode, outData, inData, inConfig)
+				} else {
+					inConfig.clientInfo.showImportForm(viewport, requireDiagram(), project, null, ::addSourceNode)
+				}
+			}
+		}
+	}
+
+	private fun openBlockParametersAfterCreate(
+		inNode: Node,
+		outNode: Node? = null,
+		outData: NodeConfig.Data? = null,
+		inData: NodeConfig.Data? = null,
+	) {
+		wireEvents(inNode)
+		inNode.status = when (inNode.baseJob.isChanged()) {
+			true -> Node.Status.Changed
+			false -> Node.Status.Ended
+		}
+		val diagram = requireDiagram()
+		diagram.addNode(inNode)
+
+		if (outNode != null && outData != null && inData != null) {
+			val outPort = outNode.getOutPortOrThrow(outData)
+			val inPort = inNode.getInPortOrThrow(inData)
+			diagram.addLink(outPort.link(inPort))
+		}
+
+		diagram.update()
+		diagram.place(inNode)
+		BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+	}
+
+	private fun showUseDataFormForCreate(
+		outNode: Node,
+		outData: NodeConfig.Data,
+		inData: NodeConfig.Data,
+		inConfig: NodeConfig,
+	) {
+		AppScope.launch {
+			val output = CommonJobData.DataId(outNode.jobId, outData.id)
+			inConfig.clientInfo.showUseDataForm(viewport, requireDiagram(), project, outNode, output, null) { inNode ->
+				openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+			}
+		}
 	}
 
 	fun close() {

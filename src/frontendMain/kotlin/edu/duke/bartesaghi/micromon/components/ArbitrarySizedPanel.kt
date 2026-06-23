@@ -5,6 +5,7 @@ import io.kvision.html.Button
 import io.kvision.html.Div
 import io.kvision.html.div
 import io.kvision.utils.px
+import kotlinx.browser.window
 
 
 /**
@@ -36,7 +37,9 @@ open class ArbitrarySizedPanel(
 		set(value) {
 			field = value
 			updateSize()
-			fireResize()
+			window.requestAnimationFrame {
+				fireResize()
+			}
 		}
 
 	private val titleElem = Div(title, classes = setOf("title"))

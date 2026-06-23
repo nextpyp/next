@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.SizedPanel
+import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.Div
 import js.plotly.plot
@@ -9,6 +10,7 @@ import kotlinext.js.jsObject
 import io.kvision.html.div
 import js.plotly.Annotations
 import js.plotly.Data
+import js.plotly.Plot
 import kotlin.math.roundToInt
 
 
@@ -16,8 +18,9 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
 
     var data: ReconstructionPlotsData? = null
 
-    private val container = div()
+    private val container = Div()
 	private val plotCaption = Div()
+	private val plots = mutableListOf<Plot>()
 
     private val round = { n: Double ->
         val multiplied = 100 * n
@@ -25,6 +28,13 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
     }
 
     init {
+
+		div {
+			div(classes = setOf("reconstruction-odplots-detail")) {
+				add(this@RefinementStatistics.plotCaption)
+			}
+			add(this@RefinementStatistics.container)
+		}
 
         onResize = { newSize: ImageSize ->
 
@@ -40,6 +50,7 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
     fun update() {
 
 		plotCaption.content = ""
+		plots.purgeAll()
         container.removeAll()
 
 		val data = data
@@ -61,7 +72,7 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
         val marginBetweenX = 0.055
         val marginBetweenY = 0.2
 
-        container.plot(
+        plots.add(container.plot(
 
             *arrayOf(
 				data.plots.rotHist,
@@ -89,12 +100,8 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
             layout = jsObject {
                 showlegend = false
 
-                height = when (size) {
-                    ImageSize.Small -> 250
-                    ImageSize.Medium -> 300
-                    ImageSize.Large -> 350
-                    ImageSize.XLarge -> 400
-                }
+                width = plotWidth
+                height = defaultPlotHeight()
 
                 margin = jsObject {
                     l = 30
@@ -221,6 +228,6 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
             config = jsObject {
                 responsive = true
             }
-        )
+        ))
     }
 }

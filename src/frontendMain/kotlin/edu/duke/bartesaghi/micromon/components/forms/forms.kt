@@ -412,10 +412,15 @@ internal fun isInlineRunnable(
 	if (node.baseJob.common.stale) {
 		return true
 	}
+	// Wipe / unrun / pending next args on the server — runnable even when the inline form
+	// still matches the last-run baseline (parameters unchanged, output data was cleared).
+	if (node.baseJob.isChanged()) {
+		return true
+	}
 	if (form != null && form in formFinishedBaselines) {
 		return form.hasChangesFromFinishedBaseline()
 	}
-	return node.baseJob.isChanged()
+	return false
 }
 
 private const val BLOCK_PAGE_RUN_BTN_STOP_CLASS = "block-page-run-btn-stop"

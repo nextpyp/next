@@ -1,10 +1,12 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
-import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
 import edu.duke.bartesaghi.micromon.components.BlockPaths
+import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
 import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
+import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
 import edu.duke.bartesaghi.micromon.services.AuthType
+import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import org.w3c.dom.get
 import io.kvision.html.*
@@ -36,10 +38,13 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	}
 	val viewsElem = div(classes = setOf("views"))
 
-	/** Persistent shell for project block views; keeps the jobs panel mounted between navigations. */
+	/** Persistent shell for project and block views; keeps the jobs panel mounted between navigations. */
 	private val projectJobsShell = div(classes = setOf("dock-page", "project-view"))
 	private val projectJobsRow = projectJobsShell.div(classes = setOf("project-main-row"))
 	private val projectJobsLeft = projectJobsRow.div(classes = setOf("project-main-left"))
+	val sharedProjectJobsPanelRight = projectJobsRow.div(classes = setOf("panel-project-right")).also {
+		makeJobsPanelResizable(it)
+	}
 
 	private var currentView: View? = null
 	private var projectJobsHost: ProjectJobsPanelHost? = null
@@ -113,46 +118,60 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 		// cleanup the old view
 		currentView?.let { oldView ->
 			oldView.close()
-			if (oldView is HasProjectJobsPanel) {
-				projectJobsLeft.remove(oldView.elem)
-			} else {
-				viewsElem.remove(oldView.elem)
+			when (oldView) {
+				is HasProjectJobsPanel,
+				is ProjectView -> projectJobsLeft.remove(oldView.elem)
+				else -> viewsElem.remove(oldView.elem)
 			}
 		}
-		projectJobsShell.parent?.remove(projectJobsShell)
 		currentView = null
 		projectJobsLayout = null
 
 		// always clear the navbar
 		navbarElem.removeAll()
 
+		val projectView = view as? ProjectView
 		val jobsView = view as? HasProjectJobsPanel
-		if (jobsView != null) {
-			val host = projectJobsHost
-			if (host == null
-				|| host.project.owner.id != jobsView.project.owner.id
-				|| host.project.projectId != jobsView.project.projectId
-			) {
-				projectJobsHost?.close()
-				projectJobsHost = ProjectJobsPanelHost(jobsView.project)
-			}
-			projectJobsHost!!.attachPanelRight(projectJobsLeft, projectJobsRow)
-			projectJobsLayout = projectJobsHost!!.installLayout(view.elem, jobsView.focusJobId)
-			projectJobsLayout!!.blockPage!!.showTab(BlockPaths.consumePendingTab())
-			val openLogs = BlockPaths.consumePendingOpenLogs()
-			projectJobsLeft.add(view.elem)
-			viewsElem.add(projectJobsShell)
-			if (openLogs) {
-				projectJobsHost!!.requestOpenLogsForFocusJob()
-			}
-		} else {
-			projectJobsHost?.close()
-			projectJobsHost = null
+		val usesProjectJobsShell = projectView != null || jobsView != null
+		if (!usesProjectJobsShell) {
+			projectJobsShell.parent?.remove(projectJobsShell)
 		}
+		when {
+			projectView != null -> {
+				val host = projectJobsHost
+				if (host != null && !sameProject(host.project, projectView.project)) {
+					releaseProjectJobsHost()
+				} else {
+					host?.prepareForProjectView()
+				}
+				projectJobsLeft.removeAll()
+				projectJobsLeft.add(view.elem)
+				if (projectJobsShell.parent == null) {
+					viewsElem.add(projectJobsShell)
+				}
+			}
 
-		// add the new view
-		if (jobsView == null) {
-			viewsElem.add(view.elem)
+			jobsView != null -> {
+				ensureProjectJobsHost(jobsView.project)
+				projectJobsHost!!.attachPanelRight(projectJobsLeft, projectJobsRow)
+				projectJobsHost!!.showJobsPanel()
+				projectJobsLayout = projectJobsHost!!.installLayout(view.elem, jobsView.focusJobId)
+				projectJobsHost!!.installBlockActions(this, jobsView.focusJobId)
+				projectJobsLayout!!.blockPage!!.showTab(BlockPaths.consumePendingTab())
+				val openLogs = BlockPaths.consumePendingOpenLogs()
+				projectJobsLeft.add(view.elem)
+				if (projectJobsShell.parent == null) {
+					viewsElem.add(projectJobsShell)
+				}
+				if (openLogs) {
+					projectJobsHost!!.requestOpenLogsForFocusJob()
+				}
+			}
+
+			else -> {
+				releaseProjectJobsResources()
+				viewsElem.add(view.elem)
+			}
 		}
 		currentView = view
 
@@ -160,8 +179,39 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 		view.init(this)
 
 		if (jobsView != null) {
-			projectJobsHost?.installBlockActions(this, jobsView.focusJobId)
 			projectJobsHost?.connect()
+		}
+	}
+
+	private fun ensureProjectJobsHost(project: ProjectData) {
+		val host = projectJobsHost
+		if (host == null || !sameProject(host.project, project)) {
+			releaseProjectJobsHost()
+			projectJobsHost = ProjectJobsPanelHost(project, sharedProjectJobsPanelRight)
+		}
+	}
+
+	private fun releaseProjectJobsResources() {
+		releaseProjectJobsHost()
+		projectJobsShell.parent?.remove(projectJobsShell)
+	}
+
+	private fun releaseProjectJobsHost() {
+		projectJobsHost?.close()
+		projectJobsHost = null
+		clearTransientJobsPanelMounts()
+	}
+
+	private fun sameProject(a: ProjectData, b: ProjectData): Boolean =
+		a.owner.id == b.owner.id && a.projectId == b.projectId
+
+	private fun clearTransientJobsPanelMounts() {
+		for (child in sharedProjectJobsPanelRight.getChildren().toList()) {
+			if (!child.hasCssClass("jobs-resize-handle")
+				&& !child.hasCssClass("project-block-context-diagram")
+			) {
+				sharedProjectJobsPanelRight.remove(child)
+			}
 		}
 	}
 }

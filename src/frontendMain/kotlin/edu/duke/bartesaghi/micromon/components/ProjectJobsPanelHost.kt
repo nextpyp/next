@@ -165,12 +165,14 @@ fun Container.installSessionJobsDockLayout(
  * panel stays visible and websocket state is preserved.
  */
 class ProjectJobsPanelHost(
-	val project: ProjectData
+	val project: ProjectData,
+	private val panelRight: Div,
 ) {
 
-	private val panelRight = Div(classes = setOf("panel-project-right"))
 	private val panelBottom = Div(classes = setOf("panel-project-bottom"))
-	private val stackPanel = panelRight.stackPanel(activateLast = false)
+	private val stackPanel = panelRight.stackPanel(activateLast = false).apply {
+		addCssClass("block-jobs-panel-mount")
+	}
 	private val jobsMonitorElem = Div(classes = setOf("jobs-monitor"))
 	private lateinit var logArea: Div
 	private var jobsById = HashMap<String, JobData>()
@@ -203,18 +205,44 @@ class ProjectJobsPanelHost(
 	init {
 		stackPanel.add(jobsMonitorElem)
 		panelRight.add(hiddenDiagramHost)
-		makeJobsPanelResizable(panelRight)
 		makeDockedLogsPanelResizable(panelBottom)
 	}
 
-	/** Mounts [panelRight] beside [leftColumn] in a persistent row that is not destroyed between block views. */
+	/** Shows the block-view jobs monitor inside the shared right panel. */
+	fun showJobsPanel() {
+		stackPanel.visible = true
+	}
+
+	/** Hides the block-view jobs monitor while the project diagram view is active. */
+	fun hideJobsPanel() {
+		stackPanel.visible = false
+	}
+
+	/**
+	 * Tear down block-page form state before showing the project diagram view.
+	 * Keeps the host alive so the shared jobs panel width and websocket state are preserved.
+	 */
+	fun prepareForProjectView() {
+		hideJobsPanel()
+		blockPage?.close()
+		BlockArgsForm.onBlockActionsVisibilityChange = null
+		BlockArgsForm.onSaveAndRun = null
+		BlockArgsForm.onStopRunningBlock = null
+		BlockArgsForm.isRunStoppingForBlock = null
+	}
+
+	/** Mounts [leftColumn] beside the persistent [panelRight] in [mainRow]. */
 	fun attachPanelRight(leftColumn: Div, mainRow: Div) {
 		leftColumn.parent?.remove(leftColumn)
-		panelRight.parent?.remove(panelRight)
 
-		mainRow.removeAll()
-		mainRow.add(leftColumn)
-		mainRow.add(panelRight)
+		if (panelRight.parent != mainRow) {
+			panelRight.parent?.remove(panelRight)
+			mainRow.add(panelRight)
+		}
+
+		if (mainRow.getChildren().firstOrNull() != leftColumn) {
+			mainRow.add(0, leftColumn)
+		}
 	}
 
 	/** Builds the dock layout inside [viewRoot] and returns the block-view regions. */
@@ -232,7 +260,7 @@ class ProjectJobsPanelHost(
 		blockActionsElem = null
 		blockActionsVisible = BlockArgsForm.currentHost == null
 		currentContent = layout.content
-		blockPage = layout.blockPage!!
+		blockPage = layout.blockPage!!.also { it.prepareForFocus(focusJobId) }
 		currentLayout = layout
 		prepareLogsDockForLayoutRebuild(panelBottom)
 
@@ -296,6 +324,8 @@ class ProjectJobsPanelHost(
 		).also { blockContext = it }
 		context.onFocusBlockDataWiped = { node -> refreshFocusBlockView(node) }
 
+		context.registerPendingBlockIfAny(focusJobId)?.let { bindBlockPage(it) }
+
 		blockActionsBuildJob = AppScope.launch {
 			context.ensureLoaded(focusJobId) { node ->
 
@@ -326,6 +356,13 @@ class ProjectJobsPanelHost(
 					includeCopy = false,
 					includeEdit = false,
 				)
+				BlockActionsMenu.buildAddBlockDropdown(
+					container = actions,
+					project = project,
+					node = node,
+				) { inConfig, outNode, outData, inData ->
+					context.createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+				}
 				BlockArgsForm.currentNode = node
 				refreshInlineBlockFormActions()
 			}
@@ -548,17 +585,26 @@ class ProjectJobsPanelHost(
 }
 
 
+const val defaultProjectJobsPanelWidth = 360
+private const val projectJobsPanelMinWidth = 240
+private const val projectJobsPanelMaxWidth = 1000
+
+fun resolvedProjectJobsPanelWidth(): Int =
+	(Storage.projectJobsPanelWidth ?: defaultProjectJobsPanelWidth)
+		.coerceIn(projectJobsPanelMinWidth, projectJobsPanelMaxWidth)
+
+fun applyProjectJobsPanelWidth(panelRight: Div) {
+	panelRight.width = resolvedProjectJobsPanelWidth().px
+}
+
 /** Adds a vertical drag handle to the left edge of the right (jobs) panel. */
 fun makeJobsPanelResizable(panelRight: Div) {
 
-	val minWidth = 240
-	val maxWidth = 1000
+	val minWidth = projectJobsPanelMinWidth
+	val maxWidth = projectJobsPanelMaxWidth
 
 	panelRight.addCssClass("jobs-resizable")
-
-	Storage.projectJobsPanelWidth?.let { w ->
-		panelRight.width = w.coerceIn(minWidth, maxWidth).px
-	}
+	applyProjectJobsPanelWidth(panelRight)
 
 	if (panelRight.getChildren().any { it.hasCssClass("jobs-resize-handle") }) {
 		return

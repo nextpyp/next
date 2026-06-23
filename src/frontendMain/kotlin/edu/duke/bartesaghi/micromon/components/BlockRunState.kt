@@ -8,8 +8,8 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
  *
  * A block is **runnable** when any of:
  * 1. It is new or has unrun parameter changes ([JobData.isChanged], when no inline form).
- * 2. Its inline parameters differ from the last run (checked in [forms.kt]).
- * 3. Files and data were deleted (also [JobData.isChanged] after wipe).
+ * 2. Its inline parameters differ from the last run (checked in [forms.kt] when the server is up to date).
+ * 3. Files and data were deleted ([JobData.isChanged] after wipe; inline form may still match the last run).
  * 4. It was marked as runnable ([CommonJobData.stale]).
  *
  * A block is **up-to-date** when it completed successfully or was marked up-to-date.

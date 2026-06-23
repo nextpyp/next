@@ -3,11 +3,13 @@ package edu.duke.bartesaghi.micromon.components.refinement
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.FileDownloadBadge
 import edu.duke.bartesaghi.micromon.components.SizedPanel
+import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.Span
 import js.plotly.plot
 import kotlinext.js.jsObject
 import io.kvision.html.div
+import js.plotly.Plot
 
 
 open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distribution", Storage.PRHistogramSize) {
@@ -22,6 +24,7 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
     private val container = div(classes = setOf("reconstruction-pr-hist"))
 	private val plotCaption = Span()
 	private val bildLink = FileDownloadBadge(".bild file")
+	private val plots = mutableListOf<Plot>()
 
     init {
 
@@ -50,6 +53,7 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 
 		plotCaption.content = ""
 		bildLink.showEmpty()
+		plots.purgeAll()
         container.removeAll()
 
 		val data = data
@@ -74,8 +78,9 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 			ImageSize.Large -> 480
 			ImageSize.XLarge -> 600
 		}
+		val subplotWidth = plotWidth / 2
 
-        container.plot(
+        plots.add(container.plot(
 
             jsObject {
                 z = data.plotData.plots.defRotHistogram
@@ -94,6 +99,7 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
                     size = 14
                 }
 
+				width = subplotWidth
 				height = plotHeight
 
                 margin = jsObject {
@@ -121,9 +127,9 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
             config = jsObject {
                 responsive = true
             }
-        )
+        ))
 
-        container.plot(
+        plots.add(container.plot(
 
             jsObject {
                 z = data.plotData.plots.defRotScores
@@ -142,6 +148,7 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
                     size = 14
                 }
 
+				width = subplotWidth
 				height = plotHeight
 
                 margin = jsObject {
@@ -169,6 +176,6 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
             config = jsObject {
                 responsive = true
             }
-        )
+        ))
     }
 }

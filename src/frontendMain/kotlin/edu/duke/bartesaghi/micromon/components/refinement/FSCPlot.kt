@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.SizedPanel
+import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.Div
 import js.plotly.plot
@@ -9,6 +10,7 @@ import kotlinext.js.jsObject
 import io.kvision.html.div
 import js.plotly.PlotData
 import js.plotly.TitleFormat
+import js.plotly.Plot
 
 
 open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
@@ -16,6 +18,7 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 	var data: ReconstructionPlotsData? = null
 
 	private val container = Div()
+	private val plots = mutableListOf<Plot>()
 
 	init {
 
@@ -38,6 +41,7 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 
 	fun update() {
 
+		plots.purgeAll()
 		container.removeAll()
 
 		val data = data
@@ -53,7 +57,7 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 
 		val tickLocations = listOf(0, 0.143, 0.5, 1)
 
-		container.plot(
+		plots.add(container.plot(
 
 			*(1..numberOfPlots).map<Int, PlotData>{
 				jsObject {
@@ -69,12 +73,8 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 			}.toTypedArray(),
 
 			layout = jsObject {
-				height = when (size) {
-					ImageSize.Small -> 250
-					ImageSize.Medium -> 300
-					ImageSize.Large -> 350
-					ImageSize.XLarge -> 400
-				}
+				width = plotWidth
+				height = defaultPlotHeight()
 				xaxis = jsObject {
 					title = jsObject<TitleFormat> {
 						text = "Resolution (1/A)"
@@ -99,13 +99,13 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 				margin = jsObject {
 					l = 40
 					r = 10
-					b = 30
+					b = 50
 					t = 10
 				}
 			},
 			config = jsObject {
 				responsive = true
 			}
-		)
+		))
 	}
 }

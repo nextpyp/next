@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.SizedPanel
+import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.components.indexToClassNum
 import edu.duke.bartesaghi.micromon.services.*
 import js.plotly.plot
@@ -11,6 +12,7 @@ import io.kvision.html.span
 import js.plotly.LegendClickEvent
 import js.plotly.PlotData
 import js.plotly.TitleFormat
+import js.plotly.Plot
 import kotlinx.coroutines.delay
 
 
@@ -24,6 +26,7 @@ open class ClassFSCPlot : SizedPanel("Resolution", Storage.ClassFSCPlotSize) {
 	var onDoubleClick: (classNum: Int) -> Unit = {}
 
 	private val container = div()
+	private val plots = mutableListOf<Plot>()
 
     init {
 
@@ -41,6 +44,7 @@ open class ClassFSCPlot : SizedPanel("Resolution", Storage.ClassFSCPlotSize) {
 
     fun update() {
 
+		plots.purgeAll()
 		container.removeAll()
 
 		container.div {
@@ -81,12 +85,8 @@ open class ClassFSCPlot : SizedPanel("Resolution", Storage.ClassFSCPlotSize) {
             }.toTypedArray(),
 
             layout = jsObject {
-                height = when (size) {
-                    ImageSize.Small -> 250
-                    ImageSize.Medium -> 300
-                    ImageSize.Large -> 350
-                    ImageSize.XLarge -> 400
-                }
+                width = plotWidth
+                height = defaultPlotHeight()
                 xaxis = jsObject {
                     title = jsObject<TitleFormat> {
                         text = "Resolution (1/A)"
@@ -109,7 +109,7 @@ open class ClassFSCPlot : SizedPanel("Resolution", Storage.ClassFSCPlotSize) {
                 margin = jsObject {
                     l = 40
                     r = 10
-                    b = 30
+                    b = 50
                     t = 10
                 }
             },
@@ -117,6 +117,7 @@ open class ClassFSCPlot : SizedPanel("Resolution", Storage.ClassFSCPlotSize) {
                 responsive = true
             }
         )
+		plots.add(plot)
 
 		// wire up events
 

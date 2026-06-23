@@ -94,6 +94,17 @@ class BlockPage(
 		contentParent.add(this)
 	}
 
+	/** Called when the block page opens, before the diagram node is available. */
+	fun prepareForFocus(jobId: String) {
+		if (focusJobId != jobId) {
+			parametersNodeLoadFailed = false
+			parametersLoaded = false
+			BlockArgsForm.closeCurrent()
+			node = null
+		}
+		focusJobId = jobId
+	}
+
 	fun bind(
 		job: JobData,
 		node: Node?,
