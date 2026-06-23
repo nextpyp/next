@@ -1,0 +1,125 @@
+package edu.duke.bartesaghi.micromon.jobs
+
+import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.mongo.getDocument
+import edu.duke.bartesaghi.micromon.nodes.SingleParticlePrismPypNodeConfig
+import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.*
+import org.bson.Document
+import org.bson.conversions.Bson
+
+
+class SingleParticlePrismPypJob(
+	userId: String,
+	projectId: String
+) : Job(userId, projectId, config), FilteredJob, MicrographsJob {
+
+	val args = JobArgs<SingleParticlePrismPypArgs>()
+	override var latestMicrographId: String? = null
+	override val eventListeners get() = Companion.eventListeners
+
+	var inMicrographs: CommonJobData.DataId? by InputProp(config.inMicrographs)
+
+	companion object : JobInfo {
+
+		override val config = SingleParticlePrismPypNodeConfig
+		override val dataType = JobInfo.DataType.Micrograph
+		override val dataClass = SingleParticlePrismPypData::class
+
+		override fun fromDoc(doc: Document) = SingleParticlePrismPypJob(
+			doc.getString("userId"),
+			doc.getString("projectId")
+		).apply {
+			args.finished = doc.getDocument("finishedArgs")?.let { SingleParticlePrismPypArgs.fromDoc(it) }
+			args.next = doc.getDocument("nextArgs")?.let { SingleParticlePrismPypArgs.fromDoc(it) }
+			latestMicrographId = doc.getString("latestMicrographId")
+			fromDoc(doc)
+		}
+
+		private fun SingleParticlePrismPypArgs.toDoc() = Document().also { doc ->
+			doc["values"] = values
+		}
+
+		private fun SingleParticlePrismPypArgs.Companion.fromDoc(doc: Document) =
+			SingleParticlePrismPypArgs(
+				doc.getString("values")
+			)
+
+		val eventListeners = MicrographEventListeners(this)
+	}
+
+	override fun createDoc(doc: Document) {
+		super.createDoc(doc)
+		doc["finishedArgs"] = args.finished?.toDoc()
+		doc["nextArgs"] = args.next?.toDoc()
+		doc["latestMicrographId"] = null
+	}
+
+	override fun updateDoc(updates: MutableList<Bson>) {
+		super.updateDoc(updates)
+		updates.add(Updates.set("finishedArgs", args.finished?.toDoc()))
+		updates.add(Updates.set("nextArgs", args.next?.toDoc()))
+		updates.add(Updates.set("latestMicrographId", latestMicrographId))
+	}
+
+	override fun isChanged() = args.hasNext()
+
+	override suspend fun data() =
+		SingleParticlePrismPypData(
+			commonData(),
+			args,
+			diagramImageURL(),
+			Database.instance.micrographs.count(idOrThrow)
+		)
+
+	override suspend fun launch(runId: Int) {
+
+		val project = projectOrThrow()
+
+		wwwDir.recreate()
+
+		val pypArgs = launchArgValues()
+		pypArgs.dataMode = "spr"
+
+		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
+
+		args.run()
+		latestMicrographId = null
+		update()
+	}
+
+	fun diagramImageURL(): String {
+
+		val size = ImageSize.Small
+
+		return latestMicrographId
+			?.let { "/kv/jobs/$idOrThrow/data/$it/image/${size.id}" }
+			?: "/img/placeholder/${size.id}"
+	}
+
+	override fun wipeData() {
+
+		Database.instance.micrographs.deleteAll(idOrThrow)
+		Database.instance.micrographsAvgRot.deleteAll(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
+
+		args.unrun()
+		latestMicrographId = null
+		update()
+	}
+
+	override val filterableJobId get() = idOrThrow
+	override val filters get() = PreprocessingFilters.ofJob(idOrThrow)
+
+	override fun resolveFilter(filter: PreprocessingFilter): List<String> =
+		FilteredJob.resolveFilterMicrographs(idOrThrow, filter)
+
+	override fun newestArgValues(): ArgValuesToml? =
+		args.newest()?.args?.values
+
+	override fun finishedArgValues(): ArgValuesToml? =
+		args.finished?.values
+}

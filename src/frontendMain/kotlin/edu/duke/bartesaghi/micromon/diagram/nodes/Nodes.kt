@@ -19,6 +19,7 @@ object Nodes {
 		SingleParticleMergeDataNodeConfig to SingleParticleMergeDataNode.Companion,
 		SingleParticlePurePreprocessingNodeConfig to SingleParticlePurePreprocessingNode.Companion,
 		SingleParticleDenoisingNodeConfig to SingleParticleDenoisingNode.Companion,
+		SingleParticlePrismPypNodeConfig to SingleParticlePrismPypNode.Companion,
 		SingleParticlePickingNodeConfig to SingleParticlePickingNode.Companion,
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnNode.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementNode.Companion,

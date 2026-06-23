@@ -24,6 +24,7 @@ mod tomo_session;
 mod spa_rawdata;
 mod spa_preprocessing;
 mod spa_pure_preprocessing;
+mod spa_prismpyp;
 mod spa_picking;
 mod spa_coarse_refinement;
 mod spa_session;
@@ -90,6 +91,8 @@ pub fn run(web: &Web, block_id: &str, args: &mut Args, args_config: &ArgsConfig,
 		spa_preprocessing::run(web, args, args_config)
 	} else if block_id == spa_pure_preprocessing::BLOCK_ID {
 		spa_pure_preprocessing::run(web, args, args_config)
+	} else if block_id == spa_prismpyp::BLOCK_ID {
+		spa_prismpyp::run(web, args, args_config)
 	} else if block_id == spa_picking::BLOCK_ID {
 		spa_picking::run(web, args, args_config)
 	} else if block_id == spa_coarse_refinement::BLOCK_ID {

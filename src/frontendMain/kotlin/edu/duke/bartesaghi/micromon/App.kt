@@ -40,6 +40,7 @@ class App : Application() {
 				SingleParticleRawDataView.Companion,
 				SingleParticleRelionDataView.Companion,
 				SingleParticlePreprocessingView.Companion,
+				SingleParticlePrismPypView.Companion,
 				SingleParticleMergeDataView.Companion,
 				SingleParticleDrgnView.Companion,
 				SingleParticleSessionDataView.Companion,

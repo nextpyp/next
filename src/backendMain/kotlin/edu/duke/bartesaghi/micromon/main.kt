@@ -153,6 +153,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(SingleParticlePreprocessingServiceManager)
 		applyRoutes(SingleParticlePurePreprocessingServiceManager)
 		applyRoutes(SingleParticleDenoisingServiceManager)
+		applyRoutes(SingleParticlePrismPypServiceManager)
 		applyRoutes(SingleParticlePickingServiceManager)
 		applyRoutes(SingleParticleDrgnServiceManager)
 		applyRoutes(IntegratedRefinementServiceManager)
