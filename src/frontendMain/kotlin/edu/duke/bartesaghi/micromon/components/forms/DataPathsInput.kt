@@ -108,15 +108,6 @@ class DataPathsInput(
 		refreshArgIcon(pathsIcon, value.isNotEmpty())
 	}
 
-	private fun mdocIcon(entry: DataPathEntry): ArgIcon =
-		ArgIcon(
-			when {
-				!entry.mdoc.isNullOrBlank() -> ArgIcon.State.Specified
-				mdocRequired -> ArgIcon.State.Required
-				else -> ArgIcon.State.Default
-			}
-		)
-
 	private fun browseForPath() {
 		if (!enabled) {
 			return
@@ -276,7 +267,6 @@ class DataPathsInput(
 					}
 					if (showMdoc) {
 						div(classes = setOf("data-paths-mdoc-row")) {
-							add(mdocIcon(entry))
 							span("Location of mdoc files", classes = setOf("data-paths-field-label"))
 							val mdocPicker = FilesystemPicker.Single(
 								target = FilesystemPicker.Target.FilesGlob
