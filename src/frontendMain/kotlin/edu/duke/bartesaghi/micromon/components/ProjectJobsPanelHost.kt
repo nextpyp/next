@@ -429,6 +429,7 @@ class ProjectJobsPanelHost(
 	}
 
 	private fun clearBlockViewContent(layout: ProjectJobsLayout) {
+		focusJobIdForStatus?.let { FocusBlockStats.unregister(it) }
 		layout.content.removeAll()
 		layout.bar.clearBlockMetaBar()
 		for (child in layout.barRight.getChildren().toList()) {
@@ -525,10 +526,35 @@ class ProjectJobsPanelHost(
 						refreshFocusBlockStatus()
 						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
+					is RealTimeS2C.JobUpdate -> {
+						val job = realtimeMsg.job()
+						jobsById[job.jobId] = job
+						blockContext?.findNode(job.jobId)?.baseJob = job
+						if (job.jobId == focusJobIdForStatus) {
+							FocusBlockStats.notify(job)
+						}
+					}
 					is RealTimeS2C.JobFinish -> {
 						jobsMonitor.finishJob(realtimeMsg)
 						blockContext?.onJobFinish(realtimeMsg)
 						refreshFocusBlockStatus(syncFinishedBaseline = true)
+						val focusId = focusJobIdForStatus
+						if (focusId != null) {
+							val focusNode = blockContext?.findNode(focusId)
+							val upstreamFinished = focusNode?.getUpstreamNodes()
+								?.any { it.jobId == realtimeMsg.jobId } == true
+							if (realtimeMsg.jobId == focusId || upstreamFinished) {
+								AppScope.launch {
+									try {
+										val job = loadBlockJob(focusId)
+										focusNode?.baseJob = job
+										FocusBlockStats.notify(job)
+									} catch (_: Throwable) {
+										// leave stats as-is if refetch fails
+									}
+								}
+							}
+						}
 					}
 					is RealTimeS2C.ProjectRunFinish -> jobsMonitor.finishRun(realtimeMsg)
 					is RealTimeS2C.ClusterJobSubmit -> {

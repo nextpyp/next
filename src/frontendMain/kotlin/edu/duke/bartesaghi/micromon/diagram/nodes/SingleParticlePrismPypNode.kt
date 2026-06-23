@@ -97,11 +97,11 @@ class SingleParticlePrismPypNode(
 			nodeImageButton(this@SingleParticlePrismPypNode, className = "image-button", onSingleClick = {
 				BlockPaths.go(project, job)
 			}) {
-				img(job.imageUrl, className = dynamicImageClassName)
+				img(job.imageUrl, className = "$dynamicImageClassName thumbnail")
 			}
 			div(className = "count") {
 				div {
-					text("${job.numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
+					text("${displayMicrographCount().formatWithDigitGroupsSeparator()} micrograph(s)")
 				}
 			}
 		}
@@ -109,6 +109,15 @@ class SingleParticlePrismPypNode(
 		if (refreshImages) {
 			getHTMLElement()?.revalidateDynamicImages()
 		}
+	}
+
+	private fun displayMicrographCount(): Long {
+		if (job.numMicrographs > 0L) {
+			return job.numMicrographs
+		}
+		return getUpstreamNodes().firstOrNull()?.let { upstream ->
+			(upstream.baseJob.asDynamic().numMicrographs as? Number)?.toLong()
+		} ?: 0L
 	}
 
 	override fun onRunInit() {

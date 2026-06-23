@@ -319,17 +319,14 @@ object PypService {
 				when (val job = owner.job) {
 					is MicrographsJob -> {
 
-						val isFirstMicrograph = job.latestMicrographId == null
 						Database.instance.jobs.update(owner.id,
 							set("latestMicrographId", micrographId)
 						)
 						job.latestMicrographId = micrographId
 
-						// send the update to the clients, if needed
-						if (isFirstMicrograph) {
-							Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
-								.forEach { it.onJobUpdate(job.data()) }
-						}
+						// refresh diagram block thumbnails and micrograph counts
+						Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
+							.forEach { it.onJobUpdate(job.data()) }
 
 						// notify any listening clients
 						job.eventListeners.sendMicrograph(owner.id, micrographId)

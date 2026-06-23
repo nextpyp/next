@@ -70,8 +70,17 @@ class SingleParticlePrismPypJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			Database.instance.micrographs.count(idOrThrow)
+			micrographCount()
 		)
+
+	private suspend fun micrographCount(): Long {
+		val own = Database.instance.micrographs.count(idOrThrow)
+		if (own > 0L) {
+			return own
+		}
+		val upstreamJobId = inMicrographs?.jobId ?: return 0L
+		return Database.instance.micrographs.count(upstreamJobId)
+	}
 
 	override suspend fun launch(runId: Int) {
 
@@ -90,12 +99,8 @@ class SingleParticlePrismPypJob(
 	}
 
 	fun diagramImageURL(): String {
-
 		val size = ImageSize.Small
-
-		return latestMicrographId
-			?.let { "/kv/jobs/$idOrThrow/data/$it/image/${size.id}" }
-			?: "/img/placeholder/${size.id}"
+		return "/kv/jobs/$idOrThrow/prismpyp/real/thumbnail_plot_umap/${size.id}"
 	}
 
 	override fun wipeData() {
