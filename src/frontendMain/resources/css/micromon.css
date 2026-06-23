@@ -3245,6 +3245,7 @@ div.project-view div.panel-project-right > div.jobs-resize-handle {
 	flex: none;
 	cursor: col-resize;
 	z-index: 20;
+	pointer-events: auto;
 	transform: translateX(-50%);
 }
 div.project-view div.panel-project-right > div.jobs-resize-handle::before {

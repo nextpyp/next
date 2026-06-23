@@ -206,6 +206,7 @@ class ProjectJobsPanelHost(
 		stackPanel.add(jobsMonitorElem)
 		panelRight.add(hiddenDiagramHost)
 		makeDockedLogsPanelResizable(panelBottom)
+		makeJobsPanelResizable(panelRight)
 	}
 
 	/** Shows the block-view jobs monitor inside the shared right panel. */
@@ -593,12 +594,21 @@ fun resolvedProjectJobsPanelWidth(): Int =
 	(Storage.projectJobsPanelWidth ?: defaultProjectJobsPanelWidth)
 		.coerceIn(projectJobsPanelMinWidth, projectJobsPanelMaxWidth)
 
-fun applyProjectJobsPanelWidth(panelRight: Div) {
-	panelRight.width = resolvedProjectJobsPanelWidth().px
+fun applyProjectJobsPanelWidth(panelRight: Container) {
+	setProjectJobsPanelWidth(panelRight, resolvedProjectJobsPanelWidth())
+}
+
+private fun setProjectJobsPanelWidth(panelRight: Container, width: Int) {
+	val widthPx = "${width}px"
+	// The panel may not be in the DOM yet (e.g. during Viewport construction).
+	panelRight.getHTMLElement()?.style?.let { style ->
+		style.width = widthPx
+		style.flexBasis = widthPx
+	}
 }
 
 /** Adds a vertical drag handle to the left edge of the right (jobs) panel. */
-fun makeJobsPanelResizable(panelRight: Div) {
+fun makeJobsPanelResizable(panelRight: Container) {
 
 	val minWidth = projectJobsPanelMinWidth
 	val maxWidth = projectJobsPanelMaxWidth
@@ -606,7 +616,11 @@ fun makeJobsPanelResizable(panelRight: Div) {
 	panelRight.addCssClass("jobs-resizable")
 	applyProjectJobsPanelWidth(panelRight)
 
-	if (panelRight.getChildren().any { it.hasCssClass("jobs-resize-handle") }) {
+	val existingHandle = panelRight.getChildren().firstOrNull { it.hasCssClass("jobs-resize-handle") }
+	if (existingHandle != null) {
+		// Keep the handle after stack-panel mounts so it stays clickable.
+		panelRight.remove(existingHandle)
+		panelRight.add(existingHandle)
 		return
 	}
 
@@ -630,7 +644,7 @@ fun makeJobsPanelResizable(panelRight: Div) {
 		val me = ev as MouseEvent
 		val dx = me.clientX - startX
 		val w = (startWidth - dx).toInt().coerceIn(minWidth, maxWidth)
-		panelRight.width = w.px
+		setProjectJobsPanelWidth(panelRight, w)
 	}
 
 	onUp = onUp@{ _ ->

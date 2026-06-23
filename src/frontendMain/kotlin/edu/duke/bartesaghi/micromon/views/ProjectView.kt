@@ -476,6 +476,7 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			stackPanel.visible = true
+			makeJobsPanelResizable(panelRight)
 		}
 
 		fun detachJobsPanel() {
