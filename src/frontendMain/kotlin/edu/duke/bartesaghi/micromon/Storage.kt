@@ -123,6 +123,7 @@ object Storage {
 	var singleParticleDenoisingMicrographsSubTabIndex by IntStorageItem("singleParticleDenoisingMicrographsSubTabIndex")
 	var singleParticleSegmentationTabIndex by IntStorageItem("singleParticleSegmentationTabIndex")
 	var singleParticleSegmentationMicrographsSubTabIndex by IntStorageItem("singleParticleSegmentationMicrographsSubTabIndex")
+	var singleParticleParticlesTrainTabIndex by IntStorageItem("singleParticleParticlesTrainTabIndex")
 	var singleParticleSessionMicrographsSubTabIndex by IntStorageItem("singleParticleSessionMicrographsSubTabIndex")
 	var mapsTabReconstructionSubTabIndex by IntStorageItem("mapsTabReconstructionSubTabIndex")
 	var prismpypTotalLossSize by ImageSizeStorageItem("prismpypTotalLossSize")

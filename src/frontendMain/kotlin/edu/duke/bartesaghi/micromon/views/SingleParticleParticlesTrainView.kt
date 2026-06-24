@@ -1,0 +1,281 @@
+package edu.duke.bartesaghi.micromon.views
+
+import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.*
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleParticlesTrainNode
+import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Container
+import io.kvision.core.Widget
+import io.kvision.html.*
+import io.kvision.html.div
+import io.kvision.navbar.navLink
+import kotlinx.browser.document
+import kotlinx.html.dom.create
+import kotlinx.html.js.img
+import kotlin.js.Date
+
+
+fun Widget.onGoToSingleParticleParticlesTrain(viewport: Viewport, project: ProjectData, job: SingleParticleParticlesTrainData) {
+	onShow(SingleParticleParticlesTrainView.path(project, job)) {
+		viewport.setView(SingleParticleParticlesTrainView(project, job))
+	}
+}
+
+class SingleParticleParticlesTrainView(override val project: ProjectData, val job: SingleParticleParticlesTrainData) : View, HasProjectJobsPanel {
+
+	companion object : Routed {
+
+		override fun register(routing: Routing, viewport: Viewport) {
+			routing.registerParams("^/project/($urlToken)/($urlToken)/singleParticleParticlesTrain/($urlToken)$") { userId, projectId, jobId ->
+				AppScope.launch {
+					try {
+						val project = Services.projects.get(userId, projectId)
+						val job = Services.singleParticleParticlesTrain.get(jobId)
+						viewport.setView(SingleParticleParticlesTrainView(project, job))
+					} catch (t: Throwable) {
+						viewport.setView(ErrorView(t))
+					}
+				}
+			}
+		}
+
+		fun path(project: ProjectData, job: SingleParticleParticlesTrainData) = "/project/${project.owner.id}/${project.projectId}/singleParticleParticlesTrain/${job.jobId}"
+
+		fun go(viewport: Viewport, project: ProjectData, job: SingleParticleParticlesTrainData) {
+			routing.show(path(project, job))
+			viewport.setView(SingleParticleParticlesTrainView(project, job))
+		}
+
+		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleParticlesTrainData) {
+			SingleParticleParticlesTrainView(project, job).mountBlockContent(ctx, project, job)
+		}
+	}
+
+	override val routed = Companion
+
+	override val focusJobId get() = job.jobId
+	override val elem = Div(classes = setOf("dock-page", "single-particle-preprocessing"))
+
+	private var micrographStatsElem = null as Div?
+
+	private var tabs: LazyTabPanel? = null
+	private var gallery: HyperGallery<MicrographMetadata>? = null
+	private var liveTab: LiveTab? = null
+	private var liveTabId: Int? = null
+	private var statsLine: PypStatsLine? = null
+	private val particleControls = MultiListParticleControls(project, job, ParticlesType.Particles2D, ParticlesList.autoParticles2D(job.jobId))
+
+	private var connector: WebsocketConnector? = null
+
+	override fun init(viewport: Viewport) {
+
+		// update the navbar
+		viewport.navbarElem.apply {
+			navex {
+				navLink("Dashboard", icon = "fas fa-tachometer-alt")
+					.onGoToDashboard()
+				navLink(project.numberedName, icon = "fas fa-project-diagram")
+					.onGoToProject(project)
+				navLink(job.numberedName, icon = SingleParticleParticlesTrainNode.type.iconClass)
+					.onGoToSingleParticleParticlesTrain(viewport, project, job)
+			}
+		}
+
+		val layout = viewport.requireProjectJobsLayout()
+
+		AppScope.launch {
+			mountBlockContent(BlockContentContext(viewport, layout, project, job), project, job)
+		}
+	}
+
+	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleParticlesTrainData) {
+		val bar = ctx.bar
+		val content = ctx.content
+
+		// load all the micrographs
+		val loadingElem = content.loading("Fetching micrographs ...")
+		val micrographs = try {
+			delayAtLeast(200) {
+				Services.jobs.getMicrographs(job.jobId)
+					.sortedBy { it.timestamp }
+					.toMutableList()
+			}
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		} finally {
+			content.remove(loadingElem)
+		}
+
+		val pypStats = try {
+			Services.jobs.pypStats(job.jobId)
+		} catch (t: Throwable) {
+			content.errorMessage(t)
+			return
+		}
+
+		// show micrograph stats
+		micrographStatsElem = bar.div("", classes = setOf("micrograph-stats"))
+		updateMicrographStats(micrographs)
+
+		// show PYP stats
+		statsLine = PypStatsLine(pypStats)
+			.also { bar.add(it) }
+
+		// make the tabs panel
+		tabs = content.lazyTabPanel {
+
+			persistence = Storage::singleParticleParticlesTrainTabIndex
+
+			addTab("Training", "far fa-chart-bar") { lazyTab ->
+				PlotsTab(lazyTab.elem)
+			}
+
+			addTab("Gallery", "fas fa-image") { lazyTab ->
+				gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
+					html = { micrograph ->
+						listenToImageSize(document.create.img(src = micrograph.imageUrl(job, ImageSize.Small)))
+					}
+					linker = linker@{ _, index ->
+						showMicrograph(index, true)
+					}
+					lazyTab.elem.add(this)
+					update()
+				}
+			}
+
+			liveTab = LiveTab(job, micrographs)
+			liveTabId = addTab("Micrographs", "fas fa-desktop") {
+				liveTab?.show(it.elem)
+			}.id
+		}
+
+		// open the websocket connection to listen for server-side updates
+		val connector = WebsocketConnector(RealTimeServices.singleParticleParticlesTrain) { signaler, input, output ->
+
+			// tell the server we want to listen to this session
+			output.send(RealTimeC2S.ListenToSingleParticlePreprocessing(job.jobId).toJson())
+
+			signaler.connected()
+
+			// wait for responses from the server
+			for (msgstr in input) {
+				when (val msg = RealTimeS2C.fromJson(msgstr)) {
+					is RealTimeS2C.UpdatedParameters -> {
+						statsLine?.stats = msg.pypStats
+					}
+					is RealTimeS2C.UpdatedMicrograph -> updateMicrograph(msg.micrograph, micrographs)
+					else -> Unit
+				}
+			}
+		}
+		this@SingleParticleParticlesTrainView.connector = connector
+		ctx.barRight.add(WebsocketControl(connector))
+		bar.visible = true
+		connector.connect()
+	}
+
+	override fun close() {
+		connector?.disconnect()
+	}
+
+	private fun updateMicrographStats(micrographs: List<MicrographMetadata>) {
+		val numMicrographs = micrographs.size.formatWithDigitGroupsSeparator()
+		micrographStatsElem?.content = "Total: $numMicrographs micrographs"
+	}
+
+	private fun showMicrograph(index: Int, stopLive: Boolean) {
+
+		// make sure the live tab is showing
+		liveTabId?.let {
+			tabs?.showTab(it)
+		}
+
+		liveTab?.listNav?.showItem(index, stopLive)
+	}
+
+	private fun updateMicrograph(micrograph: MicrographMetadata, micrographs: MutableList<MicrographMetadata>) {
+
+		// update the main list, if needed
+		val index = micrographs.indexOfFirst { it.id == micrograph.id }
+		if (index >= 0) {
+			micrographs[index] = micrograph
+		} else {
+			micrographs.add(micrograph)
+		}
+
+		updateMicrographStats(micrographs)
+
+		// update tabs
+		gallery?.update()
+		liveTab?.listNav?.newItem()
+	}
+
+	private inner class PlotsTab(
+		elem: Container
+	) {
+
+		init {
+			elem.add(SizedPanel("Model Loss", Storage.particlesResults2dSize).apply {
+				val img = image(ISingleParticleParticlesTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
+
+				// set the panel resize handler
+				onResize = { newSize: ImageSize ->
+					img.src = ISingleParticleParticlesTrainService.resultsPath(job.jobId)
+					Storage.particlesResults2dSize = newSize
+				}
+			})
+		}
+	}
+
+	private inner class LiveTab(
+		val job: SingleParticleParticlesTrainData,
+		val micrographs: MutableList<MicrographMetadata>
+	) {
+
+		private val micrographElem = Div()
+
+		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
+
+			// clear the previous contents
+			micrographElem.removeAll()
+
+			// get the indexed micrograph, if any
+			val micrograph = micrographs.getOrNull(index)
+			if (micrograph == null) {
+				micrographElem.div("No micrographs to show", classes = setOf("empty"))
+				return@e
+			}
+
+			micrographElem.div(classes = setOf("stats")) {
+				div {
+					span("Name: ${micrograph.id}, processed on ${Date(micrograph.timestamp).toLocaleString()}")
+				}
+			}
+
+			micrographElem.add(particleControls)
+			micrographElem.add(MicrographImage(
+				project,
+				job,
+				micrograph,
+				particleControls,
+				null
+			).apply {
+				loadParticles()
+			})
+		}
+
+		fun show(elem: Container) {
+
+			elem.addCssClass("live")
+
+			// layout the tab
+			elem.add(listNav)
+			elem.add(micrographElem)
+
+			// start with the newest micrograph
+			listNav.showItem(micrographs.size - 1, false)
+		}
+	}
+}

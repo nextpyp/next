@@ -168,6 +168,11 @@ object RealTimeService {
 			micrographsService()
 		}
 
+		routing.webSocket(RealTimeServices.singleParticleParticlesTrain) {
+			micrographsService()
+		}
+
+
 		suspend fun DefaultWebSocketServerSession.tiltSeriesesService() {
 
 			val user = call.authOrThrow()

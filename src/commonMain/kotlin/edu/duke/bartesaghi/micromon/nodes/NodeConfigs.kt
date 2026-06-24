@@ -15,6 +15,7 @@ object NodeConfigs {
 		SingleParticleSegmentationNodeConfig,
 		SingleParticlePrismPypNodeConfig,
 		SingleParticlePickingNodeConfig,
+		SingleParticleParticlesTrainNodeConfig,
 		SingleParticleDrgnNodeConfig,
 		SingleParticleCoarseRefinementNodeConfig,
 		SingleParticleClass2dRefinementNodeConfig,

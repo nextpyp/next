@@ -449,6 +449,7 @@ interface JobData {
 					subclass(SingleParticleSegmentationData::class)
 					subclass(SingleParticlePrismPypData::class)
 					subclass(SingleParticlePickingData::class)
+					subclass(SingleParticleParticlesTrainData::class)
 					subclass(SingleParticleDrgnData::class)
 					subclass(SingleParticleCoarseRefinementData::class)
 					subclass(SingleParticleClass2dRefinementData::class)
@@ -515,6 +516,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleSegmentationData -> args
 	is SingleParticlePrismPypData -> args
 	is SingleParticlePickingData -> args
+	is SingleParticleParticlesTrainData -> args
 	is SingleParticleDrgnData -> args
 	is SingleParticleCoarseRefinementData -> args
 	is SingleParticleClass2dRefinementData -> args
