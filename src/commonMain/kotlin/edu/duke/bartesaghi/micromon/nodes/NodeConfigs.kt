@@ -12,6 +12,7 @@ object NodeConfigs {
 		SingleParticlePreprocessingNodeConfig,
 		SingleParticlePurePreprocessingNodeConfig,
 		SingleParticleDenoisingNodeConfig,
+		SingleParticleSegmentationNodeConfig,
 		SingleParticlePrismPypNodeConfig,
 		SingleParticlePickingNodeConfig,
 		SingleParticleDrgnNodeConfig,

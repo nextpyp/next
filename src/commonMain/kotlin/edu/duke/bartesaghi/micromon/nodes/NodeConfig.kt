@@ -80,7 +80,10 @@ interface NodeConfig {
 			SegmentationOpen("Segmentation (open)"),
 
 			/** Segmentation model for closed surfaces */
-			SegmentationClosed("Segmentation (closed)")
+			SegmentationClosed("Segmentation (closed)"),
+
+			/** Segmented micrographs (single-particle) */
+			Segmentation("Segmentation")
 		}
 	}
 

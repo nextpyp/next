@@ -53,6 +53,9 @@ class Micrograph(doc: Document) {
 
 		fun amyloidImagePath(dir: Path, micrographId: String): Path =
 			dir / "webp" / "${micrographId}_amyloid.webp"
+
+		fun segmentedImagePath(dir: Path, micrographId: String): Path =
+			dir / "webp" / "${micrographId}_segmented.webp"
 	}
 
 	val timestamp: Instant =

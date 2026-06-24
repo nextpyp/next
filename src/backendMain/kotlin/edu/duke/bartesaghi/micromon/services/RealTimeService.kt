@@ -156,6 +156,10 @@ object RealTimeService {
 			micrographsService()
 		}
 
+		routing.webSocket(RealTimeServices.singleParticleSegmentation) {
+			micrographsService()
+		}
+
 		routing.webSocket(RealTimeServices.singleParticlePrismPyp) {
 			micrographsService()
 		}

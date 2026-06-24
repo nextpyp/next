@@ -160,7 +160,6 @@ actual class JobsService : IJobsService, Service {
 									TiltSeries.denoisedImagePath(job.dir, dataId) to WebCacheDir.Keys.datum.parameterized(dataId)
 								else -> throw NoSuchElementException("job ${job.baseConfig.id} has no data type")
 							}
-							val cacheKey = WebCacheDir.Keys.datum.parameterized(dataId)
 							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 								?.respondPlaceholder(call, size)
 						}
@@ -176,6 +175,7 @@ actual class JobsService : IJobsService, Service {
 
 							// serve the image
 							val imagePath = when (job.baseConfig.jobInfo.dataType) {
+								JobInfo.DataType.Micrograph -> Micrograph.segmentedImagePath(job.dir, dataId)
 								JobInfo.DataType.TiltSeries -> TiltSeries.segmentedImagePath(job.dir, dataId)
 								else -> throw NoSuchElementException("job ${job.baseConfig.id} has no data type")
 							}

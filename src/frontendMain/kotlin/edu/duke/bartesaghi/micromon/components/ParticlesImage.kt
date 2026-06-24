@@ -364,7 +364,7 @@ class PureMicrographImage(
 )
 
 
-/** Denoised micrograph produced by a Denoising job (the job's own image output). */
+/** Denoised micrograph (`_den.webp`) produced by a Denoising job. */
 class DenoisedMicrographImage(
 	val project: ProjectData,
 	val job: JobData,
@@ -372,7 +372,26 @@ class DenoisedMicrographImage(
 ) : ParticlesImage(
 	"Denoised Micrograph",
 	Storage::micrographSize,
-	imageUrl = { size -> micrograph.imageUrl(job, size) },
+	imageUrl = { size -> micrograph.denoisedUrl(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
+/** Segmented micrograph produced by a Segmentation job (the job's own segmented output). */
+class SegmentedMicrographImage(
+	val project: ProjectData,
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Segmented Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.segmentedImageUrl(job, size) },
 	ownerType = OwnerType.Project,
 	ownerId = job.jobId,
 	datumId = micrograph.id,
