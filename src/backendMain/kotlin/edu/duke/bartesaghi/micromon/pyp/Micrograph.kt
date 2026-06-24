@@ -45,6 +45,9 @@ class Micrograph(doc: Document) {
 		fun outputImagePath(dir: Path, micrographId: String): Path =
 			dir / "webp" / "$micrographId.webp"
 
+		fun denoisedImagePath(dir: Path, micrographId: String): Path =
+			dir / "webp" / "${micrographId}_den.webp"
+
 		fun ctffitImagePath(dir: Path, micrographId: String): Path =
 			dir / "webp" / "${micrographId}_ctffit.webp"
 

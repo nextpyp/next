@@ -364,6 +364,43 @@ class PureMicrographImage(
 )
 
 
+/** Denoised micrograph produced by a Denoising job (the job's own image output). */
+class DenoisedMicrographImage(
+	val project: ProjectData,
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Denoised Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.imageUrl(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
+/** Original (pre-denoising) micrograph read from the upstream producer job's workspace. */
+class OriginalMicrographImage(
+	val upstreamJobId: String,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Original Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.imageUrl(upstreamJobId, size) },
+	ownerType = OwnerType.Project,
+	ownerId = upstreamJobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
 class MicrographAmyloidImage(
 	val job: JobData,
 	val micrograph: MicrographMetadata,

@@ -32,6 +32,9 @@ object BlockViewContents {
 		register(SingleParticlePurePreprocessingNodeConfig) { job ->
 			SingleParticlePurePreprocessingView.mountBlockContent(this, project, job as SingleParticlePurePreprocessingData)
 		}
+		register(SingleParticleDenoisingNodeConfig) { job ->
+			SingleParticleDenoisingView.mountBlockContent(this, project, job as SingleParticleDenoisingData)
+		}
 		register(SingleParticleMergeDataNodeConfig) { job ->
 			SingleParticleMergeDataView.mountBlockContent(this, project, job as SingleParticleMergeDataData)
 		}

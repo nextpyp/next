@@ -153,8 +153,11 @@ actual class JobsService : IJobsService, Service {
 							val size = parseSize()
 
 							// serve the image
-							val imagePath = when (job.baseConfig.jobInfo.dataType) {
-								JobInfo.DataType.TiltSeries -> TiltSeries.denoisedImagePath(job.dir, dataId)
+							val (imagePath, cacheKey) = when (job.baseConfig.jobInfo.dataType) {
+								JobInfo.DataType.Micrograph ->
+									Micrograph.denoisedImagePath(job.dir, dataId) to WebCacheDir.Keys.datum.parameterized("${dataId}_denoised")
+								JobInfo.DataType.TiltSeries ->
+									TiltSeries.denoisedImagePath(job.dir, dataId) to WebCacheDir.Keys.datum.parameterized(dataId)
 								else -> throw NoSuchElementException("job ${job.baseConfig.id} has no data type")
 							}
 							val cacheKey = WebCacheDir.Keys.datum.parameterized(dataId)

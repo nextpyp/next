@@ -4,11 +4,13 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleDenoisingNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.SingleParticleDenoisingView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
@@ -57,7 +59,9 @@ class SingleParticleDenoisingNode(
 			val input = input
 				?: throw IllegalArgumentException("input required to make job for ${config.id}")
 			val args = SingleParticleDenoisingArgs(
-				values = argValues
+				values = argValues,
+				filterTable = null,
+				filterPrismpyp = null
 			)
 			return Services.singleParticleDenoising.addNode(project.owner.id, project.projectId, input, args)
 		}
@@ -76,12 +80,29 @@ class SingleParticleDenoisingNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticleDenoisingArgs>().apply {
+				add(SingleParticleDenoisingArgs::filterTable, tableMicrographFilterSelect(upstreamNode))
+				add(SingleParticleDenoisingArgs::filterPrismpyp, prismPypMicrographFilterSelect(upstreamNode))
 				add(SingleParticleDenoisingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			form.init(args)
+			val mapper = ArgsMapper<SingleParticleDenoisingArgs>(
+				toForm = { args ->
+					var out = args
+					if (out.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
+					if (out.filterPrismpyp == null) out = out.copy(filterPrismpyp = NoneFilterOption)
+					out
+				},
+				fromForm = { args ->
+					var out = args
+					if (out.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
+					if (out.filterPrismpyp == NoneFilterOption) out = out.copy(filterPrismpyp = null)
+					out
+				}
+			)
+
+			form.init(args, mapper)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}
@@ -95,10 +116,14 @@ class SingleParticleDenoisingNode(
 
 		content {
 			nodeImageButton(this@SingleParticleDenoisingNode, className = "image-button", onSingleClick = {
-				// TODO: make a view
-				//SingleParticleDenoisingView.go(viewport, project, job)
+				SingleParticleDenoisingView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)
+			}
+			div(className = "count") {
+				div {
+					text("${job.numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
+				}
 			}
 		}
 

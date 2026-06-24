@@ -9,8 +9,6 @@ object SingleParticleDenoisingNodeConfig : NodeConfig {
 	override val configId = "spr_denoise"
 	override val name = "Denoising"
 	override val hasFiles = true
-	// TEMP: preview status during development
-	override val status = NodeConfig.NodeStatus.Preview
 
 	val inMicrographs = NodeConfig.Data("inMicrographs", NodeConfig.Data.Type.Micrographs)
 	val outMicrographs = NodeConfig.Data("outMicrographs", NodeConfig.Data.Type.Micrographs)

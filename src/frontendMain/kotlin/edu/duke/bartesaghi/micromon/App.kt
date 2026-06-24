@@ -41,6 +41,7 @@ class App : Application() {
 				SingleParticleRelionDataView.Companion,
 				SingleParticlePreprocessingView.Companion,
 				SingleParticlePurePreprocessingView.Companion,
+				SingleParticleDenoisingView.Companion,
 				SingleParticlePrismPypView.Companion,
 				SingleParticleMergeDataView.Companion,
 				SingleParticleDrgnView.Companion,
