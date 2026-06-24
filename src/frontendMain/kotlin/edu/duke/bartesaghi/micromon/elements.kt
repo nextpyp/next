@@ -693,6 +693,15 @@ fun Image.ifNonExistentUsePlaceholder(imageSize: ImageSize) {
 	}
 }
 
+fun org.w3c.dom.HTMLImageElement.ifNonExistentUsePlaceholder(imageSize: ImageSize) {
+	val placeholder = "/img/placeholder/${imageSize.id}"
+	addEventListener("error", {
+		if (src != placeholder) {
+			src = placeholder
+		}
+	})
+}
+
 
 class HtmlIntAttribute(val name: String) {
 

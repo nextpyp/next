@@ -1,6 +1,9 @@
 package js.react
 
+import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.services.ImageSize
 import kotlinext.js.js
+import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.events.MouseEvent
 
 
@@ -88,6 +91,19 @@ class ReactBuilder {
 			it.title = title
 			it.width = width?.toString()
 			it.height = height?.toString()
+			if (className?.contains(dynamicImageClassName) == true) {
+				val sizeId = src.substringAfterLast('/')
+				val imageSize = ImageSize[sizeId] ?: ImageSize.Small
+				val placeholder = "/img/placeholder/${imageSize.id}"
+				// NOTE: `it` here is the React props object, not the DOM element, so we can't cast it
+				// to HTMLImageElement. Use React's onError prop instead, whose event target is the real <img>.
+				it.onError = onError@{ event: dynamic ->
+					val target = event.target as? HTMLImageElement ?: return@onError
+					if (target.src != placeholder) {
+						target.src = placeholder
+					}
+				}
+			}
 		}
 
 	fun dropdownButton(className: String? = null, onMouseDown: ((MouseEvent) -> Unit)? = null, enabled: Boolean = true, title: String? = null, buttonBlock: (ReactBuilder.() -> Unit)? = null, menuBlock: (ReactBuilder.() -> Unit)? = null) =

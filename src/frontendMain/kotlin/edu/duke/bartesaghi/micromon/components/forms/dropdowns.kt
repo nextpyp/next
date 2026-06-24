@@ -1,7 +1,16 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePrismPypNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePurePreprocessingNode
+import edu.duke.bartesaghi.micromon.services.BlocksServiceManager
+import edu.duke.bartesaghi.micromon.services.IBlocksService
+import edu.duke.bartesaghi.micromon.services.NoneFilterOption
+import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import io.kvision.core.onEvent
+import io.kvision.form.FormControl
+import io.kvision.form.StringFormControl
 import io.kvision.form.select.SelectOption
 import io.kvision.form.select.SelectRemote
 import io.kvision.form.select.SelectRemoteInput
@@ -78,4 +87,54 @@ private fun RemoteOption.toSelectOption(selected: Boolean): SelectOption =
 		disabled,
 		selected,
 		className?.let { setOf(it) } ?: setOf()
+	)
+
+
+fun tableMicrographFilterSelect(upstreamNode: Node): StringFormControl =
+	if (upstreamNode is SingleParticlePurePreprocessingNode) {
+		SelectRemote(
+			serviceManager = BlocksServiceManager,
+			function = IBlocksService::filterOptions,
+			stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.TABLE.name}" },
+			label = "Filter micrographs (Table)",
+			preload = true
+		)
+	} else {
+		HiddenString()
+	}
+
+
+fun prismPypMicrographFilterSelect(upstreamNode: Node): StringFormControl =
+	if (upstreamNode is SingleParticlePrismPypNode) {
+		SelectRemote(
+			serviceManager = BlocksServiceManager,
+			function = IBlocksService::filterOptions,
+			stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.PRISMPYP.name}" },
+			label = "Filter micrographs (prismPYP)",
+			preload = true
+		)
+	} else {
+		HiddenString()
+	}
+
+
+fun <T : Any> prismPypFilterArgsMapper(
+	getFilter: (T) -> String?,
+	copyFilter: (T, String?) -> T,
+): ArgsMapper<T> =
+	ArgsMapper(
+		toForm = { args ->
+			if (getFilter(args) == null) {
+				copyFilter(args, NoneFilterOption)
+			} else {
+				args
+			}
+		},
+		fromForm = { args ->
+			if (getFilter(args) == NoneFilterOption) {
+				copyFilter(args, null)
+			} else {
+				args
+			}
+		}
 	)

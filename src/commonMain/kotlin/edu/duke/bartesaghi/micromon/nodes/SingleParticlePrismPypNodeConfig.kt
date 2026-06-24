@@ -9,7 +9,6 @@ object SingleParticlePrismPypNodeConfig : NodeConfig {
 	override val configId = "spr_prismpyp"
 	override val name = "prismPYP"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Preview
 
 	val inMicrographs = NodeConfig.Data("inMicrographs", NodeConfig.Data.Type.Micrographs)
 	val outMicrographs = NodeConfig.Data("outMicrographs", NodeConfig.Data.Type.Micrographs)

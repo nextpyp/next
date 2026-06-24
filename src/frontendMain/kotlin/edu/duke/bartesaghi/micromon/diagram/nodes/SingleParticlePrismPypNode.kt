@@ -57,7 +57,8 @@ class SingleParticlePrismPypNode(
 			val input = input
 				?: throw IllegalArgumentException("input required to make job for ${config.id}")
 			val args = SingleParticlePrismPypArgs(
-				values = argValues
+				values = argValues,
+				filterTable = null
 			)
 			return Services.singleParticlePrismPyp.addNode(project.owner.id, project.projectId, input, args)
 		}
@@ -76,12 +77,18 @@ class SingleParticlePrismPypNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticlePrismPypArgs>().apply {
+				add(SingleParticlePrismPypArgs::filterTable, tableMicrographFilterSelect(upstreamNode))
 				add(SingleParticlePrismPypArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			form.init(args)
+			val mapper = prismPypFilterArgsMapper(
+				getFilter = SingleParticlePrismPypArgs::filterTable,
+				copyFilter = { args, filter -> args.copy(filterTable = filter) }
+			)
+
+			form.init(args, mapper)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}

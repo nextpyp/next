@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePrismPypNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -39,11 +40,13 @@ class SingleParticlePrismPypJob(
 
 		private fun SingleParticlePrismPypArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
+			doc["filterTable"] = filterTable
 		}
 
 		private fun SingleParticlePrismPypArgs.Companion.fromDoc(doc: Document) =
 			SingleParticlePrismPypArgs(
-				doc.getString("values")
+				values = doc.getString("values"),
+				filterTable = doc.getString("filterTable")
 			)
 
 		val eventListeners = MicrographEventListeners(this)
@@ -85,8 +88,18 @@ class SingleParticlePrismPypJob(
 	override suspend fun launch(runId: Int) {
 
 		val project = projectOrThrow()
+		val newestArgs = args.newestOrThrow().args
 
 		wwwDir.recreate()
+
+		val upstreamJob = inMicrographs?.resolveJob<Job>()
+			?: throw IllegalStateException("no micrographs input configured")
+
+		if (upstreamJob is FilteredJob) {
+			newestArgs.filterTable?.let { name ->
+				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			}
+		}
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"

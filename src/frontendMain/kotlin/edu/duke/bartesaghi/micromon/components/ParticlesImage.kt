@@ -140,6 +140,7 @@ open class ParticlesImage(
 
 		// load the micrograph image
 		imageElem.src = imageUrl(size)
+		imageElem.ifNonExistentUsePlaceholder(size)
 
 		// set the panel resize handler
 		onResize = { newSize: ImageSize ->

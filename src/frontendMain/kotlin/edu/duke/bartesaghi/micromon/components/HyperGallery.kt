@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.ImageSizes
 import edu.duke.bartesaghi.micromon.divideUp
+import edu.duke.bartesaghi.micromon.ifNonExistentUsePlaceholder
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.Div
 import io.kvision.html.div
@@ -123,6 +124,8 @@ class HyperGallery<T:HasID>(
 	 * on the first image load
 	 */
 	fun listenToImageSize(img: HTMLImageElement): HTMLImageElement {
+
+		img.ifNonExistentUsePlaceholder(ImageSize.Small)
 
 		// attach the listner if we still need image sizes
 		if (imageSizes == null) {

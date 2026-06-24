@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.ifNonExistentUsePlaceholder
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import io.kvision.html.Div
 import io.kvision.html.div
@@ -77,6 +78,7 @@ class PrismPypPanels(
 		val useXLarge = (panel == PrismPypPanel.NearestNeighbors || panel == PrismPypPanel.Umap)
 		return SizedPanel(panel.title, getSize(), includeXLarge = useXLarge).apply {
 			val img = image(prismpypImagePath(jId, sp, panel, this.size), classes = setOf("full-width-image"))
+			img.ifNonExistentUsePlaceholder(this.size)
 			add(img)
 			onResize = { newSize: ImageSize ->
 				img.src = prismpypImagePath(jId, sp, panel, newSize)
