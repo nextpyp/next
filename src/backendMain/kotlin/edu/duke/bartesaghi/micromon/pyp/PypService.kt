@@ -204,10 +204,7 @@ object PypService {
 		when (owner) {
 
 			is ClusterJobOwner.Job -> {
-				when (owner.job) {
-
-					is SingleParticlePreprocessingJob -> SingleParticlePreprocessingJob.eventListeners.sendParams(owner.job.idOrThrow, values)
-					is TomographyPreprocessingJob -> TomographyPreprocessingJob.eventListeners.sendParams(owner.job.idOrThrow, values)
+				when (val job = owner.job) {
 
 					is SingleParticleCoarseRefinementJob,
 					is SingleParticleFineRefinementJob,
@@ -221,14 +218,18 @@ object PypService {
 					is TomographyFineRefinementJob,
 					is TomographyMovieCleaningJob,
 					is TomographyFlexibleRefinementJob,
-					is TomographyAfterFlexibleRefinementJob -> RefinementJobs.eventListeners.sendParams(owner.job.idOrThrow, values)
+					is TomographyAfterFlexibleRefinementJob -> RefinementJobs.eventListeners.sendParams(job.idOrThrow, values)
 
 					is Tomography3DAVGJob -> {
-						val job = owner.job
 						val jobData = job.data()
 						Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
 							.forEach { it.onJobUpdate(jobData) }
 					}
+
+					// forward parameter updates to any micrograph/tilt-series block listening for real-time updates
+					// (e.g. preprocessing, picking, denoising, segmentation, prismpyp, particles train/eval, ...)
+					is MicrographsJob -> job.eventListeners.sendParams(job.idOrThrow, values)
+					is TiltSeriesesJob -> job.eventListeners.sendParams(job.idOrThrow, values)
 
 					else -> Unit // ignore other jobs
 				}
