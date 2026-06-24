@@ -4,11 +4,13 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.SingleParticlePickingView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
@@ -57,7 +59,9 @@ class SingleParticlePickingNode(
 			val input = input
 				?: throw IllegalArgumentException("input required to make job for ${config.id}")
 			val args = SingleParticlePickingArgs(
-				values = argValues
+				values = argValues,
+				filterTable = null,
+				filterPrismpyp = null
 			)
 			return Services.singleParticlePicking.addNode(project.owner.id, project.projectId, input, args)
 		}
@@ -76,12 +80,29 @@ class SingleParticlePickingNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticlePickingArgs>().apply {
+				add(SingleParticlePickingArgs::filterTable, tableMicrographFilterSelect(upstreamNode))
+				add(SingleParticlePickingArgs::filterPrismpyp, prismPypMicrographFilterSelect(upstreamNode))
 				add(SingleParticlePickingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			form.init(args)
+			val mapper = ArgsMapper<SingleParticlePickingArgs>(
+				toForm = { args ->
+					var out = args
+					if (out.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
+					if (out.filterPrismpyp == null) out = out.copy(filterPrismpyp = NoneFilterOption)
+					out
+				},
+				fromForm = { args ->
+					var out = args
+					if (out.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
+					if (out.filterPrismpyp == NoneFilterOption) out = out.copy(filterPrismpyp = null)
+					out
+				}
+			)
+
+			form.init(args, mapper)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}
@@ -95,10 +116,14 @@ class SingleParticlePickingNode(
 
 		content {
 			nodeImageButton(this@SingleParticlePickingNode, className = "image-button", onSingleClick = {
-				// TODO: make a view
-				//SingleParticlePickingView.go(viewport, project, job)
+				SingleParticlePickingView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)
+			}
+			div(className = "count") {
+				div {
+					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s)")
+				}
 			}
 		}
 

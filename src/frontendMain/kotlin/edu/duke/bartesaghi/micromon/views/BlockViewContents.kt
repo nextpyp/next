@@ -44,6 +44,9 @@ object BlockViewContents {
 		register(SingleParticlePrismPypNodeConfig) { job ->
 			SingleParticlePrismPypView.mountBlockContent(this, project, job as SingleParticlePrismPypData)
 		}
+		register(SingleParticlePickingNodeConfig) { job ->
+			SingleParticlePickingView.mountBlockContent(this, project, job as SingleParticlePickingData)
+		}
 		register(SingleParticleDrgnNodeConfig) { job ->
 			SingleParticleDrgnView.mountBlockContent(this, project, job as SingleParticleDrgnData)
 		}

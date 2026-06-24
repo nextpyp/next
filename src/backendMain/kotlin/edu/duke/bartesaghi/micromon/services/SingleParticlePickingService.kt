@@ -49,6 +49,17 @@ actual class SingleParticlePickingService : ISingleParticlePickingService, Servi
 	}
 
 	override suspend fun getArgs(): String = sanitizeExceptions {
-		return SingleParticlePickingJob.args().toJson()
+		// the picking view reads detect_rad / detect_method from the finished args
+		// (e.g. to draw particle radii and show the amyloid tab), but those args aren't part of
+		// the picking block's own arg group, so make sure they're present in the returned schema
+		val pypArgs = Backend.instance.pypArgsWithMicromon
+		var args = SingleParticlePickingJob.args()
+		for (fullId in listOf("detect_rad", "detect_method")) {
+			val arg = pypArgs.arg(fullId)
+			if (arg != null && !args.hasArg(arg)) {
+				args = args.appendAll(listOf(arg))
+			}
+		}
+		return args.toJson()
 	}
 }

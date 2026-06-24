@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -39,11 +40,15 @@ class SingleParticlePickingJob(
 
 		private fun SingleParticlePickingArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
+			doc["filterTable"] = filterTable
+			doc["filterPrismpyp"] = filterPrismpyp
 		}
 
 		private fun SingleParticlePickingArgs.Companion.fromDoc(doc: Document) =
 			SingleParticlePickingArgs(
-				doc.getString("values")
+				values = doc.getString("values"),
+				filterTable = doc.getString("filterTable"),
+				filterPrismpyp = doc.getString("filterPrismpyp")
 			)
 
 		val eventListeners = MicrographEventListeners(this)
@@ -69,15 +74,29 @@ class SingleParticlePickingJob(
 		SingleParticlePickingData(
 			commonData(),
 			args,
-			diagramImageURL()
+			diagramImageURL(),
+			Database.instance.particles.countAllParticles(idOrThrow, ParticlesList.AutoParticles)
 		)
 
 	override suspend fun launch(runId: Int) {
 
 		val project = projectOrThrow()
+		val newestArgs = args.newestOrThrow().args
 
 		// clear caches
 		wwwDir.recreate()
+
+		val upstreamJob = inMicrographs?.resolveJob<Job>()
+			?: throw IllegalStateException("no micrographs input configured")
+
+		if (upstreamJob is FilteredJob) {
+			newestArgs.filterTable?.let { name ->
+				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			}
+			newestArgs.filterPrismpyp?.let { name ->
+				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
+			}
+		}
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()

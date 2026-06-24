@@ -44,6 +44,7 @@ class App : Application() {
 				SingleParticleDenoisingView.Companion,
 				SingleParticleSegmentationView.Companion,
 				SingleParticlePrismPypView.Companion,
+				SingleParticlePickingView.Companion,
 				SingleParticleMergeDataView.Companion,
 				SingleParticleDrgnView.Companion,
 				SingleParticleSessionDataView.Companion,

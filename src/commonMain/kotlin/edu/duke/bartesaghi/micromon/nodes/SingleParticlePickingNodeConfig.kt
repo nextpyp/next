@@ -9,8 +9,6 @@ object SingleParticlePickingNodeConfig : NodeConfig {
 	override val configId = "spr_picking"
 	override val name = "Particle Picking"
 	override val hasFiles = true
-	// TEMP: preview status during development
-	override val status = NodeConfig.NodeStatus.Preview
 
 	val micrographs = NodeConfig.Data("micrographs", NodeConfig.Data.Type.Micrographs)
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)

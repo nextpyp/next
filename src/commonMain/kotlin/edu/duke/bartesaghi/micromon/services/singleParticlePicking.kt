@@ -26,14 +26,17 @@ interface ISingleParticlePickingService {
 
 @Serializable
 data class SingleParticlePickingArgs(
-	val values: ArgValuesToml
+	val values: ArgValuesToml,
+	val filterTable: String? = null,
+	val filterPrismpyp: String? = null
 )
 
 @Serializable
 data class SingleParticlePickingData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticlePickingArgs>,
-	val imageUrl: String
+	val imageUrl: String,
+	val numParticles: Long
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
