@@ -34,6 +34,12 @@ class PreprocessingPlots<T:PreprocessingData>(
 		private const val plotResolutionLabel = "Estimated Resolution (A)"
 		private const val plotAverageMotionLabel = "Average Motion (pixels)"
 		private const val plotParticlesLabel = "Number of Particles"
+
+		// Pin Plotly's render height to match the CSS container heights.
+		// Without this, Plotly falls back to its ~450px default and overflows
+		// into the chart below it (responsive stays on, so width/layout are unchanged).
+		private const val topPlotHeight = 200
+		private const val timeSeriesPlotHeight = 160
 	}
 
 	private var plotCtfDist = null as Plot?
@@ -231,6 +237,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				titlefont = jsObject {
 					size = 16
 				}
+				height = topPlotHeight
 				margin = jsObject {
 					l = 30
 					r = 10
@@ -287,6 +294,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				titlefont = jsObject {
 					size = 14
 				}
+				height = topPlotHeight
 				margin = jsObject {
 					l = 30
 					r = 10
@@ -339,6 +347,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				titlefont = jsObject {
 					size = 16
 				}
+				height = topPlotHeight
 				margin = jsObject {
 					l = 30
 					r = 10
@@ -387,6 +396,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 				titlefont = jsObject {
 					size = 16
 				}
+				height = topPlotHeight
 				margin = jsObject {
 					l = 30
 					r = 10
@@ -445,6 +455,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 		yrange: Pair<Number,Number>? = null
 	) = jsObject<Layout> {
 
+		height = timeSeriesPlotHeight
 		xaxis = jsObject {
 			showspikes = false
 			showticklabels = false
