@@ -69,16 +69,30 @@ data class MicrographMetadata(
 ) : PreprocessingData {
 
 	fun imageUrl(job: JobData, size: ImageSize): String =
-		"/kv/jobs/${job.jobId}/data/$id/image/${size.id}"
+		imageUrl(job.jobId, size)
+
+	/** Micrograph image (e.g. an upstream producer job) for this datum on a specific job workspace. */
+	fun imageUrl(jobId: String, size: ImageSize): String =
+		"/kv/jobs/$jobId/data/$id/image/${size.id}"
 
 	fun imageUrl(session: SessionData, size: ImageSize): String =
 		"/kv/sessions/${session.sessionId}/data/$id/image/${size.id}"
+
+	fun denoisedUrl(job: JobData, size: ImageSize): String =
+		denoisedUrl(job.jobId, size)
+
+	/** Denoised micrograph (`_den.webp`) for this datum on a specific job workspace. */
+	fun denoisedUrl(jobId: String, size: ImageSize): String =
+		"/kv/jobs/$jobId/data/$id/denoised/${size.id}"
 
 	fun ctffindUrl(job: JobData, size: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/ctffind/${size.id}"
 
 	fun ctffindUrl(session: SessionData, size: ImageSize): String =
 		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}"
+
+	fun segmentedImageUrl(job: JobData, size: ImageSize): String =
+		"/kv/jobs/${job.jobId}/data/$id/segmented/${size.id}"
 
 	fun amyloidImageUrl(job: JobData, size: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/amyloid/${size.id}"

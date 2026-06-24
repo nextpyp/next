@@ -7,8 +7,9 @@ object SingleParticlePreprocessingNodeConfig : NodeConfig {
 
 	override val id = ID
 	override val configId = "spr_pre_process"
-	override val name = "Pre-processing"
+	override val name = "Pre-processing (legacy)"
 	override val hasFiles = true
+	override val status = NodeConfig.NodeStatus.Legacy
 
 	val movies = NodeConfig.Data("movies", NodeConfig.Data.Type.Movies)
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)
