@@ -50,6 +50,9 @@ object BlockViewContents {
 		register(SingleParticleParticlesTrainNodeConfig) { job ->
 			SingleParticleParticlesTrainView.mountBlockContent(this, project, job as SingleParticleParticlesTrainData)
 		}
+		register(SingleParticleParticlesEvalNodeConfig) { job ->
+			SingleParticleParticlesEvalView.mountBlockContent(this, project, job as SingleParticleParticlesEvalData)
+		}
 		register(SingleParticleDrgnNodeConfig) { job ->
 			SingleParticleDrgnView.mountBlockContent(this, project, job as SingleParticleDrgnData)
 		}

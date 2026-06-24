@@ -20,6 +20,7 @@ object Jobs {
 		SingleParticlePrismPypNodeConfig to SingleParticlePrismPypJob.Companion,
 		SingleParticlePickingNodeConfig to SingleParticlePickingJob.Companion,
 		SingleParticleParticlesTrainNodeConfig to SingleParticleParticlesTrainJob.Companion,
+		SingleParticleParticlesEvalNodeConfig to SingleParticleParticlesEvalJob.Companion,
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnJob.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementJob.Companion,
 		SingleParticleClass2dRefinementNodeConfig to SingleParticleClass2dRefinementJob.Companion,

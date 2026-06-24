@@ -46,6 +46,7 @@ class App : Application() {
 				SingleParticlePrismPypView.Companion,
 				SingleParticlePickingView.Companion,
 				SingleParticleParticlesTrainView.Companion,
+				SingleParticleParticlesEvalView.Companion,
 				SingleParticleMergeDataView.Companion,
 				SingleParticleDrgnView.Companion,
 				SingleParticleSessionDataView.Companion,

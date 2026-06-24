@@ -72,6 +72,7 @@ object MockPyp {
 				+ SingleParticlePurePreprocessingMockArgs.all
 				+ SingleParticlePrismPypMockArgs.all
 				+ SingleParticlePickingMockArgs.all
+				+ SingleParticleParticlesEvalMockArgs.all
 				+ SingleParticleImportDataMockArgs.all
 				+ SingleParticleMergeDataMockArgs.all
 				+ TomographyMergeDataMockArgs.all
@@ -266,6 +267,15 @@ object SingleParticlePrismPypMockArgs : JobMockArgs(SingleParticlePrismPypJob) {
 
 
 object SingleParticlePickingMockArgs : JobMockArgs(SingleParticlePickingJob) {
+	val numMicrographs = mockArg("num_micrographs", ArgType.TInt(), ArgValue.VInt(4))
+	val micrographWidth = mockArg("micrograph_width", ArgType.TInt(), ArgValue.VInt(8192))
+	val micrigraphHeight = mockArg("micrograph_height", ArgType.TInt(), ArgValue.VInt(8192))
+	val numParticles = mockArg("num_particles", ArgType.TInt(), ArgValue.VInt(20))
+	val particleRadius = mockArg("particle_radius", ArgType.TFloat(), ArgValue.VFloat(100.0))
+}
+
+
+object SingleParticleParticlesEvalMockArgs : JobMockArgs(SingleParticleParticlesEvalJob) {
 	val numMicrographs = mockArg("num_micrographs", ArgType.TInt(), ArgValue.VInt(4))
 	val micrographWidth = mockArg("micrograph_width", ArgType.TInt(), ArgValue.VInt(8192))
 	val micrigraphHeight = mockArg("micrograph_height", ArgType.TInt(), ArgValue.VInt(8192))

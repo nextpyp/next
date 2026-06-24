@@ -48,6 +48,7 @@ object RealTimeServices {
 	val singleParticlePrismPyp by RealTimeService()
 	val singleParticlePicking by RealTimeService()
 	val singleParticleParticlesTrain by RealTimeService()
+	val singleParticleParticlesEval by RealTimeService()
 	val tomographyPreprocessing by RealTimeService()
 	val tomographyPurePreprocessing by RealTimeService()
 	val tomographyWarpPreprocessing by RealTimeService()

@@ -38,6 +38,7 @@ object Services {
 	val singleParticlePrismPyp = SingleParticlePrismPypService()
 	val singleParticlePicking = SingleParticlePickingService()
 	val singleParticleParticlesTrain = SingleParticleParticlesTrainService()
+	val singleParticleParticlesEval = SingleParticleParticlesEvalService()
 	val singleParticleDrgn = SingleParticleDrgnService()
 	val integratedRefinement = IntegratedRefinementService()
 	val singleParticleCoarseRefinement = SingleParticleCoarseRefinementService()

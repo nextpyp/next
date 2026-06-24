@@ -172,6 +172,9 @@ object RealTimeService {
 			micrographsService()
 		}
 
+		routing.webSocket(RealTimeServices.singleParticleParticlesEval) {
+			micrographsService()
+		}
 
 		suspend fun DefaultWebSocketServerSession.tiltSeriesesService() {
 

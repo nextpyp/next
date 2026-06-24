@@ -23,6 +23,7 @@ object Nodes {
 		SingleParticlePrismPypNodeConfig to SingleParticlePrismPypNode.Companion,
 		SingleParticlePickingNodeConfig to SingleParticlePickingNode.Companion,
 		SingleParticleParticlesTrainNodeConfig to SingleParticleParticlesTrainNode.Companion,
+		SingleParticleParticlesEvalNodeConfig to SingleParticleParticlesEvalNode.Companion,
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnNode.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementNode.Companion,
 		SingleParticleClass2dRefinementNodeConfig to SingleParticleClass2dRefinementNode.Companion,
