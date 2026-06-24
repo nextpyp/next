@@ -346,6 +346,24 @@ class MicrographImage(
 )
 
 
+class PureMicrographImage(
+	val project: ProjectData,
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.imageUrl(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
 class MicrographAmyloidImage(
 	val job: JobData,
 	val micrograph: MicrographMetadata,

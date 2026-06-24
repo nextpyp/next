@@ -115,6 +115,8 @@ object Storage {
 	var singleParticleMergeDataMicrographsSubTabIndex by IntStorageItem("singleParticleMergeDataMicrographsSubTabIndex")
 	var singleParticlePreprocessingTabIndex by IntStorageItem("singleParticlePreprocessingTabIndex")
 	var singleParticlePreprocessingMicrographsSubTabIndex by IntStorageItem("singleParticlePreprocessingMicrographsSubTabIndex")
+	var singleParticlePurePreprocessingTabIndex by IntStorageItem("singleParticlePurePreprocessingTabIndex")
+	var singleParticlePurePreprocessingMicrographsSubTabIndex by IntStorageItem("singleParticlePurePreprocessingMicrographsSubTabIndex")
 	var singleParticleSessionMicrographsSubTabIndex by IntStorageItem("singleParticleSessionMicrographsSubTabIndex")
 	var mapsTabReconstructionSubTabIndex by IntStorageItem("mapsTabReconstructionSubTabIndex")
 	var prismpypTotalLossSize by ImageSizeStorageItem("prismpypTotalLossSize")

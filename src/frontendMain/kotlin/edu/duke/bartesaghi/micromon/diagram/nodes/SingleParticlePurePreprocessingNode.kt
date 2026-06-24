@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.SingleParticlePurePreprocessingView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
@@ -96,8 +97,7 @@ class SingleParticlePurePreprocessingNode(
 
 		content {
 			nodeImageButton(this@SingleParticlePurePreprocessingNode, className = "image-button", onSingleClick = {
-				// TODO: make a view
-				//SingleParticlePurePreprocessingView.go(viewport, project, job)
+				SingleParticlePurePreprocessingView.go(viewport, project, job)
 			}) {
 				img(job.imageUrl, className = dynamicImageClassName)
 			}
