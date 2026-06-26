@@ -261,6 +261,15 @@ sealed class ArgType {
 			when (value) {
 				is Long? -> value
 				is Int? -> value?.toLong()
+				// old database data might have stored integer-valued args as floating-point (e.g. 10.0), so tolerate whole-number doubles/floats
+				is Double? -> value?.let {
+					if (it % 1.0 != 0.0) throw ArgCheckException("value $it is not an Int or a Long")
+					it.toLong()
+				}
+				is Float? -> value?.let {
+					if (it % 1.0f != 0.0f) throw ArgCheckException("value $it is not an Int or a Long")
+					it.toLong()
+				}
 				else -> throw ArgCheckException("value $value is not an Int or a Long")
 			}
 
