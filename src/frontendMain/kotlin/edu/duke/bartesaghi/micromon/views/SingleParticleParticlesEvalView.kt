@@ -161,10 +161,6 @@ class SingleParticleParticlesEvalView(override val project: ProjectData, val job
 						elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
 							loadParticles()
 						})
-						elem.add(Micrograph1DPlot(job, micrograph).apply {
-							loadData()
-						})
-						elem.add(Micrograph2DPlot(job, micrograph))
 					}
 				).apply {
 					lazyTab.elem.add(this)
@@ -292,10 +288,6 @@ class SingleParticleParticlesEvalView(override val project: ProjectData, val job
 						updateMicrographStats(micrographs)
 					}
 				})
-				container.add(Micrograph1DPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph2DPlot(job, micrograph))
 			}
 
 			micrographElem.flatLazyTabPanel {

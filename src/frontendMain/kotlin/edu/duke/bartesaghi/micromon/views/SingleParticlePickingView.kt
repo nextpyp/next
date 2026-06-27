@@ -161,10 +161,6 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 						elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
 							loadParticles()
 						})
-						elem.add(Micrograph1DPlot(job, micrograph).apply {
-							loadData()
-						})
-						elem.add(Micrograph2DPlot(job, micrograph))
 					},
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
@@ -310,13 +306,6 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 						updateMicrographStats(micrographs)
 					}
 				})
-				container.add(MicrographMotionPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph1DPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph2DPlot(job, micrograph))
 			}
 
 			micrographElem.flatLazyTabPanel {
