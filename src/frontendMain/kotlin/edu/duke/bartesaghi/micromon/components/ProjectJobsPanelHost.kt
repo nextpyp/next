@@ -181,7 +181,7 @@ class ProjectJobsPanelHost(
 		panelBottom,
 		project,
 		elem = jobsMonitorElem,
-		getJobs = { jobsById.values },
+		getJobs = { collectKnownJobs().values },
 		runTabEnabled = false,
 	)
 	private var connector: WebsocketConnector? = null
@@ -364,6 +364,7 @@ class ProjectJobsPanelHost(
 				}
 				BlockArgsForm.currentNode = node
 				refreshInlineBlockFormActions()
+				syncJobsMonitorNames()
 			}
 		}
 	}
@@ -409,7 +410,7 @@ class ProjectJobsPanelHost(
 			}
 
 			node.baseJob = job
-			jobsById[job.jobId] = job
+			rememberJob(job)
 
 			val ctx = BlockContentContext(viewport, layout, project, job, node)
 			if (!BlockViewContents.mount(ctx)) {
@@ -485,10 +486,37 @@ class ProjectJobsPanelHost(
 	}
 
 	private fun applyJobRenamed(job: JobData, viewport: Viewport) {
-		jobsById[job.jobId] = job
+		rememberJob(job)
 		jobsMonitor.updateJobName(job.jobId, job)
 		viewport.updateFocusJobName(job.numberedName)
 		blockContext?.onJobRenamed(job.jobId)
+	}
+
+	/**
+	 * Merge the websocket job cache with the hidden block-context diagram and the
+	 * focused inline form so [JobsMonitor] can resolve names for newly created blocks.
+	 */
+	private fun collectKnownJobs(): Map<String, JobData> {
+		val map = HashMap(jobsById)
+		for (job in blockContext?.diagramJobs() ?: emptyList()) {
+			map[job.jobId] = job
+		}
+		BlockArgsForm.currentNode?.let { map[it.jobId] = it.baseJob }
+		return map
+	}
+
+	private fun rememberJob(job: JobData) {
+		jobsById[job.jobId] = job
+	}
+
+	/** Refresh any already-rendered job rows once more job data becomes available. */
+	private fun syncJobsMonitorNames(jobIds: Iterable<String>? = null) {
+		val jobs = collectKnownJobs()
+		for (jobId in jobIds ?: jobs.keys) {
+			val job = jobs[jobId] ?: continue
+			rememberJob(job)
+			jobsMonitor.updateJobName(jobId, job)
+		}
 	}
 
 	fun connect() {
@@ -503,6 +531,7 @@ class ProjectJobsPanelHost(
 			val msg = input.receiveMessage<RealTimeS2C.ProjectStatus>()
 			latestProjectStatus = msg
 			jobsMonitor.init(msg)
+			syncJobsMonitorNames()
 			blockContext?.applyProjectStatus(msg)
 			refreshFocusBlockStatus()
 			retryOpenLogsForFocusJob()
@@ -513,6 +542,7 @@ class ProjectJobsPanelHost(
 				when (realtimeMsg) {
 					is RealTimeS2C.ProjectRunInit -> {
 						jobsMonitor.initRun(realtimeMsg)
+						syncJobsMonitorNames(realtimeMsg.jobIds)
 						blockContext?.onRunInit(realtimeMsg.jobIds)
 						refreshFocusBlockStatus()
 						if (focusJobIdForStatus in realtimeMsg.jobIds) {
@@ -528,7 +558,8 @@ class ProjectJobsPanelHost(
 					}
 					is RealTimeS2C.JobUpdate -> {
 						val job = realtimeMsg.job()
-						jobsById[job.jobId] = job
+						rememberJob(job)
+						jobsMonitor.updateJobName(job.jobId, job)
 						blockContext?.findNode(job.jobId)?.baseJob = job
 						if (job.jobId == focusJobIdForStatus) {
 							FocusBlockStats.notify(job)
