@@ -11,6 +11,9 @@ import io.kvision.navbar.*
 import io.kvision.navbar.Nav
 import io.kvision.panel.SimplePanel
 import io.kvision.toast.Toast
+import io.kvision.toast.ToastMethod
+import io.kvision.toast.ToastOptions
+import io.kvision.toast.ToastPosition
 import io.kvision.window.Window
 import io.kvision.utils.perc
 import js.getHTMLElement
@@ -61,6 +64,13 @@ fun Container.errorMessage(msg: String) =
 
 fun Container.errorMessage(t: Throwable) =
 	errorMessage(t.message ?: "Unknown error")
+
+/** Toast placement that avoids covering the jobs panel on the right side of project views. */
+val jobsPanelToastOptions = ToastOptions(
+	positionClass = ToastPosition.TOPLEFT,
+	showMethod = ToastMethod.SLIDEDOWN,
+	hideMethod = ToastMethod.SLIDEUP,
+)
 
 fun Toast.errorMessage(t: Throwable, msg: String? = null) {
 	val errmsg = t.message

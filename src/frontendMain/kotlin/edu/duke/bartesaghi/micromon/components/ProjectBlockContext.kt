@@ -513,14 +513,20 @@ class ProjectBlockContext(
 		AppScope.launch e@{
 			if (deleteFilesAndData) {
 				val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
-				Toast.info("Deleting files and data. When complete, $blockLabel will become runnable again.")
+				Toast.info(
+					"Deleting files and data. When complete, $blockLabel will become runnable again.",
+					options = jobsPanelToastOptions,
+				)
 			}
 			for (n in nodes) {
 				val newJob = try {
 					Services.projects.wipeJob(n.jobId, deleteFilesAndData)
 						.let { JobData.deserialize(it) }
 				} catch (t: Throwable) {
-					Toast.error("Failed to wipe job: ${t.message ?: "(unknown error)"}")
+					Toast.error(
+						"Failed to wipe job: ${t.message ?: "(unknown error)"}",
+						options = if (deleteFilesAndData) jobsPanelToastOptions else null,
+					)
 					return@e
 				}
 				n.baseJob = newJob
@@ -534,7 +540,10 @@ class ProjectBlockContext(
 			requireDiagram().update()
 			if (deleteFilesAndData) {
 				val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
-				Toast.success("Files and data deleted. $blockLabel now runnable.")
+				Toast.success(
+					"Files and data deleted. $blockLabel now runnable.",
+					options = jobsPanelToastOptions,
+				)
 			}
 		}
 	}
