@@ -240,10 +240,10 @@ object SessionActionsMenu {
 						Services.sessions.clear(session.sessionId, daemon, deleteSessionFiles = true)
 						onClearData(daemon)
 					}
-					Toast.success("Session files and data deleted")
+					Toast.success("Session files and data deleted", options = jobsPanelToastOptions)
 				} catch (t: Throwable) {
 					t.reportError()
-					Toast.error(t.message ?: "Failed to delete session files and data")
+					Toast.error(t.message ?: "Failed to delete session files and data", options = jobsPanelToastOptions)
 				}
 			}
 		})
