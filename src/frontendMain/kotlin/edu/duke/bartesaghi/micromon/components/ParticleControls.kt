@@ -55,6 +55,9 @@ class MultiListParticleControls(
 
 	override var onListChange: (suspend () -> Unit)? = null
 
+	/** Called whenever [numParticles] changes (e.g. after loading a list or counting particles). */
+	var onCountChanged: (() -> Unit)? = null
+
 	override val canWrite get() =
 		project.canWrite()
 
@@ -188,7 +191,10 @@ class MultiListParticleControls(
 		numParticles = 0
 
 		val list = list
-			?: return
+		if (list == null) {
+			onCountChanged?.invoke()
+			return
+		}
 
 		numParticles =
 			try {
@@ -198,6 +204,8 @@ class MultiListParticleControls(
 				null
 			}
 			?: 0
+
+		onCountChanged?.invoke()
 	}
 
 	override suspend fun addParticle2D(micrographId: String, particle: Particle2D): Int? {

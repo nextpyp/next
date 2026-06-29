@@ -122,6 +122,11 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 		micrographStatsElem = bar.div("", classes = setOf("micrograph-stats"))
 		updateMicrographStats(micrographs)
 
+		// keep the stats in sync with the loaded particle list's count
+		particleControls.onCountChanged = {
+			updateMicrographStats(micrographs)
+		}
+
 		// show PYP stats
 		statsLine = PypStatsLine(pypStats)
 			.also { bar.add(it) }
@@ -237,8 +242,15 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 
 	private fun updateMicrographStats(micrographs: List<MicrographMetadata>) {
 		val numMicrographs = micrographs.size.formatWithDigitGroupsSeparator()
-		val numParticles = micrographs.sumOf { it.numAutoParticles.toLong() }.formatWithDigitGroupsSeparator()
-		micrographStatsElem?.content = "Total: $numMicrographs micrographs, $numParticles particles"
+		val list = particleControls.list
+		// for auto-detected particles, use the live per-micrograph counts (which update during processing);
+		// for user/manual lists, use the loaded list's total count
+		val numParticles = if (list == null || list.source == ParticlesSource.Pyp) {
+			micrographs.sumOf { it.numAutoParticles.toLong() }
+		} else {
+			particleControls.numParticles
+		}
+		micrographStatsElem?.content = "Total: $numMicrographs micrographs, ${numParticles.formatWithDigitGroupsSeparator()} particles"
 	}
 
 	private fun showMicrograph(index: Int, stopLive: Boolean) {
