@@ -85,9 +85,11 @@ class SingleParticleParticlesTrainJob(
 		val upstreamJob = inParticles?.resolveJob<Job>()
 			?: throw IllegalStateException("no particles input configured")
 
-		// write out manual particles from the upstream job, so we can use them for training
+		// write out the selected particles list from the upstream job, so we can use them for training
+		// resolve the list by name directly (not via manualParticlesList) so auto (pyp-picked) lists are exported too
 		ParticlesJobs.clear(project.osUsername, dir)
-		upstreamJob.manualParticlesList(newestArgs.particlesName)
+		newestArgs.particlesName
+			?.let { Database.instance.particleLists.getOrThrow(upstreamJob.idOrThrow, it) }
 			?.let { ParticlesJobs.writeSingleParticle(project.osUsername, upstreamJob, dir, it) }
 
 		// build the args for PYP
