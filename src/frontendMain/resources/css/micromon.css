@@ -5460,6 +5460,12 @@ div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action
 	color: #ffffff;
 }
 
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel.canceling {
+	background: #fce8e8;
+	color: #c72e2e;
+	cursor: pointer;
+}
+
 div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.start,
 div.session-view div.jobs-monitor button.jobs-action-btn.start {
 	font-weight: 700;
@@ -5503,6 +5509,11 @@ div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action
 div.session-view div.jobs-monitor button.jobs-action-btn.cancel:hover:not(:disabled):not(.disabled) {
 	background: #d32f2f;
 	color: #ffffff;
+}
+
+div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.cancel.canceling:hover:not(:disabled):not(.disabled) {
+	background: #f9d7d7;
+	color: #a82424;
 }
 
 div.project-view div.jobs-monitor button.jobs-action-btn.stop:hover:not(:disabled):not(.disabled),
