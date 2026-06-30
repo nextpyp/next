@@ -11,6 +11,7 @@ import io.kvision.html.*
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import io.kvision.modal.Modal
 import kotlin.js.Date
+import js.destroyTouchSpins
 import kotlinx.html.dom.append
 import kotlinx.html.option
 
@@ -310,6 +311,7 @@ class ClusterJobLogViewer(
 		win?.show()
 		panel?.let {
 			val area = area ?: return@let
+			area.destroyTouchSpins()
 			currentAreaViewer = this
 			area.add(dockableElem)
 		}

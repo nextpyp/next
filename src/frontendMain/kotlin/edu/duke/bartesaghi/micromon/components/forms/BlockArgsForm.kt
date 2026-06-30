@@ -19,6 +19,7 @@ import io.kvision.form.FormType
 import io.kvision.form.formPanel
 import io.kvision.html.*
 import io.kvision.modal.Modal
+import js.destroyTouchSpins
 
 
 /**
@@ -216,6 +217,7 @@ class BlockArgsFormHost internal constructor(
 	fun close() {
 		val wasEmbedded = panel != null
 		val wasInlineParameters = isInlineParameters
+		(panel ?: body).destroyTouchSpins()
 		dismiss()
 		if (BlockArgsForm.currentHost === this) {
 			BlockArgsForm.currentHost = null
