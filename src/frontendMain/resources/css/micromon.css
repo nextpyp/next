@@ -7431,6 +7431,10 @@ div.args-form-popup form:has(.args-form) {
 	text-overflow: ellipsis;
 }
 
+.bootstrap-touchspin {
+	position: relative;
+}
+
 .args-form .param-control .bootstrap-touchspin {
 	width: 100%;
 	max-width: 100%;
