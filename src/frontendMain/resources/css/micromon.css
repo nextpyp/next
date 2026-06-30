@@ -3226,6 +3226,8 @@ div.project-view div.panel-project-right.jobs-resizable {
 	position: relative;
 	flex: 0 0 auto;
 	flex-shrink: 0;
+	overflow: hidden;
+	min-width: 0;
 }
 /* the stack-panel wrapper holding the jobs monitor; the resize handle is the other child */
 div.project-view div.panel-project-right > div:not(.jobs-resize-handle):not(.project-block-context-diagram) {

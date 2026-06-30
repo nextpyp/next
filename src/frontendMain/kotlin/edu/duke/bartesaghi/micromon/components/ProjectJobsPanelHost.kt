@@ -147,6 +147,7 @@ fun Container.installSessionJobsDockLayout(
 
 	panelRight.parent?.remove(panelRight)
 	mainRow.add(panelRight)
+	applyProjectJobsPanelWidth(panelRight)
 
 	return JobsDockLayout(
 		bar = sessionPage.metaHost,
@@ -659,6 +660,8 @@ private fun setProjectJobsPanelWidth(panelRight: Container, width: Int) {
 	panelRight.getHTMLElement()?.style?.let { style ->
 		style.width = widthPx
 		style.flexBasis = widthPx
+		style.minWidth = widthPx
+		style.maxWidth = widthPx
 	}
 }
 
