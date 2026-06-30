@@ -192,7 +192,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 				}
 			}
 
-			liveTab = LiveTab(job, micrographs, finishedValues?.detectRad)
+			liveTab = LiveTab(job, micrographs, finishedValues?.detectRadOrDefault)
 			liveTabId = addTab("Micrographs", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id

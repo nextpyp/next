@@ -308,6 +308,9 @@ val ArgValues.detectRad: ValueA?
 	get() = (get(args.detectRad) as Double?)?.let { ValueA(it) }
 val ArgValues.detectRadOrThrow: ValueA
 	get() = ValueA(getOrThrow(args.detectRad) as Double)
+/** The explicitly-set detect radius, or the argument's default value when not set. */
+val ArgValues.detectRadOrDefault: ValueA?
+	get() = ((get(args.detectRad) ?: args.detectRad.default?.value) as? Double)?.let { ValueA(it) }
 
 
 val Args.tomoVirMethod: Arg

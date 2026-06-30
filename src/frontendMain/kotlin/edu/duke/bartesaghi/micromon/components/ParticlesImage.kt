@@ -11,6 +11,7 @@ import io.kvision.html.div
 import io.kvision.utils.px
 import io.kvision.core.onEvent
 import io.kvision.core.onClick
+import io.kvision.toast.Toast
 import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import js.clickRelativeTo
 import org.w3c.dom.events.MouseEvent
@@ -171,7 +172,10 @@ open class ParticlesImage(
 	private suspend fun loadParticlesAsync() {
 
 		val particlesList = particleControls.list
-			?: return
+		if (particlesList == null) {
+			particles = null
+			return
+		}
 
 		particles = Services.particles.getParticles2D(ownerType, ownerId, particlesList.name, datumId)
 			.toMap()
@@ -246,6 +250,57 @@ open class ParticlesImage(
 		}
 	}
 
+	// remembered radius (in unbinned pixels) for newly-picked particles,
+	// used when the picking block doesn't supply an explicit detection radius
+	private var fallbackRadiusUnbinned: ValueUnbinnedF? = null
+
+	/**
+	 * Resolves the radius (in unbinned pixels) to use for a newly-picked particle.
+	 * Prefers the picking block's configured detection radius, but falls back to the
+	 * radius of existing particles (e.g. the auto-detected ones) so that manually-picked
+	 * particles match the size of the markers already shown.
+	 */
+	private suspend fun resolveNewParticleRadius(): ValueUnbinnedF? {
+
+		// use the explicit radius from the picking args, if any
+		newParticleRadius?.let { return it.toUnbinned(imageDims) }
+
+		fallbackRadiusUnbinned?.let { return it }
+
+		// use the effective detection radius from the job's pyp parameters, if any
+		// (this works even when there are no particles yet, and matches the size pyp uses for auto particles)
+		try {
+			Services.particles.getParticleRadiusA(ownerType, ownerId)
+				.unwrap()
+				?.let { ValueA(it).toUnbinned(imageDims) }
+				?.let {
+					fallbackRadiusUnbinned = it
+					return it
+				}
+		} catch (t: Throwable) {
+			// fall through to other sources
+		}
+
+		// borrow the radius from a particle already loaded for this image, if any
+		particles?.values?.firstOrNull()?.r
+			?.let {
+				fallbackRadiusUnbinned = it
+				return it
+			}
+
+		// otherwise borrow the radius pyp used for the auto-detected particles on this micrograph
+		return try {
+			Services.particles.getParticles2D(ownerType, ownerId, ParticlesList.AutoParticles, datumId)
+				.toMap()
+				.values
+				.firstOrNull()
+				?.r
+				?.also { fallbackRadiusUnbinned = it }
+		} catch (t: Throwable) {
+			null
+		}
+	}
+
 	private suspend fun onImageClick(event: MouseEvent) {
 
 		val check = showParticlesCheck
@@ -266,8 +321,14 @@ open class ParticlesImage(
 		val particles = particles
 			?: return
 
-		val radius = newParticleRadius
-			?: return
+		val radiusUnbinned = resolveNewParticleRadius()
+			?: run {
+				Toast.error(
+					"This block has no particle radius configured and no existing particles to copy the size from, so the size of manually-picked particles is unknown.",
+					"Can't pick particles"
+				)
+				return
+			}
 		val click = event.clickRelativeTo(imageContainerElem, true)
 			?: return
 
@@ -279,7 +340,7 @@ open class ParticlesImage(
 		val particle = Particle2D(
 			x = click.x.normalizedToUnbinnedX(imageDims).toI(),
 			y = click.y.flipNormalized().normalizedToUnbinnedY(imageDims).toI(),
-			r = radius.toUnbinned(imageDims)
+			r = radiusUnbinned
 		)
 
 		// make a new particle and save the changes on the server

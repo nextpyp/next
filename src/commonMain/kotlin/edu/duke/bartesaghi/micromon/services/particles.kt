@@ -43,6 +43,14 @@ interface IParticlesService {
 	@KVBindingRoute("particles/countParticles")
 	suspend fun countParticles(ownerType: OwnerType, ownerId: String, name: String, datumId: String?): Option<Long>
 
+	/**
+	 * The effective particle detection radius (in Angstroms) from the job's/session's pyp parameters,
+	 * or None if not available. This reflects the radius pyp actually uses (including defaults), which
+	 * is the same value used to size auto-detected particles.
+	 */
+	@KVBindingRoute("particles/getParticleRadiusA")
+	suspend fun getParticleRadiusA(ownerType: OwnerType, ownerId: String): Option<Double>
+
 	@KVBindingRoute("particles/deleteParticle")
 	suspend fun deleteParticle(ownerType: OwnerType, ownerId: String, name: String, datumId: String, particleId: Int)
 

@@ -200,7 +200,7 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 			} catch (_: NoSuchElementException) {
 				false
 			}
-			liveTab = LiveTab(job, micrographs, finshedValues?.detectRad, showAmyloidTab)
+			liveTab = LiveTab(job, micrographs, finshedValues?.detectRadOrDefault, showAmyloidTab)
 			liveTabId = addTab("Micrographs", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id

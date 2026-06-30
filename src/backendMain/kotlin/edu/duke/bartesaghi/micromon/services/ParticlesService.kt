@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.mongo.SavedParticles
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
 import edu.duke.bartesaghi.micromon.parseOwnerType
 import edu.duke.bartesaghi.micromon.pyp.ParticlesVersion
+import edu.duke.bartesaghi.micromon.pyp.detectRad
 import edu.duke.bartesaghi.micromon.pyp.toUnbinned2D
 import edu.duke.bartesaghi.micromon.pyp.toUnbinned3D
 import edu.duke.bartesaghi.micromon.respondExceptions
@@ -265,6 +266,16 @@ actual class ParticlesService : IParticlesService, Service {
 		} else {
 			Database.instance.particles.countAllParticles(ownerId, name)
 		}.toOption()
+	}
+
+	override suspend fun getParticleRadiusA(ownerType: OwnerType, ownerId: String): Option<Double> = sanitizeExceptions {
+		val owner = authRead(ownerType, ownerId)
+		val values = when (owner) {
+			is ClusterJobOwner.Job -> owner.job.pypParameters()
+			is ClusterJobOwner.Session -> owner.session.pypParameters()
+			is ClusterJobOwner.SessionExport -> null
+		}
+		values?.detectRad?.v.toOption()
 	}
 
 	override suspend fun deleteParticle(ownerType: OwnerType, ownerId: String, name: String, datumId: String, particleId: Int) = sanitizeExceptions {
