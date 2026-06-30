@@ -47,6 +47,10 @@ class ProjectBlockContext(
 	fun findNode(jobId: String): Node? =
 		if (loaded) requireDiagram().findNode(jobId) else null
 
+	/** Job data for every block in the hidden diagram, when loaded. */
+	fun diagramJobs(): Iterable<JobData> =
+		if (loaded) requireDiagram().nodes().map { it.baseJob } else emptyList()
+
 	fun applyProjectStatus(msg: RealTimeS2C.ProjectStatus) {
 		if (!loaded) {
 			return
