@@ -10,6 +10,7 @@ import io.kvision.html.*
 import io.kvision.html.div
 import io.kvision.navbar.navLink
 import kotlinx.browser.document
+import kotlinx.coroutines.Job
 import kotlinx.html.dom.create
 import kotlinx.html.js.img
 import kotlin.js.Date
@@ -194,12 +195,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 		} catch (_: NoSuchElementException) {
 			false
 		}
-		val showHalvesTabs = try {
-			finishedValues?.movieGenerateHalves == true
-		} catch (_: NoSuchElementException) {
-			false
-		}
-		liveTab = LiveTab(job, micrographs, showAmyloidTab, showHalvesTabs)
+		liveTab = LiveTab(job, micrographs, showAmyloidTab)
 			liveTabId = addTab("Micrographs", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id
@@ -218,6 +214,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				when (val msg = RealTimeS2C.fromJson(msgstr)) {
 					is RealTimeS2C.UpdatedParameters -> {
 						statsLine?.stats = msg.pypStats
+						liveTab?.listNav?.reshow()
 					}
 					is RealTimeS2C.UpdatedMicrograph -> updateMicrograph(msg.micrograph, micrographs)
 					else -> Unit
@@ -276,13 +273,15 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 	private inner class LiveTab(
 		val job: SingleParticlePurePreprocessingData,
 		val micrographs: MutableList<MicrographMetadata>,
-		val showAmyloidTab: Boolean,
-		val showHalvesTabs: Boolean
+		val showAmyloidTab: Boolean
 	) {
 
 		private val micrographElem = Div()
+		private var micrographPanelLoadJob: Job? = null
 
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
+
+			micrographPanelLoadJob?.cancel()
 
 			// clear the previous contents
 			micrographElem.removeAll()
@@ -313,42 +312,56 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				container.add(Micrograph2DPlot(job, micrograph))
 			}
 
-			micrographElem.flatLazyTabPanel {
-				persistence = Storage::singleParticlePurePreprocessingMicrographsSubTabIndex
-				addTab("Pre-processing") { lazyTab ->
-					addPreprocessingContent(lazyTab.elem)
-				}
-				if (showAmyloidTab) {
-					addTab("Amyloid") { lazyTab ->
-						lazyTab.elem.add(MicrographAmyloidImage(job, micrograph))
+			// Check for the half-micrograph data dynamically, since it can appear during live streaming,
+			// after the view was first mounted. Relying on the initial job args here would leave the half
+			// tabs hidden until the page was refreshed.
+			val loadingElem = micrographElem.loading("Loading …")
+			micrographPanelLoadJob = AppScope.launch {
+
+				val half1Exists = Services.jobs.micrographDataHalf1(job.jobId, micrograph.id).isNotEmpty()
+				val half2Exists = Services.jobs.micrographDataHalf2(job.jobId, micrograph.id).isNotEmpty()
+
+				micrographElem.remove(loadingElem)
+
+				micrographElem.flatLazyTabPanel {
+					persistence = Storage::singleParticlePurePreprocessingMicrographsSubTabIndex
+					addTab("Pre-processing") { lazyTab ->
+						addPreprocessingContent(lazyTab.elem)
 					}
-				}
-				if (showHalvesTabs) {
-					addTab("Half 1") { lazyTab ->
-						lazyTab.elem.add(FileDownloadBadge(
-							filetype = "half1.mrc file",
-							url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf1",
-							filename = "${micrograph.id}_half1.mrc",
-							loader = { Services.jobs.micrographDataHalf1(job.jobId, micrograph.id) }
-						).apply {
-							load()
-						})
-						lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph))
+					if (showAmyloidTab) {
+						addTab("Amyloid") { lazyTab ->
+							lazyTab.elem.add(MicrographAmyloidImage(job, micrograph))
+						}
 					}
-					addTab("Half 2") { lazyTab ->
-						lazyTab.elem.add(FileDownloadBadge(
-							filetype = "half2.mrc file",
-							url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf2",
-							filename = "${micrograph.id}_half2.mrc",
-							loader = { Services.jobs.micrographDataHalf2(job.jobId, micrograph.id) }
-						).apply {
-							load()
-						})
-						lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
+					if (half1Exists) {
+						addTab("Half 1") { lazyTab ->
+							lazyTab.elem.add(FileDownloadBadge(
+								filetype = "half1.mrc file",
+								url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf1",
+								filename = "${micrograph.id}_half1.mrc",
+								loader = { Services.jobs.micrographDataHalf1(job.jobId, micrograph.id) }
+							).apply {
+								load()
+							})
+							lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph))
+						}
 					}
-				}
-				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
-					Services.jobs.getLog(job.jobId, micrograph.id)
+					if (half2Exists) {
+						addTab("Half 2") { lazyTab ->
+							lazyTab.elem.add(FileDownloadBadge(
+								filetype = "half2.mrc file",
+								url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf2",
+								filename = "${micrograph.id}_half2.mrc",
+								loader = { Services.jobs.micrographDataHalf2(job.jobId, micrograph.id) }
+							).apply {
+								load()
+							})
+							lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
+						}
+					}
+					addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+						Services.jobs.getLog(job.jobId, micrograph.id)
+					}
 				}
 			}
 		}
