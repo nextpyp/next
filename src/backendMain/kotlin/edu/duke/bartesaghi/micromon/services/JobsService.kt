@@ -547,6 +547,51 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("mrc") {
+						call.respondExceptions {
+
+							// parse args
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+
+							val path = Micrograph.mrcPath(job.dir, dataId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
+
+					get("mrcHalf1") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+
+							val path = Micrograph.mrcPathHalf1(job.dir, dataId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
+
+					get("mrcHalf2") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+
+							val path = Micrograph.mrcPathHalf2(job.dir, dataId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
+
+					get("mrcDenoised") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+
+							val path = Micrograph.mrcPathDenoised(job.dir, dataId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
+
 					get("rec") {
 						call.respondExceptions {
 
@@ -792,6 +837,34 @@ actual class JobsService : IJobsService, Service {
 		jobId.authJob(ProjectPermission.Read).job
 		val argsValues = Database.instance.parameters.getParams(jobId)
 		PypStats.fromArgValues(argsValues)
+	}
+
+	override suspend fun micrographData(jobId: String, micrographId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job.hasMicrographsOrThrow()
+		Micrograph.mrcPath(job.dir, micrographId)
+			.toFileDownloadData()
+			.toOption()
+	}
+
+	override suspend fun micrographDataHalf1(jobId: String, micrographId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job.hasMicrographsOrThrow()
+		Micrograph.mrcPathHalf1(job.dir, micrographId)
+			.toFileDownloadData()
+			.toOption()
+	}
+
+	override suspend fun micrographDataHalf2(jobId: String, micrographId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job.hasMicrographsOrThrow()
+		Micrograph.mrcPathHalf2(job.dir, micrographId)
+			.toFileDownloadData()
+			.toOption()
+	}
+
+	override suspend fun micrographDataDenoised(jobId: String, micrographId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job.hasMicrographsOrThrow()
+		Micrograph.mrcPathDenoised(job.dir, micrographId)
+			.toFileDownloadData()
+			.toOption()
 	}
 
 	override suspend fun recData(jobId: String, tiltSeriesId: String): Option<FileDownloadData> = sanitizeExceptions {

@@ -36,6 +36,18 @@ interface IJobsService {
 	@KVBindingRoute("jobs/pypStats")
 	suspend fun pypStats(jobId: String): PypStats
 
+	@KVBindingRoute("jobs/micrographMrc")
+	suspend fun micrographData(jobId: String, micrographId: String): Option<FileDownloadData>
+
+	@KVBindingRoute("jobs/micrographMrcHalf1")
+	suspend fun micrographDataHalf1(jobId: String, micrographId: String): Option<FileDownloadData>
+
+	@KVBindingRoute("jobs/micrographMrcHalf2")
+	suspend fun micrographDataHalf2(jobId: String, micrographId: String): Option<FileDownloadData>
+
+	@KVBindingRoute("jobs/micrographMrcDenoised")
+	suspend fun micrographDataDenoised(jobId: String, micrographId: String): Option<FileDownloadData>
+
 	@KVBindingRoute("jobs/rec")
 	suspend fun recData(jobId: String, tiltSeriesId: String): Option<FileDownloadData>
 

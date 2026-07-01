@@ -288,12 +288,28 @@ class SingleParticleDenoisingEvalView(override val project: ProjectData, val job
 				addTab("Original") { lazyTab ->
 					val originalJobId = originalMicrographsJobId
 					if (originalJobId != null) {
+						lazyTab.elem.add(FileDownloadBadge(
+							filetype = ".mrc file",
+							url = "kv/jobs/$originalJobId/data/${micrograph.id}/mrc",
+							filename = "${micrograph.id}.mrc",
+							loader = { Services.jobs.micrographData(originalJobId, micrograph.id) }
+						).apply {
+							load()
+						})
 						lazyTab.elem.add(OriginalMicrographImage(originalJobId, micrograph))
 					} else {
 						lazyTab.elem.div("No original micrograph to show", classes = setOf("empty"))
 					}
 				}
 				addTab("Denoised") { lazyTab ->
+					lazyTab.elem.add(FileDownloadBadge(
+						filetype = "denoised .mrc file",
+						url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcDenoised",
+						filename = "${micrograph.id}_den.mrc",
+						loader = { Services.jobs.micrographDataDenoised(job.jobId, micrograph.id) }
+					).apply {
+						load()
+					})
 					lazyTab.elem.add(DenoisedMicrographImage(project, job, micrograph))
 				}
 				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {

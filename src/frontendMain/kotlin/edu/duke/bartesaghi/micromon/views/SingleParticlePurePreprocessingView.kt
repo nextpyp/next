@@ -295,6 +295,14 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 			}
 
 			fun addPreprocessingContent(container: Container) {
+				container.add(FileDownloadBadge(
+					filetype = ".mrc file",
+					url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrc",
+					filename = "${micrograph.id}.mrc",
+					loader = { Services.jobs.micrographData(job.jobId, micrograph.id) }
+				).apply {
+					load()
+				})
 				container.add(PureMicrographImage(project, job, micrograph))
 				container.add(MicrographMotionPlot(job, micrograph).apply {
 					loadData()
@@ -317,9 +325,25 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				}
 				if (showHalvesTabs) {
 					addTab("Half 1") { lazyTab ->
+						lazyTab.elem.add(FileDownloadBadge(
+							filetype = "half1.mrc file",
+							url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf1",
+							filename = "${micrograph.id}_half1.mrc",
+							loader = { Services.jobs.micrographDataHalf1(job.jobId, micrograph.id) }
+						).apply {
+							load()
+						})
 						lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph))
 					}
 					addTab("Half 2") { lazyTab ->
+						lazyTab.elem.add(FileDownloadBadge(
+							filetype = "half2.mrc file",
+							url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf2",
+							filename = "${micrograph.id}_half2.mrc",
+							loader = { Services.jobs.micrographDataHalf2(job.jobId, micrograph.id) }
+						).apply {
+							load()
+						})
 						lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
 					}
 				}

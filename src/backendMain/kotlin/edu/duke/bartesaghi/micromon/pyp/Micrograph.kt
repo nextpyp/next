@@ -62,6 +62,18 @@ class Micrograph(doc: Document) {
 
 		fun outputImagePathHalf2(dir: Path, micrographId: String): Path =
 			dir / "webp" / "${micrographId}_half2.webp"
+
+		fun mrcPath(dir: Path, micrographId: String): Path =
+			dir / "mrc" / "$micrographId.mrc"
+
+		fun mrcPathHalf1(dir: Path, micrographId: String): Path =
+			dir / "mrc" / "${micrographId}_half1.mrc"
+
+		fun mrcPathHalf2(dir: Path, micrographId: String): Path =
+			dir / "mrc" / "${micrographId}_half2.mrc"
+
+		fun mrcPathDenoised(dir: Path, micrographId: String): Path =
+			dir / "mrc" / "${micrographId}_den.mrc"
 	}
 
 	val timestamp: Instant =
