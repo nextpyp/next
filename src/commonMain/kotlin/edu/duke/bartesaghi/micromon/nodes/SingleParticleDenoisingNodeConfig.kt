@@ -10,6 +10,10 @@ object SingleParticleDenoisingNodeConfig : NodeConfig {
 	override val name = "Denoising"
 	override val hasFiles = true
 
+	// retired: superseded by the Denoising (train) and Denoising (eval) blocks,
+	// kept only so existing projects with this block continue to load
+	override val status = NodeConfig.NodeStatus.Legacy
+
 	val inMicrographs = NodeConfig.Data("inMicrographs", NodeConfig.Data.Type.Micrographs)
 	val outMicrographs = NodeConfig.Data("outMicrographs", NodeConfig.Data.Type.Micrographs)
 

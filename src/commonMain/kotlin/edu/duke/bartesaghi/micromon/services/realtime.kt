@@ -44,6 +44,8 @@ object RealTimeServices {
 	val singleParticlePreprocessing by RealTimeService()
 	val singleParticlePurePreprocessing by RealTimeService()
 	val singleParticleDenoising by RealTimeService()
+	val singleParticleDenoisingTrain by RealTimeService()
+	val singleParticleDenoisingEval by RealTimeService()
 	val singleParticleSegmentation by RealTimeService()
 	val singleParticlePrismPyp by RealTimeService()
 	val singleParticlePicking by RealTimeService()

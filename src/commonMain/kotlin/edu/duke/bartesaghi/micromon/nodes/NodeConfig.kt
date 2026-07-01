@@ -64,8 +64,11 @@ interface NodeConfig {
 			/** A trained model for picking particles (single-particle) */
 			SingleParticleParticlesModel("Particles model"),
 
-			/** A trained model for denoising */
+			/** A trained model for denoising (tomography) */
 			DenoisingModel("Denoising model"),
+
+			/** A trained model for denoising (single-particle) */
+			SingleParticleDenoisingModel("Denoising model"),
 
 			/** A trained model for DRGN */
 			DrgnModel("DRGN model"),

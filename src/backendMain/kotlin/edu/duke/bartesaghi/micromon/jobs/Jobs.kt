@@ -16,6 +16,8 @@ object Jobs {
 		SingleParticlePreprocessingNodeConfig to SingleParticlePreprocessingJob.Companion,
 		SingleParticlePurePreprocessingNodeConfig to SingleParticlePurePreprocessingJob.Companion,
 		SingleParticleDenoisingNodeConfig to SingleParticleDenoisingJob.Companion,
+		SingleParticleDenoisingTrainingNodeConfig to SingleParticleDenoisingTrainingJob.Companion,
+		SingleParticleDenoisingEvalNodeConfig to SingleParticleDenoisingEvalJob.Companion,
 		SingleParticleSegmentationNodeConfig to SingleParticleSegmentationJob.Companion,
 		SingleParticlePrismPypNodeConfig to SingleParticlePrismPypJob.Companion,
 		SingleParticlePickingNodeConfig to SingleParticlePickingJob.Companion,

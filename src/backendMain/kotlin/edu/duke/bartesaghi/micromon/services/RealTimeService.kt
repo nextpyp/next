@@ -156,6 +156,14 @@ object RealTimeService {
 			micrographsService()
 		}
 
+		routing.webSocket(RealTimeServices.singleParticleDenoisingTrain) {
+			micrographsService()
+		}
+
+		routing.webSocket(RealTimeServices.singleParticleDenoisingEval) {
+			micrographsService()
+		}
+
 		routing.webSocket(RealTimeServices.singleParticleSegmentation) {
 			micrographsService()
 		}

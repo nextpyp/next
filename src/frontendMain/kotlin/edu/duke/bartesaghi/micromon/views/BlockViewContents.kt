@@ -35,6 +35,12 @@ object BlockViewContents {
 		register(SingleParticleDenoisingNodeConfig) { job ->
 			SingleParticleDenoisingView.mountBlockContent(this, project, job as SingleParticleDenoisingData)
 		}
+		register(SingleParticleDenoisingTrainingNodeConfig) { job ->
+			SingleParticleDenoisingTrainingView.mountBlockContent(this, project, job as SingleParticleDenoisingTrainingData)
+		}
+		register(SingleParticleDenoisingEvalNodeConfig) { job ->
+			SingleParticleDenoisingEvalView.mountBlockContent(this, project, job as SingleParticleDenoisingEvalData)
+		}
 		register(SingleParticleSegmentationNodeConfig) { job ->
 			SingleParticleSegmentationView.mountBlockContent(this, project, job as SingleParticleSegmentationData)
 		}
