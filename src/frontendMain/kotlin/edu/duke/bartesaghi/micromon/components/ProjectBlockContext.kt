@@ -519,7 +519,7 @@ class ProjectBlockContext(
 				val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
 				Toast.info(
 					"Deleting files and data. When complete, $blockLabel will become runnable again.",
-					options = bottomRightToastOptions,
+					options = bottomLeftToastOptions,
 				)
 			}
 			for (n in nodes) {
@@ -529,7 +529,7 @@ class ProjectBlockContext(
 				} catch (t: Throwable) {
 					Toast.error(
 						"Failed to wipe job: ${t.message ?: "(unknown error)"}",
-						options = if (deleteFilesAndData) bottomRightToastOptions else null,
+						options = if (deleteFilesAndData) bottomLeftToastOptions else null,
 					)
 					return@e
 				}
@@ -546,7 +546,7 @@ class ProjectBlockContext(
 				val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
 				Toast.success(
 					"Files and data deleted. $blockLabel now runnable.",
-					options = bottomRightToastOptions,
+					options = bottomLeftToastOptions,
 				)
 			}
 		}

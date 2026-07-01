@@ -74,6 +74,11 @@ val bottomRightToastOptions = ToastOptions(
 	positionClass = ToastPosition.BOTTOMRIGHT,
 )
 
+/** Toast placement in the lower left corner of the screen. */
+val bottomLeftToastOptions = ToastOptions(
+	positionClass = ToastPosition.BOTTOMLEFT,
+)
+
 fun Toast.errorMessage(t: Throwable, msg: String? = null) {
 	val errmsg = t.message
 	if (msg != null && errmsg != null) {
