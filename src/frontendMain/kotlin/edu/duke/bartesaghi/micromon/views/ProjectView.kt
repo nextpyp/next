@@ -899,7 +899,7 @@ class ProjectView(val project: ProjectData) : View {
 					val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
 					Toast.info(
 						"Deleting files and data. When complete, $blockLabel will become runnable again.",
-						options = jobsPanelToastOptions,
+						options = bottomRightToastOptions,
 					)
 				}
 
@@ -910,7 +910,7 @@ class ProjectView(val project: ProjectData) : View {
 					} catch (t: Throwable) {
 						Toast.error(
 							"Failed to wipe job: ${t.message ?: "(unknown error)"}",
-							options = if (deleteFilesAndData) jobsPanelToastOptions else null,
+							options = if (deleteFilesAndData) bottomRightToastOptions else null,
 						)
 						return@e
 					}
@@ -927,7 +927,7 @@ class ProjectView(val project: ProjectData) : View {
 					val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
 					Toast.success(
 						"Files and data deleted. $blockLabel now runnable.",
-						options = jobsPanelToastOptions,
+						options = bottomRightToastOptions,
 					)
 				}
 			}

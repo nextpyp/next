@@ -69,6 +69,11 @@ val jobsPanelToastOptions = ToastOptions(
 	positionClass = ToastPosition.BOTTOMLEFT,
 )
 
+/** Toast placement in the lower right corner of the screen. */
+val bottomRightToastOptions = ToastOptions(
+	positionClass = ToastPosition.BOTTOMRIGHT,
+)
+
 fun Toast.errorMessage(t: Throwable, msg: String? = null) {
 	val errmsg = t.message
 	if (msg != null && errmsg != null) {
