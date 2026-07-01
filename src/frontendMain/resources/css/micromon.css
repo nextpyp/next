@@ -1099,6 +1099,8 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .pin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .unpin-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .maximize-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .restore-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-close {
 	flex-shrink: 0;
 	width: 28px;
@@ -3168,6 +3170,28 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 }
 
 .panel-project-bottom.logs-panel-resizable:not(.docked-logs-open) > .logs-resize-handle {
+	display: none;
+}
+
+/*
+ * Maximized session logs dock: overlay the whole left content column (below the session bar),
+ * matching the full-area logs overlay used elsewhere. The session bar sits outside
+ * .panel-project-left, so it stays visible.
+ */
+div.session-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open.docked-logs-maximized,
+div.project-view > div.project-main-row div.panel-project-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open.docked-logs-maximized {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: auto !important;
+	margin: 0 !important;
+	z-index: 20;
+}
+
+/* Maximized bottom logs dock: filling its column; hide the drag handle (use the restore control). */
+.panel-project-bottom.logs-panel-resizable.docked-logs-open.docked-logs-maximized > .logs-resize-handle {
 	display: none;
 }
 
@@ -9447,12 +9471,12 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .session .ops .session-speeds-monitor .speeds-plot-host {
 	width: 100%;
-	min-height: 320px;
+	min-height: 420px;
 }
 
 .session .ops .session-speeds-monitor .speeds-plot {
 	width: 100%;
-	height: 320px;
+	height: 420px;
 }
 
 .session .ops .session-speeds-monitor .speeds-plot .js-plotly-plot,

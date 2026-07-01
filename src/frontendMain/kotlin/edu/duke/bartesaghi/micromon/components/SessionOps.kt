@@ -99,7 +99,7 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 				opsCard(
 					icon = "fas fa-chart-line",
 					title = "Transfer Speeds",
-					subtitle = "Recent data-transfer throughput",
+					subtitle = "Data-transfer throughput",
 					bodyClasses = setOf("ops-card-body-speeds"),
 				) {
 					add(speedsMonitor)
@@ -1770,8 +1770,14 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 	/** Speed history read from the backend speed file (may be empty if the file isn't written). */
 	private var backendSpeeds: List<Double> = emptyList()
 
-	/** Speeds measured on the client from live transfer messages this session. */
-	private val liveSamples = mutableListOf<Double>()
+	/**
+	 * Speeds measured on the client from live transfer messages. Backed by a session-scoped cache
+	 * (keyed by session id) so the samples persist when the user navigates off and back onto the
+	 * page, which re-creates this component. Sessions without an id (eg the demo) get a throwaway list.
+	 */
+	private val liveSamples: MutableList<Double> =
+		session?.sessionId?.let { id -> liveSamplesCache.getOrPut(id) { mutableListOf() } }
+			?: mutableListOf()
 
 	private var updateJob: Job? = null
 	private var plot: Plot? = null
@@ -1786,11 +1792,22 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 		add(emptyElem)
 		statsElem.visible = false
 		plotHost.visible = false
+
+		// show any samples that were measured before the user navigated away and back
+		if (liveSamples.isNotEmpty()) {
+			scheduleRender()
+		}
 	}
 
 	companion object {
 		const val updateDelaySeconds = 2
 		const val plotHeightPx = 320
+
+		/**
+		 * Client-measured throughput samples, kept alive across page navigation for the lifetime of
+		 * the browser session, keyed by session id.
+		 */
+		private val liveSamplesCache = HashMap<String, MutableList<Double>>()
 	}
 
 	private fun allSpeeds(): List<Double> =
@@ -2085,8 +2102,8 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 						}
 
 					is SessionExportResult.Succeeded ->
-						button("", icon = "fas fa-eye", classes = setOf("view")).apply {
-							title = "Show the result"
+						button("", icon = "fas fa-location-arrow", classes = setOf("view")).apply {
+							title = "Show the exported location"
 							onClick {
 								val session = monitor.session ?: return@onClick
 								display.show(session, result.output)
@@ -2113,8 +2130,8 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 							ClusterJobLogViewer(
 								clusterJobId,
 								"Export",
-								chrome = ClusterJobLogChrome.ProjectOverlay,
-								area = monitor.logArea,
+								chrome = ClusterJobLogChrome.SessionDock,
+								panelBottom = monitor.panelBottom,
 							)
 						}
 					}

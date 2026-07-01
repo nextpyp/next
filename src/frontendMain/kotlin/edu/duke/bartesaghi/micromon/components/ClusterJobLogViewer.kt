@@ -209,6 +209,36 @@ class ClusterJobLogViewer(
 			}
 		}
 
+	/**
+	 * Maximize / restore controls for the bottom logs dock. Only meaningful for the always-pinned
+	 * session dock, where they toggle the dock between its normal height and the full available height.
+	 * Mirrors the pin/unpin control pattern: two chevron chips that swap visibility.
+	 */
+	private var maximized = false
+	private val maximizeButton: Button? =
+		if (chrome == ClusterJobLogChrome.SessionDock) {
+			Button("", icon = "fas fa-chevron-up", classes = setOf("maximize-button", "btn-primary-chip")).apply {
+				title = "Maximize the logs panel to fill the available space."
+				onClick {
+					setMaximized(true)
+				}
+			}
+		} else {
+			null
+		}
+	private val restoreButton: Button? =
+		if (chrome == ClusterJobLogChrome.SessionDock) {
+			Button("", icon = "fas fa-chevron-down", classes = setOf("restore-button", "btn-primary-chip")).apply {
+				visible = false
+				title = "Restore the logs panel to its docked size."
+				onClick {
+					setMaximized(false)
+				}
+			}
+		} else {
+			null
+		}
+
 	/** Close control on the tab row (session dock and project in-area overlay). */
 	private val tabRowCloseButton: Button? =
 		if (chrome == ClusterJobLogChrome.SessionDock || (chrome == ClusterJobLogChrome.ProjectOverlay && area != null)) {
@@ -228,6 +258,8 @@ class ClusterJobLogViewer(
 			pinButton?.let { add(it) }
 			add(unpinButton)
 		}
+		maximizeButton?.let { add(it) }
+		restoreButton?.let { add(it) }
 		tabRowCloseButton?.let { add(it) }
 	}
 
@@ -337,8 +369,10 @@ class ClusterJobLogViewer(
 		}
 		if (pinned) {
 			panelBottom?.removeCssClass("docked-logs-open")
+			panelBottom?.removeCssClass("docked-logs-maximized")
 			panelBottom?.remove(dockableElem)
 			dockableElem.removeCssClass("cluster-job-logs-pinned")
+			maximized = false
 			pinned = false
 			if (chrome == ClusterJobLogChrome.ProjectOverlay) {
 				pinButton?.visible = true
@@ -657,10 +691,12 @@ class ClusterJobLogViewer(
 		if (pinned) {
 			(panelBottom as? Div)?.let { pb ->
 				pb.removeCssClass("docked-logs-open")
+				pb.removeCssClass("docked-logs-maximized")
 				pb.remove(dockableElem)
 				dockableElem.removeCssClass("cluster-job-logs-pinned")
 			}
 		}
+		maximized = false
 		pinned = false
 		close()
 	}
@@ -865,6 +901,21 @@ class ClusterJobLogViewer(
 		logsTabBar.add(tabs)
 		logsTabBar.add(dockTabRowEnd)
 		dockableElem.add(logsTabBar)
+	}
+
+	private fun setMaximized(value: Boolean) {
+		val panelBottom = panelBottom as? Div
+			?: return
+		maximized = value
+		if (value) {
+			// The overlay fill is driven by CSS (.docked-logs-maximized); no inline height needed.
+			panelBottom.addCssClass("docked-logs-maximized")
+		} else {
+			panelBottom.removeCssClass("docked-logs-maximized")
+			ensureDockedLogsPanelHeight(panelBottom)
+		}
+		maximizeButton?.visible = !value
+		restoreButton?.visible = value
 	}
 
 	/** Modal popup: caption carries the title; pin/unpin in a compact header when tucking is available. */
