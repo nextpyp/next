@@ -265,10 +265,8 @@ class SingleParticleSessionView(
 							is RealTimeS2C.SessionTransferWaiting -> opsTab?.transferMonitor?.waiting(msg)
 							is RealTimeS2C.SessionTransferStarted -> opsTab?.transferMonitor?.started(msg)
 							is RealTimeS2C.SessionTransferProgress -> opsTab?.transferMonitor?.progress(msg)
-							is RealTimeS2C.SessionTransferFinished -> {
+							is RealTimeS2C.SessionTransferFinished ->
 								opsTab?.transferMonitor?.finished(msg)
-								opsTab?.speedsMonitor?.transferFinished()
-							}
 							is RealTimeS2C.SessionMicrograph -> {
 
 								// add or update the micrograph
@@ -571,6 +569,8 @@ class SingleParticleSessionView(
 			)
 		}
 
+		private var pendingReload = false
+
 		init {
 			if (session == null) {
 				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
@@ -583,6 +583,13 @@ class SingleParticleSessionView(
 					removeAll()
 					add(plots!!)
 					plots.load()
+				}
+				// if a reload was deferred while the tab was off-screen, do it now that it's showing
+				loader.onActivate = {
+					if (pendingReload) {
+						pendingReload = false
+						reloadPlotsNow()
+					}
 				}
 			}
 		}
@@ -603,10 +610,20 @@ class SingleParticleSessionView(
 		}
 
 		fun reloadPlotsIfLoaded() {
-			val plots = plots ?: return
-			if (!loader.hasLoaded) {
+			if (plots == null || !loader.hasLoaded) {
 				return
 			}
+			// the plots can only be (re)drawn while attached to the real DOM,
+			// so defer the reload until the tab is shown again if it's currently off-screen
+			if (loader.isInDom) {
+				reloadPlotsNow()
+			} else {
+				pendingReload = true
+			}
+		}
+
+		private fun reloadPlotsNow() {
+			val plots = plots ?: return
 			plots.close()
 			plots.load()
 		}

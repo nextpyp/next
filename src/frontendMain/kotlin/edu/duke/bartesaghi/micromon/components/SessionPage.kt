@@ -7,6 +7,8 @@ import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
+import kotlinx.browser.window
+import org.w3c.dom.events.Event
 
 
 /** Primary sections of the unified session page. */
@@ -91,7 +93,7 @@ class SessionPage(
 		when (tab) {
 			SessionPageTab.View -> activateViewTab()
 			SessionPageTab.Parameters -> parametersContent.refreshArgsFormResourcesTabAlignment()
-			SessionPageTab.Resources -> Unit
+			SessionPageTab.Resources -> activateResourcesTab()
 		}
 	}
 
@@ -110,6 +112,29 @@ class SessionPage(
 		AppScope.launch {
 			refreshLazyTabPanels(viewContent)
 			viewContent.revalidateDynamicImages()
+		}
+	}
+
+	/**
+	 * Re-create Plotly charts on the Data I/O tab once the pane is visible and laid out.
+	 */
+	private fun activateResourcesTab() {
+		window.requestAnimationFrame {
+			window.requestAnimationFrame {
+				refreshSpeedsMonitors(resourcesContent)
+				window.dispatchEvent(Event("resize"))
+			}
+		}
+	}
+
+	private fun refreshSpeedsMonitors(container: Container) {
+		for (child in container.getChildren()) {
+			if (child is SessionSpeedsMonitor) {
+				child.refreshPlot()
+			}
+			if (child is Container) {
+				refreshSpeedsMonitors(child)
+			}
 		}
 	}
 

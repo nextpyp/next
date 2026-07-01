@@ -105,6 +105,13 @@ class PreprocessingPlots<T:PreprocessingData>(
 		// so throw an error now to make the problem obvious
 		getHTMLElementOrThrow()
 
+		// if we're being reloaded after a close(), restore the live state
+		// (the resize listener is removed on close, so re-register it)
+		if (closed) {
+			closed = false
+			window.addEventListener("resize", onWindowResize)
+		}
+
 		// space out the elements a bit with coroutines, so the UI seems more responsive
 		var delayMs = 0L
 		fun launchSpaced(block: () -> Unit) {

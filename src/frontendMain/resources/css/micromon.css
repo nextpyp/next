@@ -8891,7 +8891,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .session .block-page-resources > .ops {
-	padding: 14px;
+	padding: 16px;
 	box-sizing: border-box;
 }
 
@@ -9008,113 +9008,420 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .session .ops {
-	margin-bottom: 40px;
+	/*
+		The --jobs-* palette is defined on the project-view jobs monitor, which is not
+		an ancestor of this tab, so CSS custom properties don't inherit down here.
+		Redefine the palette so the dashboard's tokens (bar fills, borders, text) resolve.
+	*/
+	--jobs-bg: #ffffff;
+	--jobs-border: #e6e8f0;
+	--jobs-header-bg: #fbfcfe;
+	--jobs-row-hover: #f1f3fa;
+	--jobs-muted: #767b90;
+	--jobs-text: #2c3043;
+	--jobs-accent: #2563d4;
+	--jobs-waiting: #9a8f3c;
+	--jobs-running: #2563d4;
+	--jobs-succeeded: #2d8f47;
+	--jobs-failed: #c72e2e;
+	--jobs-canceled: #9296a6;
+	--jobs-track: #eceef5;
+
+	color: var(--jobs-text);
+	container-type: inline-size;
+	container-name: ops;
 }
 
-.session .ops table.controls {
-	margin-top: 20px;
-	margin-bottom: 20px;
-	border-collapse: separate;
-	border-spacing: 10px;
+/*
+	Responsive dashboard grid: reflows based on the content width (not the viewport),
+	so it stays clean whether the jobs panel is wide or narrow. Holds two column
+	wrappers (left: Speeds/Exports/File Transfers, right: Storage); align-items:start
+	keeps a height change in one column from stretching its neighbor.
+*/
+.session .ops .ops-grid {
+	display: grid;
+	grid-template-columns: 1fr;
+	gap: 16px;
+	align-items: start;
+	max-width: 1600px;
 }
 
-.session .ops .controls thead {
-	font-weight: bold;
-	text-align: center;
-}
-
-.session .ops .controls td.daemon {
-	width: 200px;
-}
-
-.session .ops .controls td.status {
-	width: 300px;
-}
-
-.session .ops .controls td.buttons button {
-	margin-right: 8px;
-}
-
-.session .ops h1 {
-	margin-top: 30px;
-}
-
-.session .ops .session-filesystem-monitor table {
-	border-collapse: separate;
-	border-spacing: 10px;
-	width: 100%;
-	max-width: 1000px;
-	white-space: nowrap;
-
-	> thead {
-		font-weight: bold;
+@container ops (min-width: 820px) {
+	.session .ops .ops-grid {
+		grid-template-columns: 1fr 1fr;
 	}
 }
 
-.session .ops .session-filesystem-monitor table .bar {
-	width: 100%;
+/* Each column stacks its cards vertically. */
+.session .ops .ops-col {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-width: 0;
 }
 
-.session .ops .session-transfer-monitor .counts {
-	border-collapse: separate;
-	border-spacing: 10px;
+.session .ops .ops-card {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	background: var(--jobs-bg);
+	border: 1px solid var(--jobs-border);
+	border-radius: 10px;
+	box-shadow: 0 1px 2px rgba(44, 48, 67, 0.06);
+	overflow: hidden;
 }
 
-.session .ops .session-transfer-monitor .counts tbody td {
-	text-align: right;
+.session .ops .ops-card-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
 }
 
-.session .ops .session-transfer-monitor .transfers {
-	border-collapse: separate;
-	border-spacing: 10px;
-	width: 100%;
-	max-width: 1000px;
+.session .ops .ops-card-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: 34px;
+	height: 34px;
+	border-radius: 8px;
+	background: #e9f1fc;
+	color: var(--jobs-accent);
+}
+
+.session .ops .ops-card-icon > .icon {
+	font-size: 15px;
+}
+
+.session .ops .ops-card-heading {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.session .ops .ops-card-title {
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--jobs-text);
+	line-height: 1.3;
+}
+
+.session .ops .ops-card-subtitle {
+	font-size: 12.5px;
+	color: var(--jobs-muted);
+	line-height: 1.3;
+}
+
+.session .ops .ops-card-body {
+	padding: 12px 16px;
+	overflow-x: auto;
+}
+
+.session .ops .ops-card-body > .empty {
+	display: block;
+	padding: 4px 0;
+}
+
+/* Cap the height of the (dynamic) File Transfers card so a long list of active
+   transfers scrolls internally instead of stretching the whole page. */
+.session .ops .ops-card-body.ops-card-body-scroll {
+	max-height: 340px;
+	overflow-y: auto;
+}
+
+/* Storage: one fluid row per filesystem with a threshold-colored usage bar. */
+.session .ops .fs-list {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.session .ops .fs-item {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.session .ops .fs-item-head {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.session .ops .fs-icon.icon {
+	flex-shrink: 0;
+	font-size: 13px;
+	color: var(--jobs-muted);
+}
+
+.session .ops .fs-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--jobs-text);
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
-.session .ops .session-transfer-monitor .transfers .size {
+.session .ops .fs-type {
+	flex-shrink: 0;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: var(--jobs-muted);
+	background: var(--jobs-header-bg);
+	border: 1px solid var(--jobs-border);
+	border-radius: 6px;
+	padding: 1px 7px;
+}
+
+.session .ops .fs-usage {
+	height: 8px;
+	border-radius: 6px;
+	background: #eef0f5;
+	overflow: hidden;
+}
+
+.session .ops .fs-usage-fill {
+	height: 100%;
+	border-radius: 6px;
+	background: var(--jobs-succeeded);
+	transition: width 0.3s ease;
+}
+
+.session .ops .fs-usage.level-medium .fs-usage-fill {
+	background: var(--jobs-waiting);
+}
+
+.session .ops .fs-usage.level-high .fs-usage-fill {
+	background: var(--jobs-failed);
+}
+
+.session .ops .fs-item-meta {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	font-size: 12px;
+	color: var(--jobs-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.session .ops .fs-item-meta .fs-meta-pct {
+	margin-left: auto;
+	font-weight: 600;
+	color: var(--jobs-text);
+}
+
+/* File Transfers: stat chips + a fluid list of active transfers. */
+.session .ops .session-transfer-monitor {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.session .ops .xfer-stats {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.session .ops .xfer-stat {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 8px;
+	background: var(--jobs-header-bg);
+	border: 1px solid var(--jobs-border);
+	font-size: 13px;
+	color: var(--jobs-text);
+}
+
+.session .ops .xfer-stat .xfer-stat-icon.icon {
+	font-size: 12px;
+	color: var(--jobs-muted);
+}
+
+.session .ops .xfer-stat.waiting .xfer-stat-icon.icon {
+	color: var(--jobs-waiting);
+}
+
+.session .ops .xfer-stat.transferring .xfer-stat-icon.icon {
+	color: var(--jobs-running);
+}
+
+.session .ops .xfer-stat.finished .xfer-stat-icon.icon {
+	color: var(--jobs-succeeded);
+}
+
+.session .ops .xfer-stat > span:not(.xfer-stat-label):not(.xfer-stat-icon) {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.session .ops .xfer-stat-label {
+	color: var(--jobs-muted);
+}
+
+.session .ops .xfer-list {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.session .ops .xfer-item {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	min-width: 0;
+}
+
+.session .ops .xfer-info {
+	display: flex;
+	flex-direction: row;
+	align-items: baseline;
+	gap: 10px;
+	min-width: 0;
+	font-size: 13px;
+}
+
+.session .ops .xfer-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--jobs-text);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.session .ops .xfer-size {
+	flex-shrink: 0;
+	color: var(--jobs-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.session .ops .xfer-pct {
+	flex-shrink: 0;
+	min-width: 34px;
 	text-align: right;
+	font-weight: 600;
+	color: var(--jobs-accent);
+	font-variant-numeric: tabular-nums;
 }
 
-.session .ops .session-transfer-monitor .transfers .bar {
-	width: 100%;
+.session .ops .xfer-bar {
+	height: 6px;
+	border-radius: 6px;
+	background: #eef0f5;
+	overflow: hidden;
+}
+
+.session .ops .xfer-fill {
+	height: 100%;
+	width: 0;
+	border-radius: 6px;
+	background: var(--jobs-running);
+	transition: width 0.2s ease;
+}
+
+/* Exports list (fluid rows shared by the Data I/O card and the "Show more" modal). */
+.session-exports-monitor {
+	/* the modal renders outside .session .ops, so define the palette it needs here too */
+	--jobs-border: #e6e8f0;
+	--jobs-muted: #767b90;
+	--jobs-text: #2c3043;
+	--jobs-failed: #c72e2e;
+	--jobs-canceled: #9296a6;
 }
 
 .session-exports-monitor .modal-dialog {
-	max-width: 600px;
+	max-width: 640px;
 }
 
 .session-exports-monitor .export {
 	display: flex;
 	flex-direction: row;
-	gap: 10px;
-	margin-bottom: 0.8em;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 2px;
+	border-bottom: 1px solid var(--jobs-border);
 }
 
-.session-exports-monitor .export .name {
-	width: 300px;
+.session-exports-monitor .export:last-child {
+	border-bottom: none;
+}
+
+.session-exports-monitor .export-status,
+.session-exports-monitor .export-actions {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.session-exports-monitor .export-info {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.session-exports-monitor .export-info .name {
+	font-weight: 500;
+	color: var(--jobs-text);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.session-exports-monitor .export-info .time {
+	font-size: 12px;
+	color: var(--jobs-muted);
 }
 
 .session-exports-monitor .export button {
-	width: 18px;
-	height: 18px;
-	font-size: 10px;
-	padding-left: 3px;
-	padding-right: 3px;
-	padding-top: 0px;
-	padding-bottom: 0px;
-	margin-top: auto;
-	margin-bottom: auto;
+	width: 26px;
+	height: 26px;
+	font-size: 12px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 }
 
-.session-exports-monitor .export span.icon {
-	margin-top: auto;
-	margin-bottom: auto;
+.session-exports-monitor .export .icon {
+	font-size: 14px;
+}
+
+.session-exports-monitor .export .icon.status-failed {
+	color: var(--jobs-failed);
+}
+
+.session-exports-monitor .export .icon.status-canceled {
+	color: var(--jobs-canceled);
 }
 
 .session-exports-monitor .export button.cancel {
-	background-color: #fa0000;
-	border-color: #fa0000;
+	background-color: var(--jobs-failed);
+	border-color: var(--jobs-failed);
+	color: #ffffff;
+}
+
+.session-exports-monitor > .empty.spaced {
+	margin: 4px 0;
 }
 
 .session .live .stats {
@@ -9126,10 +9433,32 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	margin-left: 20px;
 }
 
+/* Transfer Speeds: summary line above a Plotly scatter plot. */
+.session .ops .session-speeds-monitor {
+	display: flex;
+	flex-direction: column;
+}
+
+.session .ops .session-speeds-monitor .speeds-stats {
+	font-size: 13px;
+	color: var(--jobs-muted);
+	margin-bottom: 8px;
+}
+
+.session .ops .session-speeds-monitor .speeds-plot-host {
+	width: 100%;
+	min-height: 320px;
+}
+
 .session .ops .session-speeds-monitor .speeds-plot {
 	width: 100%;
-	height: 400px;
-	padding-right: 20px;
+	height: 320px;
+}
+
+.session .ops .session-speeds-monitor .speeds-plot .js-plotly-plot,
+.session .ops .session-speeds-monitor .speeds-plot > div {
+	width: 100%;
+	height: 100%;
 }
 
 .session .twod-classes .controls {

@@ -17,15 +17,25 @@ import io.kvision.form.select.select
 import io.kvision.html.*
 import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
-import io.kvision.progress.Progress
-import io.kvision.progress.progress
-import io.kvision.progress.progressNumeric
 import io.kvision.toast.Toast
 import io.kvision.utils.perc
+import js.getHTMLElement
+import js.plotly.Config
+import js.plotly.Data
+import js.plotly.Font
+import js.plotly.Layout
+import js.plotly.LayoutAxis
+import js.plotly.Margin
+import js.plotly.Plot
+import js.plotly.PlotMarker
+import js.plotly.Plots
+import js.plotly.Shape
+import js.plotly.ShapeLine
 import js.plotly.plot
 import kotlinext.js.jsObject
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlin.js.Date
 import kotlin.math.min
@@ -38,6 +48,11 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 	val transferMonitor = SessionTransferMonitor()
 	val speedsMonitor = SessionSpeedsMonitor(session)
 	val exportsMonitor = SessionExportsMonitor(session, panelBottom, logArea)
+
+	init {
+		transferMonitor.onTransferFinished = { speedsMonitor.transferFinished() }
+		transferMonitor.onTransferSpeedSample = { gbps -> speedsMonitor.addSample(gbps) }
+	}
 
 	fun init(@Suppress("UNUSED_PARAMETER") msg: RealTimeS2C.SessionStatus) {
 		if (session != null) {
@@ -54,27 +69,50 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 
 		elem.addCssClass("ops")
 
-		// layout the tab
-		elem.div {
+		// two-column dashboard: Storage and Exports stack in the left column; Transfer
+		// Speeds and File Transfers stack in the right column. The File Transfers card
+		// (whose height changes as transfers start/finish) is kept at the bottom of its
+		// column so it never pushes the other cards around while data is streaming.
+		elem.div(classes = setOf("ops-grid")) {
 
-			div {
-				h1("Exports")
-				add(exportsMonitor)
+			div(classes = setOf("ops-col", "ops-col-left")) {
+
+				opsCard(
+					icon = "fas fa-hdd",
+					title = "Storage",
+					subtitle = "Capacity and usage of the session's filesystems",
+				) {
+					add(filesystemMonitor)
+				}
+
+				opsCard(
+					icon = "fas fa-file-export",
+					title = "Exports",
+					subtitle = "Export session data for downstream processing",
+				) {
+					add(exportsMonitor)
+				}
 			}
 
-			div {
-				h1("Storage")
-				add(filesystemMonitor)
-			}
+			div(classes = setOf("ops-col", "ops-col-right")) {
 
-			div {
-				h1("Transfer Speeds")
-				add(speedsMonitor)
-			}
+				opsCard(
+					icon = "fas fa-chart-line",
+					title = "Transfer Speeds",
+					subtitle = "Recent data-transfer throughput",
+					bodyClasses = setOf("ops-card-body-speeds"),
+				) {
+					add(speedsMonitor)
+				}
 
-			div {
-				h1("File Transfers")
-				add(transferMonitor)
+				opsCard(
+					icon = "fas fa-exchange-alt",
+					title = "File Transfers",
+					subtitle = "Files currently being copied into the session",
+					bodyClasses = setOf("ops-card-body-scroll"),
+				) {
+					add(transferMonitor)
+				}
 			}
 		}
 	}
@@ -131,6 +169,31 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 		win.addButton(exportButton)
 
 		win.show()
+	}
+}
+
+
+/** Builds a titled card (icon + heading + subtitle) that wraps a Data I/O monitor. */
+private fun Container.opsCard(
+	icon: String,
+	title: String,
+	subtitle: String,
+	bodyClasses: Set<String> = emptySet(),
+	body: Container.() -> Unit,
+) {
+	div(classes = setOf("ops-card")) {
+		div(classes = setOf("ops-card-header")) {
+			div(classes = setOf("ops-card-icon")) {
+				iconStyled(icon)
+			}
+			div(classes = setOf("ops-card-heading")) {
+				div(title, classes = setOf("ops-card-title"))
+				div(subtitle, classes = setOf("ops-card-subtitle"))
+			}
+		}
+		div(classes = setOf("ops-card-body") + bodyClasses) {
+			body()
+		}
 	}
 }
 
@@ -448,43 +511,48 @@ class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor
 
 		removeAll()
 
+		// hide internal micromon storage locations
+		val visibleFilesystems = msg.filesystems.filter { fs -> "/micromon/" !in fs.path }
+
 		// If paths share the same root, only show the shortest one
-		val filesystems = msg.filesystems.filter { fs ->
+		val filesystems = visibleFilesystems.filter { fs ->
 			val p = fs.path.trimEnd('/')
-			msg.filesystems.none { other ->
+			visibleFilesystems.none { other ->
 				val q = other.path.trimEnd('/')
 				q != p && (p == q || p.startsWith("$q/"))
 			}
 		}
 
-		table(classes = setOf("filesystems")) {
-			thead {
-				tr {
-					td()
-					td("Filesystem")
-					td("Type")
-					td("Total")
-					td("Available")
-					td("Used")
-					td()
+		if (filesystems.isEmpty()) {
+			div("No storage information yet", classes = setOf("empty"))
+			return
+		}
+
+		div(classes = setOf("fs-list")) {
+			for (fs in filesystems) {
+				val usedPct = (fs.used*100.0).coerceIn(0.0, 100.0)
+				val level = when {
+					usedPct >= 90.0 -> "level-high"
+					usedPct >= 70.0 -> "level-medium"
+					else -> "level-low"
 				}
-			}
-			tbody {
-				for (fs in filesystems) {
-					tr {
-						td {
-							icon("fas fa-folder")
+				div(classes = setOf("fs-item")) {
+					div(classes = setOf("fs-item-head")) {
+						iconStyled("fas fa-folder", classes = setOf("fs-icon"))
+						span(fs.path, classes = setOf("fs-path")) {
+							title = fs.path
 						}
-						td(fs.path) // filesystem
-						td(fs.type)
-						td(fs.bytes.toBytesString(), align=Align.RIGHT) // total
-						td(fs.bytesAvailable.toBytesString(), align=Align.RIGHT) // available
-						td("${fs.used.let { it*100.0 }.toFixed(1)}%", align=Align.RIGHT) // used
-						td(classes = setOf("bar")) {
-							progress(0, 100) {
-								progressNumeric((fs.used*100.0).toInt())
-							}
+						span(fs.type, classes = setOf("fs-type"))
+					}
+					div(classes = setOf("fs-usage", level)) {
+						div(classes = setOf("fs-usage-fill")) {
+							width = usedPct.perc
 						}
+					}
+					div(classes = setOf("fs-item-meta")) {
+						span("${fs.bytesUsed.toBytesString()} of ${fs.bytes.toBytesString()} used", classes = setOf("fs-meta-main"))
+						span("${fs.bytesAvailable.toBytesString()} free", classes = setOf("fs-meta-free"))
+						span("${usedPct.toFixed(1)}%", classes = setOf("fs-meta-pct"))
 					}
 				}
 			}
@@ -1490,22 +1558,48 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 }
 
 
+private fun Container.statChip(icon: String, statusClass: String, label: String, countElem: Span) {
+	div(classes = setOf("xfer-stat", statusClass)) {
+		iconStyled(icon, classes = setOf("xfer-stat-icon"))
+		add(countElem)
+		span(label, classes = setOf("xfer-stat-label"))
+	}
+}
+
 class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) {
+
+	/** Called after each file transfer completes so transfer-speed charts can refresh. */
+	var onTransferFinished: (() -> Unit)? = null
+
+	/**
+	 * Called with a client-measured throughput (in Gbps) each time a transfer we observed
+	 * from start to finish completes. Lets speed charts update live without depending on a
+	 * backend-written speed file.
+	 */
+	var onTransferSpeedSample: ((Double) -> Unit)? = null
 
 	private class Info(
 		val filename: String,
-		val bytesTotal: Long
+		val bytesTotal: Long,
+		/** True when we saw this file start (so start→finish timing is a valid speed sample). */
+		val measurable: Boolean = false,
 	) {
 
-		private val progress = Progress(0, 100) {
-			progressNumeric(0)
-		}
+		val startMs: Double = Date.now()
 
-		val elem = Tr {
-			td(filename, classes = setOf("file"))
-			td(bytesTotal.toBytesString(), classes = setOf("size"))
-			td(classes = setOf("bar")) {
-				add(progress)
+		private val fill = Div(classes = setOf("xfer-fill"))
+		private val pctElem = Span("0%", classes = setOf("xfer-pct"))
+
+		val elem = Div(classes = setOf("xfer-item")).apply {
+			div(classes = setOf("xfer-info")) {
+				span(filename, classes = setOf("xfer-name")) {
+					title = filename
+				}
+				span(bytesTotal.toBytesString(), classes = setOf("xfer-size"))
+				add(pctElem)
+			}
+			div(classes = setOf("xfer-bar")) {
+				add(fill)
 			}
 		}
 
@@ -1514,14 +1608,20 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 				field = value
 
 				// update the progress bar
-				progress.getFirstProgressBar()?.value = (100f*value.toFloat()/bytesTotal.toFloat()).toInt()
+				val pct = if (bytesTotal > 0L) {
+					(100.0*value.toDouble()/bytesTotal.toDouble()).coerceIn(0.0, 100.0)
+				} else {
+					0.0
+				}
+				fill.width = pct.perc
+				pctElem.content = "${pct.toInt()}%"
 			}
 	}
 
-	private val waitingCount = Span()
-	private val transferringCount = Span()
-	private val finishedCount = Span()
-	private val transferRows = Tbody()
+	private val waitingCount = Span("0")
+	private val transferringCount = Span("0")
+	private val finishedCount = Span("0")
+	private val transferRows = Div(classes = setOf("xfer-list"))
 	private val emptyElem = Div("Initializing ...", classes = setOf("empty"))
 
 	private inner class Counts {
@@ -1551,41 +1651,15 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 	init {
 
-		// show the file counts in a table
-		table(classes = setOf("counts")) {
-			thead {
-				tr {
-					td("Waiting")
-					td("Transferring")
-					td("Finished")
-				}
-			}
-			tbody {
-				tr {
-					td {
-						add(this@SessionTransferMonitor.waitingCount)
-					}
-					td {
-						add(this@SessionTransferMonitor.transferringCount)
-					}
-					td {
-						add(this@SessionTransferMonitor.finishedCount)
-					}
-				}
-			}
+		// show the file counts as a row of stat chips
+		div(classes = setOf("xfer-stats")) {
+			statChip("fas fa-clock", "waiting", "Waiting", this@SessionTransferMonitor.waitingCount)
+			statChip("fas fa-sync-alt", "transferring", "Transferring", this@SessionTransferMonitor.transferringCount)
+			statChip("fas fa-check", "finished", "Finished", this@SessionTransferMonitor.finishedCount)
 		}
 
-		// show the transferring files
-		table(classes = setOf("transfers")) {
-			thead {
-				tr {
-					td("File")
-					td("Size")
-					td("Progress")
-				}
-			}
-			add(this@SessionTransferMonitor.transferRows)
-		}
+		// show the transferring files as a fluid list
+		add(transferRows)
 
 		add(emptyElem)
 	}
@@ -1623,7 +1697,7 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 		waitingFiles.remove(msg.filename)
 
-		val info = Info(msg.filename,  msg.bytesTotal)
+		val info = Info(msg.filename, msg.bytesTotal, measurable = true)
 		infos[info.filename] = info
 		transferRows.add(info.elem)
 
@@ -1645,6 +1719,15 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 		info.bytesTransferred = info.bytesTotal
 
+		// measure throughput client-side (start -> finish), so speed charts can update live
+		if (info.measurable && info.bytesTotal > 0L) {
+			val elapsedSec = (Date.now() - info.startMs)/1000.0
+			if (elapsedSec > 0.0) {
+				val gbps = info.bytesTotal.toDouble()*8.0/elapsedSec/1e9
+				onTransferSpeedSample?.invoke(gbps)
+			}
+		}
+
 		// cleanup the entry after a bit
 		AppScope.launch {
 
@@ -1658,6 +1741,7 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 		}
 
 		updateEmpty()
+		onTransferFinished?.invoke()
 	}
 
 	fun showEmpty(message: String) {
@@ -1676,129 +1760,236 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("session-speeds-monitor")) {
 
+	private val statsElem = Div(classes = setOf("speeds-stats"))
+	private val plotHost = Div(classes = setOf("speeds-plot-host"))
+	private val emptyElem = Div(
+		if (session == null) "No speeds to show yet" else "Initializing ...",
+		classes = setOf("empty"),
+	)
+
+	/** Speed history read from the backend speed file (may be empty if the file isn't written). */
+	private var backendSpeeds: List<Double> = emptyList()
+
+	/** Speeds measured on the client from live transfer messages this session. */
+	private val liveSamples = mutableListOf<Double>()
+
+	private var updateJob: Job? = null
+	private var plot: Plot? = null
+
+	/** True when data changed but couldn't be drawn yet (e.g. the tab was hidden). */
+	private var pendingDraw = false
+	private var renderScheduled = false
+
 	init {
-		div(
-			if (session == null) "No speeds to show yet" else "Initializing ...",
-			classes = setOf("empty"),
-		)
+		add(statsElem)
+		add(plotHost)
+		add(emptyElem)
+		statsElem.visible = false
+		plotHost.visible = false
 	}
 
 	companion object {
 		const val updateDelaySeconds = 2
+		const val plotHeightPx = 320
 	}
 
-	private var waitingToUpdate = false
+	private fun allSpeeds(): List<Double> =
+		backendSpeeds + liveSamples
 
-	fun transferFinished() {
-
-		// the file transfer is finished, but the speeds might not have been updated yet
-		// so wait a bit before reloading them
-		// but if lots of transfers finish at once, try to batch calls together so we don't spam the backend
-
-		// drop this update if one is already scheduled
-		if (waitingToUpdate) {
+	/**
+	 * Coalesce re-renders into at most one per animation frame, so a burst of completed
+	 * transfers doesn't redraw the plot once per file.
+	 */
+	private fun scheduleRender() {
+		if (renderScheduled) {
 			return
 		}
-
-		// otherwise, schedule another update
-		waitingToUpdate = true
-		AppScope.launch {
-			delay(updateDelaySeconds*1000L)
-			try {
-				update()
-			} finally {
-				waitingToUpdate = false
-			}
+		renderScheduled = true
+		window.requestAnimationFrame {
+			renderScheduled = false
+			renderSpeeds()
 		}
+	}
+
+	/** Refresh backend speeds after a file transfer; debounced so rapid transfers batch together. */
+	fun transferFinished() {
+		scheduleFetch(updateDelaySeconds)
 	}
 
 	fun update() {
+		scheduleFetch(0)
+	}
 
-		AppScope.launch {
+	/** Append a client-measured throughput sample (Gbps) and re-render (batched). */
+	fun addSample(gbps: Double) {
+		if (gbps.isFinite() && gbps > 0.0) {
+			liveSamples.add(gbps)
+			scheduleRender()
+		}
+	}
 
-			val sessionId = session?.sessionId ?: return@launch
+	/**
+	 * Re-fit the plot when the Data I/O tab becomes visible. Plotly (WebGL) renders blank if
+	 * it's created or sized inside a hidden (display:none) container, so draw any pending data
+	 * now that we're on screen, then resize to the container's real width.
+	 */
+	fun refreshPlot() {
+		if (pendingDraw) {
+			renderSpeeds()
+		}
+		plot?.elem?.let { Plots.resize(it) }
+	}
 
-			val speeds = try {
-				Services.sessions.speeds(sessionId)
-			} catch (t: Throwable) {
-				t.reportError("can't get session speeds")
-				return@launch
+	private fun scheduleFetch(delaySeconds: Int) {
+		updateJob?.cancel()
+		updateJob = AppScope.launch {
+			if (delaySeconds > 0) {
+				delay(delaySeconds * 1000L)
 			}
+			fetchAndApply()
+		}
+	}
 
-			removeAll()
+	private suspend fun fetchAndApply() {
+		val sessionId = session?.sessionId ?: return
 
-			if (speeds.transfers.isEmpty()) {
-				div("No speeds to show yet", classes = setOf("empty"))
-				return@launch
+		val speeds = try {
+			Services.sessions.speeds(sessionId)
+		} catch (t: Throwable) {
+			t.reportError("can't get session speeds")
+			return
+		}
+
+		backendSpeeds = speeds.transfers
+		scheduleRender()
+	}
+
+	private fun renderSpeeds() {
+		val speeds = allSpeeds()
+		if (speeds.isEmpty()) {
+			showEmpty("No speeds to show yet")
+			return
+		}
+
+		emptyElem.visible = false
+		statsElem.visible = true
+		plotHost.visible = true
+		updateStats(speeds)
+
+		// Plotly can't render into a zero-size (hidden) container; defer until the tab is shown.
+		val host = plotHost.getHTMLElement()
+		if (host == null || host.offsetWidth <= 0) {
+			pendingDraw = true
+			return
+		}
+		pendingDraw = false
+		drawPlot(speeds)
+	}
+
+	private fun updateStats(speeds: List<Double>) {
+		val gbpsMax = (speeds.median() ?: 1.0) * 4
+		val outliers = speeds.filter { it > gbpsMax }
+		val avgGbps = speeds.average()
+
+		val statMsgs = mutableListOf("Average speed = ${avgGbps.toFixed(1)} Gbps")
+		if (outliers.isNotEmpty()) {
+			statMsgs.add("${outliers.size} outliers above ${gbpsMax.toFixed(1)} Gbps")
+		}
+		statsElem.content = statMsgs.joinToString(", ")
+	}
+
+	private fun drawPlot(speeds: List<Double>) {
+		val gbpsMax = (speeds.median() ?: 1.0) * 4
+		val values = speeds.filter { it <= gbpsMax }
+		if (values.isEmpty()) {
+			return
+		}
+		val avgGbps = speeds.average()
+
+		val trace = jsObject<Data> {
+			y = values.toTypedArray()
+			mode = "markers"
+			// WebGL scatter: handles tens of thousands of points smoothly
+			type = "scattergl"
+			marker = jsObject<PlotMarker> {
+				size = 6
+				color = IntArray(values.size) { it }
 			}
+			hovertemplate = "%{y:.2f} Gbps<extra></extra>"
+		}
 
-			// filter outliers from the speeds
-			val gbpsMax = (speeds.transfers.median() ?: 1.0)*4
-			val filteredGbps = speeds.transfers.filter { it <= gbpsMax }
-			val outliers = speeds.transfers.filter { it > gbpsMax }
-
-			// get the average speed
-			val avgGbps = speeds.transfers.average()
-
-			// show some stats
-			val statMsgs = mutableListOf("Average speed = ${avgGbps.toFixed(1)} Gpbs")
-			if (outliers.isNotEmpty()) {
-				statMsgs.add("${outliers.size} outliers above ${gbpsMax.toFixed(1)} Gbps")
+		val layout = jsObject<Layout> {
+			height = plotHeightPx
+			autosize = true
+			xaxis = jsObject<LayoutAxis> {
+				showticklabels = false
+				showgrid = false
+				showspikes = false
 			}
-			div(statMsgs.joinToString(", "))
-
-			// show the speeds in plot
-			plot(
-				jsObject {
-					y = filteredGbps.toTypedArray()
-					mode = "markers"
-					marker = jsObject {
-						size = 6
-						color = IntArray(filteredGbps.size) { it }
+			yaxis = jsObject<LayoutAxis> {
+				title = "Speed (Gbps)"
+				titlefont = jsObject<Font> {
+					size = 12
+				}
+				automargin = true
+			}
+			showlegend = false
+			margin = jsObject<Margin> {
+				l = 50
+				r = 10
+				b = 20
+				t = 20
+			}
+			hovermode = "closest"
+			shapes = arrayOf(
+				jsObject<Shape> {
+					type = "line"
+					xref = "paper"
+					yref = "y"
+					x0 = 0
+					x1 = 1
+					y0 = avgGbps
+					y1 = avgGbps
+					line = jsObject<ShapeLine> {
+						color = "#888"
+						width = 2
+						dash = "dash"
 					}
-					hovertemplate = "%{y} Gbps"
-					type = "scattergl"
-				},
-				layout = jsObject {
-					xaxis = jsObject {
-						showspikes = false
-						showticklabels = false
-						showgrid = false
-					}
-					yaxis = jsObject {
-						title = "Speed (Gbps)"
-						titlefont = jsObject {
-							size = 12
-						}
-						automargin = true
-					}
-					showlegend = false
-					margin = jsObject {
-						r = 0
-						b = 0
-						t = 20
-					}
-					hovermode = "closest"
-					shapes = arrayOf(
-						// show average line
-						jsObject {
-							type = "line"
-							x0 = 0
-							x1 = speeds.transfers.size - 1
-							y0 = avgGbps
-							y1 = avgGbps
-							line = jsObject {
-								width = 3
-							}
-						}
-					)
-				},
-				config = jsObject {
-					responsive = true
-				},
-				classes = setOf("speeds-plot")
+				}
 			)
 		}
+
+		val config = jsObject<Config> {
+			responsive = true
+			displayModeBar = true
+			displaylogo = false
+		}
+
+		val existing = plot
+		if (existing == null) {
+			plotHost.removeAll()
+			plot = plotHost.plot(trace, layout = layout, config = config, classes = setOf("speeds-plot"))
+		} else {
+			existing.react(trace, layout = layout, config = config)
+		}
+
+		// Plotly.plot runs before the DOM node is fully laid out; resize after layout settles.
+		plot?.elem?.let { elem ->
+			window.requestAnimationFrame {
+				Plots.resize(elem)
+			}
+		}
+	}
+
+	private fun showEmpty(message: String) {
+		plot?.purge()
+		plot = null
+		plotHost.removeAll()
+		pendingDraw = false
+		statsElem.visible = false
+		plotHost.visible = false
+		emptyElem.content = message
+		emptyElem.visible = true
 	}
 }
 
@@ -1864,65 +2055,73 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 		fun redraw() {
 
 			val monitor = this@SessionExportsMonitor
+			val self = this@ExportElem
 
 			removeAll()
 
-			// show a logs button, or a waiting spinner
-			val clusterJobId = export.clusterJobId
-			if (clusterJobId != null) {
-				button("", icon = "far fa-file-alt").apply {
-					title = "Show logs"
-					onClick {
-						ClusterJobLogViewer(
-							clusterJobId,
-							"Export",
-							chrome = ClusterJobLogChrome.ProjectOverlay,
-							area = monitor.logArea,
-						)
-					}
-				}
-			} else {
-				icon("fas fa-spinner fa-pulse")
-			}
-
+			val export = this.export
 			val display = export.getRequest().display()
 
-			// show the result, if any
-			when (val result = export.getResult()) {
+			// left: result status indicator (or cancel action while running)
+			div(classes = setOf("export-status")) {
+				when (val result = export.getResult()) {
 
-				null ->
-					button("", icon = "fas fa-ban", classes = setOf("cancel")).apply {
-						title = "Cancel export"
-						onClick {
-							cancel(this)
+					null ->
+						button("", icon = "fas fa-ban", classes = setOf("cancel")).apply {
+							title = "Cancel export"
+							onClick {
+								self.cancel(this)
+							}
 						}
-					}
 
-				is SessionExportResult.Canceled ->
-					iconStyled("fas fa-ban", classes = setOf("icon")).apply {
-						title = "This export was canceled"
-					}
-
-				is SessionExportResult.Failed ->
-					iconStyled("fas fa-exclamation-triangle", classes = setOf("icon")).apply {
-						title = "The export failed: ${result.reason}"
-					}
-
-				is SessionExportResult.Succeeded ->
-					button("", icon = "fas fa-eye").apply {
-						title = "Show the result"
-						onClick {
-							val session = monitor.session ?: return@onClick
-							display.show(session, result.output)
+					is SessionExportResult.Canceled ->
+						iconStyled("fas fa-ban", classes = setOf("icon", "status-canceled")).apply {
+							title = "This export was canceled"
 						}
-					}
+
+					is SessionExportResult.Failed ->
+						iconStyled("fas fa-exclamation-triangle", classes = setOf("icon", "status-failed")).apply {
+							title = "The export failed: ${result.reason}"
+						}
+
+					is SessionExportResult.Succeeded ->
+						button("", icon = "fas fa-eye", classes = setOf("view")).apply {
+							title = "Show the result"
+							onClick {
+								val session = monitor.session ?: return@onClick
+								display.show(session, result.output)
+							}
+						}
+				}
 			}
 
-			// show a name for the export
-			span("${display.name}: ${display.detail}", classes = setOf("name"))
+			// middle: name and timestamp (fluid, truncates)
+			div(classes = setOf("export-info")) {
+				span("${display.name}: ${display.detail}", classes = setOf("name")) {
+					title = "${display.name}: ${display.detail}"
+				}
+				span("on ${Date(export.created).toLocaleString()}", classes = setOf("time"))
+			}
 
-			// show the timestamp
-			span("on ${Date(export.created).toLocaleString()}")
+			// right: logs button, or a waiting spinner
+			div(classes = setOf("export-actions")) {
+				val clusterJobId = export.clusterJobId
+				if (clusterJobId != null) {
+					button("", icon = "far fa-file-alt").apply {
+						title = "Show logs"
+						onClick {
+							ClusterJobLogViewer(
+								clusterJobId,
+								"Export",
+								chrome = ClusterJobLogChrome.ProjectOverlay,
+								area = monitor.logArea,
+							)
+						}
+					}
+				} else {
+					iconStyled("fas fa-spinner fa-pulse", classes = setOf("icon"))
+				}
+			}
 		}
 
 		private fun cancel(button: Button) {

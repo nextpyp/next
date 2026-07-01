@@ -289,6 +289,9 @@ class TabDataLoader<T> {
 
 	var onData: ((T) -> Unit)? = null
 
+	/** Runs whenever the tab is activated (shown), after any pending data load. */
+	var onActivate: (() -> Unit)? = null
+
 	private var lazyTab: LazyTabPanel.LazyTab? = null
 	private var data: T? = null
 	private var loaded = false
@@ -296,10 +299,14 @@ class TabDataLoader<T> {
 	/** True after [onData] has run (tab was activated and had data). */
 	val hasLoaded: Boolean get() = loaded
 
+	/** True when the tab's content is currently attached to the real DOM (ie, the tab is showing). */
+	val isInDom: Boolean get() = lazyTab?.elem?.getHTMLElement() != null
+
 	fun init(lazyTab: LazyTabPanel.LazyTab) {
 		this.lazyTab = lazyTab
 		lazyTab.onActivate = {
 			loadIfPossible()
+			onActivate?.invoke()
 		}
 	}
 
