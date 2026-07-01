@@ -20,6 +20,7 @@ import io.kvision.utils.px
 import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import kotlinx.browser.document
+import kotlinx.browser.window
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
 
@@ -668,11 +669,32 @@ private fun Container.findJobsPanelRight(): Container? {
 
 /** Keep the resizable right column in sync when the Jobs/Run or Daemons panel collapses. */
 fun syncJobsPanelRightCollapsed(panelHost: Container, collapsed: Boolean) {
-	val panelRight = panelHost.findJobsPanelRight() ?: return
-	if (collapsed) {
-		setProjectJobsPanelWidth(panelRight, jobsPanelCollapsedWidth)
-	} else {
-		applyProjectJobsPanelWidth(panelRight)
+	panelHost.findJobsPanelRight()?.let { panelRight ->
+		if (collapsed) {
+			setProjectJobsPanelWidth(panelRight, jobsPanelCollapsedWidth)
+		} else {
+			applyProjectJobsPanelWidth(panelRight)
+		}
+	}
+	notifyContentAreaResized()
+}
+
+private var contentAreaResizePending = false
+
+/**
+ * Changing the jobs panel width (collapse/expand or drag-resize) widens the content column, but
+ * Plotly's responsive charts (e.g. the Plots tab) only re-fit on the window `resize` event. Nudge
+ * them by dispatching a synthetic resize once the browser has applied the new panel width. Calls
+ * are coalesced to one dispatch per frame so a drag's rapid mouse-moves don't pile up.
+ */
+private fun notifyContentAreaResized() {
+	if (contentAreaResizePending) {
+		return
+	}
+	contentAreaResizePending = true
+	window.requestAnimationFrame {
+		contentAreaResizePending = false
+		window.dispatchEvent(Event("resize"))
 	}
 }
 
@@ -725,6 +747,7 @@ fun makeJobsPanelResizable(panelRight: Container) {
 		val dx = me.clientX - startX
 		val w = (startWidth - dx).toInt().coerceIn(minWidth, maxWidth)
 		setProjectJobsPanelWidth(panelRight, w)
+		notifyContentAreaResized()
 	}
 
 	onUp = onUp@{ _ ->
@@ -736,6 +759,7 @@ fun makeJobsPanelResizable(panelRight: Container) {
 		document.removeEventListener("mouseup", onUp)
 		document.body?.style?.removeProperty("user-select")
 		Storage.projectJobsPanelWidth = currentWidth()
+		notifyContentAreaResized()
 	}
 
 	handle.onEvent {

@@ -14,8 +14,10 @@ import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.math.sqrt
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.html.*
 import kotlinx.html.dom.create
+import org.w3c.dom.events.Event
 
 
 class PreprocessingPlots<T:PreprocessingData>(
@@ -50,6 +52,33 @@ class PreprocessingPlots<T:PreprocessingData>(
 	private var plotResolution = null as Plot?
 	private var plotAverageMotion = null as Plot?
 	private var plotParticles = null as Plot?
+
+	private var closed = false
+
+	// Plotly's built-in responsive handler debounces window resizes by 100ms, so while the jobs
+	// panel is being dragged the charts only settle once the drag pauses. React to the (synthetic)
+	// resize events ourselves with an undebounced relayout so every plot resizes live with the drag.
+	private val onWindowResize: (Event) -> Unit = { resizePlotsToContainer() }
+	init {
+		window.addEventListener("resize", onWindowResize)
+	}
+
+	private fun resizePlotsToContainer() {
+		if (closed) {
+			return
+		}
+		val plots = listOfNotNull(
+			plotCtfDist, plotResolutionDist, plotDf1vsDf2, plotAstigmatism,
+			plotDefocus, plotResolution, plotAverageMotion, plotParticles,
+		)
+		for (plot in plots) {
+			// skip hidden/detached plots (e.g. an inactive tab), mirroring Plotly's responsive guard
+			if (plot.elem.offsetWidth <= 0) {
+				continue
+			}
+			plot.relayout(jsObject { autosize = true })
+		}
+	}
 
 	inner class SortedData<S:Comparable<S>>(
 		selector: (T) -> S?
@@ -186,6 +215,10 @@ class PreprocessingPlots<T:PreprocessingData>(
 	}
 
 	fun close() {
+
+		closed = true
+		window.removeEventListener("resize", onWindowResize)
+
 		// explicitly clean up the plots
 		// otherwise, we get memory leaks
 		// apparently the usual garbage collecton from the JS VM isn't good enough
