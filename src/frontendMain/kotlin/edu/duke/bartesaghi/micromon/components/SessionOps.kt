@@ -1196,6 +1196,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			collapsedTab.visible = true
 			panelDisclosure.visible = false
 		}
+		syncJobsPanelRightCollapsed(this, collapsed = !open)
 		statsElem.visible = panelOpen && !jobsLoading
 	}
 

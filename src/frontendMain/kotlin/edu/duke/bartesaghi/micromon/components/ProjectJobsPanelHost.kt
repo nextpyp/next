@@ -643,6 +643,7 @@ class ProjectJobsPanelHost(
 
 
 const val defaultProjectJobsPanelWidth = 360
+const val jobsPanelCollapsedWidth = 28
 private const val projectJobsPanelMinWidth = 240
 private const val projectJobsPanelMaxWidth = 1000
 
@@ -652,6 +653,27 @@ fun resolvedProjectJobsPanelWidth(): Int =
 
 fun applyProjectJobsPanelWidth(panelRight: Container) {
 	setProjectJobsPanelWidth(panelRight, resolvedProjectJobsPanelWidth())
+}
+
+private fun Container.findJobsPanelRight(): Container? {
+	var node: Container? = this
+	while (node != null) {
+		if (node.hasCssClass("panel-project-right")) {
+			return node
+		}
+		node = node.parent
+	}
+	return null
+}
+
+/** Keep the resizable right column in sync when the Jobs/Run or Daemons panel collapses. */
+fun syncJobsPanelRightCollapsed(panelHost: Container, collapsed: Boolean) {
+	val panelRight = panelHost.findJobsPanelRight() ?: return
+	if (collapsed) {
+		setProjectJobsPanelWidth(panelRight, jobsPanelCollapsedWidth)
+	} else {
+		applyProjectJobsPanelWidth(panelRight)
+	}
 }
 
 private fun setProjectJobsPanelWidth(panelRight: Container, width: Int) {

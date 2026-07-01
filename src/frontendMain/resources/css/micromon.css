@@ -3222,7 +3222,8 @@ div.project-view div.panel-project-right {
 	flex-direction: column;
 	align-self: stretch;
 }
-div.project-view div.panel-project-right.jobs-resizable {
+div.project-view div.panel-project-right.jobs-resizable,
+div.session-view div.panel-project-right.jobs-resizable {
 	position: relative;
 	flex: 0 0 auto;
 	flex-shrink: 0;
@@ -4541,7 +4542,8 @@ div.project-view div.jobs-monitor div.jobs-panel-disclosure div.disclosure-discl
 }
 
 /* Collapsed: thin strip aligned with the expanded jobs panel's right edge */
-div.project-view div.jobs-monitor div.jobs-collapsed-tab {
+div.project-view div.jobs-monitor div.jobs-collapsed-tab,
+div.session-view div.jobs-monitor div.jobs-collapsed-tab {
 	display: none;
 	flex: 1 1 auto;
 	min-height: 0;
@@ -4577,11 +4579,13 @@ div.session-view > div.project-main-row div.jobs-monitor.collapsed {
 	margin: 0;
 }
 
-div.project-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
+div.project-view div.jobs-monitor.collapsed div.jobs-collapsed-tab,
+div.session-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
 	display: flex;
 }
 
-div.project-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
+div.project-view div.jobs-monitor.collapsed div.jobs-panel-disclosure,
+div.session-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
 	display: none !important;
 }
 
@@ -4589,8 +4593,8 @@ div.project-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
 div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) {
 	width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
 	flex: 0 0 calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
-	min-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin));
-	max-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin));
+	min-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
+	max-width: calc(var(--jobs-collapsed-width) + 2 * var(--jobs-panel-margin)) !important;
 	height: 100%;
 }
 
@@ -4598,17 +4602,19 @@ div.project-view > div.project-main-row > div.panel-project-right:has(div.jobs-m
 div.session-view > div.project-main-row > div.panel-project-right:has(div.jobs-monitor.collapsed) {
 	width: var(--jobs-collapsed-width) !important;
 	flex: 0 0 var(--jobs-collapsed-width) !important;
-	min-width: var(--jobs-collapsed-width);
-	max-width: var(--jobs-collapsed-width);
+	min-width: var(--jobs-collapsed-width) !important;
+	max-width: var(--jobs-collapsed-width) !important;
 }
 
-div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div:not(.jobs-resize-handle) {
+div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div:not(.jobs-resize-handle),
+div.session-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div:not(.jobs-resize-handle) {
 	flex-grow: 1;
 	min-height: 0;
 	height: 100%;
 }
 
-div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div.jobs-resize-handle {
+div.project-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div.jobs-resize-handle,
+div.session-view div.panel-project-right:has(div.jobs-monitor.collapsed) > div.jobs-resize-handle {
 	display: none;
 }
 
@@ -8787,14 +8793,6 @@ div.session-view div.jobs-monitor span.jobs-stat-badge.jobs-stat-filter.active.s
 	color: var(--jobs-canceled);
 	background: #f0f1f4;
 	border-color: #d6d9e2;
-}
-
-div.session-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
-	display: flex;
-}
-
-div.session-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
-	display: none !important;
 }
 
 /* Session-only jobs panel tweaks (categories, meta column, bar layout) */

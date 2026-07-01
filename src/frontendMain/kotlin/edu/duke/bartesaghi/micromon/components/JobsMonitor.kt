@@ -1318,6 +1318,7 @@ class JobsMonitor(
 			collapsedTab.visible = true
 			panelDisclosure.visible = false
 		}
+		syncJobsPanelRightCollapsed(elem, collapsed = !open)
 		syncStatsVisibility()
 		persistPanelOpen()
 	}
