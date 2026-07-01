@@ -189,12 +189,17 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				}
 			}
 
-			val showAmyloidTab = try {
-				finishedValues?.detectMethod == DetectMethod.Amyloid
-			} catch (_: NoSuchElementException) {
-				false
-			}
-			liveTab = LiveTab(job, micrographs, showAmyloidTab)
+		val showAmyloidTab = try {
+			finishedValues?.detectMethod == DetectMethod.Amyloid
+		} catch (_: NoSuchElementException) {
+			false
+		}
+		val showHalvesTabs = try {
+			finishedValues?.movieGenerateHalves == true
+		} catch (_: NoSuchElementException) {
+			false
+		}
+		liveTab = LiveTab(job, micrographs, showAmyloidTab, showHalvesTabs)
 			liveTabId = addTab("Micrographs", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id
@@ -271,7 +276,8 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 	private inner class LiveTab(
 		val job: SingleParticlePurePreprocessingData,
 		val micrographs: MutableList<MicrographMetadata>,
-		val showAmyloidTab: Boolean
+		val showAmyloidTab: Boolean,
+		val showHalvesTabs: Boolean
 	) {
 
 		private val micrographElem = Div()
@@ -307,6 +313,14 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				if (showAmyloidTab) {
 					addTab("Amyloid") { lazyTab ->
 						lazyTab.elem.add(MicrographAmyloidImage(job, micrograph))
+					}
+				}
+				if (showHalvesTabs) {
+					addTab("Half 1") { lazyTab ->
+						lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph))
+					}
+					addTab("Half 2") { lazyTab ->
+						lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
 					}
 				}
 				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {

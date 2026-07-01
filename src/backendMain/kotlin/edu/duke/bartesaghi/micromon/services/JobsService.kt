@@ -144,6 +144,42 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("imageHalf1/{size}") {
+						call.respondExceptions {
+
+							// parse args
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+							val size = parseSize()
+
+							if (job.baseConfig.jobInfo.dataType != JobInfo.DataType.Micrograph) {
+								throw BadRequestException("half micrograph image is only available for micrograph data")
+							}
+							val imagePath = Micrograph.outputImagePathHalf1(job.dir, dataId)
+							val cacheKey = WebCacheDir.Keys.datum.parameterized("${dataId}_half1")
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+
+					get("imageHalf2/{size}") {
+						call.respondExceptions {
+
+							// parse args
+							val job = authJob(ProjectPermission.Read).job
+							val dataId = parseDataId()
+							val size = parseSize()
+
+							if (job.baseConfig.jobInfo.dataType != JobInfo.DataType.Micrograph) {
+								throw BadRequestException("half micrograph image is only available for micrograph data")
+							}
+							val imagePath = Micrograph.outputImagePathHalf2(job.dir, dataId)
+							val cacheKey = WebCacheDir.Keys.datum.parameterized("${dataId}_half2")
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+
 					get("denoised/{size}") {
 						call.respondExceptions {
 

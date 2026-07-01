@@ -184,6 +184,12 @@ var ArgValues.tomoRecGenerateHalves: Boolean?
 	get() = get(args.tomoRecGenerateHalves) as Boolean?
 	set(value) { set(args.tomoRecGenerateHalves, value) }
 
+val Args.movieGenerateHalves: Arg
+	get() = argOrThrow("movie", "generate_halves")
+var ArgValues.movieGenerateHalves: Boolean?
+	get() = get(args.movieGenerateHalves) as Boolean?
+	set(value) { set(args.movieGenerateHalves, value) }
+
 val Args.tomoDenoiseIsonet2Mask: Arg
 	get() = argOrThrow("tomo_denoise", "isonet2_mask")
 var ArgValues.tomoDenoiseIsonet2Mask: Boolean?

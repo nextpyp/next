@@ -78,6 +78,14 @@ data class MicrographMetadata(
 	fun imageUrl(session: SessionData, size: ImageSize): String =
 		"/kv/sessions/${session.sessionId}/data/$id/image/${size.id}"
 
+	/** First half micrograph (`_half1.webp`), generated when `movie_generate_halves` is enabled. */
+	fun imageUrlHalf1(job: JobData, size: ImageSize): String =
+		"/kv/jobs/${job.jobId}/data/$id/imageHalf1/${size.id}"
+
+	/** Second half micrograph (`_half2.webp`), generated when `movie_generate_halves` is enabled. */
+	fun imageUrlHalf2(job: JobData, size: ImageSize): String =
+		"/kv/jobs/${job.jobId}/data/$id/imageHalf2/${size.id}"
+
 	fun denoisedUrl(job: JobData, size: ImageSize): String =
 		denoisedUrl(job.jobId, size)
 

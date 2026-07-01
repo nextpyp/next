@@ -426,6 +426,44 @@ class PureMicrographImage(
 )
 
 
+/** First half micrograph (`_half1.webp`), generated when `movie_generate_halves` is enabled. */
+class MicrographImageHalf1(
+	val project: ProjectData,
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Half 1 Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.imageUrlHalf1(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
+/** Second half micrograph (`_half2.webp`), generated when `movie_generate_halves` is enabled. */
+class MicrographImageHalf2(
+	val project: ProjectData,
+	val job: JobData,
+	val micrograph: MicrographMetadata,
+) : ParticlesImage(
+	"Half 2 Micrograph",
+	Storage::micrographSize,
+	imageUrl = { size -> micrograph.imageUrlHalf2(job, size) },
+	ownerType = OwnerType.Project,
+	ownerId = job.jobId,
+	datumId = micrograph.id,
+	micrograph.imageDims,
+	NoneParticleControls(),
+	null,
+	showParticlesCheckbox = false,
+)
+
+
 /** Denoised micrograph (`_den.webp`) produced by a Denoising job. */
 class DenoisedMicrographImage(
 	val project: ProjectData,
