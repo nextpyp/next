@@ -554,8 +554,9 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	transition: filter 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
 
+/* Divider between tabs. Needs !important to beat `.btn { border: none !important }` above. */
 .block-page-tab-buttons .btn:not(:last-child) {
-	border-right: 1px solid #cccfd7;
+	border-right: 1px solid #9aa3b2 !important;
 }
 
 .block-page-tab-buttons .btn.btn-primary-chip {
