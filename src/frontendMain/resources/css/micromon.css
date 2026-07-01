@@ -9059,8 +9059,9 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 /*
 	Responsive dashboard grid: reflows based on the content width (not the viewport),
 	so it stays clean whether the jobs panel is wide or narrow. Holds two column
-	wrappers (left: Speeds/Exports/File Transfers, right: Storage); align-items:start
-	keeps a height change in one column from stretching its neighbor.
+	wrappers (left: Storage/Exports; right: Transfer Speeds/File Transfers);
+	align-items:start keeps each column's height independent, so the File Transfers
+	list growing on the right never stretches the left column (and vice versa).
 */
 .session .ops .ops-grid {
 	display: grid;
@@ -9151,10 +9152,24 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	padding: 4px 0;
 }
 
-/* Cap the height of the (dynamic) File Transfers card so a long list of active
-   transfers scrolls internally instead of stretching the whole page. */
+/* Give the Transfer Speeds card a fixed height so the plot never resizes,
+   regardless of what the neighboring File Transfers card does. The definite
+   height (not flex/min-height) also avoids a flex/plot feedback loop that would
+   otherwise make the panel resize every time a data point is added. */
+.session .ops .ops-card:has(.ops-card-body-speeds) {
+	height: 420px;
+}
+
+.session .ops .ops-card-body.ops-card-body-speeds {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+/* File Transfers grows freely downward as files come and go; it's the last card
+   in the column so it can extend past the bottom of the left column. */
 .session .ops .ops-card-body.ops-card-body-scroll {
-	max-height: 340px;
 	overflow-y: auto;
 }
 
@@ -9461,6 +9476,8 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .session .ops .session-speeds-monitor {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
+	min-height: 0;
 }
 
 .session .ops .session-speeds-monitor .speeds-stats {
@@ -9471,12 +9488,13 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .session .ops .session-speeds-monitor .speeds-plot-host {
 	width: 100%;
-	min-height: 420px;
+	flex: 1;
+	min-height: 0;
 }
 
 .session .ops .session-speeds-monitor .speeds-plot {
 	width: 100%;
-	height: 420px;
+	height: 100%;
 }
 
 .session .ops .session-speeds-monitor .speeds-plot .js-plotly-plot,

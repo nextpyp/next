@@ -1801,7 +1801,6 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 
 	companion object {
 		const val updateDelaySeconds = 2
-		const val plotHeightPx = 320
 
 		/**
 		 * Client-measured throughput samples, kept alive across page navigation for the lifetime of
@@ -1936,7 +1935,7 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 		}
 
 		val layout = jsObject<Layout> {
-			height = plotHeightPx
+			// no fixed height: autosize fills the flexible card/panel height
 			autosize = true
 			xaxis = jsObject<LayoutAxis> {
 				showticklabels = false
