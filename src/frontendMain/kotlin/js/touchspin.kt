@@ -1,6 +1,7 @@
 package js
 
 import io.kvision.core.Component
+import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 
 
@@ -17,6 +18,26 @@ fun destroyTouchSpinsIn(root: HTMLElement) {
 	for (i in 0 until inputs.length as Int) {
 		jq(inputs[i]).trigger("touchspin.destroy")
 	}
+
+	removeOrphanedTouchSpinArtifacts(rootJq)
+}
+
+fun Component.destroyTouchSpins() {
+	getHTMLElement()?.let { destroyTouchSpinsIn(it) }
+}
+
+/**
+ * Sweep the whole document for TouchSpin button artifacts that were orphaned from their
+ * inputs (eg, after KVision re-rendered or hid a parameters form). Only artifacts with no
+ * live input are removed, so this is safe to run regardless of which parameters view, if any,
+ * is currently mounted. Use this when the exact container that leaked the buttons isn't known,
+ * such as when the logs dock opens over a session's Parameters tab.
+ */
+fun destroyOrphanedTouchSpins() {
+	document.body?.let { removeOrphanedTouchSpinArtifacts(jq(it)) }
+}
+
+private fun removeOrphanedTouchSpinArtifacts(rootJq: dynamic) {
 
 	// Wrappers whose inputs were already removed by KVision/Snabbdom.
 	val injected = rootJq.find(".bootstrap-touchspin-injected")
@@ -35,10 +56,6 @@ fun destroyTouchSpinsIn(root: HTMLElement) {
 			buttons.remove()
 		}
 	}
-}
-
-fun Component.destroyTouchSpins() {
-	getHTMLElement()?.let { destroyTouchSpinsIn(it) }
 }
 
 @Suppress("UnsafeCastFromDynamic")

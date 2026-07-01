@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import io.kvision.modal.Modal
 import kotlin.js.Date
 import js.destroyTouchSpins
+import js.destroyOrphanedTouchSpins
 import kotlinx.html.dom.append
 import kotlinx.html.option
 
@@ -262,6 +263,12 @@ class ClusterJobLogViewer(
 		}
 
 		val replacePinned = dismissOtherViewers()
+
+		// Opening the logs may leave a Parameters form mounted (eg, a session's Parameters tab or
+		// the block page inline form). KVision doesn't run TouchSpin's teardown, so sweep away any
+		// orphaned ▲/▼ button artifacts before the logs take over the view.
+		destroyOrphanedTouchSpins()
+
 		when (chrome) {
 			ClusterJobLogChrome.SessionDock -> pinPanel(notifyTabSwitch = false)
 			ClusterJobLogChrome.ProjectOverlay -> openProjectLogsWithSavedLayout(replacePinned)

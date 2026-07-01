@@ -7452,6 +7452,14 @@ div.args-form-popup form:has(.args-form) {
 
 .bootstrap-touchspin {
 	position: relative;
+	/*
+	 * TouchSpin's vertical ▲/▼ buttons are absolutely positioned with z-index: 11 (from the
+	 * plugin CSS), which is above the maximized logs overlay (.block-view-log-area, z-index: 10).
+	 * Without a local stacking context those buttons would paint over the logs when switching to
+	 * the Logs view while the Parameters tab still has numeric inputs mounted. Establishing a
+	 * stacking context here confines the buttons to their own input so they can't escape upward.
+	 */
+	z-index: 0;
 }
 
 .args-form .param-control .bootstrap-touchspin {
