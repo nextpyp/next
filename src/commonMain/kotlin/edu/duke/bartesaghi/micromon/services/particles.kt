@@ -51,6 +51,14 @@ interface IParticlesService {
 	@KVBindingRoute("particles/getParticleRadiusA")
 	suspend fun getParticleRadiusA(ownerType: OwnerType, ownerId: String): Option<Double>
 
+	/**
+	 * The effective particle detection method from the job's/session's pyp parameters,
+	 * or None if not available. This reflects the method pyp actually uses, including
+	 * values inherited from upstream blocks.
+	 */
+	@KVBindingRoute("particles/getDetectMethod")
+	suspend fun getDetectMethod(ownerType: OwnerType, ownerId: String): Option<String>
+
 	@KVBindingRoute("particles/deleteParticle")
 	suspend fun deleteParticle(ownerType: OwnerType, ownerId: String, name: String, datumId: String, particleId: Int)
 

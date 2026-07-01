@@ -131,6 +131,16 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 		statsLine = PypStatsLine(pypStats)
 			.also { bar.add(it) }
 
+		val detectMethod = try {
+			finshedValues?.detectMethod
+				?: Services.particles.getDetectMethod(OwnerType.Project, job.jobId)
+					.unwrap()
+					?.let { DetectMethod[it] }
+		} catch (_: NoSuchElementException) {
+			null
+		}
+		val showAmyloidTab = detectMethod == DetectMethod.Amyloid
+
 		// make the tabs panel
 		tabs = content.lazyTabPanel {
 
@@ -195,11 +205,6 @@ class SingleParticlePickingView(override val project: ProjectData, val job: Sing
 				}
 			}
 
-			val showAmyloidTab = try {
-				finshedValues?.detectMethod == DetectMethod.Amyloid
-			} catch (_: NoSuchElementException) {
-				false
-			}
 			liveTab = LiveTab(job, micrographs, finshedValues?.detectRadOrDefault, showAmyloidTab)
 			liveTabId = addTab("Micrographs", "fas fa-desktop") {
 				liveTab?.show(it.elem)
