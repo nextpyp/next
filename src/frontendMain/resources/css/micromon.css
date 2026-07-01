@@ -3838,6 +3838,14 @@ div.data-paths-mdoc-row .filesystem-picker > .path {
 	text-overflow: ellipsis;
 }
 
+/* match the gain/mdoc picker buttons to the data-path edit/remove button size */
+div.data-paths-gain-row .filesystem-picker > button.btn,
+div.data-paths-mdoc-row .filesystem-picker > button.btn {
+	flex-shrink: 0;
+	padding: 2px 6px;
+	font-size: 85%;
+}
+
 span.data-paths-field-label {
 	flex-shrink: 0;
 	width: 9.5rem;
@@ -3860,7 +3868,8 @@ span.data-paths-path-counts {
 	opacity: 0.75;
 }
 
-button.data-paths-remove {
+button.data-paths-remove,
+button.data-paths-edit {
 	flex-shrink: 0;
 	align-self: flex-start;
 	padding: 2px 6px;

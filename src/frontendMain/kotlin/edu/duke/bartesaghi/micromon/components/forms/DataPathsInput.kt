@@ -141,6 +141,37 @@ class DataPathsInput(
 		renderSelected()
 	}
 
+	private fun editEntry(oldPath: String) {
+		if (!enabled) {
+			return
+		}
+		val existing = value.firstOrNull { it.path == oldPath }
+			?: return
+		val task = FileBrowser.PickFileGlob(existing.path)
+		FileBrowser(task).launch {
+			val newPath = task.glob?.trim() ?: ""
+			if (newPath.isEmpty() || newPath == oldPath) {
+				return@launch
+			}
+			// don't allow collapsing two entries into a duplicate path
+			if (value.any { it.path == newPath }) {
+				return@launch
+			}
+			value = value.map { entry ->
+				if (entry.path == oldPath) {
+					entry.copy(path = newPath)
+				} else {
+					entry
+				}
+			}
+			pathCountPending.remove(oldPath)
+			pathCountMessages.remove(oldPath)
+			pathMatchedCounts.remove(oldPath)
+			renderSelected()
+			value.firstOrNull { it.path == newPath }?.let { schedulePathCount(it) }
+		}
+	}
+
 	private fun updateRecursive(path: String, recursive: Boolean) {
 		if (!enabled) {
 			return
@@ -230,6 +261,10 @@ class DataPathsInput(
 							}
 						}
 						if (enabled) {
+							button("", icon = "fas fa-pen", classes = setOf("data-paths-edit")).apply {
+								title = "Edit path"
+								onClick { editEntry(entry.path) }
+							}
 							button("", icon = "fas fa-trash", classes = setOf("data-paths-remove")).apply {
 								title = "Remove"
 								onClick { removeEntry(entry.path) }

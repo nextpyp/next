@@ -199,6 +199,10 @@ class ArgsForm(
 			refreshParameterTabValidationStyles()
 		}
 
+		fun updateExternalArgValues(update: (ArgValues) -> Unit) {
+			update(values)
+		}
+
 		private fun makeArgsInputs(groupArgs: List<Arg>): ArgsInputs =
 			ArgsInputs(
 				args = groupArgs,
@@ -315,6 +319,17 @@ class ArgsForm(
 	/** Reset every parameter to its schema default value. */
 	fun resetToDefaults() {
 		input.resetToDefaults()
+		onValuesChange?.invoke()
+	}
+
+	/**
+	 * Update stored values for args managed outside the visible form (e.g. args
+	 * excluded from the form but edited via an external input like [DataPathsInput]).
+	 * Fires [onValuesChange] so change indicators, autosave, and Run/Save buttons
+	 * treat the edit like any other parameter change.
+	 */
+	fun updateExternalArgValues(update: (ArgValues) -> Unit) {
+		input.updateExternalArgValues(update)
 		onValuesChange?.invoke()
 	}
 

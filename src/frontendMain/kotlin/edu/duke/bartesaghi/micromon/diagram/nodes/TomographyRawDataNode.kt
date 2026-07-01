@@ -119,6 +119,16 @@ class TomographyRawDataNode(
 
 			form.init(args)
 			val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()
+
+			// Mirror the Sources tab paths into the (hidden) data-path args so that
+			// adding/editing/removing a path is treated like any other parameter change:
+			// the block is flagged modified, autosave triggers, and Run/Save enable.
+			dataPathsInput.onChange = {
+				argsForm.updateExternalArgValues { values ->
+					dataPathsInput.value.applyToArgValues(values, pypArgs)
+				}
+			}
+
 			if (enabled) {
 				host.addSaveResetButtons(
 					form,
