@@ -596,6 +596,14 @@ class JobsMonitor(
 				}
 			}
 
+			private fun latestClusterJobEntry(): ClusterJobEntry? {
+				clusterJobEntries.values
+					.firstOrNull { it.status == RunStatus.Running }
+					?.let { return it }
+				val lastElem = clusterJobsElem.getChildren().lastOrNull() ?: return null
+				return clusterJobEntries.values.firstOrNull { it.elem === lastElem }
+			}
+
 			fun highlight() {
 
 				// make sure the job entry is showing
@@ -606,7 +614,8 @@ class JobsMonitor(
 				this@RunEntry.elem.open = true
 				elem.open = true
 
-				elem.flash()
+				// flash the latest cluster job row when present; otherwise the block row label
+				latestClusterJobEntry()?.elem?.flash() ?: elem.labelElem.flash()
 			}
 
 			inner class ClusterJobEntry(
@@ -1678,7 +1687,9 @@ class JobsMonitor(
 			Toast.error("No logs to highlight, job run is too old")
 			return
 		}
+		showJobsTab(openPanel = true)
 		jobEntry.highlight()
+		openLatestLogsForBlock(jobId)
 	}
 
 	/** True when pinned logs in the dock belong to [jobId]. */
