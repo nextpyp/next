@@ -260,6 +260,10 @@ object Storage {
 	var Tomography3DAVGClassSize by ImageSizeStorageItem("Tomography3DAVGClassSize")
 	var projectViewTabIndex by IntStorageItem("projectViewTabIndex")
 	var projectJobsPanelWidth by IntStorageItem("projectJobsPanelWidth")
+	/** When false, the dashboard's running-jobs sidebar is collapsed. Null/true means expanded. */
+	var dashboardRunningJobsPanelOpen by BoolStorageItem("dashboardRunningJobsPanelOpen")
+	/** When false, the sessions page's running-sessions sidebar is collapsed. Null/true means expanded. */
+	var sessionsRunningPanelOpen by BoolStorageItem("sessionsRunningPanelOpen")
 	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")
 	/** When true, job logs open expanded over the main area; when false/null, tucked into the bottom dock. */
 	var clusterJobLogsExpanded by BoolStorageItem("clusterJobLogsExpanded")

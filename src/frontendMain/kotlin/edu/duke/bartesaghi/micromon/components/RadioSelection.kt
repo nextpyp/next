@@ -95,19 +95,23 @@ open class RadioSelection(
 
         if (canMultiSelect) {
 
-            button(me.deselectAllLabel).onClick {
-                for (check in elements) {
-                    check.elem.checked = false
-                }
-				onUpdate()
-            }
+            add(Button(me.deselectAllLabel, classes = setOf("btn-primary-chip")).apply {
+				onClick {
+					for (check in elements) {
+						check.elem.checked = false
+					}
+					onUpdate()
+				}
+            })
 
-            button(me.selectAllLabel).onClick {
-                for (check in elements) {
-					check.elem.checked = true
-                }
-				onUpdate()
-            }
+            add(Button(me.selectAllLabel, classes = setOf("btn-primary-chip")).apply {
+				onClick {
+					for (check in elements) {
+						check.elem.checked = true
+					}
+					onUpdate()
+				}
+            })
         }
     }
 

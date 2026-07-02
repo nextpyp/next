@@ -2,7 +2,9 @@ package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.PathPopup
+import edu.duke.bartesaghi.micromon.components.RunningSessionsPanel
 import edu.duke.bartesaghi.micromon.components.TabulatorProxy
+import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
 import edu.duke.bartesaghi.micromon.components.forms.CreateFolderChooser
 import edu.duke.bartesaghi.micromon.components.forms.setSubmitButton
 import edu.duke.bartesaghi.micromon.services.*
@@ -72,20 +74,25 @@ class SessionsView : View {
 		}
 
 		// layout the page as floating panels (matching the Dashboard/Projects style):
-		//  - a top "selection" panel with start buttons first, then session counts (two lines), then filters
-		//  - a middle "table" panel with the sessions tabulator
-		//  - a bottom "running sessions" panel, shown only when sessions are running
-		val selectionPanel = elem.div(classes = setOf("selection", "dock-window"))
+		//  - main content on the left: a top "selection" panel with start buttons first, then
+		//    session counts (two lines), then filters; and a "table" panel with the tabulator
+		//  - a running-sessions sidebar on the right (like the dashboard's running-jobs panel)
+		val mainRow = elem.div(classes = setOf("panel-host-row"))
+		val mainLeft = mainRow.div(classes = setOf("panel-host-left"))
+
+		val selectionPanel = mainLeft.div(classes = setOf("selection", "dock-window"))
 		val startButtonsElem = selectionPanel.div(classes = setOf("start-buttons"))
 		val statsElem = selectionPanel.div(classes = setOf("stats"))
 		val filtersElem = selectionPanel.div(classes = setOf("filters"))
 
-		val tablePanel = elem.div(classes = setOf("table-panel", "dock-window"))
+		val tablePanel = mainLeft.div(classes = setOf("table-panel", "dock-window"))
 
-		val runningPanel = Div(classes = setOf("running-sessions", "dock-window")).apply {
-			visible = false
-		}
-		elem.add(runningPanel)
+		val runningSessionsPanel = RunningSessionsPanel(viewport)
+		val panelRight = mainRow.div(classes = setOf("panel-project-right"))
+		panelRight.add(runningSessionsPanel)
+		// apply the resizable width only after the panel is mounted, so it matches
+		// the project view's Jobs/Run panel (same stored width + default)
+		makeJobsPanelResizable(panelRight)
 
 		var sessions: List<SessionData> = ArrayList()
 		val tabulator = TabulatorProxy<SessionData>()
@@ -371,27 +378,11 @@ class SessionsView : View {
 
 			updateTable()
 
-			// show the running sessions, if any
+			// show the running sessions, if any, in the sidebar
 			val running = runningSessions
-			if (running != null && (running.singleParticle.isNotEmpty() || running.tomography.isNotEmpty())) {
-				runningPanel.visible = true
-				runningPanel.h1("Currently running sessions")
-				runningPanel.div(classes = setOf("sessions-list")) {
-					(running.singleParticle + running.tomography)
-						.sortedBy { it.created }
-						.forEach { runningSession ->
-							div(classes = setOf("sessions-entry")) {
-								link(runningSession.numberedName).apply {
-									when (runningSession) {
-										is SingleParticleSessionData -> onGoToSingleParticleSession(viewport, runningSession)
-										is TomographySessionData -> onGoToTomographySession(viewport, runningSession)
-									}
-								}
-								div("Started at " + Date(runningSession.created).toLocaleString())
-							}
-						}
-				}
-			}
+			runningSessionsPanel.load(
+				if (running != null) running.singleParticle + running.tomography else emptyList()
+			)
 		}
 	}
 

@@ -120,6 +120,7 @@ button.btn-primary-chip,
 	border: 1px solid transparent;
 	background: #e9f1fc;
 	color: var(--primary);
+	font-weight: 400;
 	transition: filter 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
 
@@ -1336,20 +1337,96 @@ div.single-particle-preprocessing .live .stats .log-button {
 }
 
 
-/* PARTICLE CONTROLS */
+/* PARTICLE CONTROLS — tinted-chip toolbar, consistent with the app's other control bars */
 
-.particle-controls button {
-    margin-left: 30px;
+.particle-controls {
+	--pc-accent: var(--primary);
+	--pc-chip: #e9f1fc;
+	--pc-chip-hover: #dce8f9;
+	--pc-border: #cccfd7;
+	--pc-muted: #8a94a6;
+	--pc-disabled: #b3bcc9;
+	margin-top: 10px;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
 .particle-controls .label {
-	font-weight: bold;
+	font-weight: 400;
+	font-size: 0.85rem;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	color: var(--pc-muted);
 }
 
+/* Current list name shown as a bordered field, matching the app's inputs. */
 .particle-controls .name {
-    margin-left: 10px;
-    display: inline-block;
-    width: 163px;
+	display: inline-block;
+	min-width: 163px;
+	margin: 0;
+	padding: 0.5rem 0.9rem;
+	background: #ffffff;
+	border: 1px solid var(--pc-border);
+	border-radius: 7px;
+	line-height: 1;
+	font-size: 1rem;
+	color: #24303f;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Action buttons get the app's tinted-chip look. */
+.particle-controls button.btn {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	margin: 0;
+	padding: 0.5rem 0.8rem;
+	background: var(--pc-chip);
+	border: 1px solid transparent;
+	border-radius: 7px;
+	box-shadow: none;
+	line-height: 1;
+	font-size: 1rem;
+	font-weight: 400;
+	color: var(--pc-accent);
+	transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+}
+
+.particle-controls button.btn i,
+.particle-controls button.btn .icon {
+	display: inline-flex;
+	align-items: center;
+	font-size: 1em;
+	line-height: 1;
+	color: inherit;
+}
+
+.particle-controls button.btn:hover:not(:disabled) {
+	background: var(--pc-chip-hover);
+	color: var(--pc-accent);
+}
+
+.particle-controls button.btn:focus,
+.particle-controls button.btn:active,
+.particle-controls button.btn:not(:disabled):active {
+	background: var(--pc-chip-hover);
+	box-shadow: none !important;
+	outline: none;
+}
+
+.particle-controls button.btn:disabled,
+.particle-controls button.btn.disabled {
+	background: #eef1f5;
+	border-color: transparent;
+	color: var(--pc-disabled);
+	opacity: 1;
+	box-shadow: none;
 }
 
 /* 3D VIEW */
@@ -1516,70 +1593,237 @@ div.threeD-controls button {
 	margin-bottom: 8px;
 }
 
-/* RADIO SELECTION */
-
-label.radio-label {
-    margin-right: 6px;
-}
+/* RADIO SELECTION — chip toolbar for class pickers (RadioSelection / ClassesRadio) */
 
 div.radio-selection-nav {
-    display: inline-block;
-    margin-top: -6px;
+	--pc-accent: var(--primary);
+	--pc-chip: #e9f1fc;
+	--pc-chip-hover: #dce8f9;
+	--pc-border: #cccfd7;
+	--pc-muted: #8a94a6;
+	--pc-disabled: #b3bcc9;
+	--pc-control-height: 2.25rem;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 0;
 }
 
 div.radio-selection-nav > div {
-    position: relative;
-    top: 1px;
-    margin-right: 20px;
-    display: inline-block;
+	position: static;
+	top: auto;
+	margin-right: 0;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
-div.radio-selection-nav button {
-    margin: 6px;
+div.radio-selection-nav label.radio-label {
+	display: inline-flex;
+	align-items: center;
+	height: var(--pc-control-height);
+	margin: 0;
+	padding: 0;
+	line-height: 1;
+	font-weight: 400;
+	font-size: 0.85rem;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	color: var(--pc-muted);
 }
 
-div.radio-holder {
-    display: inline-block;
-    margin-bottom: -27px;
+div.radio-selection-nav .radio-holder {
+	display: inline-flex;
+	margin-bottom: 0;
 }
 
-label.radio-selection .radio-selection-check {
-    width: 30px;
-    height: 30px;
-    border-radius: 15px;
-    border: 2px solid var(--primary);
-    background-color: white;
-    margin: 2px;
-    margin-bottom: -32px;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    cursor: pointer;
+div.radio-selection-nav label.radio-selection {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	min-width: 2.2rem;
+	min-height: var(--pc-control-height);
+	height: var(--pc-control-height);
+	padding: 0 0.75rem;
+	margin: 0;
+	box-sizing: border-box;
+	background: var(--pc-chip);
+	border: 1px solid transparent;
+	border-radius: 7px;
+	cursor: pointer;
+	transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-label.radio-selection span {
-    position: relative;
-    font-size: 15px;
-    color: var(--primary);
-    display: block;
-    text-align: center;
-    font-weight: bold;
-    left: -0.05ex;
-    cursor: pointer;
-    /* disable selection */
-    -webkit-touch-callout: none;
-      -webkit-user-select: none;
-       -khtml-user-select: none;
-         -moz-user-select: none;
-          -ms-user-select: none;
-              user-select: none;
+div.radio-selection-nav label.radio-selection:hover {
+	background: var(--pc-chip-hover);
 }
 
-label.radio-selection .radio-selection-check:checked {
-    background-color: var(--primary);
+div.radio-selection-nav label.radio-selection:has(.radio-selection-check:checked) {
+	background: var(--primary);
+	border-color: var(--primary);
 }
 
-label.radio-selection .radio-selection-check:checked ~ span {
-    color: white;
+div.radio-selection-nav label.radio-selection .radio-selection-check {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	background-color: transparent;
+	border: none;
+}
+
+div.radio-selection-nav label.radio-selection span {
+	position: static;
+	display: block;
+	font-size: 1rem;
+	font-weight: 400;
+	line-height: 1;
+	color: var(--pc-accent);
+	text-align: center;
+	left: auto;
+	cursor: pointer;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	-khtml-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+	pointer-events: none;
+}
+
+div.radio-selection-nav label.radio-selection .radio-selection-check:checked {
+	background-color: transparent;
+}
+
+div.radio-selection-nav label.radio-selection .radio-selection-check:checked ~ span {
+	color: #ffffff;
+}
+
+div.radio-selection-nav > button.btn-primary-chip,
+div.radio-selection-nav > .btn-primary-chip {
+	margin: 0;
+	min-height: var(--pc-control-height);
+	height: var(--pc-control-height);
+	padding: 0 0.8rem;
+	line-height: 1;
+	box-sizing: border-box;
+}
+
+div.radio-selection-nav > button.btn,
+div.radio-selection-nav > button.btn-primary,
+div.radio-selection-nav > button {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	margin: 0;
+	min-height: var(--pc-control-height);
+	height: var(--pc-control-height);
+	padding: 0 0.8rem;
+	box-sizing: border-box;
+	background: var(--pc-chip);
+	border: 1px solid transparent;
+	border-radius: 7px;
+	box-shadow: none;
+	line-height: 1;
+	font-size: 1rem;
+	font-weight: 400;
+	color: var(--pc-accent);
+	transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+}
+
+div.radio-selection-nav > button.btn:hover:not(:disabled),
+div.radio-selection-nav > button.btn-primary:hover:not(:disabled),
+div.radio-selection-nav > button:hover:not(:disabled) {
+	background: var(--pc-chip-hover);
+	color: var(--pc-accent);
+}
+
+div.radio-selection-nav > button.btn:focus,
+div.radio-selection-nav > button.btn:active,
+div.radio-selection-nav > button.btn:not(:disabled):active,
+div.radio-selection-nav > button.btn-primary:focus,
+div.radio-selection-nav > button.btn-primary:active,
+div.radio-selection-nav > button.btn-primary:not(:disabled):active,
+div.radio-selection-nav > button:focus,
+div.radio-selection-nav > button:active,
+div.radio-selection-nav > button:not(:disabled):active {
+	background: var(--pc-chip-hover);
+	box-shadow: none !important;
+	outline: none;
+}
+
+div.radio-selection-nav > button.btn:disabled,
+div.radio-selection-nav > button.btn.disabled,
+div.radio-selection-nav > button.btn-primary:disabled,
+div.radio-selection-nav > button.btn-primary.disabled,
+div.radio-selection-nav > button:disabled {
+	background: #eef1f5;
+	border-color: transparent;
+	color: var(--pc-disabled);
+	opacity: 1;
+	box-shadow: none;
+}
+
+/* Legacy circular radios (TomoVirionThresholds column alignment) */
+.tomo-virion-thresholds .virion .radios label.radio-selection {
+	display: block;
+	position: relative;
+	padding: 0;
+	margin: 0;
+	background: transparent;
+	border: none;
+	border-radius: 0;
+	min-width: 0;
+	min-height: 0;
+}
+
+.tomo-virion-thresholds .virion .radios label.radio-selection .radio-selection-check {
+	position: static;
+	opacity: 1;
+	width: 30px;
+	height: 30px;
+	border-radius: 15px;
+	border: 2px solid var(--primary);
+	background-color: white;
+	margin: 2px;
+	margin-bottom: -32px;
+	cursor: pointer;
+}
+
+.tomo-virion-thresholds .virion .radios label.radio-selection span {
+	position: relative;
+	font-size: 15px;
+	color: var(--primary);
+	display: block;
+	text-align: center;
+	font-weight: bold;
+	left: -0.05ex;
+	cursor: pointer;
+	pointer-events: auto;
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	-khtml-user-select: none;
+	-moz-user-select: none;
+	-ms-user-select: none;
+	user-select: none;
+}
+
+.tomo-virion-thresholds .virion .radios label.radio-selection .radio-selection-check:checked {
+	background-color: var(--primary);
+}
+
+.tomo-virion-thresholds .virion .radios label.radio-selection .radio-selection-check:checked ~ span {
+	color: white;
 }
 
 
@@ -2623,6 +2867,378 @@ div.dashboard .not-logged-in {
 	text-align: center;
 	margin-top: 60px;
 	margin-bottom: 60px;
+}
+
+
+/* MAIN CONTENT + "currently running" SIDEBAR LAYOUT (dashboard & sessions) */
+
+div.panel-host-row {
+	--panel-split-gap: 7px;
+	--jobs-collapsed-width: 28px;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	gap: var(--panel-split-gap);
+}
+
+div.panel-host-left {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* control bar spans the left column so its right edge lines up with the content
+   and the sidebar (like the project view's status bar) */
+div.panel-host-left > div.dock-window {
+	margin-right: 0;
+}
+
+/* Right column that hosts the running sidebar */
+div.panel-host-row div.panel-project-right {
+	background-color: transparent;
+	display: flex;
+	flex-direction: column;
+	align-self: stretch;
+	margin: 7px 7px 7px 0;
+}
+
+div.panel-host-row div.panel-project-right.jobs-resizable {
+	position: relative;
+	flex: 0 0 auto;
+	flex-shrink: 0;
+	overflow: hidden;
+	min-width: 0;
+}
+
+/* the running panel is the sole non-handle child */
+div.panel-host-row div.panel-project-right > div:not(.jobs-resize-handle) {
+	flex-grow: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* vertical drag handle centered in the flex gap */
+div.panel-host-row div.panel-project-right > div.jobs-resize-handle {
+	position: absolute;
+	left: calc(-0.5 * var(--panel-split-gap, 7px));
+	top: 0;
+	bottom: 0;
+	width: 9px;
+	flex: none;
+	cursor: col-resize;
+	z-index: 20;
+	pointer-events: auto;
+	transform: translateX(-50%);
+}
+
+div.panel-host-row div.panel-project-right > div.jobs-resize-handle::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+	transform: translateX(-50%);
+}
+
+div.panel-host-row div.panel-project-right > div.jobs-resize-handle:hover::before {
+	background: #2563d4;
+}
+
+/* Collapsed: thin column just wide enough for the strip */
+div.panel-host-row div.panel-project-right:has(div.jobs-monitor.collapsed) {
+	width: var(--jobs-collapsed-width) !important;
+	flex: 0 0 var(--jobs-collapsed-width) !important;
+	min-width: var(--jobs-collapsed-width) !important;
+	max-width: var(--jobs-collapsed-width) !important;
+}
+
+div.panel-host-row div.panel-project-right:has(div.jobs-monitor.collapsed) > div:not(.jobs-resize-handle) {
+	flex-grow: 1;
+	min-height: 0;
+	height: 100%;
+}
+
+div.panel-host-row div.panel-project-right:has(div.jobs-monitor.collapsed) > div.jobs-resize-handle {
+	display: none;
+}
+
+/* The running sidebar card — mirrors the project Jobs/Run panel */
+div.running-panel {
+	--jobs-bg: #ffffff;
+	--jobs-border: #e6e8f0;
+	--jobs-header-bg: #fbfcfe;
+	--jobs-row-hover: #f1f3fa;
+	--jobs-muted: #767b90;
+	--jobs-text: #2c3043;
+	--jobs-accent: #2563d4;
+
+	padding: 0;
+	flex: 1 1 auto;
+	align-self: stretch;
+	min-height: 0;
+	height: auto;
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	background-color: var(--jobs-bg);
+	border-radius: 6px;
+	border: solid 1px #bdc1da;
+	box-shadow: 1px 2px 2px 0px #31344854;
+	box-sizing: border-box;
+	overflow: hidden;
+	font-size: 15px;
+	color: var(--jobs-text);
+	font-weight: normal;
+}
+
+div.running-panel.collapsed {
+	flex-grow: 1;
+	align-self: stretch;
+	min-height: 0;
+	margin: 0;
+}
+
+div.running-panel div.jobs-panel-disclosure {
+	flex-grow: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	min-height: 0;
+	overflow: hidden;
+}
+
+/* hide the panel-level disclosure caret; the header is always the toggle */
+div.running-panel div.jobs-panel-disclosure > div.disclosure-icon {
+	display: none;
+}
+
+div.running-panel div.jobs-panel-disclosure div.disclosure-content {
+	flex-grow: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.running-panel div.jobs-panel-disclosure > div.disclosure-content > div.disclosure-label {
+	cursor: pointer;
+	padding: 0;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+}
+
+div.running-panel div.jobs-panel-header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 10px;
+	min-height: 0;
+}
+
+/* title styled as a single tab pill, matching the Daemons panel */
+div.running-panel div.jobs-panel-tab-bar {
+	display: flex;
+	flex-direction: row;
+	flex-grow: 1;
+	min-width: 0;
+	gap: 4px;
+	padding: 3px;
+	border: 1px solid var(--jobs-border);
+	border-radius: 6px;
+	background: #eef1f8;
+}
+
+div.running-panel div.jobs-panel-title {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-width: 0;
+	font-size: 15px;
+	font-weight: 400;
+	text-transform: uppercase;
+	color: var(--jobs-muted);
+}
+
+div.running-panel div.jobs-panel-tab {
+	flex: 1 1 50%;
+	cursor: pointer;
+	border-radius: 4px;
+	padding: 6px 10px;
+	text-align: center;
+	transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+div.running-panel div.jobs-panel-tab.active {
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(44, 48, 67, 0.12);
+}
+
+div.running-panel div.jobs-panel-tab.active > span.title-text {
+	color: var(--jobs-accent);
+}
+
+div.running-panel div.jobs-panel-collapse-hint {
+	flex-shrink: 0;
+	margin-left: auto;
+	font-size: 12px;
+	color: var(--jobs-muted);
+	opacity: 0.65;
+}
+
+div.running-panel div.jobs-panel-header:hover div.jobs-panel-collapse-hint {
+	opacity: 1;
+	color: var(--jobs-accent);
+}
+
+div.running-panel div.jobs-panel-disclosure div.disclosure-disclosed {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.running-panel div.jobs-panel-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.running-panel div.jobs-panel-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: clip;
+	padding: 4px 6px 12px 6px;
+	scrollbar-width: thin;
+	scrollbar-color: #c3c8d8 transparent;
+}
+
+/* slim, subtle scrollbar for the running list */
+div.running-panel div.jobs-panel-scroll::-webkit-scrollbar {
+	width: 10px;
+}
+
+div.running-panel div.jobs-panel-scroll::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+div.running-panel div.jobs-panel-scroll::-webkit-scrollbar-thumb {
+	background-color: #c3c8d8;
+	border-radius: 6px;
+	border: 3px solid transparent;
+	background-clip: padding-box;
+}
+
+div.running-panel div.jobs-panel-scroll::-webkit-scrollbar-thumb:hover {
+	background-color: #a7adc2;
+}
+
+/* rows inside the sidebar (running projects or running sessions) */
+div.running-panel div.running-items div.running-project-grid,
+div.running-panel div.running-items div.running-item {
+	display: block;
+	padding: 8px 6px;
+	border-bottom: 1px solid var(--jobs-border);
+}
+
+div.running-panel div.running-items div.running-project-grid:last-child,
+div.running-panel div.running-items div.running-item:last-child {
+	border-bottom: none;
+}
+
+div.running-panel div.running-project-grid span.name a.running-link-grid,
+div.running-panel div.running-item a.name-link {
+	font-weight: normal;
+}
+
+div.running-panel span.status-icon {
+	margin-right: 6px;
+}
+
+div.running-panel div.status {
+	padding-left: 24px;
+	font-size: 92%;
+}
+
+div.running-panel div.status div.timestamp,
+div.running-panel div.running-item div.timestamp {
+	font-size: 84%;
+	color: var(--jobs-muted);
+}
+
+div.running-panel div.running-panel-stats {
+	flex-shrink: 0;
+	font-size: 90%;
+	color: var(--jobs-muted);
+	padding: 6px 10px;
+	border-top: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+	margin: 0;
+}
+
+div.running-panel div.jobs-empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	color: var(--jobs-muted);
+	text-align: center;
+	padding: 30px 10px;
+}
+
+div.running-panel div.jobs-empty-state span.icon {
+	font-size: 26px;
+	opacity: 0.6;
+}
+
+/* collapsed strip; click to expand */
+div.running-panel div.jobs-collapsed-tab {
+	display: none;
+	flex: 1 1 auto;
+	min-height: 0;
+	width: 100%;
+	cursor: pointer;
+	align-items: center;
+	justify-content: center;
+	background: var(--jobs-header-bg);
+	border: none;
+	box-sizing: border-box;
+}
+
+div.running-panel div.jobs-collapsed-tab > span.jobs-collapsed-icon {
+	font-size: 14px;
+	color: var(--jobs-muted);
+	transition: color 0.12s ease;
+}
+
+div.running-panel div.jobs-collapsed-tab:hover > span.jobs-collapsed-icon {
+	color: var(--jobs-accent);
+}
+
+div.running-panel.collapsed div.jobs-collapsed-tab {
+	display: flex;
+}
+
+div.running-panel.collapsed div.jobs-panel-disclosure {
+	display: none !important;
 }
 
 
@@ -8059,10 +8675,19 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 }
 
 .filter-table {
+	--pc-accent: var(--primary);
+	--pc-chip: #e9f1fc;
+	--pc-chip-hover: #dce8f9;
+	--pc-border: #cccfd7;
+	--pc-muted: #8a94a6;
+	--pc-disabled: #b3bcc9;
 
 	.filters-title {
-		font-weight: bold;
-		font-size: 16px;
+		font-weight: 400;
+		font-size: 0.85rem;
+		letter-spacing: 0.02em;
+		text-transform: uppercase;
+		color: var(--pc-muted);
 	}
 
 	.filters {
@@ -8096,29 +8721,152 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 	.filters-load-save {
 		margin-top: 10px;
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 
 		input.name {
 			display: inline-block;
 			width: 200px;
+			margin: 0;
+			padding: 0.5rem 0.9rem;
+			height: auto;
+			background: #ffffff;
+			border: 1px solid var(--pc-border);
+			border-radius: 7px;
+			line-height: 1;
+			font-size: 1rem;
+			color: #24303f;
+
+			&:focus {
+				outline: none;
+				border-color: var(--pc-accent);
+				box-shadow: none;
+			}
 
 			&.filter-name-error {
-				border: 2px solid red;
+				border: 1px solid #c51818;
 			}
 		}
 
 		> * {
-			margin-right: 30px;
+			margin-right: 0;
+		}
+
+		button.btn {
+			display: inline-flex;
+			flex-direction: row;
+			align-items: center;
+			justify-content: center;
+			gap: 6px;
+			margin: 0;
+			padding: 0.5rem 0.8rem;
+			background: var(--pc-chip);
+			border: 1px solid transparent;
+			border-radius: 7px;
+			box-shadow: none;
+			line-height: 1;
+			font-size: 1rem;
+			font-weight: 400;
+			color: var(--pc-accent);
+			transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+
+			i,
+			.icon {
+				display: inline-flex;
+				align-items: center;
+				font-size: 1em;
+				line-height: 1;
+				color: inherit;
+			}
+
+			&:hover:not(:disabled) {
+				background: var(--pc-chip-hover);
+				color: var(--pc-accent);
+			}
+
+			&:focus,
+			&:active,
+			&:not(:disabled):active {
+				background: var(--pc-chip-hover);
+				box-shadow: none !important;
+				outline: none;
+			}
+
+			&:disabled,
+			&.disabled {
+				background: #eef1f5;
+				border-color: transparent;
+				color: var(--pc-disabled);
+				opacity: 1;
+				box-shadow: none;
+			}
 		}
 	}
 
 	.filter-buttons {
+		margin-top: 10px;
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 
 		.matched {
-			font-style: italic;
+			margin: 0;
+			font-style: normal;
+			font-size: 0.95rem;
+			color: var(--pc-muted);
 		}
 
-		button {
-			margin-right: 30px;
+		button.btn {
+			display: inline-flex;
+			flex-direction: row;
+			align-items: center;
+			justify-content: center;
+			gap: 6px;
+			margin: 0;
+			padding: 0.5rem 0.8rem;
+			background: var(--pc-chip);
+			border: 1px solid transparent;
+			border-radius: 7px;
+			box-shadow: none;
+			line-height: 1;
+			font-size: 1rem;
+			font-weight: 400;
+			color: var(--pc-accent);
+			transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+
+			i,
+			.icon {
+				display: inline-flex;
+				align-items: center;
+				font-size: 1em;
+				line-height: 1;
+				color: inherit;
+			}
+
+			&:hover:not(:disabled) {
+				background: var(--pc-chip-hover);
+				color: var(--pc-accent);
+			}
+
+			&:focus,
+			&:active,
+			&:not(:disabled):active {
+				background: var(--pc-chip-hover);
+				box-shadow: none !important;
+				outline: none;
+			}
+
+			&:disabled,
+			&.disabled {
+				background: #eef1f5;
+				border-color: transparent;
+				color: var(--pc-disabled);
+				opacity: 1;
+				box-shadow: none;
+			}
 		}
 	}
 
@@ -8244,12 +8992,14 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	margin-top: 0.5em;
 	margin-bottom: 1em;
 }
+
+.prismpyp-filters-section .filters-load-save {
+	margin-bottom: 1.25rem;
+}
+
 .prismpyp-filters-section .prismpyp-class-buttons {
 	margin-top: 1rem;
 	margin-bottom: 1rem;
-}
-.prismpyp-filters-section .radio-selection-check {
-	border-radius: 50%;
 }
 
 /* PRISMPYP PANELS (single-particle preprocessing) */
@@ -8616,10 +9366,10 @@ div.sessions.dock-stage {
 }
 
 /* Stacked dock-windows share the global 7px margin; without this the gap between panels
-   doubles (14px). Match block-view bar→content and project toolbar→Jobs spacing (7px). */
-.sessions .table-panel.dock-window,
-.sessions .running-sessions.dock-window {
-	margin: 0 7px 7px 7px;
+   doubles (14px). Match block-view bar→content and project toolbar→Jobs spacing (7px).
+   Right margin is 0 so the panel's right edge lines up with the running-sessions sidebar. */
+.sessions .table-panel.dock-window {
+	margin: 0 0 7px 7px;
 }
 
 /* Top "selection" panel: same height/padding/font as .block-view-bar (individual session pages) */
@@ -9701,45 +10451,179 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 
-/* BIG LIST NAV */
+/* BIG LIST NAV — segmented chip pager, consistent with the app toolbar controls */
 
 .big-list-nav {
+	--blnav-accent: var(--primary);
+	--blnav-track: #eef2f7;
+	--blnav-chip: #e9f1fc;
+	--blnav-chip-hover: #dce8f9;
+	--blnav-border: #cccfd7;
+	--blnav-muted: #8a94a6;
+	--blnav-disabled: #b3bcc9;
 	margin-top: 10px;
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 }
 
 .live .big-list-nav + div {
 	margin-top: 16px;
 }
 
-.big-list-nav button {
-	margin-left: 4px;
-	margin-right: 4px;
+/* Segmented control wrapping the back / forward step buttons. */
+.big-list-nav .big-list-nav-group {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: stretch;
+	flex-shrink: 0;
+	border: 1px solid var(--blnav-border);
+	border-radius: 7px;
+	background: var(--blnav-track);
+	overflow: hidden;
+	box-shadow: 0 1px 1px rgba(49, 52, 72, 0.06);
 }
 
+/* Buttons inside a segmented group: flat, joined by dividers. */
+.big-list-nav .big-list-nav-group button.btn {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 2.6rem;
+	margin: 0;
+	padding: 0.5rem 0.8rem;
+	background: transparent;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	line-height: 1;
+	font-size: 1rem;
+	font-weight: 400;
+	color: var(--blnav-accent);
+	transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+}
+
+.big-list-nav .big-list-nav-group button.btn:not(:last-child) {
+	border-right: 1px solid var(--blnav-border);
+}
+
+/* Standalone chip buttons (e.g. search) get the app's tinted-chip look. */
+.big-list-nav > button.btn {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 2.6rem;
+	margin: 0;
+	padding: 0.5rem 0.8rem;
+	background: var(--blnav-chip);
+	border: 1px solid transparent;
+	border-radius: 7px;
+	box-shadow: none;
+	line-height: 1;
+	font-size: 1rem;
+	font-weight: 400;
+	color: var(--blnav-accent);
+	transition: background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+}
+
+.big-list-nav button.btn i,
+.big-list-nav button.btn .icon {
+	display: inline-flex;
+	align-items: center;
+	font-size: 1em;
+	line-height: 1;
+	color: inherit;
+}
+
+.big-list-nav button.btn:hover:not(:disabled) {
+	background: var(--blnav-chip-hover);
+	color: var(--blnav-accent);
+}
+
+.big-list-nav button.btn:focus,
+.big-list-nav button.btn:active,
+.big-list-nav button.btn:not(:disabled):active {
+	background: var(--blnav-chip-hover);
+	box-shadow: none !important;
+	outline: none;
+}
+
+.big-list-nav button.btn:disabled,
+.big-list-nav button.btn.disabled {
+	background: transparent;
+	border-color: transparent;
+	color: var(--blnav-disabled);
+	opacity: 1;
+	box-shadow: none;
+}
+
+.big-list-nav > button.btn:disabled,
+.big-list-nav > button.btn.disabled {
+	background: #eef1f5;
+}
+
+/* Counter as a bordered field, matching the app's inputs. */
 .big-list-nav .counter {
-	display: inline-block;
-	margin-left: 10px;
-	margin-right: 10px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	padding: 0.5rem 0.9rem;
+	background: #ffffff;
+	border: 1px solid var(--blnav-border);
+	border-radius: 7px;
+	line-height: 1;
+	font-size: 1rem;
 	text-align: center;
-	line-height: 30px;
 }
 
 .big-list-nav .counter .index {
 	display: inline-block;
-	width: 60px;
-	padding-left: 4px;
-	padding-right: 4px;
-	padding-top: 0px;
-	padding-bottom: 0px;
-	margin-right: 6px;
+	width: 3ch;
+	min-width: 3ch;
+	padding: 0;
+	margin: 0;
+	height: auto;
+	min-height: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	line-height: 1;
+	font-size: inherit;
+	vertical-align: middle;
 	text-align: right;
+	font-weight: 600;
+	color: #24303f;
+}
+
+.big-list-nav .counter .index:focus {
+	outline: none;
+	box-shadow: none;
+	background: transparent;
+}
+
+.big-list-nav .counter .sep {
+	color: var(--blnav-muted);
 }
 
 .big-list-nav .counter .count {
 	display: inline-block;
-	width: 50px;
+	min-width: 2ch;
+	margin: 0;
 	text-align: left;
-	margin-left: 6px;
+	color: var(--blnav-muted);
+}
+
+/* Follow toggle: set apart from the pager with a subtle divider. */
+.big-list-nav .labeled-toggle {
+	margin-left: 4px;
+	padding-left: 12px;
+	border-left: 1px solid #dfe3ec;
 }
 
 

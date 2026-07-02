@@ -89,7 +89,7 @@ class DashboardView : View {
 	private val selectionElem = Div(classes = setOf("selection"))
 	private val selectionButtonsElem = Div(classes = setOf("selection-buttons"))
 	private val projectsElem = Div(classes = setOf("projects"))
-	private val runningJobsElem = Div(classes = setOf("running-jobs", "dock-window"))
+	private val runningJobsPanel = RunningJobsPanel()
 	private val searchResultsElem = Span(classes = setOf("search-results"))
 	private val searchBox = TextInput(classes = setOf("search-box"))
 	private val sharingSelect = SelectInput(
@@ -185,13 +185,25 @@ class DashboardView : View {
 			}
 		}
 
-		// layout the page
-		elem.div(classes = setOf("dock-window")) {
+		// layout the page: main content on the left, running-jobs sidebar on the right
+		val mainRow = Div(classes = setOf("panel-host-row"))
+		val mainLeft = Div(classes = setOf("panel-host-left"))
+		mainLeft.div(classes = setOf("dock-window")) {
 			add(selectionElem)
 			add(selectionButtonsElem)
 		}
-		elem.add(projectsElem)
-		elem.add(runningJobsElem)
+		mainLeft.add(projectsElem)
+		mainRow.add(mainLeft)
+
+		val panelRight = Div(classes = setOf("panel-project-right"))
+		panelRight.add(runningJobsPanel)
+		mainRow.add(panelRight)
+
+		elem.add(mainRow)
+
+		// apply the resizable width only after the panel is mounted, so it matches
+		// the project view's Jobs/Run panel (same stored width + default)
+		makeJobsPanelResizable(panelRight)
 
 		// wire up events
 		searchBox.onEvent {
@@ -228,9 +240,7 @@ class DashboardView : View {
 	override fun close() {
 
 		// close any running projects
-		runningJobsElem.getChildren()
-			.filterIsInstance<RunningProject>()
-			.forEach { it.close() }
+		runningJobsPanel.close()
 	}
 
 	private fun selectNothing() {
@@ -611,48 +621,13 @@ class DashboardView : View {
 
 	private fun loadRunningJobs() {
 
-		runningJobsElem.apply {
-
-			// hide the running jobs UI by default
-			visible = false
-
-			h1("Currently Running Jobs")
-		}
-
 		val session = Session.get() ?: return
-
-		val statsElem = Div(classes = setOf("job-stats"))
 
 		AppScope.launch {
 
 			// find out which projects, if any, have running jobs
 			val runningProjects = Services.projects.listRunning(session.id)
-			val widgets = mutableListOf<RunningProject>()
-
-			fun updateStats() {
-				val totalRunning = widgets.sumOf { it.runningJobCount }
-				val totalWaiting = widgets.sumOf { it.waitingJobCount }
-				statsElem.removeAll()
-				val parts = mutableListOf<String>()
-				if (totalRunning > 0) parts.add("$totalRunning running")
-				if (totalWaiting > 0) parts.add("$totalWaiting queued")
-				statsElem.content = if (parts.isNotEmpty()) parts.joinToString(", ") else ""
-			}
-
-			for (project in runningProjects) {
-				val widget = RunningProject(project).apply {
-					onCountsChanged = { updateStats() }
-				}
-				widgets.add(widget)
-				runningJobsElem.add(widget)
-			}
-
-			runningJobsElem.add(statsElem)
-
-			// if we got any running projects, show the UI
-			if (runningProjects.isNotEmpty()) {
-				runningJobsElem.visible = true
-			}
+			runningJobsPanel.load(runningProjects)
 		}
 	}
 
