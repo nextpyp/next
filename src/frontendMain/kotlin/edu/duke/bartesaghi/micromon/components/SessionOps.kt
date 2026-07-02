@@ -1776,7 +1776,7 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 	 * page, which re-creates this component. Sessions without an id (eg the demo) get a throwaway list.
 	 */
 	private val liveSamples: MutableList<Double> =
-		session?.sessionId?.let { id -> liveSamplesCache.getOrPut(id) { mutableListOf() } }
+		session?.sessionId?.let { id -> loadPersistedLiveSamples(id) }
 			?: mutableListOf()
 
 	private var updateJob: Job? = null
@@ -1801,16 +1801,61 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 
 	companion object {
 		const val updateDelaySeconds = 2
+		private const val liveSamplesStoragePrefix = "session.transferSpeeds."
 
 		/**
 		 * Client-measured throughput samples, kept alive across page navigation for the lifetime of
 		 * the browser session, keyed by session id.
 		 */
 		private val liveSamplesCache = HashMap<String, MutableList<Double>>()
+
+		private fun liveSamplesStorageKey(sessionId: String): String =
+			"$liveSamplesStoragePrefix$sessionId"
+
+		private fun loadPersistedLiveSamples(sessionId: String): MutableList<Double> {
+			liveSamplesCache[sessionId]?.let { return it }
+
+			val samples = try {
+				val raw = localStorage.getItem(liveSamplesStorageKey(sessionId)) ?: return mutableListOf()
+				raw.split(",")
+					.filter { it.isNotBlank() }
+					.mapNotNull { it.toDoubleOrNull() }
+					.filter { it.isFinite() && it > 0.0 }
+					.toMutableList()
+			} catch (t: Throwable) {
+				mutableListOf()
+			}
+
+			liveSamplesCache[sessionId] = samples
+			return samples
+		}
+
+		private fun persistLiveSamples(sessionId: String, samples: List<Double>) {
+			try {
+				localStorage.setItem(
+					liveSamplesStorageKey(sessionId),
+					samples.joinToString(","),
+				)
+			} catch (t: Throwable) {
+				// localStorage may be unavailable; ignore
+			}
+		}
 	}
 
-	private fun allSpeeds(): List<Double> =
-		backendSpeeds + liveSamples
+	private fun allSpeeds(): List<Double> {
+		if (backendSpeeds.isEmpty()) {
+			return liveSamples
+		}
+		if (liveSamples.isEmpty()) {
+			return backendSpeeds
+		}
+		// During active transfers the client may have newer samples than the last fetch.
+		return if (liveSamples.size > backendSpeeds.size) {
+			backendSpeeds + liveSamples.drop(backendSpeeds.size)
+		} else {
+			backendSpeeds
+		}
+	}
 
 	/**
 	 * Coalesce re-renders into at most one per animation frame, so a burst of completed
@@ -1840,6 +1885,7 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 	fun addSample(gbps: Double) {
 		if (gbps.isFinite() && gbps > 0.0) {
 			liveSamples.add(gbps)
+			session?.sessionId?.let { persistLiveSamples(it, liveSamples) }
 			scheduleRender()
 		}
 	}
@@ -1876,7 +1922,19 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 			return
 		}
 
-		backendSpeeds = speeds.transfers
+		val fetched = speeds.transfers
+		if (fetched.isNotEmpty()) {
+			backendSpeeds = fetched
+			// Backend speed file is the source of truth once it has caught up.
+			if (liveSamples.size <= fetched.size) {
+				liveSamples.clear()
+				persistLiveSamples(sessionId, liveSamples)
+			}
+		}
+		// When the fetch is empty, keep any speeds we already have (client samples or a
+		// previous backend read). Overwriting with an empty list was clearing the plot
+		// after transfers finished when the speed file wasn't available yet.
+
 		scheduleRender()
 	}
 

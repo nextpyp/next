@@ -341,6 +341,7 @@ fun Path.canonicalize(): Path =
 fun Path.readString() = toFile().readText()
 fun Path.readBytes() = toFile().readBytes()
 fun Path.writeString(str: String) = toFile().writeText(str)
+fun Path.appendString(str: String) = toFile().appendText(str)
 // TODO: make async read/write functions that run on IO thread pool?
 
 

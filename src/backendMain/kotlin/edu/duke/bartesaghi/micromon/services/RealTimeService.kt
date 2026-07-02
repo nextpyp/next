@@ -387,7 +387,7 @@ object RealTimeService {
 			// route all session events to the client
 			val listener = makeSessionListener(session, outgoing)
 			val filesystemListener = makeFilesystemListener(outgoing)
-			val transfers = makeTransferListener(outgoing)
+			val transfers = makeTransferListener(session, outgoing)
 
 			// set up single-particle events
 			listener.onParams = { values ->
@@ -469,7 +469,7 @@ object RealTimeService {
 			// route all session events to the client
 			val listener = makeSessionListener(session, outgoing)
 			val filesystemListener = makeFilesystemListener(outgoing)
-			val transfers = makeTransferListener(outgoing)
+			val transfers = makeTransferListener(session, outgoing)
 
 			// set up tomography events
 			listener.onParams = { values ->
@@ -665,7 +665,7 @@ object RealTimeService {
 		}
 	}
 
-	private suspend fun makeTransferListener(outgoing: SendChannel<Frame>): TransferWatcher {
+	private fun makeTransferListener(session: Session, outgoing: SendChannel<Frame>): TransferWatcher {
 
 		// TODO: should we filter out certain files?
 		val transfers = TransferWatcher().apply {
@@ -680,6 +680,9 @@ object RealTimeService {
 			}
 			onFinished = { path ->
 				outgoing.trySendMessage(RealTimeS2C.SessionTransferFinished(path.fileName.toString()))
+			}
+			onSpeedSample = { gbps ->
+				session.appendTransferSpeed(gbps)
 			}
 		}
 

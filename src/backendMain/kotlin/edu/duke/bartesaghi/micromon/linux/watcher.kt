@@ -80,12 +80,22 @@ class TransferWatcher {
 	var onStarted: (suspend (path: Path, bytesTotal: Long) -> Unit)? = null
 	var onProgress: (suspend (path: Path, bytesTransferred: Long) -> Unit)? = null
 	var onFinished: (suspend (path: Path) -> Unit)? = null
+	/** Called with a measured throughput (in Gbps) when a tracked transfer completes. */
+	var onSpeedSample: (suspend (gbps: Double) -> Unit)? = null
 
 	private var srcDir: Path? = null
 	private var dstDir: Path? = null
 	private val srcFilenames = HashSet<Path>()
 	private var srcWatcher: FilesystemWatcher? = null
 	private var dstWatcher: FilesystemWatcher? = null
+
+	private data class TransferTiming(
+		val startMs: Long,
+		val bytesTotal: Long,
+	)
+
+	private val timings = HashMap<Path, TransferTiming>()
+	private val finishedFilenames = HashSet<Path>()
 
 	data class FileInfo(
 		val path: Path,
@@ -129,10 +139,11 @@ class TransferWatcher {
 				if (dstPath.fileName in srcFilenames) {
 					val srcPath = srcDir.resolve(dstPath.fileName)
 					val bytesTotal = srcPath.fileSize()
+					timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
 					onStarted?.invoke(dstPath, bytesTotal)
 					val bytesTransferred = dstPath.fileSize()
 					if (bytesTransferred == bytesTotal) {
-						onFinished?.invoke(dstPath)
+						notifyFinished(dstPath)
 					} else {
 						onProgress?.invoke(dstPath, dstPath.fileSize())
 					}
@@ -145,8 +156,12 @@ class TransferWatcher {
 					val bytesTotal = srcPath.fileSize()
 					val bytesTransferred = dstPath.fileSize()
 					if (bytesTransferred == bytesTotal) {
-						onFinished?.invoke(dstPath)
+						notifyFinished(dstPath)
 					} else {
+						if (dstPath.fileName !in timings) {
+							timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
+							onStarted?.invoke(dstPath, bytesTotal)
+						}
 						onProgress?.invoke(dstPath, dstPath.fileSize())
 					}
 				}
@@ -183,6 +198,30 @@ class TransferWatcher {
 
 		// reset state
 		srcFilenames.clear()
+		timings.clear()
+		finishedFilenames.clear()
+	}
+
+	private suspend fun notifyFinished(dstPath: Path) {
+		if (!finishedFilenames.add(dstPath.fileName)) {
+			return
+		}
+
+		onFinished?.invoke(dstPath)
+
+		val timing = timings.remove(dstPath.fileName)
+			?: return
+		if (timing.bytesTotal <= 0L) {
+			return
+		}
+
+		val elapsedSec = (System.currentTimeMillis() - timing.startMs)/1000.0
+		if (elapsedSec <= 0.0) {
+			return
+		}
+
+		val gbps = timing.bytesTotal.toDouble()*8.0/elapsedSec/1e9
+		onSpeedSample?.invoke(gbps)
 	}
 }
 

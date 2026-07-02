@@ -453,6 +453,18 @@ sealed class Session(
 		return Speeds.from(path.readString())
 	}
 
+	suspend fun appendTransferSpeed(gbps: Double) {
+		if (!gbps.isFinite() || gbps <= 0.0) {
+			return
+		}
+		val names = newestArgs().pypNames()
+			?: return
+		slowIOs {
+			val path = pypDir(names) / "${names.session}_speed.txt"
+			Speeds.append(path, gbps)
+		}
+	}
+
 	/** return the data ids included by the filter */
 	abstract fun resolveFilter(filter: PreprocessingFilter): List<String>
 }
