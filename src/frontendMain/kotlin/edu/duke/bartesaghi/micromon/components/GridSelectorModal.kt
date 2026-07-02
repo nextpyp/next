@@ -10,7 +10,6 @@ import edu.duke.bartesaghi.micromon.services.TiltExclusions
 import io.kvision.core.*
 import edu.duke.bartesaghi.micromon.components.labeledToggle
 import io.kvision.html.Div
-import io.kvision.html.br
 import io.kvision.html.div
 import io.kvision.modal.Modal
 import io.kvision.utils.perc
@@ -25,7 +24,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
-import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 const val modalHeightMargin = 198 // = 2 * 40 + 2 * 16 + 30 + 2 * 12 + 2 * 16
@@ -35,16 +33,6 @@ class WidthAndHeight(
     val width: Int,
     val height: Int
 )
-
-/**
- * These are the dimensions used by PYP when creating tiled images.
- * Creates an image that is very nearly square.
- */
-private fun calculateTilingDimensions(count: Int): WidthAndHeight {
-    val width = ceil(sqrt(count.toDouble())).toInt()
-    val height = ceil(count.toDouble() / width).toInt()
-    return WidthAndHeight(width, height)
-}
 
 /**
  * Determines the best way to fill a rectangular space with square images.
@@ -228,7 +216,9 @@ open class PlotGridSelectorModal<T>(
         this.show()
         AppScope.launch {
             // Delay a short time to allow DOM to be generated before loading Plotly
-            while ((this@PlotGridSelectorModal.getHTMLElement()?.offsetWidth ?: 0) == 0) {
+            while ((this@PlotGridSelectorModal.getHTMLElement()?.offsetWidth ?: 0) == 0 ||
+                (this@PlotGridSelectorModal.getHTMLElement()?.offsetHeight ?: 0) == 0
+            ) {
                 delay(100)
             }
             redrawPlots()
@@ -237,6 +227,16 @@ open class PlotGridSelectorModal<T>(
 
     init {
         loading(loadingText)
+    }
+
+    // Pin Plotly's render height to match the tile's height (mirrors the fix in PreprocessingPlots).
+    // Without this, Plotly falls back to its ~450px default height and the plots overflow their
+    // tiles and overlap. Width is left to the responsive handler so it fits the tile automatically.
+    private fun layoutWithHeight(height: Int): Layout {
+        val plotLayout = jsObject<Layout> {}
+        js("Object").assign(plotLayout, layout)
+        plotLayout.asDynamic().height = height
+        return plotLayout
     }
 
     fun setData(data: List<T>, tilts: List<Double>) {
@@ -251,52 +251,72 @@ open class PlotGridSelectorModal<T>(
         div(classes = setOf("modal-selection-container") + if (lockAspectRatio) setOf("aspect-locked") else setOf("aspect-unlocked") ) {
 
             val tileCount = data.size
-            val tiling = calculateTilingDimensions(tileCount)
 
-            val tilesHorizontal = tiling.width
-            val tilesVertical = tiling.height
+            val hoverDivs = (0 until tileCount).map { index ->
+                val plotDiv = PlotDiv(100.0, 100.0)
+                plotDiv.loading("Loading plot...")
 
-            if (lockAspectRatio) this@div.setStyle("aspect-ratio", "$tilesHorizontal/$tilesVertical")
+                val hoverDiv = HoverSelectorDiv(0.0, 0.0, 0.0, 0.0).apply {
+                    onClick {
+                        this@PlotGridSelectorModal.hide()
+                        onSelect(index)
+                    }
+                }
 
-            for (i in 0 until tilesVertical) {
-                for (j in 0 until tilesHorizontal) {
+                hoverDiv.setAttribute("data-tilt-angle", ((tilts[index]*10.0).roundToInt()/10.0).toString())
 
-                    val widthPercent = (100.0 / tilesHorizontal)
-                    val heightPercent = (100.0 / tilesVertical)
-                    val leftPercent = (100.0 / tilesHorizontal) * j
-                    val topPercent = (100.0 / tilesVertical) * i
+                add(hoverDiv)
+                hoverDiv.add(plotDiv)
 
-                    val index = i * tilesHorizontal + j
-                    if (index >= tileCount) break
+                reloadablePlots.add(
+                    ReloadablePlot {
+                        plotDiv.removeAll()
+                        val plotHeight = hoverDiv.getHTMLElement()?.clientHeight ?: 0
+                        plotDiv.plot(
+                            *transformer(data[index]),
+                            config = config,
+                            layout = layoutWithHeight(plotHeight)
+                        )
+                    }
+                )
 
-                    val plotDiv = PlotDiv(100.0, 100.0)
-                    plotDiv.br()
-                    plotDiv.loading("Loading plot...")
-                    reloadablePlots.add(
-                        ReloadablePlot {
-                            plotDiv.removeAll()
-                            plotDiv.plot(*transformer(data[i * tilesHorizontal + j]), config = config, layout = layout)
-                        }
-                    )
+                hoverDiv
+            }
 
-                    val hoverDiv = HoverSelectorDiv(
-                        leftPercent,
-                        topPercent,
-                        widthPercent,
-                        heightPercent
-                    ).apply {
-                        onClick {
-                            this@PlotGridSelectorModal.hide()
-                            onSelect(index)
+            fun doTiling() {
+                val aspect = (window.innerWidth - modalWidthMargin).toDouble() / (window.innerHeight - modalHeightMargin)
+                val tiling = calculateOptimalTilingGivenAspect(tileCount, aspect)
+
+                val tilesHorizontal = tiling.width
+                val tilesVertical = tiling.height
+
+                if (lockAspectRatio) this@div.setStyle("aspect-ratio", "$tilesHorizontal/$tilesVertical")
+
+                val widthPercent = 100.0 / tilesHorizontal
+                val heightPercent = 100.0 / tilesVertical
+
+                batch {
+                    for (y in 0 until tilesVertical) {
+                        for (x in 0 until tilesHorizontal) {
+                            val index = y * tilesHorizontal + x
+                            if (index >= tileCount) break
+
+                            hoverDivs[index].setSizeAndPosition(
+                                widthPercent * x,
+                                heightPercent * y,
+                                widthPercent,
+                                heightPercent
+                            )
                         }
                     }
-
-                    hoverDiv.setAttribute("data-tilt-angle", ((tilts[index]*10.0).roundToInt()/10.0).toString())
-
-                    add(hoverDiv)
-                    hoverDiv.add(plotDiv)
                 }
             }
+
+            doTiling()
+            window.addEventListener("resize", {
+                doTiling()
+                redrawPlots()
+            })
         }
 
         redrawPlots = {
@@ -318,6 +338,15 @@ open class PlotGridSelectorModal<T>(
         myHeight: Double
     ) : Div(classes = setOf("modal-selection-div")) {
         init {
+            setSizeAndPosition(myLeft, myTop, myWidth, myHeight)
+        }
+
+        fun setSizeAndPosition(
+            myLeft: Double,
+            myTop: Double,
+            myWidth: Double,
+            myHeight: Double
+        ) {
             left = CssSize(myLeft, UNIT.perc)
             top = CssSize(myTop, UNIT.perc)
             width = CssSize(myWidth, UNIT.perc)

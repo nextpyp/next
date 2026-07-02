@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.pyp.ImageDims
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Position
+import io.kvision.html.Div
 import io.kvision.html.Image
 import io.kvision.html.div
 import io.kvision.html.image
@@ -142,12 +143,15 @@ private fun SizedPanel.addSideViewContent(imageUrl: String, imageDims: ImageDims
         imageElem.src = imageUrl
         if (usePlaceholderOnError) imageElem.ifNonExistentUsePlaceholder(size)
         val scaleBar = ScaleBar(imageDims)
-        val imageContainerElem = div {
+        val imageFrame = Div(classes = setOf("sized-panel-image-frame"))
+        val imageContainerElem = Div(classes = setOf("sized-panel-image-content")).apply {
             position = Position.RELATIVE
             add(imageElem)
             add(scaleBar)
         }
-        add(imageContainerElem)
+        imageFrame.add(imageContainerElem)
+        add(imageFrame)
+        scaleBar.relayout()
         val measureTool = MeasureTool.ActivateButton(imageContainerElem, imageDims, MeasureTool.showIn(scaleBar))
         rightDiv.add(0, measureTool)
     } else {

@@ -143,6 +143,7 @@ class TomoParticlesImage(
         },
         onImageSizeChange = {
 			updateParticles()
+			scaleBar.relayout()
 		},
         placeholderOnError = placeholderOnError,
         reserveAspectDims = tiltSeries.imageDims
@@ -165,16 +166,16 @@ class TomoParticlesImage(
 
         add(playableSprite)
 
-		// add the checkboxes, if needed
+		// add the checkboxes inside the sized panel frame, like single-particle blocks
 		if (particleControls != null) {
 			val particles = tiltSerieses.particles
 			if (particles is TiltSeriesesParticlesData.VirusMode) {
-				add(showVirionsCheck)
+				playableSprite.add(showVirionsCheck)
 				if (particles.spikes != null) {
-					add(showSpikesCheck)
+					playableSprite.add(showSpikesCheck)
 				}
 			} else {
-				add(showParticlesCheck)
+				playableSprite.add(showParticlesCheck)
 			}
 		}
 
@@ -209,6 +210,7 @@ class TomoParticlesImage(
 
 			// show the scale bar
 			sprite.add(scaleBar)
+			scaleBar.relayout()
 
 			// add the measure tool
 			// cleanup any previous measure buttons
@@ -432,6 +434,9 @@ class TomoParticlesImage(
 				}
 			}
 		}
+
+		// Keep the scale bar above markers in the corner overlay stack.
+		sprite.add(scaleBar)
 	}
 
 	private suspend fun onSpriteClick(sprite: SpriteImage, event: MouseEvent) {

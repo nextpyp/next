@@ -40,6 +40,9 @@ class SpriteImage(
 
 	init {
 
+		// Hide until moveImage() positions the montage to the intended tile (avoids flashing slice 0).
+		display = Display.NONE
+
 		// wire up events
 		img.onEvent {
 			load = f@{
@@ -55,6 +58,15 @@ class SpriteImage(
 
 				// lock the aspect of the outer element to match the tile size
 				sprite.setStyle("aspect-ratio", "${montage.tileWidth}/${montage.tileHeight}")
+
+				// Correct the reserved aspect-ratio on the sprite's container to the actual tile aspect.
+				// The container's aspect is pre-reserved (before load) from imageDims, which for tomogram
+				// reconstructions is the raw tilt-series field of view (often non-square) rather than the
+				// square-ish reconstruction slice actually shown here. Since the CSS stretches this sprite
+				// to fill its container, a mismatched container aspect would offset overlaid particle
+				// markers (positioned as a fraction of the box) vertically. Syncing the container to the
+				// true tile aspect keeps the displayed slice and its markers aligned.
+				(sprite.parent as? Widget)?.setStyle("aspect-ratio", "${montage.tileWidth}/${montage.tileHeight}")
 
 				// resize the image to match the container size
 				sprite.img.width = (montage.tilesX*100).perc
@@ -88,6 +100,7 @@ class SpriteImage(
         y = index / montage.tilesX
         img.left = (-x*100).perc
         img.top = (-y*100).perc
+		display = Display.BLOCK
     }
 }
 
@@ -534,13 +547,19 @@ class PlayableSpritePanel (
     }
 
     /**
-     * Wrapper div that holds the sprite image.
+     * Direct sized-panel child that receives the standard panel body padding.
+     * Wraps [imageArea] so montage sprites inset like other panel images.
+     */
+    val imageFrame: Div
+
+    /**
+     * Holds the sprite montage and reserves aspect-ratio before decode.
      * When [reserveAspectDims] is set, this div has a pre-reserved aspect-ratio so the controls bar
      * below it never shifts when the montage loads.
      */
     val imageArea: Div
 
-    /** Controls bar div (play/pause, slider, etc.) — always below [imageArea] in the DOM. */
+    /** Controls bar div (play/pause, slider, etc.) — always below [imageFrame] in the DOM. */
     val controlsArea: Div
 
     /** Alias kept for callers that add scale bars / particle markers to the image area. */
@@ -549,7 +568,8 @@ class PlayableSpritePanel (
     private var placeholderElem: Component? = null
 
     init {
-        imageArea = div(classes = setOf("sprite-image-area")) {
+        imageFrame = Div(classes = setOf("sized-panel-image-frame"))
+        imageArea = Div(classes = setOf("sprite-image-area")).apply {
             val dims = this@PlayableSpritePanel.reserveAspectDims
             if (dims != null) {
                 val w = dims.width.v
@@ -561,7 +581,10 @@ class PlayableSpritePanel (
             }
             loading("Loading data...")
         }
-        controlsArea = div(classes = setOf("sprite-controls-area"))
+        imageFrame.add(imageArea)
+        controlsArea = Div(classes = setOf("sprite-controls-area"))
+        add(imageFrame)
+        add(controlsArea)
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
             onImageSizeChange(newSize)
@@ -625,6 +648,12 @@ class PlayableSpritePanel (
         }
         sprite = mySprite
 
+		// Apply any pending index before the sprite enters the DOM so the first paint is correct.
+		pendingIndex?.let { idx ->
+			pendingIndex = null
+			mySprite.index = idx
+		}
+
         // Rebuild the controls bar for each new sprite (PlayableSprite holds a fixed sprite ref).
         // Because controlsArea is a sibling of imageArea (not a child), it sits at a stable DOM
         // position below the reserved image area and does not shift when the montage decodes.
@@ -644,12 +673,6 @@ class PlayableSpritePanel (
         newPlayable.onPlayStateChange = { state -> this@PlayableSpritePanel.onPlayStateChange(state) }
         playable = newPlayable
 
-        // If a caller asked us to navigate to a specific index before [load] ran,
-        // apply that index now that the playable sprite exists.
-        pendingIndex?.let { idx ->
-            pendingIndex = null
-            newPlayable.currentIndex = idx
-        }
         // Same for any pending UI play state.
         pendingPlayingUi?.let { state ->
             pendingPlayingUi = null

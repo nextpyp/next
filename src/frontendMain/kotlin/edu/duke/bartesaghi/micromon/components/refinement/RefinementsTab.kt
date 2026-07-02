@@ -98,7 +98,7 @@ class RefinementsTab(
 		) {
 
 			override fun galleryHtml(job: JobData, gallery: HyperGallery<*>, target: HasIDIterated) =
-				document.create.span {
+				document.create.span(classes = "weights-images-row") {
 					img(src = "${urlBase(job, target)}/scores") {
 						width = "60%"
 						height = fixedImageSizes!!.height.toString()
@@ -110,7 +110,7 @@ class RefinementsTab(
 				}
 
 			override fun showPanel(job: JobData, target: HasIDIterated, panel: SequencePanel) {
-				panel.elem.span {
+				panel.elem.div(classes = setOf("weights-images-row")) {
 					image("${urlBase(job, target)}/scores") {
 						width = 60.perc
 					}
@@ -209,6 +209,8 @@ class RefinementsTab(
 		onClose = {
 			showTarget(null)
 		},
+		// the Particle View, Exposure Weights, and Per-Particle Scores tabs no longer need a close button
+		showCloseButton = imageType != ImageType.Particles && imageType != ImageType.Weights && imageType != ImageType.Scores,
 		classes = setOf("image-panel")
 	)
 

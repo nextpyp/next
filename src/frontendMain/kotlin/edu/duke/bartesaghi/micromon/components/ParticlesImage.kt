@@ -7,7 +7,6 @@ import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.*
 import io.kvision.html.Div
 import io.kvision.html.Image
-import io.kvision.html.div
 import io.kvision.utils.px
 import io.kvision.core.onEvent
 import io.kvision.core.onClick
@@ -51,32 +50,8 @@ open class ParticlesImage(
 	var onParticlesChange: (() -> Unit)? = null
 
 	private val imageElem = Image("")
-	private val imageContainerElem = div {
-
-		// position this container relatively, so the particle markers can be positioned absolutely
-		position = Position.RELATIVE
-
-		// Reserve space from known geometry (same for all micrographs in a job) so the layout
-		// does not collapse while each webp decodes — avoids flicker when stepping the navbar.
-		// Only do this when reserveAspectRatio is true — analysis output images (e.g. amyloid)
-		// may have different dimensions than the source imageDims.
-		if (this@ParticlesImage.reserveAspectRatio) {
-			val dims = this@ParticlesImage.imageDims
-			val w = dims.width.v
-			val h = dims.height.v
-			if (w > 0 && h > 0) {
-				setStyle("aspect-ratio", "$w/$h")
-			}
-		}
-		setStyle("width", "100%")
-
-		// ugh, Kotlin DSLs make it hard to access outer scopes inside DSLs
-		val pi = this@ParticlesImage
-
-		// show the image and the scale bar
-		add(pi.imageElem)
-		add(pi.scaleBar)
-	}
+	private val imageFrame = Div(classes = setOf("sized-panel-image-frame"))
+	private val imageContainerElem: Div
 
 	private var particles: MutableMap<Int,Particle2D>? = null
 	private val markersByParticleId = HashMap<Int,ParticleMarker>()
@@ -97,8 +72,32 @@ open class ParticlesImage(
 
 	init {
 
+		imageContainerElem = Div(classes = setOf("sized-panel-image-content")).apply {
+
+			// position this container relatively, so the particle markers can be positioned absolutely
+			position = Position.RELATIVE
+
+			// Reserve space from known geometry (same for all micrographs in a job) so the layout
+			// does not collapse while each webp decodes — avoids flicker when stepping the navbar.
+			// Only do this when reserveAspectRatio is true — analysis output images (e.g. amyloid)
+			// may have different dimensions than the source imageDims.
+			if (this@ParticlesImage.reserveAspectRatio) {
+				val dims = this@ParticlesImage.imageDims
+				val w = dims.width.v
+				val h = dims.height.v
+				if (w > 0 && h > 0) {
+					setStyle("aspect-ratio", "$w/$h")
+				}
+			}
+			setStyle("width", "100%")
+
+			add(this@ParticlesImage.imageElem)
+			add(this@ParticlesImage.scaleBar)
+		}
+		imageFrame.add(imageContainerElem)
+
 		// add all the components to the panel
-		add(imageContainerElem)
+		add(imageFrame)
 		showParticlesCheck?.let { check ->
 			add(check)
 			check.onEvent {
@@ -151,7 +150,10 @@ open class ParticlesImage(
 
 			// update the image
 			imageElem.src = imageUrl(newSize)
+			scaleBar.relayout()
 		}
+
+		scaleBar.relayout()
 
 		// add the measure tool
 		if (showMeasureTool) {
@@ -248,6 +250,13 @@ open class ParticlesImage(
 				particle.makeMarker(particleId)
 			}
 		}
+
+		keepScaleBarOnTop()
+	}
+
+	private fun keepScaleBarOnTop() {
+		// Re-append so the scale bar paints above particle markers (see .scale-bar z-index in CSS).
+		imageContainerElem.add(scaleBar)
 	}
 
 	// remembered radius (in unbinned pixels) for newly-picked particles,
@@ -641,15 +650,15 @@ class ParticleMarker(
 	// the markers, regardless of the marker's actual size.
 	// luckily, we can just set the radius to a huge number
 	// and it will still look for any maker.
-	classes = setOf("circular")
+	classes = setOf("circular", "particle-marker")
 ) {
 
 	init {
 		display = Display.INLINEBLOCK
 		position = Position.ABSOLUTE
 		border = Border(
-			// 1 px is a bit too thin to see well
-			width = 2.px,
+			// keep the outline readable even when the image is scaled up to fill the panel
+			width = 3.px,
 			style = BorderStyle.SOLID,
 			color = color
 		)

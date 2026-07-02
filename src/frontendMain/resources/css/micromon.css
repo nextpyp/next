@@ -43,6 +43,9 @@
 	--log-controls-inline-gap: 12px;
 	--log-tabs-controls-gap: 12px;
 	--log-body-font-size: 11px;
+
+	/* SizedPanel header controls (measure tool, resize stepper) */
+	--sized-panel-control-size: 1.75rem;
 }
 
 
@@ -1823,6 +1826,11 @@ label.radio-selection .radio-selection-check:checked ~ span {
     margin: 5px 0px;
 }
 
+.refinements-view .refinements-tab .weights-images-row {
+    display: flex;
+    flex-direction: row;
+}
+
 .refinements-view .refinements-tab .single-image-controls button {
     margin: 5px;
 }
@@ -1891,9 +1899,20 @@ div.new-delete-load input {
 
 /* TILT SERIES GIF IMAGE */
 
+.sprite-image-frame,
+.sized-panel-image-frame {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	overflow: hidden;
+	padding: 12px 16px;
+}
+
+.sized-panel-image-content,
 .sprite-image-area {
 	position: relative;
 	width: 100%;
+	overflow: hidden;
 }
 
 /* Play/pause, slice slider, etc. — sibling below the image area in PlayableSpritePanel. */
@@ -2069,22 +2088,32 @@ div.modal-selection-div {
 	display: inline-block;
 	position: absolute;
 	cursor: pointer;
+	overflow: hidden;
 }
 
 div.modal-selection-div.holds-image {
     padding: 5px;
 }
 
+div.modal-selection-div.holds-image .modal-selection-image {
+	border-radius: 6px;
+	overflow: hidden;
+}
+
 div.modal-selection-div:hover {
-	filter: brightness(0.95)
+	filter: brightness(0.97);
 }
 
 div.modal-selection-plot {
 	float: left;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
 }
 
 div.modal-selection-plot > div {
 	height: 100%;
+	width: 100%;
 }
 
 div.modal-selection-image > div {
@@ -2099,11 +2128,17 @@ div.modal-selection-image > div {
 .modal-selection-div:before {
     content: "" attr(data-tilt-angle) "\00b0 ";
     position: absolute;
+    top: 9px;
+    left: 9px;
     display: block;
-    font-weight: bold;
-    font-size: 14px;
-    padding: 0px 5px;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.2;
+    color: #2b3444;
+    padding: 2px 8px;
+    border-radius: 6px;
     z-index: 2;
+    pointer-events: none;
 }
 
 .modal-selection-div:hover:before {
@@ -2111,24 +2146,56 @@ div.modal-selection-image > div {
 }
 
 .modal-selection-div.holds-image:before {
-    background-color: #fffa;
+    background-color: rgba(255, 255, 255, 0.82);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
 }
 
   
 /* SIZED PANEL */
 
 div.sized-panel {
+	--jobs-bg: #ffffff;
+	--jobs-border: #e6e8f0;
+	--jobs-header-bg: #fbfcfe;
+	--jobs-text: #2c3043;
+
 	vertical-align: top;
 	display: inline-block;
 	margin: 10px;
 	max-width: 96%;
-	overflow: hidden;
+	box-sizing: border-box;
+	background: var(--jobs-bg);
+	border: 1px solid var(--jobs-border);
+	border-radius: 10px;
+	box-shadow: 0 1px 2px rgba(44, 48, 67, 0.06);
+	color: var(--jobs-text);
+}
+
+div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
+	max-width: 100%;
+	width: 100%;
+	overflow: visible;
+	padding-left: 16px;
+	padding-right: 16px;
 	box-sizing: border-box;
 }
 
-div.sized-panel > :not(.buttons) {
-	max-width: 100%;
+div.sized-panel > .buttons + :not(.buttons):not(.sized-panel-image-frame) {
+	padding-top: 12px;
+}
+
+div.sized-panel > :not(.buttons):not(.sized-panel-image-frame):last-child {
+	padding-bottom: 12px;
+}
+
+div.sized-panel > .sized-panel-image-frame {
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
 	overflow: hidden;
+	padding: 12px 16px;
 }
 
 div.tomo-sized-panel {
@@ -2140,28 +2207,88 @@ div.tomo-sized-panel {
 }
 
 div.sized-panel div.buttons {
-	line-height: 40px;
 	display: flex;
 	flex-direction: row;
-	margin-bottom: 2px;
-	align-items: flex-start;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	margin-bottom: 0;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+	border-top-left-radius: 9px;
+	border-top-right-radius: 9px;
 }
 
 div.sized-panel div.buttons div.title {
-	font-size: 20px;
-	font-weight: bold;
+	font-size: 15px;
+	font-weight: 600;
 	flex-grow: 1;
 	overflow: auto;
+	line-height: 1.3;
+	min-width: 0;
 }
 
 div.sized-panel div.buttons div.right {
 	display: flex;
 	flex-direction: row;
-	gap: 2px
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+div.sized-panel div.buttons div.right .panel-control-btn {
+	height: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
+	padding: 0;
+	line-height: 1;
+	font-size: 0.875rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+div.sized-panel div.buttons div.right .resize-stepper {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: stretch;
+	height: var(--sized-panel-control-size);
+	border-radius: 6px;
+	overflow: hidden;
+	flex-shrink: 0;
+}
+
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn {
+	border-radius: 0;
+	margin: 0;
+}
+
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:not(:last-child) {
+	border-right: 1px solid rgba(37, 99, 212, 0.18);
+}
+
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:disabled {
+	border-right-color: rgba(255, 255, 255, 0.25);
 }
 
 div.sized-panel img {
+	display: block;
 	max-width: 100%;
+	height: auto;
+	border-radius: 0;
+	box-sizing: border-box;
+}
+
+/* Keep plot/image content square inside the card; rounding stays on the panel border only. */
+div.sized-panel > :not(.buttons) img,
+div.sized-panel > :not(.buttons) canvas,
+div.sized-panel > :not(.buttons) .js-plotly-plot,
+div.sized-panel > :not(.buttons) .js-plotly-plot .plot-container,
+div.sized-panel > :not(.buttons) .js-plotly-plot .svg-container {
+	border-radius: 0;
 }
 
 
@@ -6990,8 +7117,7 @@ span.toggle-pill.disabled {
 	font-weight: normal;
 }
 
-/* Particle/virion show toggles live below image panels; block layout like the old form-check boxes. */
-.tomo-sized-panel > .particles-toggle,
+/* Particle/virion show toggles live below image panels inside the sized-panel frame. */
 div.sized-panel > .particles-toggle {
 	display: flex;
 	align-items: center;
@@ -7012,12 +7138,22 @@ div.sized-panel > .particles-toggle {
 
 .modal-selection-container .filter-check {
 	display: inline-flex;
+	align-items: center;
 	position: absolute;
-	border-radius: 6px;
-	background-color: #fff;
-	padding: 3px 10px 2px 10px;
-	margin-bottom: 10px;
-	margin-right: 10px;
+	border-radius: 999px;
+	background-color: rgba(255, 255, 255, 0.82);
+	backdrop-filter: blur(3px);
+	-webkit-backdrop-filter: blur(3px);
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+	padding: 4px 10px;
+	margin-bottom: 9px;
+	margin-right: 9px;
+	transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.modal-selection-container .filter-check:hover {
+	background-color: rgba(255, 255, 255, 0.95);
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
 }
 
 
@@ -9906,35 +10042,84 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .scale-bar {
 	position: absolute;
 	color: #ffffff;
-	font-size: 20px;
+	font-size: 16px;
 	font-weight: bold;
-	bottom: 0;
-	margin-bottom: 10px;
+	line-height: 1;
+	bottom: 10px;
+	right: 10px;
 	display: flex;
 	flex-direction: column;
-	overflow-x: visible;
+	justify-content: center;
+	align-items: flex-end;
+	gap: 2px;
+	/* fit-content (not auto) so the absolutely-positioned flex box reliably shrink-wraps to
+	   the bar/label instead of stretching to fill; a full-width box would make the .left and
+	   .right hover positions look identical and hide the side-switch. */
+	width: -moz-fit-content;
+	width: fit-content;
+	max-width: calc(100% - 20px);
+	overflow: visible;
+	z-index: 2;
+	padding: 4px 6px;
+	border-radius: 3px;
+	box-sizing: border-box;
+}
+
+/* Dark backing disguises particle markers that overlap the scale bar corner. */
+.scale-bar::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.55);
+	border-radius: inherit;
+	z-index: -1;
 }
 
 .scale-bar.left {
-	left: 0;
-	margin-left: 10px;
+	left: 10px;
+	right: auto;
 	align-items: flex-start;
 }
 
+.scale-bar.left .label {
+	align-self: flex-start;
+}
+
 .scale-bar.right {
-	right: 0;
-	margin-right: 10px;
+	right: 10px;
+	left: auto;
 	align-items: flex-end;
 }
 
 .scale-bar .bar {
-	width: 100%;
-	height: 12px;
+	height: 6px;
 	background-color: #ffffff;
+	flex-shrink: 0;
+	display: block;
+	margin: 0;
+	padding: 0;
 }
 
 .scale-bar .label {
 	white-space: nowrap;
+	line-height: 1;
+	margin: 0;
+	padding: 0;
+	display: block;
+	text-align: right;
+}
+
+.scale-bar.left .label {
+	text-align: left;
+}
+
+
+/* PARTICLE MARKERS */
+
+.particle-marker {
+	z-index: 1;
+	opacity: 0.8;
+	pointer-events: auto;
 }
 
 

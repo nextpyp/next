@@ -46,14 +46,16 @@ open class ArbitrarySizedPanel(
 
 	val rightDiv = Div(classes = setOf("right"))
 
-	val plusButton = Button("", icon = "fas fa-plus")
+	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
+
+	val plusButton = Button("", icon = "fas fa-plus", classes = controlBtnClasses)
 		.onClick {
 			if (index < sizes.size - 1) {
 				index += 1
 			}
 		}
 
-	val minusButton = Button("", icon = "fas fa-minus")
+	val minusButton = Button("", icon = "fas fa-minus", classes = controlBtnClasses)
 		.onClick {
 			if (index > 0) {
 				index -= 1
@@ -82,8 +84,10 @@ open class ArbitrarySizedPanel(
 		div(classes = setOf("buttons")) {
 			add(this@ArbitrarySizedPanel.titleElem)
 			add(this@ArbitrarySizedPanel.rightDiv)
-			this@ArbitrarySizedPanel.rightDiv.add(this@ArbitrarySizedPanel.plusButton)
-			this@ArbitrarySizedPanel.rightDiv.add(this@ArbitrarySizedPanel.minusButton)
+			this@ArbitrarySizedPanel.rightDiv.div(classes = setOf("resize-stepper")) {
+				add(this@ArbitrarySizedPanel.minusButton)
+				add(this@ArbitrarySizedPanel.plusButton)
+			}
 		}
 
 		updateSize()

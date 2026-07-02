@@ -21,7 +21,7 @@ class MeasureTool private constructor(
 		imageContainerElem: Div,
 		dims: ImageDims,
 		init: (MeasureTool) -> Unit = {}
-	) : Button("", icon = ICON_RULER) {
+	) : Button("", icon = ICON_RULER, classes = setOf("btn-primary-chip", "panel-control-btn")) {
 
 		private var tool: MeasureTool? = null
 
@@ -39,6 +39,7 @@ class MeasureTool private constructor(
 					// start measuring
 					icon = ICON_POINTER
 					title = titleEnd
+					addCssClass("active")
 					tool = MeasureTool(imageContainerElem, dims, init)
 				} else {
 					// end measuring
@@ -46,6 +47,7 @@ class MeasureTool private constructor(
 					tool = null
 					icon = ICON_RULER
 					title = titleStart
+					removeCssClass("active")
 				}
 			}
 		}

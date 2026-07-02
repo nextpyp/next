@@ -38,14 +38,16 @@ open class ContentSizedPanel(
 
 	val rightDiv = Div(classes = setOf("right"))
 
-	val plusButton = Button("", icon = "fas fa-plus")
+	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
+
+	val plusButton = Button("", icon = "fas fa-plus", classes = controlBtnClasses)
 		.onClick {
 			if (index < sizes.size - 1) {
 				index += 1
 			}
 		}
 
-	val minusButton = Button("", icon = "fas fa-minus")
+	val minusButton = Button("", icon = "fas fa-minus", classes = controlBtnClasses)
 		.onClick {
 			if (index > 0) {
 				index -= 1
@@ -71,8 +73,10 @@ open class ContentSizedPanel(
 		div(classes = setOf("buttons")) {
 			div(title, classes = setOf("title"))
 			add(this@ContentSizedPanel.rightDiv)
-			this@ContentSizedPanel.rightDiv.add(this@ContentSizedPanel.plusButton)
-			this@ContentSizedPanel.rightDiv.add(this@ContentSizedPanel.minusButton)
+			this@ContentSizedPanel.rightDiv.div(classes = setOf("resize-stepper")) {
+				add(this@ContentSizedPanel.minusButton)
+				add(this@ContentSizedPanel.plusButton)
+			}
 		}
 
 		updateSize()

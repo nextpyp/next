@@ -16,6 +16,7 @@ class SequencePanel(
 	onNext: () -> Unit = {},
 	onClose: () -> Unit = {},
 	onResize: () -> Unit = {},
+	showCloseButton: Boolean = true,
 	classes: Set<String> = emptySet()
 ) : ArbitrarySizedPanel("", sizes, Storage.refinementsTabPanelSizeIndex, classes = classes) {
 
@@ -57,12 +58,14 @@ class SequencePanel(
 		}
 
 		// add a close button to the sized panel, next to the +/- buttons
-        rightDiv.button(
-			"",
-			"fas fa-times",
-			classes = setOf("red-close-button")
-		).onClick {
-			onClose()
+		if (showCloseButton) {
+			rightDiv.button(
+				"",
+				"fas fa-times",
+				classes = setOf("red-close-button")
+			).onClick {
+				onClose()
+			}
 		}
 
         // set the panel resize handler
