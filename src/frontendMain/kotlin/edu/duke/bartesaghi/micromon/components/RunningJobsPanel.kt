@@ -1,7 +1,10 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.services.ProjectData
+import edu.duke.bartesaghi.micromon.services.RunStatus
+import io.kvision.html.span
 
 
 /**
@@ -46,10 +49,28 @@ class RunningJobsPanel : RunningSidebarPanel(
 	private fun updateStats() {
 		val totalRunning = widgets.sumOf { it.runningJobCount }
 		val totalWaiting = widgets.sumOf { it.waitingJobCount }
-		val parts = mutableListOf<String>()
-		if (totalRunning > 0) parts.add("$totalRunning running")
-		if (totalWaiting > 0) parts.add("$totalWaiting queued")
-		setStats(parts.joinToString(", "))
+
+		statsElem.removeAll()
+		if (totalRunning <= 0 && totalWaiting <= 0) {
+			statsElem.visible = false
+			return
+		}
+
+		statsElem.visible = true
+
+		fun statChip(status: RunStatus, count: Int, label: String) {
+			statsElem.span(classes = setOf("running-panel-stat", "status-${status.name.lowercase()}")) {
+				iconStyled(status.toIcon(), classes = setOf("badge-icon"))
+				span("$count $label", classes = setOf("label"))
+			}
+		}
+
+		if (totalRunning > 0) {
+			statChip(RunStatus.Running, totalRunning, "running")
+		}
+		if (totalWaiting > 0) {
+			statChip(RunStatus.Waiting, totalWaiting, "queued")
+		}
 	}
 
 	override fun close() {

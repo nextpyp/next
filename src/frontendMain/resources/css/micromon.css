@@ -3434,12 +3434,47 @@ div.running-panel div.running-project-row button.jobs-action-btn {
 
 div.running-panel div.running-panel-stats {
 	flex-shrink: 0;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
 	font-size: 90%;
 	color: var(--jobs-muted);
 	padding: 6px 10px;
 	border-top: 1px solid var(--jobs-border);
 	background: var(--jobs-header-bg);
 	margin: 0;
+}
+
+div.running-panel span.running-panel-stat {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 5px;
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+div.running-panel span.running-panel-stat > span.badge-icon {
+	flex-shrink: 0;
+	width: 16px;
+	text-align: center;
+	font-size: 14px;
+	margin: 0;
+}
+
+div.running-panel span.running-panel-stat.status-waiting > span.badge-icon {
+	color: var(--jobs-waiting);
+}
+
+div.running-panel span.running-panel-stat.status-running > span.badge-icon {
+	color: var(--jobs-running);
+}
+
+div.running-panel span.running-panel-stat > span.label {
+	font-weight: 500;
+	color: var(--jobs-text);
 }
 
 div.running-panel div.jobs-empty-state {

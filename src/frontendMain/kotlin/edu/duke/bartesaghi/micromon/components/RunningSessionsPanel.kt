@@ -1,8 +1,11 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.iconStyled
+import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.services.SessionData
 import edu.duke.bartesaghi.micromon.views.Viewport
+import io.kvision.html.span
 
 
 /**
@@ -34,6 +37,20 @@ class RunningSessionsPanel(
 		clearList()
 		listElem.add(tree)
 		tree.load(sessions)
-		setStats("${sessions.size} running")
+		updateStats(sessions.size)
+	}
+
+	private fun updateStats(count: Int) {
+		statsElem.removeAll()
+		if (count <= 0) {
+			statsElem.visible = false
+			return
+		}
+
+		statsElem.visible = true
+		statsElem.span(classes = setOf("running-panel-stat", "status-running")) {
+			iconStyled(RunStatus.Running.toIcon(), classes = setOf("badge-icon"))
+			span("$count running", classes = setOf("label"))
+		}
 	}
 }
