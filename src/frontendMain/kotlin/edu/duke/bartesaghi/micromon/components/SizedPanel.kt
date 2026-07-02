@@ -93,7 +93,9 @@ open class SizedPanel(
 
 	/** Width in pixels for plotly layouts inside this panel. */
 	val plotWidth: Int
-		get() = size.approxWidth
+		// subtract the panel's horizontal content padding (16px each side)
+		// so plotly's fixed-width SVG doesn't overflow past the panel edge
+		get() = size.approxWidth - 2*PLOT_HORIZONTAL_PADDING
 
 	private fun updateSize() {
 
@@ -127,6 +129,11 @@ open class SizedPanel(
 			ImageSize.Large -> 350
 			ImageSize.XLarge -> 400
 		}
+
+	companion object {
+		/** Horizontal content padding (px) applied to each side of the panel body in CSS. */
+		private const val PLOT_HORIZONTAL_PADDING = 16
+	}
 
 	init {
 
