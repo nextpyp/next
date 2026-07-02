@@ -233,14 +233,37 @@ actual class ProjectsService : IProjectsService {
 		// authenticate the user
 		val user = call.authOrThrow()
 
-		// get the projects with running jobs, that the user can read
-		return Database.instance.projects.getAllRunningOrWaitingOwnedBy(userId) { docs ->
+		// users can list their own running projects, or admins can list others' projects
+		if (user.id != userId && !user.isAdmin) {
+			throw AuthException("access denied")
+				.withInternal("for user ${user.id} to access $userId")
+		}
+
+		fun mapRunning(docs: Sequence<Document>): List<ProjectData> =
 			docs
 				.map { Project(it) }
 				.filter { ProjectPermission.Read in user.permissions(it) }
 				.map { it.toData(user) }
 				.toList()
-		}
+
+		val projects =
+			if (user.isAdmin && userId == user.id) {
+				Database.instance.projects.getAllRunningOrWaiting { docs ->
+					mapRunning(docs.asSequence())
+				}
+			} else {
+				val ownedRunning = Database.instance.projects.getAllRunningOrWaitingOwnedBy(userId) { docs ->
+					mapRunning(docs.asSequence())
+				}
+				val readableRunning = Database.instance.projects.getAllRunningOrWaitingReadableBy(userId) { docs ->
+					mapRunning(docs.asSequence())
+				}
+				ownedRunning + readableRunning
+			}
+
+		return projects
+			.distinctBy { "${it.owner.id}/${it.projectId}" }
+			.sortedByDescending { it.created }
 	}
 
 	override suspend fun getJobs(userId: String, projectId: String): List<String> = sanitizeExceptions {

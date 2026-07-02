@@ -123,6 +123,36 @@ class SessionsView : View {
 		)
 
 		var runningSessionIds = emptySet<String>()
+		var allRunningSessions: List<SessionData> = emptyList()
+
+		fun SessionData.isRunning(): Boolean =
+			sessionId in runningSessionIds
+
+		fun matchesTypeAndGroup(session: SessionData): Boolean {
+			val matchesType = typeSelect.value == null || typeSelect.value == "" || when (session) {
+				is SingleParticleSessionData -> typeSelect.value == "spa"
+				is TomographySessionData -> typeSelect.value == "tomo"
+			}
+			val matchesGroup = groupSelect.value == null || groupSelect.value == "" || groupSelect.value == session.newestArgs?.groupId
+			return matchesType && matchesGroup
+		}
+
+		fun matchesSessionFilters(session: SessionData): Boolean {
+			val matchesRunning = runningSelect.value == null || runningSelect.value == "" || when (runningSelect.value) {
+				"running" -> session.isRunning()
+				"not-running" -> !session.isRunning()
+				else -> true
+			}
+			return matchesTypeAndGroup(session) && matchesRunning
+		}
+
+		fun updateRunningSessionsPanel() {
+			val filtered = when (runningSelect.value) {
+				"not-running" -> emptyList()
+				else -> allRunningSessions.filter { matchesTypeAndGroup(it) }
+			}
+			runningSessionsPanel.load(filtered)
+		}
 
 		// define some selectors for the SessionData
 		fun SessionData.type(): String =
@@ -143,9 +173,6 @@ class SessionsView : View {
 				is SingleParticleSessionData -> numFrames
 				is TomographySessionData -> numTilts
 			}
-
-		fun SessionData.isRunning(): Boolean =
-			sessionId in runningSessionIds
 
 		tabulator.tabulator = Tabulator.create(
 			classes = setOf("table"),
@@ -273,20 +300,8 @@ class SessionsView : View {
 		)
 
 		fun updateTable() {
-			tabulator.items = sessions
-				.filter {
-					val matchesType = typeSelect.value == null || typeSelect.value == "" || when (it) {
-						is SingleParticleSessionData -> typeSelect.value == "spa"
-						is TomographySessionData -> typeSelect.value == "tomo"
-					}
-					val matchesGroup = groupSelect.value == null || groupSelect.value == "" || groupSelect.value == it.newestArgs?.groupId
-					val matchesRunning = runningSelect.value == null || runningSelect.value == "" || when (runningSelect.value) {
-						"running" -> it.isRunning()
-						"not-running" -> !it.isRunning()
-						else -> true
-					}
-					matchesType && matchesGroup && matchesRunning
-				}
+			tabulator.items = sessions.filter { matchesSessionFilters(it) }
+			updateRunningSessionsPanel()
 		}
 
 		// wire up events
@@ -376,13 +391,11 @@ class SessionsView : View {
 				}
 			} ?: emptySet()
 
-			updateTable()
+			allRunningSessions = runningSessions?.let { running ->
+				running.singleParticle + running.tomography
+			} ?: emptyList()
 
-			// show the running sessions, if any, in the sidebar
-			val running = runningSessions
-			runningSessionsPanel.load(
-				if (running != null) running.singleParticle + running.tomography else emptyList()
-			)
+			updateTable()
 		}
 	}
 

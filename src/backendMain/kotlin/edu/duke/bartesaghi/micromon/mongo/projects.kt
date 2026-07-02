@@ -89,6 +89,19 @@ class Projects(db: MongoDatabase) {
 			)
 		).useCursor(block)
 
+	fun <R> getAllRunningOrWaitingReadableBy(userId: String, block: (Sequence<Document>) -> R): R =
+		Database.instance.projectReaders.get(userId)
+			.asSequence()
+			.mapNotNull { projectId ->
+				collection.find(
+					Filters.and(
+						Filters.eq("_id", projectId),
+						filterRunningOrWaiting()
+					)
+				).firstOrNull()
+			}
+			.let { block(it) }
+
 	fun <R> getAllReadableBy(userId: String, block: (Sequence<Document>) -> R): R =
 		Database.instance.projectReaders.get(userId)
 			.asSequence()

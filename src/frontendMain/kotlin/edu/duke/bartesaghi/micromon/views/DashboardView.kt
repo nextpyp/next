@@ -118,6 +118,7 @@ class DashboardView : View {
 	}
 
 	private val projects = ArrayList<ProjectData>()
+	private val allRunningProjects = ArrayList<ProjectData>()
 	private val projectElems = HashMap<ProjectData,Widget>()
 
 	/** indexed by projectId */
@@ -208,22 +209,15 @@ class DashboardView : View {
 		// wire up events
 		searchBox.onEvent {
 			keyup = {
-				updateSearchResults()
+				updateRunningFilters()
 			}
 		}
 		sharingSelect.onEvent {
 			change = e@{
 				Storage.projectSharingFilter = sharingSelect.value
-				updateSearchResults()
+				updateRunningFilters()
 			}
 		}
-		sortSelect.onEvent {
-			change = {
-				Storage.projectSortOrder = SortOrder[sortSelect.value]
-				updateSearchResults()
-			}
-		}
-
 		sortSelect.onEvent {
 			change = {
 				Storage.projectSortOrder = SortOrder[sortSelect.value]
@@ -578,28 +572,35 @@ class DashboardView : View {
 		}
 	}
 
-	private fun updateSearchResults() {
+	private fun filterProjects(
+		projects: List<ProjectData>,
+		sharingValue: String?,
+		searchQuery: String?,
+	): List<ProjectData> {
 
-		var projects: List<ProjectData> = projects
+		var filtered = projects
 
 		// apply the sharing filter (My/Shared/All or a specific user id)
-		val filterValue = sharingSelect.value ?: SharingOption.All.id
+		val filterValue = sharingValue ?: SharingOption.All.id
 		Session.get()?.let { session ->
-			projects = when (val option = SharingOption[filterValue]) {
-				null -> projects.filter { it.owner.id == filterValue }
-				else -> projects.filter { option.filter(session, it) }
+			filtered = when (val option = SharingOption[filterValue]) {
+				null -> filtered.filter { it.owner.id == filterValue }
+				else -> filtered.filter { option.filter(session, it) }
 			}
 		}
 
 		// apply the search query, if any
-		val query = searchBox.value
-			?.lowercase()
+		val query = searchQuery?.lowercase()
 		if (query != null) {
-			projects = projects.filter { query in it.numberedName.lowercase() }
+			filtered = filtered.filter { query in it.numberedName.lowercase() }
 		}
 
+		return filtered
+	}
 
-		// apply sort order
+	private fun updateSearchResults() {
+
+		var projects = filterProjects(projects, sharingSelect.value, searchBox.value)
 		val sortOrder = SortOrder[sortSelect.value] ?: SortOrder.Number
 		projects = when (sortOrder) {
 			SortOrder.Number -> projects.sortedWith(
@@ -619,15 +620,26 @@ class DashboardView : View {
 		showProjects(projects)
 	}
 
+	private fun updateRunningFilters() {
+		updateSearchResults()
+		updateRunningJobsPanel()
+	}
+
+	private fun updateRunningJobsPanel() {
+		runningJobsPanel.load(
+			filterProjects(allRunningProjects, sharingSelect.value, searchBox.value)
+		)
+	}
+
 	private fun loadRunningJobs() {
 
 		val session = Session.get() ?: return
 
 		AppScope.launch {
 
-			// find out which projects, if any, have running jobs
-			val runningProjects = Services.projects.listRunning(session.id)
-			runningJobsPanel.load(runningProjects)
+			allRunningProjects.clear()
+			allRunningProjects.addAll(Services.projects.listRunning(session.id))
+			updateRunningJobsPanel()
 		}
 	}
 
