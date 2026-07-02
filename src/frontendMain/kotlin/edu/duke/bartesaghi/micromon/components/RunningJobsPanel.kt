@@ -8,7 +8,7 @@ import edu.duke.bartesaghi.micromon.services.ProjectData
  * A right-hand sidebar for the dashboard that shows currently running jobs across projects.
  *
  * Uses the shared [RunningSidebarPanel] chrome (collapsible, resizable, styled like the
- * project Jobs/Run panel) and fills it with a [RunningProject] row per running project.
+ * project Jobs/Run panel) and fills it with a date-grouped [RunningProject] tree.
  */
 class RunningJobsPanel : RunningSidebarPanel(
 	titleText = "Running Jobs",
@@ -18,6 +18,7 @@ class RunningJobsPanel : RunningSidebarPanel(
 	saveOpen = { Storage.dashboardRunningJobsPanelOpen = it },
 ) {
 
+	private val periods = RunningJobsPeriods()
 	private val widgets = mutableListOf<RunningProject>()
 
 	/** Replace the shown running projects. Closes any previously loaded project connections. */
@@ -25,6 +26,7 @@ class RunningJobsPanel : RunningSidebarPanel(
 
 		close()
 		widgets.clear()
+		periods.clear()
 
 		if (projects.isEmpty()) {
 			showEmpty()
@@ -32,11 +34,11 @@ class RunningJobsPanel : RunningSidebarPanel(
 		}
 
 		clearList()
+		listElem.add(periods.rootElem)
 		for (project in projects) {
-			val widget = RunningProject(project)
+			val widget = RunningProject(project, periods)
 			widget.onCountsChanged = { updateStats() }
 			widgets.add(widget)
-			listElem.add(widget)
 		}
 		updateStats()
 	}
@@ -52,5 +54,6 @@ class RunningJobsPanel : RunningSidebarPanel(
 
 	override fun close() {
 		widgets.forEach { it.close() }
+		periods.clear()
 	}
 }

@@ -2845,11 +2845,6 @@ a.dashboard-status-icon {
 	padding-right: 10px;
 }
 
-div.running-project-grid {
-	display: inline-block;
-	padding: 6px;
-}
-
 div.job-stats {
 	font-size: 90%;
 	color: var(--text-muted, #888);
@@ -2981,6 +2976,12 @@ div.running-panel {
 	--jobs-muted: #767b90;
 	--jobs-text: #2c3043;
 	--jobs-accent: #2563d4;
+	--jobs-waiting: #9a8f3c;
+	--jobs-running: #2563d4;
+	--jobs-succeeded: #2d8f47;
+	--jobs-failed: #c72e2e;
+	--jobs-canceled: #9296a6;
+	--jobs-indent: 13px;
 
 	padding: 0;
 	flex: 1 1 auto;
@@ -3151,36 +3152,284 @@ div.running-panel div.jobs-panel-scroll::-webkit-scrollbar-thumb:hover {
 }
 
 /* rows inside the sidebar (running projects or running sessions) */
-div.running-panel div.running-items div.running-project-grid,
-div.running-panel div.running-items div.running-item {
+div.running-panel div.running-items div.running-jobs-periods,
+div.running-panel div.running-items div.running-sessions {
 	display: block;
-	padding: 8px 6px;
-	border-bottom: 1px solid var(--jobs-border);
+	padding: 2px 0;
 }
 
-div.running-panel div.running-items div.running-project-grid:last-child,
-div.running-panel div.running-items div.running-item:last-child {
+div.running-panel div.running-items div.running-jobs-periods:last-child,
+div.running-panel div.running-items div.running-sessions:last-child {
 	border-bottom: none;
 }
 
-div.running-panel div.running-project-grid span.name a.running-link-grid,
-div.running-panel div.running-item a.name-link {
+div.running-panel div.running-project-row span.name {
+	font-weight: 600;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+div.running-panel div.running-sessions-periods div.jobs-period,
+div.running-panel div.running-jobs-periods div.jobs-period {
+	margin-top: 2px;
+}
+
+div.running-panel div.running-sessions-periods div.jobs-period > div.disclosure-icon,
+div.running-panel div.running-jobs-periods div.jobs-period > div.disclosure-icon {
+	width: var(--jobs-indent);
+	color: var(--jobs-muted);
+	font-size: 12px;
+	padding-top: 4px;
+}
+
+div.running-panel div.running-sessions-periods div.jobs-period > div.disclosure-content > div.disclosure-label,
+div.running-panel div.running-jobs-periods div.jobs-period > div.disclosure-content > div.disclosure-label {
+	cursor: pointer;
+	padding: 1px 4px 1px 0;
+	background: transparent;
+	border: none;
+}
+
+div.running-panel div.running-sessions-periods span.jobs-period-label,
+div.running-panel div.running-jobs-periods span.jobs-period-label {
+	font-size: 13px;
+	font-weight: 700;
+	color: var(--jobs-muted);
+}
+
+div.running-panel div.running-sessions-periods div.jobs-period > div.disclosure-content > div.disclosure-disclosed,
+div.running-panel div.running-jobs-periods div.jobs-period > div.disclosure-content > div.disclosure-disclosed {
+	padding-left: 0;
+}
+
+div.running-panel div.running-project-empty {
+	padding: 4px 6px 4px calc(var(--jobs-indent) + 8px);
+	font-size: 92%;
+	color: var(--jobs-muted);
+}
+
+/* tree rows inside the running jobs panel */
+div.running-panel div.jobs-tree-row {
+	border-radius: 4px;
+}
+
+div.running-panel div.jobs-tree-row > div.disclosure-icon {
+	width: var(--jobs-indent);
+	color: var(--jobs-muted);
+	font-size: 12px;
+	align-self: flex-start;
+	padding-top: 6px;
+}
+
+div.running-panel div.jobs-tree-row > div.disclosure-content > div.disclosure-label {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 6px 2px 2px;
+	min-height: 23px;
+	cursor: pointer;
+	background: transparent;
+	border: none;
+	border-radius: 4px;
+	white-space: nowrap;
+}
+
+div.running-panel div.jobs-tree-row:hover > div.disclosure-content > div.disclosure-label {
+	background: var(--jobs-row-hover);
+}
+
+div.running-panel div.jobs-tree-row div.disclosure-label > span.status-icon {
+	flex-shrink: 0;
+	width: 16px;
+	text-align: center;
+	font-size: 14px;
+	margin: 0;
+}
+
+div.running-panel div.jobs-tree-row.status-waiting > div.disclosure-content > div.disclosure-label > span.status-icon,
+div.running-panel div.running-job.status-waiting span.status-icon,
+div.running-panel div.running-session.status-waiting span.status-icon {
+	color: var(--jobs-waiting);
+}
+
+div.running-panel div.jobs-tree-row.status-running > div.disclosure-content > div.disclosure-label > span.status-icon,
+div.running-panel div.running-job.status-running span.status-icon,
+div.running-panel div.running-session.status-running span.status-icon {
+	color: var(--jobs-running);
+}
+
+div.running-panel div.jobs-tree-row.status-succeeded > div.disclosure-content > div.disclosure-label > span.status-icon,
+div.running-panel div.running-job.status-succeeded span.status-icon,
+div.running-panel div.running-session.status-succeeded span.status-icon {
+	color: var(--jobs-succeeded);
+}
+
+div.running-panel div.jobs-tree-row.status-failed > div.disclosure-content > div.disclosure-label > span.status-icon,
+div.running-panel div.running-job.status-failed span.status-icon,
+div.running-panel div.running-session.status-failed span.status-icon {
+	color: var(--jobs-failed);
+}
+
+div.running-panel div.jobs-tree-row.status-canceled > div.disclosure-content > div.disclosure-label > span.status-icon,
+div.running-panel div.running-job.status-canceled span.status-icon,
+div.running-panel div.running-session.status-canceled span.status-icon {
+	color: var(--jobs-canceled);
+}
+
+div.running-panel div.running-project-row > div.disclosure-content > div.disclosure-disclosed,
+div.running-panel div.running-jobs-periods div.run > div.disclosure-content > div.disclosure-disclosed {
+	padding-left: 9px;
+	margin-left: 5px;
+	border-left: 1px solid var(--jobs-border);
+}
+
+div.running-panel div.running-jobs-periods div.run div.disclosure-label > div.label {
+	display: flex;
+	flex-direction: row;
+	align-items: baseline;
+	gap: 5px;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	margin: 0;
+}
+
+div.running-panel div.running-jobs-periods div.run div.disclosure-label > div.label > span.run-id {
+	font-weight: 600;
+	font-size: 15px;
+	color: var(--jobs-text);
+	flex-shrink: 0;
+}
+
+div.running-panel div.running-jobs-periods div.run div.disclosure-label > div.label > span.meta {
+	font-size: 14px;
+	color: var(--jobs-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+div.running-panel div.running-job.jobs-tree-leaf,
+div.running-panel div.running-session.jobs-tree-leaf {
+	padding: 1px 6px;
+	border-radius: 4px;
+	min-height: 22px;
+}
+
+div.running-panel div.running-job.jobs-tree-leaf:hover,
+div.running-panel div.running-session.jobs-tree-leaf:hover {
+	background: var(--jobs-row-hover);
+}
+
+div.running-panel div.running-job div.label-row,
+div.running-panel div.running-session div.label-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	min-height: 22px;
+}
+
+div.running-panel div.running-job div.label-row > span.status-icon,
+div.running-panel div.running-session div.label-row > span.status-icon {
+	flex-shrink: 0;
+	width: 16px;
+	text-align: center;
+	font-size: 14px;
+	margin: 0;
+}
+
+div.running-panel div.running-job div.label-row > span.name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 15px;
 	font-weight: normal;
+	margin: 0;
+}
+
+div.running-panel div.running-session div.label-row > span.name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 15px;
+	font-weight: 500;
+	margin: 0;
+}
+
+div.running-panel div.running-session div.label-row > span.meta {
+	flex-shrink: 0;
+	font-size: 13px;
+	color: var(--jobs-muted);
+	white-space: nowrap;
+}
+
+div.running-panel div.running-job button.jobs-action-btn,
+div.running-panel div.running-session button.jobs-action-btn,
+div.running-panel div.running-project-row button.jobs-action-btn {
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 10px;
+	border: 1px solid transparent;
+	background: #eef1f7;
+	color: var(--jobs-text);
+	opacity: 0;
+	transition: opacity 0.12s ease;
+	flex-shrink: 0;
+}
+
+div.running-panel div.running-job button.jobs-action-btn > i,
+div.running-panel div.running-job button.jobs-action-btn > span.icon,
+div.running-panel div.running-session button.jobs-action-btn > i,
+div.running-panel div.running-session button.jobs-action-btn > span.icon,
+div.running-panel div.running-project-row button.jobs-action-btn > i,
+div.running-panel div.running-project-row button.jobs-action-btn > span.icon {
+	display: none;
+}
+
+div.running-panel div.running-job:hover button.jobs-action-btn,
+div.running-panel div.running-session:hover button.jobs-action-btn,
+div.running-panel div.running-project-row:hover button.jobs-action-btn {
+	opacity: 1;
+}
+
+div.running-panel div.running-job button.jobs-action-btn:hover:not(:disabled):not(.disabled),
+div.running-panel div.running-session button.jobs-action-btn:hover:not(:disabled):not(.disabled),
+div.running-panel div.running-project-row button.jobs-action-btn:hover:not(:disabled):not(.disabled) {
+	background: #e2e6f1;
+	color: var(--jobs-text);
+}
+
+div.running-panel div.running-job button.jobs-action-btn:disabled,
+div.running-panel div.running-job button.jobs-action-btn.disabled,
+div.running-panel div.running-session button.jobs-action-btn:disabled,
+div.running-panel div.running-session button.jobs-action-btn.disabled,
+div.running-panel div.running-project-row button.jobs-action-btn:disabled,
+div.running-panel div.running-project-row button.jobs-action-btn.disabled {
+	opacity: 0.45;
 }
 
 div.running-panel span.status-icon {
-	margin-right: 6px;
+	margin-right: 0;
 }
 
-div.running-panel div.status {
-	padding-left: 24px;
-	font-size: 92%;
-}
-
-div.running-panel div.status div.timestamp,
-div.running-panel div.running-item div.timestamp {
-	font-size: 84%;
-	color: var(--jobs-muted);
+div.running-panel div.running-project-row button.jobs-action-btn {
+	margin-left: auto;
 }
 
 div.running-panel div.running-panel-stats {
@@ -5718,6 +5967,11 @@ div.project-view div.jobs-monitor div.jobs-tree-row:hover > div.disclosure-conte
 	background: var(--jobs-row-hover);
 }
 
+div.project-view div.jobs-monitor div.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
+div.session-view div.jobs-monitor div.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label {
+	background-color: #a3e9ff;
+}
+
 div.project-view div.jobs-monitor div.jobs-tree-row div.disclosure-label > span.status-icon {
 	flex-shrink: 0;
 	width: 16px;
@@ -5894,6 +6148,11 @@ div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf {
 
 div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf:hover {
 	background: var(--jobs-row-hover);
+}
+
+div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf.highlighted,
+div.session-view div.jobs-monitor div.cluster-job.jobs-tree-leaf.highlighted {
+	background-color: #a3e9ff;
 }
 
 div.project-view div.jobs-monitor div.cluster-job div.label-row {
