@@ -115,7 +115,11 @@ class BigListNav private constructor(
 	val currentIndex: Int?
 		get() = core.index
 
-	private val navFirst = button("", icon = "fas fa-step-backward").apply {
+	// group the back-stepping buttons into a segmented control
+	private val backGroup = Div(classes = setOf("big-list-nav-group", "big-list-nav-group-back"))
+	init { add(backGroup) }
+
+	private val navFirst = backGroup.button("", icon = "fas fa-step-backward").apply {
 		onClick {
 			if (core.items.isNotEmpty()) {
 				core.showItem(0, true)
@@ -126,7 +130,7 @@ class BigListNav private constructor(
 
 	private val navBack100 =
 		if (core.has100) {
-			button("100", icon = "fas fa-angle-double-left").apply {
+			backGroup.button("100", icon = "fas fa-angle-double-left").apply {
 				onClick {
 					core.index
 						?.let { core.showItem(it - 100, true) }
@@ -137,7 +141,7 @@ class BigListNav private constructor(
 			null
 		}
 
-	private val navBack10 = button("10", icon = "fas fa-angle-double-left").apply {
+	private val navBack10 = backGroup.button("10", icon = "fas fa-angle-double-left").apply {
 		onClick {
 			core.index
 				?.let { core.showItem(it - 10, true) }
@@ -145,7 +149,7 @@ class BigListNav private constructor(
 		enabled = false
 	}
 
-	private val navBack = button("1", icon = "fas fa-angle-left").apply {
+	private val navBack = backGroup.button("1", icon = "fas fa-angle-left").apply {
 		onClick {
 			core.index
 				?.let { core.showItem(it - 1, true) }
@@ -175,12 +179,16 @@ class BigListNav private constructor(
 		val self = this
 		span(classes = setOf("counter")) {
 			add(self.navIndex)
-			span("of")
+			span("/", classes = setOf("sep"))
 			add(self.navCount)
 		}
 	}
 
-	private val navForward = button("1", icon = "fas fa-angle-right").apply {
+	// group the forward-stepping buttons into a segmented control
+	private val fwdGroup = Div(classes = setOf("big-list-nav-group", "big-list-nav-group-forward"))
+	init { add(fwdGroup) }
+
+	private val navForward = fwdGroup.button("1", icon = "fas fa-angle-right").apply {
 		onClick {
 			core.index
 				?.let { core.showItem(it + 1, true) }
@@ -188,7 +196,7 @@ class BigListNav private constructor(
 		enabled = false
 	}
 
-	private val navForward10 = button("10", icon = "fas fa-angle-double-right").apply {
+	private val navForward10 = fwdGroup.button("10", icon = "fas fa-angle-double-right").apply {
 		onClick {
 			core.index
 				?.let { core.showItem(it + 10, true) }
@@ -198,7 +206,7 @@ class BigListNav private constructor(
 
 	private val navForward100 =
 		if (core.has100) {
-			button("100", icon = "fas fa-angle-double-right").apply {
+			fwdGroup.button("100", icon = "fas fa-angle-double-right").apply {
 				onClick {
 					core.index
 						?.let { core.showItem(it + 100, true) }
@@ -209,7 +217,7 @@ class BigListNav private constructor(
 			null
 		}
 
-	private val navLast = button("", icon = "fas fa-step-forward").apply {
+	private val navLast = fwdGroup.button("", icon = "fas fa-step-forward").apply {
 		onClick {
 			core.items.size
 				.takeIf { it > 0 }
