@@ -1998,7 +1998,13 @@ div.radio-selection-nav > button:disabled {
 	flex-direction: column;
 }
 
-.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > div {
+/* Reconstruction sub-tab: block flow so inline-block sized panels can share a row */
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div:not(:has(> .log-tab-body)) > div {
+	min-height: 0;
+}
+
+/* Log sub-tab lazy wrapper: flex column for log view height chain */
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(> .log-tab-body) > div {
 	flex: 1 1 0;
 	min-height: 0;
 	display: flex;
