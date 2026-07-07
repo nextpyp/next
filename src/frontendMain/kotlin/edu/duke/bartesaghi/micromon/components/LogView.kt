@@ -156,6 +156,7 @@ class LogView : Div(classes = setOf("log-view")) {
 
 	private var nextLineNum = 1
 	private var explainedRest = false
+	private var scrollBottomFrame: Int? = null
 
 	/** Add a pill at the start of the controls row, eg Follow on the Stream tab. */
 	fun addLeadingControl(control: Component) {
@@ -289,13 +290,14 @@ class LogView : Div(classes = setOf("log-view")) {
 			val max = (elem.scrollHeight - elem.clientHeight).toDouble()
 			elem.scrollTop = maxOf(0.0, max)
 		}
-		// Scroll immediately so streaming feels responsive; re-apply after layout (KVision / DOM).
+		// Scroll immediately so streaming feels responsive; one rAF re-apply after layout (KVision / DOM).
 		apply()
-		window.requestAnimationFrame {
+		if (scrollBottomFrame != null) {
+			return
+		}
+		scrollBottomFrame = window.requestAnimationFrame {
+			scrollBottomFrame = null
 			apply()
-			window.requestAnimationFrame {
-				apply()
-			}
 		}
 	}
 }
@@ -323,6 +325,7 @@ fun LazyTabPanel.LazyTab.loadLogOnActivate(load: suspend () -> String) {
 /** Per-item log tab, aligned to the right of nested tab bars (Tilts / Alignment / … / Logs). */
 fun LazyTabPanel.addLogTab(title: String, load: suspend () -> String): LazyTabPanel.LazyTab =
 	addTab(title, "far fa-file-alt", alignRight = true) { lazyTab ->
+		lazyTab.elem.addCssClass("log-tab-body")
 		lazyTab.loadLogOnActivate(load)
 	}
 
