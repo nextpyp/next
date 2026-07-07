@@ -20,6 +20,7 @@ class TomographyRelionRefinementJob(
 
 	val args = JobArgs<TomographyRelionRefinementArgs>()
 	var inMovieRefinement: CommonJobData.DataId? by InputProp(config.movieRefinement)
+	var inMovieRefinements: CommonJobData.DataId? by InputProp(config.movieRefinementsIn)
 	var latestReconstructionId: String?  = null
 	var jobInfoString: String? = null
 
@@ -85,7 +86,7 @@ class TomographyRelionRefinementJob(
 		wwwDir.recreate()
 
 		// get the input jobs
-		val upstreamJob = inMovieRefinement?.resolveJob<Job>()
+		val upstreamJob = (inMovieRefinements ?: inMovieRefinement)?.resolveJob<Job>()
 			?: throw IllegalStateException("no movie refinement input configured")
 
 		// write out the filter from the upstream job, if needed
@@ -100,6 +101,7 @@ class TomographyRelionRefinementJob(
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()
+		pypArgs.dataMode = "tomo"
 		pypArgs.extractFmt = "frealign"
 
 		Pyp.csp.launch(project, runId, pypArgs, "Launch", "pyp_launch")

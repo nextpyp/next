@@ -57,6 +57,12 @@ data class ReconstructionMetaData(
 }
 
 @Serializable
+data class RelionResolutionHistory(
+	val iterations: List<Int>,
+	val resolutions: List<Double>
+)
+
+@Serializable
 data class ReconstructionPlots(
 	val defRotHistogram: List<List<Double>>,
 	val defRotScores: List<List<Double>>,
@@ -66,7 +72,8 @@ data class ReconstructionPlots(
 	val occHist: Histogram,
 	val logpHist: Histogram,
 	val sigmaHist: Histogram,
-	val occPlot: List<Double>? = null
+	val occPlot: List<Double>? = null,
+	val relionResolutionHistory: RelionResolutionHistory? = null
 ) {
 
 	// define the companion object, so non-common code can extend it

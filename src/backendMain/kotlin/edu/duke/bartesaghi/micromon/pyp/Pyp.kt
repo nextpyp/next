@@ -31,6 +31,7 @@ enum class Pyp(private val cmdName: String) {
 	webrpc("webrpc"),
 	streampyp("streampyp"),
 	rln("rln"),
+	rli("rli"),
 	wrp("wrp");
 
 	fun launch(

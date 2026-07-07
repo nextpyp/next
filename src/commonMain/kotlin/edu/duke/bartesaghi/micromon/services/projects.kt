@@ -471,6 +471,7 @@ interface JobData {
 					subclass(TomographyPurePreprocessingData::class)
 					subclass(TomographyWarpPreprocessingData::class)
 					subclass(TomographyRelionRefinementData::class)
+					subclass(TomographyInitialRefineRelionData::class)
 					subclass(TomographyDenoisingTrainingData::class)
 					subclass(TomographyDenoisingEvalData::class)
 					subclass(TomographyPickingData::class)
@@ -541,6 +542,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographyPurePreprocessingData -> args
 	is TomographyWarpPreprocessingData -> args
 	is TomographyRelionRefinementData -> args
+	is TomographyInitialRefineRelionData -> args
 	is TomographyDenoisingTrainingData -> args
 	is TomographyDenoisingEvalData -> args
 	is TomographyPickingData -> args

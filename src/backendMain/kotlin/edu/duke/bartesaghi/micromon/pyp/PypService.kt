@@ -210,6 +210,7 @@ object PypService {
 					is SingleParticleFineRefinementJob,
 					is SingleParticleFlexibleRefinementJob,
 					is TomographyRelionRefinementJob,
+					is TomographyInitialRefineRelionJob,
 					is TomographyReferenceFreeRefinementJob,
 					is TomographyReferenceBasedRefinementJob,
 					is TomographyNewCoarseRefinementJob,

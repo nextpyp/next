@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.mongo.getListOfDoubles
 import edu.duke.bartesaghi.micromon.mongo.getListOfListsOfDoubles
 import edu.duke.bartesaghi.micromon.services.ReconstructionPlots
+import edu.duke.bartesaghi.micromon.services.RelionResolutionHistory
 import org.bson.Document
 
 
@@ -19,7 +20,13 @@ fun ReconstructionPlots.Companion.fromJson(json: ObjectNode) =
 		occHist = ReconstructionPlots.Histogram.fromJson(json.getObjectOrThrow("occ_hist")),
 		logpHist = ReconstructionPlots.Histogram.fromJson(json.getObjectOrThrow("logp_hist")),
 		sigmaHist = ReconstructionPlots.Histogram.fromJson(json.getObjectOrThrow("sigma_hist")),
-		occPlot = json.getArray("occ_plot")?.map { it.asDouble() }
+		occPlot = json.getArray("occ_plot")?.map { it.asDouble() },
+		relionResolutionHistory = json.getObject("relion_resolution_history")?.let { historyJson ->
+			RelionResolutionHistory(
+				iterations = historyJson.getArrayOrThrow("iterations").map { it.intValue() },
+				resolutions = historyJson.getArrayOrThrow("resolutions").map { it.doubleValue() }
+			)
+		}
 	)
 
 fun Document.readReconstructionPlotData() =
@@ -32,7 +39,16 @@ fun Document.readReconstructionPlotData() =
         occHist    = getDocument("occ_hist")   .readRPDHistogramData(),
         logpHist   = getDocument("logp_hist")  .readRPDHistogramData(),
         sigmaHist  = getDocument("sigma_hist") .readRPDHistogramData(),
-        occPlot = getListOfDoubles("occ_plot")
+        occPlot = getListOfDoubles("occ_plot"),
+        relionResolutionHistory = getDocument("relion_resolution_history")?.let { historyDoc ->
+			@Suppress("UNCHECKED_CAST")
+			val iterations = (historyDoc.get("iterations") as? List<Number>)?.map { it.toInt() }
+				?: emptyList()
+			RelionResolutionHistory(
+				iterations = iterations,
+				resolutions = historyDoc.getListOfDoubles("resolutions")
+			)
+		}
     )
 
 fun ReconstructionPlots.toDoc() = Document().apply {
@@ -45,6 +61,12 @@ fun ReconstructionPlots.toDoc() = Document().apply {
     set("logp_hist",   logpHist  .toDoc())
     set("sigma_hist",  sigmaHist .toDoc())
     set("occ_plot", occPlot)
+	relionResolutionHistory?.let { history ->
+		set("relion_resolution_history", Document().apply {
+			set("iterations", history.iterations)
+			set("resolutions", history.resolutions)
+		})
+	}
 }
 
 

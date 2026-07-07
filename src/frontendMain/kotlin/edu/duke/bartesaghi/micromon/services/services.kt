@@ -60,6 +60,7 @@ object Services {
 	val tomographyPurePreprocessing = TomographyPurePreprocessingService()
 	val tomographyWarpPreprocessing = TomographyWarpPreprocessingService()
 	val tomographyRelionRefinement = TomographyRelionRefinementService()
+	val tomographyInitialRefineRelion = TomographyInitialRefineRelionService()
 	val tomographyDenoisingTraining = TomographyDenoisingTrainingService()
 	val tomographyDenoisingEval = TomographyDenoisingEvalService()
 	val tomographyPicking = TomographyPickingService()

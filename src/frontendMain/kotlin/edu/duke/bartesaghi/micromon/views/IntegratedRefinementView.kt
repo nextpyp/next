@@ -20,6 +20,7 @@ private val refinementNodes = listOf(
 	SingleParticleMaskingNode,
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
+	TomographyInitialRefineRelionNode,
 	TomographyReferenceFreeRefinementNode,
 	TomographyReferenceBasedRefinementNode,
 	TomographyNewCoarseRefinementNode,
@@ -247,7 +248,12 @@ class IntegratedRefinementView(
 		AppScope.launch {
 			val ctx = BlockContentContext(viewport, layout, project, job)
 			ctx.bar.clearBlockMetaBar()
+			try {
 			mountBlockContent(ctx, project, job)
+			} catch (t: Throwable) {
+				ctx.content.errorMessage(t)
+				return@launch
+			}
 			if (ctx.bar.getChildren().isEmpty()) {
 				ctx.bar.setJobMetaInfo(job)
 			}
@@ -389,7 +395,19 @@ class IntegratedRefinementView(
 					TomographyAfterFlexibleRefinementNode,
 					TomographyMovieCleaningNode
 				)
-				mapsTab = MapsTab(job, state, urlParams as? MapsTab.UrlParams?, showPerParticleScores)
+				val showRelionResolutionPlot = nodeInfo in listOf(
+					TomographyInitialRefineRelionNode,
+					TomographyRelionRefinementNode
+				)
+				val isMcoreRefine = nodeInfo == TomographyMcoreRefineNode
+				mapsTab = MapsTab(
+					job,
+					state,
+					urlParams as? MapsTab.UrlParams?,
+					showPerParticleScores,
+					showRelionResolutionPlot,
+					isMcoreRefine
+				)
 					.addAndTrack(lazyTab)
 			}
 		}
@@ -522,6 +540,12 @@ class IntegratedRefinementView(
 		// show and activate the tabs
 		content.add(tabsPanel)
 		tabsPanel.initWithDefaultTab()
+		tabsPanel.reapplyTabLinkClasses()
+
+		// the block page may have shown the View tab before the content was mounted (async),
+		// so re-run tab activation now that the lazy tab panel is actually in the DOM.
+		// (this is the same mechanism that makes the Logs/other tabs render correctly)
+		ctx.layout.blockPage?.refreshViewTab()
 
 		val lazyTabs = LazyTabs(
 			tabsPanel,

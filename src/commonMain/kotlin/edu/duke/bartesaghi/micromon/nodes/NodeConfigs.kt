@@ -37,6 +37,7 @@ object NodeConfigs {
 		TomographyPurePreprocessingNodeConfig,
 		TomographyWarpPreprocessingNodeConfig,
 		TomographyRelionRefinementNodeConfig,
+		TomographyInitialRefineRelionNodeConfig,
 		TomographyDenoisingTrainingNodeConfig,
 		TomographyDenoisingEvalNodeConfig,
 		TomographyPickingNodeConfig,

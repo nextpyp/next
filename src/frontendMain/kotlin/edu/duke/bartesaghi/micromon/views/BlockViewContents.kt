@@ -152,6 +152,7 @@ object BlockViewContents {
 		register(SingleParticleMaskingNodeConfig, integratedRefinement)
 		register(TomographyInitialRefinementNodeConfig, integratedRefinement)
 		register(TomographyRelionRefinementNodeConfig, integratedRefinement)
+		register(TomographyInitialRefineRelionNodeConfig, integratedRefinement)
 		register(TomographyReferenceFreeRefinementNodeConfig, integratedRefinement)
 		register(TomographyReferenceBasedRefinementNodeConfig, integratedRefinement)
 		register(TomographyNewCoarseRefinementNodeConfig, integratedRefinement)
@@ -174,7 +175,12 @@ object BlockViewContents {
 	suspend fun mount(ctx: BlockContentContext): Boolean {
 		val loader = loaders[ctx.job.clientInfo.config.id] ?: return false
 		ctx.bar.clearBlockMetaBar()
+		try {
 		loader(ctx, ctx.job)
+		} catch (t: Throwable) {
+			ctx.content.errorMessage(t)
+			return true
+		}
 		if (ctx.bar.getChildren().isEmpty()) {
 			ctx.bar.setJobMetaInfo(ctx.job)
 		}

@@ -82,13 +82,14 @@ open class RefinementStatistics : SizedPanel("Refinement Statistics", Storage.PR
 				data.plots.logpHist,
 				data.plots.sigmaHist
 			).mapIndexed { ploti, it ->
+				val barIndices = it.n.indices.filter { i -> i + 1 < it.bins.size }
 				jsObject<Data> {
-                    x = it.n.indices
+                    x = barIndices
 						.map { i -> (it.bins[i + 1] + it.bins[i])/2 }
 						.toTypedArray()
-                    y = it.n.toTypedArray()
+                    y = barIndices.map { i -> it.n[i] }.toTypedArray()
                     type = "bar"
-                    width = it.n.indices
+                    width = barIndices
 						.map { i -> it.bins[i + 1] - it.bins[i] }
 						.toTypedArray()
                     xaxis = "x${ploti + 3}"

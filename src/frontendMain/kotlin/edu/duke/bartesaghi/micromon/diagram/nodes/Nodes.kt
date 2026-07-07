@@ -44,6 +44,7 @@ object Nodes {
 		TomographyWarpPreprocessingNodeConfig to TomographyWarpPreprocessingNode.Companion,
 		TomographyMergeDataNodeConfig to TomographyMergeDataNode.Companion,
 		TomographyRelionRefinementNodeConfig to TomographyRelionRefinementNode.Companion,
+		TomographyInitialRefineRelionNodeConfig to TomographyInitialRefineRelionNode.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingNode.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalNode.Companion,
 		TomographyPickingNodeConfig to TomographyPickingNode.Companion,

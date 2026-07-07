@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import io.ktor.application.*
 
 
@@ -21,7 +22,13 @@ actual class TomographyRelionRefinementService : ITomographyRelionRefinementServ
 		// make the job
 		val job = TomographyRelionRefinementJob(userId, projectId)
 		job.args.next = args
-		job.inMovieRefinement = inMovieRefinement
+		val upstreamOutputType = Job.fromIdOrThrow(inMovieRefinement.jobId).baseConfig
+			.outputs.find { it.id == inMovieRefinement.dataId }?.type
+		if (upstreamOutputType == NodeConfig.Data.Type.MovieRefinements) {
+			job.inMovieRefinements = inMovieRefinement
+		} else {
+			job.inMovieRefinement = inMovieRefinement
+		}
 		job.create()
 
 		return job.data()

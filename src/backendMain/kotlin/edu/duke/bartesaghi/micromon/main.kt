@@ -179,6 +179,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(TomographyPurePreprocessingServiceManager)
 		applyRoutes(TomographyWarpPreprocessingServiceManager)
 		applyRoutes(TomographyRelionRefinementServiceManager)
+		applyRoutes(TomographyInitialRefineRelionServiceManager)
 		applyRoutes(TomographyDenoisingTrainingServiceManager)
 		applyRoutes(TomographyDenoisingEvalServiceManager)
 		applyRoutes(TomographyPickingServiceManager)

@@ -50,6 +50,11 @@ open class FSCPlot : SizedPanel("Resolution", Storage.FSCPlotSize) {
 				return
 			}
 
+		if (data.fsc.isEmpty() || data.fsc[0].size < 2) {
+			container.emptyMessage("No FSC data to show")
+			return
+		}
+
 		val numberOfPlots = data.fsc[0].count() - 1
 		val xValues = data.fsc.map { 1 / it[0] }.toDoubleArray()
 		val yArrays = (1..numberOfPlots).map { i -> data.fsc.map { it[i] }.toDoubleArray() }.toTypedArray()

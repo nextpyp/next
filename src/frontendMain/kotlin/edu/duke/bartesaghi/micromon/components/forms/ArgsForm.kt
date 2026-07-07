@@ -620,6 +620,7 @@ class ArgsInputs(
 							is SingleParticleMaskingNode,
 							is TomographyInitialRefinementNode,
 							is TomographyRelionRefinementNode,
+							is TomographyInitialRefineRelionNode,
 							is TomographyReferenceFreeRefinementNode,
 							is TomographyReferenceBasedRefinementNode,
 							is TomographyNewCoarseRefinementNode,

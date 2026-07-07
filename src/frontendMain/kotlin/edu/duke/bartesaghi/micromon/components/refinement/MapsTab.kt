@@ -15,7 +15,9 @@ class MapsTab(
 	val job: JobData,
 	val state: IntegratedRefinementView.State,
 	urlParams: UrlParams?,
-	val showPerParticleScores: Boolean
+	val showPerParticleScores: Boolean,
+	val showRelionResolutionPlot: Boolean = false,
+	val isMcoreRefine: Boolean = false
 ) : Div(classes = setOf("maps-tab")), PathableTab {
 
 	data class UrlParams(
@@ -194,20 +196,40 @@ class MapsTab(
 		}.reapplyTabLinkClasses()
 	}
 
+	private fun downloadTypes(reconstruction: ReconstructionData, lastIteration: Int?): List<MRCType> {
+		if (isMcoreRefine) {
+			return if (reconstruction.iteration == lastIteration) {
+				listOf(MRCType.HALF1, MRCType.HALF2, MRCType.FILTSHARP, MRCType.CROP, MRCType.FULL)
+			} else {
+				listOf(MRCType.FILTSHARP, MRCType.CROP, MRCType.FULL)
+			}
+		}
+		return if (reconstruction.iteration == lastIteration) {
+			listOf(MRCType.HALF1, MRCType.HALF2, MRCType.CROP, MRCType.FULL)
+		} else {
+			listOf(MRCType.CROP, MRCType.FULL)
+		}
+	}
+
 	private fun addReconstructionContent(container: Container, reconstruction: ReconstructionData) {
 
 		// Make the downloads button
 		val lastIteration = state.reconstructions.iterations
 			.lastOrNull()
-		container.add(MapDownloads(job, reconstruction, when (reconstruction.iteration) {
-			lastIteration -> listOf(MRCType.HALF1, MRCType.HALF2, MRCType.CROP, MRCType.FULL)
-			else -> listOf(MRCType.CROP, MRCType.FULL)
-		}))
+		container.add(MapDownloads(job, reconstruction, downloadTypes(reconstruction, lastIteration)))
 
 		container.add(MapImage(job.jobId, reconstruction))
 
-		val fsc = FSCPlot()
-			.also { container.add(it) }
+		val fsc = if (!showRelionResolutionPlot) {
+			FSCPlot().also { container.add(it) }
+		} else {
+			null
+		}
+		val relionResolutionPlot = if (showRelionResolutionPlot) {
+			RelionCurrentResolutionPlot().also { container.add(it) }
+		} else {
+			null
+		}
 		val hist = OrientationDefocusPlots()
 			.also { container.add(it) }
 		val plot = RefinementStatistics()
@@ -258,8 +280,36 @@ class MapsTab(
 				remove(loading)
 			}
 
-			fsc.data = reconstructionPlotData
-			fsc.update()
+			fsc?.let {
+				it.data = reconstructionPlotData
+				it.update()
+			}
+			relionResolutionPlot?.let { plot ->
+				plot.currentIteration = reconstruction.iteration
+				val latestReconstruction = state.reconstructions.iterations
+					.lastOrNull()
+					?.let { iteration ->
+						state.reconstructions.withIteration(iteration)?.withClass(reconstruction.classNum)
+					}
+				val resolutionHistory = if (
+					latestReconstruction != null &&
+					latestReconstruction.id != reconstruction.id
+				) {
+					try {
+						Services.integratedRefinement
+							.getReconstructionPlotsData(job.jobId, latestReconstruction.id)
+							.plots
+							.relionResolutionHistory
+					} catch (_: Throwable) {
+						null
+					}
+				} else {
+					null
+				}
+				plot.data = resolutionHistory
+					?: reconstructionPlotData.plots.relionResolutionHistory
+				plot.update()
+			}
 			hist.data = OrientationDefocusPlots.Data(
 				job,
 				reconstruction,
