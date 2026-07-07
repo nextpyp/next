@@ -1,0 +1,20 @@
+package edu.duke.bartesaghi.micromon.nodes
+
+
+object TomographyMcoreRefineNodeConfig : NodeConfig {
+
+	const val ID = "tomo-mcore-refine"
+
+	override val id = ID
+	override val configId = "tomo_mcore_refine"
+	override val name = "M-core refinement"
+	override val hasFiles = true
+	override val status = NodeConfig.NodeStatus.Preview
+
+	val movieRefinementsIn = NodeConfig.Data("movie-refinements-in", NodeConfig.Data.Type.MovieRefinements)
+	val movieRefinements = NodeConfig.Data("movie-refinements", NodeConfig.Data.Type.MovieRefinements)
+
+	override val inputs = listOf(movieRefinementsIn)
+	override val outputs = listOf(movieRefinements)
+
+}

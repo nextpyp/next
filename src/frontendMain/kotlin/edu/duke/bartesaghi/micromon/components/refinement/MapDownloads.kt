@@ -27,6 +27,7 @@ class MapDownloads(
 			MRCType.RESMAP -> "Local Resolution Map"
 			MRCType.HALF1 -> "Half-Map 1"
 			MRCType.HALF2 -> "Half-Map 2"
+			MRCType.FILTSHARP -> "Sharpened Map"
 		}
 
 	private val selector = simpleSelect(

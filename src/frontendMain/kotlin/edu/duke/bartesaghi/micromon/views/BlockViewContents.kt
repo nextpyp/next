@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.views
 
+import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.components.BlockContentContext
 import edu.duke.bartesaghi.micromon.components.clearBlockMetaBar
 import edu.duke.bartesaghi.micromon.components.setJobMetaInfo
@@ -153,6 +154,7 @@ object BlockViewContents {
 		register(TomographyInitialRefinementNodeConfig, integratedRefinement)
 		register(TomographyRelionRefinementNodeConfig, integratedRefinement)
 		register(TomographyInitialRefineRelionNodeConfig, integratedRefinement)
+		register(TomographyMcoreRefineNodeConfig, integratedRefinement)
 		register(TomographyReferenceFreeRefinementNodeConfig, integratedRefinement)
 		register(TomographyReferenceBasedRefinementNodeConfig, integratedRefinement)
 		register(TomographyNewCoarseRefinementNodeConfig, integratedRefinement)
@@ -176,7 +178,7 @@ object BlockViewContents {
 		val loader = loaders[ctx.job.clientInfo.config.id] ?: return false
 		ctx.bar.clearBlockMetaBar()
 		try {
-		loader(ctx, ctx.job)
+			loader(ctx, ctx.job)
 		} catch (t: Throwable) {
 			ctx.content.errorMessage(t)
 			return true

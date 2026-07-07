@@ -42,6 +42,7 @@ object Jobs {
 		TomographyWarpPreprocessingNodeConfig to TomographyWarpPreprocessingJob.Companion,
 		TomographyRelionRefinementNodeConfig to TomographyRelionRefinementJob.Companion,
 		TomographyInitialRefineRelionNodeConfig to TomographyInitialRefineRelionJob.Companion,
+		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineJob.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingJob.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalJob.Companion,
 		TomographyPickingNodeConfig to TomographyPickingJob.Companion,

@@ -1924,10 +1924,19 @@ div.radio-selection-nav > button:disabled {
 .refinements-view {
 }
 
+.refinements-view .maps-tab {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+	align-self: stretch;
+}
+
 .refinements-view .maps-tab .tabnav {
 	display: flex;
 	flex-direction: row;
 	gap: 40px;
+	flex-shrink: 0;
 }
 
 .refinements-view .maps-tab .tabs-nested ul.nav-tabs {
@@ -1936,17 +1945,82 @@ div.radio-selection-nav > button:disabled {
 	width: 100%;
 }
 
-.refinements-view .maps-tab .tabnav + div {
+.refinements-view .maps-tab > .tabnav + div {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
 	margin-top: 16px;
 }
 
-.refinements-view .maps-tab .tabs-nested .log-view {
-	flex: 1 1 auto;
-	min-height: 300px;
+.refinements-view .maps-tab .tabs-nested {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+/* Refinement view: fill the content panel; inner tab panes manage their own scroll areas. */
+.refinements-view .block-page-pane.block-page-view {
+	overflow: hidden;
+}
+
+/* Refinement top-level tab panes are flex columns so the lazy-tab wrapper can fill height.
+   KVision's TabPanel + LazyTab wrap each tab's content in an extra (class-less) div, so tab
+   roots like .maps-tab are grandchildren of the tab-content pane, not direct children. */
+.refinements-view .block-page-view > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: hidden;
+}
+
+/* The lazy-tab wrapper div between the tab-content pane and each tab root must fill the pane,
+   otherwise flex:1 tab content (plots, nested tabs) collapses to zero height. */
+.refinements-view .block-page-view > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > div {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Nested Reconstruction / Log tabs inside maps-tab */
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > div {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Reconstruction sub-tab: scroll the pane; Log sub-tab: scroll inside .log-scroller only */
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div:not(:has(> .log-tab-body)) {
+	overflow-y: auto;
+}
+
+.refinements-view .maps-tab .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(> .log-tab-body) {
+	overflow: hidden;
+}
+
+.refinements-view .maps-tab .tabs-nested .log-tab-body > .log-view {
+	flex: 1 1 0;
+	min-height: 0;
 }
 
 .refinements-view .maps-tab .tabs-nested .log-view .log-scroller {
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-height: 0;
 }
 
@@ -7269,7 +7343,7 @@ div.project-view div.block-page-logs-host .cluster-job-log-panel > .header {
 }
 
 .cluster-job-logs-segmented .log-view .log-scroller {
-	flex-grow: 1;
+	flex: 1 1 0;
 	min-height: 0;
 }
 
@@ -7578,6 +7652,27 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	row-gap: 12px;
 }
 
+/* Nested log tabs (Reconstruction / micrograph / tilt series): LazyTabPanel wraps content in
+   .log-tab-body; without flex height on that wrapper, .log-view collapses to the controls bar. */
+.tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(> .log-tab-body) {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .log-tab-body {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .log-tab-body > .log-view {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
 	row-gap: 12px;
 }
@@ -7808,7 +7903,7 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 
 /* the actual scrollable log body takes all remaining space */
 .cluster-job-log-panel .log-view .log-scroller {
-	flex-grow: 1;
+	flex: 1 1 0;
 	min-height: 0;
 }
 
@@ -7828,7 +7923,7 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 }
 
 .log-streamer > .log-view > .log-scroller {
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-height: 0;
 }
 
@@ -11115,7 +11210,11 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .log-view .log-scroller {
+	flex: 1 1 0;
+	min-height: 0;
 	overflow: auto;
+	overflow-anchor: none;
+	scrollbar-gutter: stable;
 	padding-bottom: var(--log-controls-padding-y);
 	font-size: var(--log-body-font-size);
 }
@@ -11150,7 +11249,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .single-particle-preprocessing .live .tabs-nested .log-view .log-scroller,
 .tomo-multipanel .log-view .log-scroller {
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	min-height: 0;
 }
 

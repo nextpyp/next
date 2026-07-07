@@ -621,6 +621,7 @@ class ArgsInputs(
 							is TomographyInitialRefinementNode,
 							is TomographyRelionRefinementNode,
 							is TomographyInitialRefineRelionNode,
+							is TomographyMcoreRefineNode,
 							is TomographyReferenceFreeRefinementNode,
 							is TomographyReferenceBasedRefinementNode,
 							is TomographyNewCoarseRefinementNode,

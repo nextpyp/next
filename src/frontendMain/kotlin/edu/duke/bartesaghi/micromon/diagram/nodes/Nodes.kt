@@ -45,6 +45,7 @@ object Nodes {
 		TomographyMergeDataNodeConfig to TomographyMergeDataNode.Companion,
 		TomographyRelionRefinementNodeConfig to TomographyRelionRefinementNode.Companion,
 		TomographyInitialRefineRelionNodeConfig to TomographyInitialRefineRelionNode.Companion,
+		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineNode.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingNode.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalNode.Companion,
 		TomographyPickingNodeConfig to TomographyPickingNode.Companion,

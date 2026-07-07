@@ -21,6 +21,7 @@ private val refinementNodes = listOf(
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
 	TomographyInitialRefineRelionNode,
+	TomographyMcoreRefineNode,
 	TomographyReferenceFreeRefinementNode,
 	TomographyReferenceBasedRefinementNode,
 	TomographyNewCoarseRefinementNode,
@@ -249,7 +250,7 @@ class IntegratedRefinementView(
 			val ctx = BlockContentContext(viewport, layout, project, job)
 			ctx.bar.clearBlockMetaBar()
 			try {
-			mountBlockContent(ctx, project, job)
+				mountBlockContent(ctx, project, job)
 			} catch (t: Throwable) {
 				ctx.content.errorMessage(t)
 				return@launch
