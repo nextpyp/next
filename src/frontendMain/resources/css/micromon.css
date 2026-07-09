@@ -6082,9 +6082,15 @@ div.project-view div.jobs-monitor div.jobs-tree-row:hover > div.disclosure-conte
 	background: var(--jobs-row-hover);
 }
 
-div.project-view div.jobs-monitor div.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
-div.session-view div.jobs-monitor div.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label {
+div.project-view div.jobs-monitor div.run.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
+div.session-view div.jobs-monitor div.run.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label {
 	background-color: #a3e9ff;
+}
+
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content {
+	background-color: #a3e9ff;
+	border-radius: 4px;
 }
 
 div.project-view div.jobs-monitor div.jobs-tree-row div.disclosure-label > span.status-icon {

@@ -596,14 +596,6 @@ class JobsMonitor(
 				}
 			}
 
-			private fun latestClusterJobEntry(): ClusterJobEntry? {
-				clusterJobEntries.values
-					.firstOrNull { it.status == RunStatus.Running }
-					?.let { return it }
-				val lastElem = clusterJobsElem.getChildren().lastOrNull() ?: return null
-				return clusterJobEntries.values.firstOrNull { it.elem === lastElem }
-			}
-
 			fun highlight() {
 
 				// make sure the job entry is showing
@@ -614,8 +606,8 @@ class JobsMonitor(
 				this@RunEntry.elem.open = true
 				elem.open = true
 
-				// flash the latest cluster job row when present; otherwise the block row label
-				latestClusterJobEntry()?.elem?.flash() ?: elem.labelElem.flash()
+				// flash the whole block entry (label + cluster jobs) as one region
+				elem.flash()
 			}
 
 			inner class ClusterJobEntry(
@@ -1689,7 +1681,6 @@ class JobsMonitor(
 		}
 		showJobsTab(openPanel = true)
 		jobEntry.highlight()
-		openLatestLogsForBlock(jobId)
 	}
 
 	/** True when pinned logs in the dock belong to [jobId]. */
