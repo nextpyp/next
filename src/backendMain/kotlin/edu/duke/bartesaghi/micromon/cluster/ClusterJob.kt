@@ -417,6 +417,23 @@ class ClusterJob(
 			return copy(exitCode = exitCode)
 		}
 
+		fun applyOutputSignals(): Result {
+			if (type != ClusterJobResultType.Success || out.isNullOrBlank()) {
+				return this
+			}
+
+			val failurePatterns = listOf(
+				Regex("""ERROR\(S\):"""),
+				Regex("""nextPYP \([^)]+\) failed"""),
+				Regex("""Warp/M command failed"""),
+			)
+			return if (failurePatterns.any { it.containsMatchIn(out) }) {
+				copy(type = ClusterJobResultType.Failure)
+			} else {
+				this
+			}
+		}
+
 		fun applyFailures(clusterJob: ClusterJob, arrayId: Int?): Result {
 
 			val log = clusterJob.getLog(arrayId)

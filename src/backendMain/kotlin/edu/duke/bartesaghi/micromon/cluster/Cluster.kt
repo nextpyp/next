@@ -43,6 +43,7 @@ interface Cluster {
 		// otherwise, can be overridden in subclasses (like SBatch)
 		return """
 			|#!/bin/bash
+			|set -o pipefail
 			|
 			|$commands
 		""".trimMargin()
@@ -346,6 +347,7 @@ interface Cluster {
 			val result = instance.jobResult(clusterJob, arrayId)
 				// then apply any failure signals to the cluster job result
 				.applyExitCode(exitCode)
+				.applyOutputSignals()
 				.applyFailures(clusterJob, arrayId)
 
 			// record the job end
