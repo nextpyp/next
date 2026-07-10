@@ -386,15 +386,20 @@ object PypService {
 				val formatter = NumberFormat.getIntegerInstance(Locale.US)
 				val particlesUsed = formatter.format(metadata.particlesUsed.toInt())
 				val particlesTotal = formatter.format(metadata.particlesTotal.toInt())
+				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
+				val jobInfoString = if (job is TomographyMcoreRefineJob && metadata.sigma > 0) {
+					"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
+				} else {
+					"Iteration $iteration: $particlesUsed from $particlesTotal projections"
+				}
 				Database.instance.jobs.update(owner.id,
 					set("latestReconstructionId", reconstructionId),
 					// TODO: we should store structured data in the database, and do presentation formatting in the UI
-					set("jobInfoString", "Iteration $iteration: $particlesUsed from $particlesTotal projections")
+					set("jobInfoString", jobInfoString)
 				)
 
 				// update the job on the client
 				// (reload the job so it gets the latest reconstruction we just wrote)
-				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
 				val jobData = job.data()
 				Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
 					.forEach { it.onJobUpdate(jobData) }

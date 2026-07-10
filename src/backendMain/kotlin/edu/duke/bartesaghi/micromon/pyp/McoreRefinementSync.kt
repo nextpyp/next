@@ -1,14 +1,17 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.exists
+import edu.duke.bartesaghi.micromon.files.readReconstructionMetadata
+import edu.duke.bartesaghi.micromon.files.readReconstructionPlotData
 import edu.duke.bartesaghi.micromon.files.toDoc
 import edu.duke.bartesaghi.micromon.jobs.RefinementJobs
 import edu.duke.bartesaghi.micromon.jobs.TomographyMcoreRefineJob
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ReconstructionMetaData
 import edu.duke.bartesaghi.micromon.services.ReconstructionPlots
-import edu.duke.bartesaghi.micromon.symlink
+import org.bson.Document
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,15 +21,20 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.io.path.div
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
+import kotlin.io.path.isSymbolicLink
 
 object McoreRefinementSync {
 
 	private val log = LoggerFactory.getLogger(McoreRefinementSync::class.java)
-	private val chainOffsetFile = "m/mcore_chain_iteration_offset"
+	private val mapper = ObjectMapper()
 	private const val FirstIteration = 2
 
 	private data class SpeciesInfo(val dir: Path, val name: String)
+
+	private data class PlotPayload(
+		val plots: Map<String, Any>,
+		val metadata: Map<String, Any>,
+	)
 
 	suspend fun sync(job: TomographyMcoreRefineJob) {
 		val species = findSpecies(job.dir) ?: return
@@ -35,21 +43,27 @@ object McoreRefinementSync {
 			return
 		}
 
-		val offset = readChainIterationOffset(job.dir)
 		val mapsDir = job.dir / "frealign" / "maps"
 		val logDir = job.dir / "frealign" / "log"
 		Files.createDirectories(mapsDir)
 		Files.createDirectories(logDir)
 
+		var localVersionIndex = 0
 		for ((index, versionDir) in versions.withIndex()) {
-			val versionIndex = index + 1
-			val displayIteration = versionIndex + FirstIteration - 1
-			if (versionIndex <= offset) {
-				linkVersion(job, species.name, versionDir, displayIteration, mapsDir)
-			} else {
-				publishVersion(job, species.name, versionDir, displayIteration, mapsDir, logDir)
+			if (versionIsSymlinkedFromUpstream(versionDir, species.name)) {
+				log.debug(
+					"Skipping upstream-chained M-core version {} ({})",
+					index + 1,
+					versionDir.fileName,
+				)
+				continue
 			}
+			localVersionIndex += 1
+			val displayIteration = localVersionIndex + FirstIteration - 1
+			publishVersion(job, species.name, versionDir, displayIteration, mapsDir, logDir)
 		}
+
+		refreshJobInfoString(job)
 	}
 
 	private fun findSpecies(jobDir: Path): SpeciesInfo? {
@@ -65,7 +79,7 @@ object McoreRefinementSync {
 			?: return null
 
 		val speciesFile = Files.list(speciesDir)
-			.filter { it.fileName.toString().endsWith(".species") }
+			.filter { path -> path.fileName.toString().endsWith(".species") }
 			.findFirst()
 			.orElse(null)
 		val speciesName = speciesFile?.fileName?.toString()
@@ -74,10 +88,13 @@ object McoreRefinementSync {
 		return SpeciesInfo(speciesDir, speciesName)
 	}
 
+	private fun mapExists(path: Path): Boolean =
+		Files.exists(path) && !Files.isDirectory(path)
+
 	private fun versionMarker(versionDir: Path, speciesName: String): Path? {
 		listOf("_half1.mrc", "_filtsharp.mrc", "_filt.mrc").forEach { suffix ->
 			val path = versionDir / "${speciesName}$suffix"
-			if (path.isRegularFile()) {
+			if (mapExists(path)) {
 				return path
 			}
 		}
@@ -99,51 +116,26 @@ object McoreRefinementSync {
 			emptyList()
 		}
 
-		val rootHalf1 = speciesDir / "${speciesName}_half1.mrc"
-		if (!rootHalf1.isRegularFile()) {
+		if (versionDirs.isNotEmpty()) {
 			return versionDirs
 		}
-		if (versionDirs.isEmpty()) {
-			return listOf(speciesDir)
-		}
 
-		val latestVersionMtime = versionMarker(versionDirs.last(), speciesName)
-			?.let { Files.getLastModifiedTime(it).toMillis() }
-			?: 0L
-		return if (Files.getLastModifiedTime(rootHalf1).toMillis() > latestVersionMtime + 1000) {
-			versionDirs + speciesDir
+		val rootHalf1 = speciesDir / "${speciesName}_half1.mrc"
+		return if (mapExists(rootHalf1)) {
+			listOf(speciesDir)
 		} else {
-			versionDirs
+			emptyList()
 		}
 	}
 
-	private fun linkVersion(
-		job: TomographyMcoreRefineJob,
-		speciesName: String,
-		versionDir: Path,
-		iteration: Int,
-		mapsDir: Path
-	) {
-		val classNum = 1
-		val name = Reconstruction.filenameFragment(job, classNum, iteration)
-		val half1 = versionDir / "${speciesName}_half1.mrc"
-		val half2 = versionDir / "${speciesName}_half2.mrc"
-		var sharp = versionDir / "${speciesName}_filtsharp.mrc"
-		if (!sharp.isRegularFile()) {
-			sharp = versionDir / "${speciesName}_filt.mrc"
+	private fun versionIsSymlinkedFromUpstream(versionDir: Path, speciesName: String): Boolean {
+		listOf("_half1.mrc", "_filtsharp.mrc", "_filt.mrc").forEach { suffix ->
+			val path = versionDir / "${speciesName}$suffix"
+			if (path.isSymbolicLink()) {
+				return true
+			}
 		}
-		if (!half1.isRegularFile() || !sharp.isRegularFile()) {
-			log.warn("Skipping linked M-core version {} in {}: missing maps", iteration, versionDir)
-			return
-		}
-
-		linkMap(half1, mapsDir / "${name}_half1.mrc")
-		if (half2.isRegularFile()) {
-			linkMap(half2, mapsDir / "${name}_half2.mrc")
-		}
-		linkMap(sharp, mapsDir / "${name}_filtsharp.mrc")
-		linkMap(sharp, mapsDir / "${name}.mrc")
-		log.debug("Linked upstream M-core reconstruction {} as {} (not published)", iteration, name)
+		return false
 	}
 
 	private suspend fun publishVersion(
@@ -159,16 +151,16 @@ object McoreRefinementSync {
 		val half1 = versionDir / "${speciesName}_half1.mrc"
 		val half2 = versionDir / "${speciesName}_half2.mrc"
 		var sharp = versionDir / "${speciesName}_filtsharp.mrc"
-		if (!sharp.isRegularFile()) {
+		if (!mapExists(sharp)) {
 			sharp = versionDir / "${speciesName}_filt.mrc"
 		}
-		if (!half1.isRegularFile() || !sharp.isRegularFile()) {
+		if (!mapExists(half1) || !mapExists(sharp)) {
 			log.warn("Skipping M-core version {} in {}: missing maps", iteration, versionDir)
 			return
 		}
 
 		materialize(half1, mapsDir / "${name}_half1.mrc")
-		if (half2.isRegularFile()) {
+		if (mapExists(half2)) {
 			materialize(half2, mapsDir / "${name}_half2.mrc")
 		}
 		materialize(sharp, mapsDir / "${name}_filtsharp.mrc")
@@ -179,20 +171,41 @@ object McoreRefinementSync {
 		val speciesFile = versionDir / "${speciesName}.species"
 		val particlesStar = versionDir / "${speciesName}_particles.star"
 		val resolution = readGlobalResolution(
-			if (speciesFile.isRegularFile()) speciesFile else speciesDirParentSpecies(speciesName, versionDir)
+			when {
+				mapExists(speciesFile) -> speciesFile
+				else -> speciesDirParentSpecies(speciesName, versionDir)
+			}
 		)
 		val particles = countStarParticles(particlesStar)
 		val fsc = parseFscStar(fscStar)
 
-		val metadata = ReconstructionMetaData(
-			particlesTotal = particles.toDouble(),
-			particlesUsed = particles.toDouble(),
-			phaseResidual = 0.0,
-			occ = 0.0,
-			logp = 0.0,
-			sigma = resolution
-		)
-		val plots = emptyPlots()
+		val existing = Reconstruction.get(job.idOrThrow, name)
+		val loadedPlots = if (existing?.plots != null && !plotsLookEmpty(existing.plots)) {
+			null
+		} else {
+			loadMcorePlots(job, particlesStar, name, resolution)
+		}
+		val plots = when {
+			existing?.plots != null && !plotsLookEmpty(existing.plots) -> existing.plots
+			loadedPlots != null -> Document(loadedPlots.plots).readReconstructionPlotData()
+			else -> emptyPlots()
+		}
+		val metadata = (loadedPlots?.metadata?.let { Document(it).readReconstructionMetadata() }
+			?: existing?.metadata
+			?: ReconstructionMetaData(
+				particlesTotal = particles.toDouble(),
+				particlesUsed = particles.toDouble(),
+				phaseResidual = 0.0,
+				occ = 0.0,
+				logp = 0.0,
+				sigma = resolution,
+			)).let { current ->
+			if (resolution > 0) {
+				current.copy(sigma = resolution)
+			} else {
+				current
+			}
+		}
 
 		Database.instance.reconstructions.write(job.idOrThrow, name) {
 			set("jobId", job.idOrThrow)
@@ -205,16 +218,6 @@ object McoreRefinementSync {
 			set("plots", plots.toDoc())
 		}
 
-		val formatter = NumberFormat.getIntegerInstance(Locale.US)
-		Database.instance.jobs.update(
-			job.idOrThrow,
-			Updates.set("latestReconstructionId", name),
-			Updates.set(
-				"jobInfoString",
-				"Iteration $iteration: ${formatter.format(particles)} particles, ${"%.1f".format(resolution)} A"
-			)
-		)
-
 		(logDir / "${name}_mreconst.log").toFile().writeText(
 			buildString {
 				appendLine("M-core version ${versionDir.fileName} (iteration $iteration)")
@@ -225,7 +228,82 @@ object McoreRefinementSync {
 
 		RefinementJobs.eventListeners.sendReconstruction(job.idOrThrow, name)
 		refreshMapPreview(job, name, mapsDir)
+		refreshMcoreBild(job, particlesStar, name, mapsDir)
 	}
+
+	private fun refreshJobInfoString(job: TomographyMcoreRefineJob) {
+		val latest = Reconstruction.getAll(job.idOrThrow) { reconstructions ->
+			reconstructions.maxByOrNull { it.iteration }
+		} ?: return
+
+		val metadata = latest.metadata
+		val formatter = NumberFormat.getIntegerInstance(Locale.US)
+		val particles = formatter.format(metadata.particlesUsed.toInt())
+		val jobInfoString = if (metadata.sigma > 0) {
+			"Iteration ${latest.iteration}: $particles particles, ${"%.1f".format(metadata.sigma)} A"
+		} else {
+			"Iteration ${latest.iteration}: $particles particles"
+		}
+
+		Database.instance.jobs.update(
+			job.idOrThrow,
+			Updates.set("latestReconstructionId", latest.reconstructionId),
+			Updates.set("jobInfoString", jobInfoString),
+		)
+		job.latestReconstructionId = latest.reconstructionId
+		job.jobInfoString = jobInfoString
+	}
+
+	private fun loadMcorePlots(
+		job: TomographyMcoreRefineJob,
+		particlesStar: Path,
+		reconstructionName: String,
+		resolution: Double,
+	): PlotPayload? {
+		if (!mapExists(particlesStar)) {
+			return null
+		}
+
+		val script = """
+			import json, sys
+			from pyp.postprocess.mcore_refine import backfill_mcore_reconstruction_plots
+			plots, metadata = backfill_mcore_reconstruction_plots(
+			    ${jsonQuote(job.dir.toString())},
+			    ${jsonQuote(particlesStar.toString())},
+			    ${jsonQuote(reconstructionName)},
+			    resolution=$resolution,
+			)
+			if plots is None or metadata is None:
+			    sys.exit(2)
+			print(json.dumps({"plots": plots, "metadata": metadata}))
+		""".trimIndent()
+
+		return try {
+			val process = ProcessBuilder("python3", "-c", script)
+				.directory(job.dir.toFile())
+				.redirectErrorStream(true)
+				.start()
+			val output = process.inputStream.bufferedReader().readText()
+			val exitCode = process.waitFor()
+			if (exitCode != 0) {
+				log.debug(
+					"M-core plot backfill skipped for {} (exit {}): {}",
+					reconstructionName,
+					exitCode,
+					output.trim().take(500)
+				)
+				return null
+			}
+			val jsonLine = output.lineSequence().lastOrNull { it.startsWith("{") } ?: return null
+			mapper.readValue(jsonLine, PlotPayload::class.java)
+		} catch (ex: Exception) {
+			log.debug("M-core plot backfill failed for {}", reconstructionName, ex)
+			null
+		}
+	}
+
+	private fun jsonQuote(value: String): String =
+		mapper.writeValueAsString(value)
 
 	private fun refreshMapPreview(job: TomographyMcoreRefineJob, name: String, mapsDir: Path) {
 		val webp = mapsDir / "${name}_map.webp"
@@ -250,28 +328,48 @@ object McoreRefinementSync {
 		}
 	}
 
-	private fun speciesDirParentSpecies(speciesName: String, versionDir: Path): Path =
-		versionDir.parent / "${speciesName}.species"
-
-	private fun readChainIterationOffset(jobDir: Path): Int {
-		val marker = jobDir / chainOffsetFile
-		if (!marker.isRegularFile()) {
-			return 0
-		}
-		return marker.toFile().readText().trim().toIntOrNull() ?: 0
-	}
-
-	private fun linkMap(source: Path, target: Path) {
-		Files.createDirectories(target.parent)
-		if (target.exists()) {
-			Files.delete(target)
+	private fun refreshMcoreBild(
+		job: TomographyMcoreRefineJob,
+		particlesStar: Path,
+		name: String,
+		mapsDir: Path,
+	) {
+		val bild = mapsDir / "${name}.bild"
+		if (bild.exists() || !mapExists(particlesStar)) {
+			return
 		}
 		try {
-			source.toAbsolutePath().symlink(target)
-		} catch (_: Exception) {
-			Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+			val script = """
+				import sys
+				from pyp.postprocess.mcore_refine import backfill_mcore_bild
+				ok = backfill_mcore_bild(
+				    ${jsonQuote(job.dir.toString())},
+				    ${jsonQuote(particlesStar.toString())},
+				    ${jsonQuote(name)},
+				)
+				sys.exit(0 if ok else 2)
+			""".trimIndent()
+			val process = ProcessBuilder("python3", "-c", script)
+				.directory(job.dir.toFile())
+				.redirectErrorStream(true)
+				.start()
+			val output = process.inputStream.bufferedReader().readText()
+			val exitCode = process.waitFor()
+			if (exitCode != 0) {
+				log.debug(
+					"M-core BILD backfill skipped for {} (exit {}): {}",
+					name,
+					exitCode,
+					output.trim().take(500)
+				)
+			}
+		} catch (ex: Exception) {
+			log.debug("M-core BILD backfill failed for {}", name, ex)
 		}
 	}
+
+	private fun speciesDirParentSpecies(speciesName: String, versionDir: Path): Path =
+		versionDir.parent / "${speciesName}.species"
 
 	private fun materialize(source: Path, target: Path) {
 		Files.createDirectories(target.parent)
@@ -286,7 +384,7 @@ object McoreRefinementSync {
 	}
 
 	private fun readGlobalResolution(speciesFile: Path): Double {
-		if (!speciesFile.isRegularFile()) {
+		if (!mapExists(speciesFile)) {
 			return 0.0
 		}
 		val match = Regex("""<Param Name="GlobalResolution" Value="([^"]*)"""")
@@ -296,7 +394,7 @@ object McoreRefinementSync {
 	}
 
 	private fun countStarParticles(starFile: Path): Int {
-		if (!starFile.isRegularFile()) {
+		if (!mapExists(starFile)) {
 			return 0
 		}
 		var inData = false
@@ -313,7 +411,7 @@ object McoreRefinementSync {
 	}
 
 	private fun parseFscStar(starFile: Path): List<List<Double>> {
-		if (!starFile.isRegularFile()) {
+		if (!mapExists(starFile)) {
 			return listOf(listOf(0.0, 0.0))
 		}
 		val headers = mutableListOf<String>()
@@ -349,6 +447,14 @@ object McoreRefinementSync {
 
 	private fun emptyHistogram() =
 		ReconstructionPlots.Histogram(listOf(0.0), listOf(0.0, 1.0))
+
+	private fun plotsLookEmpty(plots: ReconstructionPlots): Boolean {
+		if (plots.defRotHistogram.size > 1) {
+			return false
+		}
+		val firstRow = plots.defRotHistogram.firstOrNull() ?: return true
+		return firstRow.size <= 1
+	}
 
 	private fun emptyPlots() = ReconstructionPlots(
 		defRotHistogram = listOf(listOf(0.0)),

@@ -4,10 +4,13 @@ import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.Job
+import edu.duke.bartesaghi.micromon.jobs.TomographyInitialRefineRelionJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyMcoreRefineJob
+import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.pyp.McoreRefinementSync
+import edu.duke.bartesaghi.micromon.pyp.RelionRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
@@ -308,8 +311,10 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 
     override suspend fun getReconstructions(jobId: String): List<ReconstructionData> = sanitizeExceptions {
 		val auth = jobId.authJob(ProjectPermission.Read)
-		if (auth.job is TomographyMcoreRefineJob) {
-			McoreRefinementSync.sync(auth.job)
+		when (auth.job) {
+			is TomographyMcoreRefineJob -> McoreRefinementSync.sync(auth.job)
+			is TomographyInitialRefineRelionJob,
+			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}
         return Reconstruction.getAll(jobId) { cursor ->
             cursor
@@ -319,7 +324,11 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
     }
 
     override suspend fun getReconstructionPlotsData(jobId: String, reconstructionId: String): ReconstructionPlotsData {
-		jobId.authJob(ProjectPermission.Read)
+		val auth = jobId.authJob(ProjectPermission.Read)
+		when (auth.job) {
+			is TomographyInitialRefineRelionJob,
+			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
+		}
         return getReconstructionOrThrow(jobId, reconstructionId)
 			.toPlotsData()
     }
