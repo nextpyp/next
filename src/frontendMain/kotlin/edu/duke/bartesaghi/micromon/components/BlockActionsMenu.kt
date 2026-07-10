@@ -8,13 +8,17 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
+import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.dropdown.ddLink
 import io.kvision.dropdown.dropDown
+import io.kvision.dropdown.header
+import io.kvision.dropdown.separator
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
@@ -182,22 +186,78 @@ object BlockActionsMenu {
 			val inConfig: NodeConfig,
 		)
 
+		// Collect every downstream block that can consume any of this node's outputs,
+		// mirroring the project page's "use data" popup (all statuses, plus the MiLoPYP special case).
 		val entries = mutableListOf<AddBlockEntry>()
 		for (data in outputDatas) {
-			for ((nodeConfig, usingInputs) in NodeConfigs.findNodesUsing(data)) {
-				if (nodeConfig.enabled && nodeConfig.status == NodeConfig.NodeStatus.Regular) {
-					entries.add(AddBlockEntry(data, usingInputs.first(), nodeConfig))
-				}
+			val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, usingInputs) ->
+				usingInputs.map { input -> AddBlockEntry(data, input, cfg) }
 			}
+			// MiLoPYP (eval) exposes one connector (MiloCoordinates) but also feeds blocks that only
+			// import MovieRefinement (e.g. Particle picking eval).
+			val rows = if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
+				val primaryConfigIds = primary.map { it.inConfig.id }.toSet()
+				val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
+					if (cfg.id in primaryConfigIds) {
+						emptyList()
+					} else {
+						cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { input -> AddBlockEntry(data, input, cfg) }
+					}
+				}
+				(primary + movieRefinementOnly).distinctBy { it.inConfig.id }
+			} else {
+				primary
+			}
+			entries.addAll(rows)
 		}
 		if (entries.isEmpty()) {
 			return
 		}
 
+		val distinctEntries = entries.distinctBy { it.inConfig.configId }
+		val byStatus = distinctEntries.groupBy { it.inConfig.status }
+		fun section(status: NodeConfig.NodeStatus) =
+			byStatus[status].orEmpty().sortedBy { it.inConfig.name }
+
+		val regular = section(NodeConfig.NodeStatus.Regular)
+		val legacy = section(NodeConfig.NodeStatus.Legacy)
+		val preview = if (Admin.info.peek()?.debug == true) {
+			section(NodeConfig.NodeStatus.Preview)
+		} else {
+			emptyList()
+		}
+		if (regular.isEmpty() && legacy.isEmpty() && preview.isEmpty()) {
+			return
+		}
+
 		container.dropDown("Add Block", icon = "fas fa-plus") {
-			for (entry in entries.distinctBy { it.inConfig.configId }.sortedBy { it.inConfig.name }) {
-				ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass).onClick {
-					onCreate(entry.inConfig, node, entry.outData, entry.inData)
+
+			fun addEntry(entry: AddBlockEntry) {
+				ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass)
+					.enableClickIf(entry.inConfig.enabled) {
+						onCreate(entry.inConfig, node, entry.outData, entry.inData)
+					}
+			}
+
+			for (entry in regular) {
+				addEntry(entry)
+			}
+			if (legacy.isNotEmpty()) {
+				if (regular.isNotEmpty()) {
+					separator()
+				}
+				header("Legacy")
+				for (entry in legacy) {
+					addEntry(entry)
+				}
+			}
+			if (preview.isNotEmpty()) {
+				if (regular.isNotEmpty() || legacy.isNotEmpty()) {
+					separator()
+				}
+				header("Preview")
+				for (entry in preview) {
+					addEntry(entry)
 				}
 			}
 		}
