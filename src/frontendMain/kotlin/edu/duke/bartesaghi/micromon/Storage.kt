@@ -187,6 +187,9 @@ object Storage {
 	var projectSharingFilter by StringStorageItem("projectSharingFilter")
 	var projectSortOrder by EnumStorageItem("projectSortOrder", DashboardView.SortOrder.values())
 	var projectSharingFilterUserId by StringStorageItem("projectSharingFilterUserId")
+	/** Composite keys as `ownerId/projectId` for dashboard-starred projects. */
+	var starredProjectKeys by StringSetStorageItem("starredProjectKeys")
+	var showStarredProjectsOnly by BoolStorageItem("showStarredProjectsOnly")
 	var singleParticleClass2dRefinementTabIndex by IntStorageItem("singleParticleClass2dRefinementTabIndex")
 	var twodClassesImageSize by ImageSizeStorageItem("twodClassesImageSize")
 	var classesMovieSize by ImageSizeStorageItem("classesMovieSize")
