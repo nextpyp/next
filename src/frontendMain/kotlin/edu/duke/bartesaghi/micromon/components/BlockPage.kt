@@ -62,6 +62,8 @@ class BlockPage(
 	private var node: Node? = null
 	private var parametersLoaded = false
 	private var parametersNodeLoadFailed = false
+	/** Edit mode applied to the currently loaded Parameters form (status can mutate in place). */
+	private var appliedParametersEditKey: String? = null
 
 	init {
 		if (tabsEnabled) {
@@ -99,6 +101,7 @@ class BlockPage(
 		if (focusJobId != jobId) {
 			parametersNodeLoadFailed = false
 			parametersLoaded = false
+			appliedParametersEditKey = null
 			BlockArgsForm.closeCurrent()
 			node = null
 		}
@@ -114,13 +117,13 @@ class BlockPage(
 			parametersNodeLoadFailed = false
 		}
 		focusJobId = job.jobId
-		val previousNode = this.node
 		this.node = node
 
+		val editKey = parametersEditKey(node)
 		val sameParametersBinding = sameJob &&
 			parametersLoaded &&
 			parametersContent.getChildren().isNotEmpty() &&
-			parametersEditKey(previousNode) == parametersEditKey(node)
+			appliedParametersEditKey == editKey
 
 		if (sameParametersBinding) {
 			BlockArgsForm.currentNode = node
@@ -129,6 +132,7 @@ class BlockPage(
 		}
 
 		parametersLoaded = false
+		appliedParametersEditKey = null
 		BlockArgsForm.closeCurrent()
 		parametersContent.removeAll()
 		loadParametersFormIfNeeded()
@@ -178,6 +182,7 @@ class BlockPage(
 	/** Switch to the Parameters tab and open the block settings form. Safe to call repeatedly. */
 	fun focusParametersTab() {
 		parametersLoaded = false
+		appliedParametersEditKey = null
 		BlockArgsForm.closeCurrent()
 		parametersContent.removeAll()
 		showTab(BlockPageTab.Parameters)
@@ -193,7 +198,7 @@ class BlockPage(
 	}
 
 	private fun parametersEditKey(node: Node?): String? =
-		node?.let { "${it.status}:${it.currentEditMode()}" }
+		node?.currentEditMode()?.name
 
 	/** Called when the diagram node for the focused block could not be loaded. */
 	fun onParametersNodeUnavailable() {
@@ -205,6 +210,7 @@ class BlockPage(
 		parametersContent.removeAll()
 		parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
 		parametersLoaded = false
+		appliedParametersEditKey = null
 	}
 
 	private fun showParametersLoading() {
@@ -223,10 +229,15 @@ class BlockPage(
 				parametersContent.div("Block parameters are unavailable.", classes = setOf("empty"))
 			}
 			parametersLoaded = false
+			appliedParametersEditKey = null
 			return
 		}
 
-		if (parametersLoaded && parametersContent.getChildren().isNotEmpty()) {
+		val editKey = parametersEditKey(node)
+		if (parametersLoaded &&
+			parametersContent.getChildren().isNotEmpty() &&
+			appliedParametersEditKey == editKey
+		) {
 			BlockArgsForm.currentNode = node
 			refreshInlineBlockFormActions()
 			refreshParametersResourcesTabAlignment()
@@ -246,13 +257,16 @@ class BlockPage(
 				classes = setOf("empty"),
 			)
 			parametersLoaded = true
+			appliedParametersEditKey = editKey
 			return
 		}
 
 		parametersLoaded = true
+		appliedParametersEditKey = editKey
 		BlockArgsForm.closeCurrent()
 		showParametersLoading()
 		BlockArgsForm.currentNode = node
+		// Waiting/Running → ReadOnly (enabled=false); Ended/Changed with write access → Full
 		node.onEdit(enabled = editMode == Node.EditMode.Full)
 	}
 
