@@ -65,7 +65,6 @@ open class RunningSidebarPanel(
 
 		// collapsed strip
 		collapsedTab.title = "Show panel"
-		collapsedTab.visible = false
 		collapsedTab.iconStyled("fas fa-chevron-left", classes = setOf("jobs-collapsed-icon"))
 
 		add(collapsedTab)
@@ -87,8 +86,8 @@ open class RunningSidebarPanel(
 			}
 		}
 
-		// restore persisted collapsed state
-		loadOpen()?.let { setPanelOpen(it) }
+		// restore persisted collapsed state without animating on first paint
+		loadOpen()?.let { setPanelOpen(it, animate = false) }
 	}
 
 	/** Clear the list and show the empty-state placeholder. */
@@ -110,18 +109,21 @@ open class RunningSidebarPanel(
 	}
 
 	/** Expand or collapse the whole panel. */
-	private fun setPanelOpen(open: Boolean) {
+	private fun setPanelOpen(open: Boolean, animate: Boolean = true) {
 		panelOpen = open
 		if (open) {
 			removeCssClass("collapsed")
-			collapsedTab.visible = false
-			panelDisclosure.visible = true
+			syncJobsPanelRightCollapsed(this, collapsed = false, animate = animate)
+		} else if (animate) {
+			syncJobsPanelRightCollapsed(this, collapsed = true, animate = true) {
+				if (!panelOpen) {
+					addCssClass("collapsed")
+				}
+			}
 		} else {
 			addCssClass("collapsed")
-			collapsedTab.visible = true
-			panelDisclosure.visible = false
+			syncJobsPanelRightCollapsed(this, collapsed = true, animate = false)
 		}
-		syncJobsPanelRightCollapsed(this, collapsed = !open)
 		saveOpen(open)
 	}
 

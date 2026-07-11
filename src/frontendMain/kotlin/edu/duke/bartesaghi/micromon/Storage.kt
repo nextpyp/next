@@ -68,6 +68,20 @@ object Storage {
 		deserialize = { it?.toBoolean() }
 	)
 
+	class StringSetStorageItem(
+		id: String
+	) : StorageItem<Set<String>>(
+		id,
+		serialize = { if (it.isEmpty()) null else it.joinToString("\n") },
+		deserialize = {
+			it?.lineSequence()
+				?.map { line -> line.trim() }
+				?.filter { line -> line.isNotEmpty() }
+				?.toSet()
+				?: emptySet()
+		}
+	)
+
 	open class EnumStorageItem<T>(
 		id: String,
 		val values: Array<T>

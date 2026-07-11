@@ -438,6 +438,7 @@ class ProjectView(val project: ProjectData) : View {
 		/** Tracks the most recent run timestamp for each job */
 		private val lastRunTimestampByJobId = HashMap<String,Long>()
 		private var contextMenuBuildJob: Job? = null
+		private var contextMenuBuildToken = 0
 		private var useDataPopup: Window? = null
 		private var closeUseDataPopup: (() -> Unit)? = null
 		private var useDataPopupSource: UseDataPopupSource? = null
@@ -667,6 +668,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun buildCardContextMenu(cardView: BlocksCardView, node: Node?) {
 			contextMenuBuildJob?.cancel()
+			val token = ++contextMenuBuildToken
 
 			val ctx = cardView.contextMenuElem
 			ctx.removeAll()
@@ -676,11 +678,16 @@ class ProjectView(val project: ProjectData) : View {
 				return
 			}
 
-			contextMenuBuildJob = AppScope.launch {
-				val job = node.baseJob
+			// Reserve actions + metadata slots up front so the bar height stays stable
+			// while buttons render and while getJobInfo is in flight.
+			val actionsHost = ctx.div(classes = setOf("card-context-actions"))
+			val infoElem = ctx.div(classes = setOf("card-job-info"))
+			val modifiedSpan = infoElem.span("Modified: —", classes = setOf("card-info-field"))
+			val sizeSpan = infoElem.span("Size: —", classes = setOf("card-info-field"))
 
+			contextMenuBuildJob = AppScope.launch {
 				BlockActionsMenu.build(
-					container = ctx,
+					container = actionsHost,
 					project = project,
 					node = node,
 					onRename = { name ->
@@ -696,7 +703,7 @@ class ProjectView(val project: ProjectData) : View {
 
 				// Run Block — compute up-to-date check lazily
 				val runnable = BlockRunState.isRunnableForRunPanel(node)
-				ctx.button("Run Block", icon = "fas fa-play").apply {
+				actionsHost.button("Run Block", icon = "fas fa-play").apply {
 					title = if (runnable) "Run this block immediately" else "Block is already up to date"
 					addCssClass("btn-primary")
 					enableClickIf(project.canWrite() && runnable && !BlockRunState.isRunningOrWaiting(node)) {
@@ -711,23 +718,27 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				BlockActionsMenu.buildAddBlockDropdown(
-					container = ctx,
+					container = actionsHost,
 					project = project,
 					node = node,
 				) { inConfig, outNode, outData, inData ->
 					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
 				}
 
-				// Date modified and size — render placeholders before the suspend so the bar
-				// height does not jump when getJobInfo completes.
-				val infoElem = ctx.div(classes = setOf("card-job-info"))
-				val modifiedSpan = infoElem.span("Modified: —", classes = setOf("card-info-field"))
-				val sizeSpan = infoElem.span("Size: —", classes = setOf("card-info-field"))
+				if (token != contextMenuBuildToken) {
+					return@launch
+				}
+
 				val info = try {
 					Services.projects.getJobInfo(node.jobId)
 				} catch (t: Throwable) {
 					null
 				}
+
+				if (token != contextMenuBuildToken) {
+					return@launch
+				}
+
 				val dateStr = info?.createdMs?.let { Date(it.toDouble()).toLocaleString() } ?: "—"
 				val sizeStr = info?.sizeBytes?.toBytesString() ?: "—"
 				modifiedSpan.content = "Modified: $dateStr"
@@ -790,7 +801,7 @@ class ProjectView(val project: ProjectData) : View {
 						}
 
 					if (upstream != null) {
-						copyBlockAndOpenParameters(
+						copyBlockOnProject(
 							inConfig = node.config,
 							copyFrom = node,
 							outNode = upstream.node,
@@ -798,7 +809,7 @@ class ProjectView(val project: ProjectData) : View {
 							inData = upstream.inData,
 						)
 					} else {
-						copyBlockAndOpenParameters(
+						copyBlockOnProject(
 							inConfig = node.config,
 							copyFrom = node,
 						)
@@ -915,6 +926,9 @@ class ProjectView(val project: ProjectData) : View {
 						return@e
 					}
 
+					if (deleteFilesAndData) {
+						n.refreshImagesOnNextJobUpdate = true
+					}
 					n.baseJob = newJob
 					if (deleteFilesAndData) {
 						n.status = Node.Status.Changed
@@ -1480,12 +1494,18 @@ class ProjectView(val project: ProjectData) : View {
 				diagram.addLink(outPort.link(inPort))
 			}
 
-			diagram.update()
-			diagram.place(inNode)
-			refreshAllViews()
-			BlockPaths.setPendingCreatedBlock(inNode.baseJob, inNode.status)
-			BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+		diagram.update()
+		diagram.place(inNode)
+		refreshAllViews()
+		BlockPaths.setPendingCreatedBlock(inNode.baseJob, inNode.status)
+		// Save and Run already starts the job — open View instead of Parameters.
+		val tab = if (BlockArgsForm.pendingSaveAndRun) {
+			BlockPageTab.View
+		} else {
+			BlockPageTab.Parameters
 		}
+		BlockPaths.go(project, inNode.jobId, tab)
+	}
 
 		private fun createBlockAndOpenParameters(
 			inConfig: NodeConfig,
@@ -1512,7 +1532,8 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		private fun copyBlockAndOpenParameters(
+		/** Copy a block onto the project diagram without navigating to the new block. */
+		private fun copyBlockOnProject(
 			inConfig: NodeConfig,
 			copyFrom: Node,
 			outNode: Node? = null,
@@ -1520,9 +1541,6 @@ class ProjectView(val project: ProjectData) : View {
 			inData: NodeConfig.Data? = null,
 		) {
 			AppScope.launch {
-				BlockArgsForm.pendingCopyOperation = true
-				BlockArgsForm.editingCopiedBlockOnBlockPage = true
-
 				val input = if (outNode != null && outData != null) {
 					CommonJobData.DataId(outNode.jobId, outData.id)
 				} else {
@@ -1537,10 +1555,24 @@ class ProjectView(val project: ProjectData) : View {
 						input,
 						copyFrom,
 					)
-					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+					// Stay on the project page: add the copy to the diagram without navigating away.
+					wireEvents(inNode)
+					inNode.status = when (inNode.baseJob.isChanged()) {
+						true -> Node.Status.Changed
+						false -> Node.Status.Ended
+					}
+					diagram.addNode(inNode)
+
+					if (outNode != null && outData != null && inData != null) {
+						val outPort = outNode.getOutPortOrThrow(outData)
+						val inPort = inNode.getInPortOrThrow(inData)
+						diagram.addLink(outPort.link(inPort))
+					}
+
+					diagram.update()
+					diagram.place(inNode)
+					refreshAllViews()
 				} catch (t: Throwable) {
-					BlockArgsForm.pendingCopyOperation = false
-					BlockArgsForm.editingCopiedBlockOnBlockPage = false
 					Toast.error(t.message ?: "(Unknown error)")
 				}
 			}

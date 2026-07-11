@@ -501,6 +501,10 @@ class Reconstructions(db: MongoDatabase) {
 		)
 	}
 
+	fun delete(jobId: String, reconstructionId: String) {
+		collection.deleteOne(filter(jobId, reconstructionId))
+	}
+
 	fun deleteAll(jobId: String) {
 		collection.deleteMany(
 			Filters.eq("jobId", jobId)

@@ -2,6 +2,48 @@
 /* CSS VARIABLES */
 
 :root {
+	/*
+	 * White-first canvas. Adjacent panels use a slight shade instead of a gutter.
+	 * Shared hairline borders mark transitions (no elevation shadows).
+	 */
+	--jobs-panel-collapse-duration: 0.22s;
+	--surface-page: #ffffff;
+	--surface-panel: #ffffff;
+	--surface-adjacent: #f3f4f7;
+	--surface-chrome: #f7f8fa;
+	--surface-sidebar: #eceef2;
+	--surface-inside: #e6e8ed;
+	--surface-muted: var(--surface-adjacent);
+	--surface-dock: var(--surface-adjacent);
+	--border-edge: #e2e5eb;
+	--border-edge-strong: #cfd4de;
+	--border-default: var(--border-edge);
+	--border-strong: var(--border-edge-strong);
+	--border-chrome: var(--border-edge);
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 8px;
+	--shadow-chrome: none;
+	--shadow-panel: none;
+
+	/* Diagram / gallery blocks: white body, clearer outline on the canvas */
+	--diagram-node-body: #ffffff;
+	--diagram-node-header: #f3f4f6;
+	--diagram-node-border: #9aa3b2;
+	--diagram-node-border-width: 2px;
+	--diagram-node-port: #eef0f3;
+
+	/* Text */
+	--text-primary: #1b1f2a;
+	--text-secondary: #5a6478;
+	--text-muted: #8b93a7;
+
+	/* Accent — keep nextPYP / Bootstrap primary */
+	--accent: var(--primary, #007bff);
+	--accent-soft: #e9f1fc;
+	--accent-soft-hover: #dce8f9;
+	--accent-disabled: #9dadba;
+
 	--color-error-icon: #c51818;
 	--color-error-text: #710b0b;
 
@@ -11,8 +53,8 @@
 	--color-fg-highlight: #007bff;
 
 	/* Primary tab bar: white surface; selected tab uses the chip tint */
-	--tabs-bar-bg: #ffffff;
-	--tabs-bar-hover: #f3f4f6;
+	--tabs-bar-bg: var(--surface-panel);
+	--tabs-bar-hover: var(--surface-inside);
 	--tabs-bar-selected: #e9f1fc;
 
 	/* Tab sizing (primary → secondary → compact segmented) */
@@ -45,8 +87,14 @@
 	--log-body-font-size: 11px;
 
 	/* SizedPanel header controls (measure tool, resize stepper) */
-	--sized-panel-control-size: 1.75rem;
+	--sized-panel-control-size: 1.5rem;
+
+	/* Segmented tab control (block page View/Parameters) */
+	--segmented-border: var(--border-edge-strong);
+	--segmented-bg: var(--surface-adjacent);
+	--segmented-divider: var(--border-edge);
 }
+
 
 
 /* BASIC HTML */
@@ -54,6 +102,8 @@
 body {
 	margin-top: 20px;
 	margin-bottom: 20px;
+	color: var(--text-primary);
+	background-color: var(--surface-page);
 }
 
 a {
@@ -90,7 +140,7 @@ div.container {
 
 div.empty,
 span.empty {
-	color: #666666;
+	color: var(--text-secondary);
 	font-style: italic;
 }
 
@@ -118,36 +168,36 @@ button.image-button.reconstruction-node img {
 button.btn-primary-chip,
 .btn.btn-primary-chip {
 	border: 1px solid transparent;
-	background: #e9f1fc;
-	color: var(--primary);
+	background: var(--accent-soft);
+	color: var(--accent);
 	font-weight: 400;
 	transition: filter 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
 
 button.btn-primary-chip:hover:not(.active):not(:disabled),
 .btn.btn-primary-chip:hover:not(.active):not(:disabled) {
-	background: #dce8f9;
-	color: var(--primary);
+	background: var(--accent-soft-hover);
+	color: var(--accent);
 	filter: none;
 }
 
 button.btn-primary-chip.active,
 .btn.btn-primary-chip.active {
-	background: var(--primary);
+	background: var(--accent);
 	color: #ffffff;
-	border-color: var(--primary);
+	border-color: var(--accent);
 }
 
 button.btn-primary-chip.active:hover:not(:disabled),
 .btn.btn-primary-chip.active:hover:not(:disabled) {
-	background: var(--primary);
+	background: var(--accent);
 	color: #ffffff;
 	filter: brightness(90%);
 }
 
 .btn-primary.disabled, .btn-primary:disabled {
-    background-color: #9dadba;
-    border-color: #9dadba;
+    background-color: var(--accent-disabled);
+    border-color: var(--accent-disabled);
 }
 
 .btn.with-left-margin {
@@ -184,7 +234,7 @@ form,
 		> label {
 			> .icon-changed {
 				/* this font-awesome "icon" is actually just text for some reason, we so we need to style it like text */
-				color: #a1c8f1;
+				color: var(--accent-soft-hover);
 				margin-right: 0.2em;
 				font-size: 80%;
 				vertical-align: text-top;
@@ -221,8 +271,9 @@ form,
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-    background-color: #f8f9fa;
-	box-shadow: 0 2px 4px 0px rgba(49, 52, 72, 0.18);
+	background-color: var(--surface-chrome);
+	border-bottom: 1px solid var(--border-chrome);
+	box-shadow: var(--shadow-chrome);
 	z-index: 10;
 	position: relative;
 }
@@ -230,6 +281,7 @@ form,
 .viewport .navbar {
 	flex-grow: 1;
 	padding: 2px;
+	background-color: transparent !important;
 }
 
 .viewport .navbar .navbar-brand img.logo {
@@ -245,6 +297,7 @@ form,
 
 .viewport .navbar .navbar-brand .version {
 	font-size: 12px;
+	color: var(--text-muted);
 	/* position the version text in the bottom-right of the logo image */
 	position: absolute;
 	right: 0;
@@ -256,30 +309,49 @@ form,
 	align-items: center;
 	gap: 6px;
 	padding: 6px 12px;
-	border-radius: 6px;
+	border-radius: var(--radius-md);
+	color: var(--text-secondary);
 	transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .viewport .navbar .breadcrumbs .nav-link:hover:not(:last-of-type) {
-	background: rgba(255, 255, 255, 0.55);
+	background: var(--surface-inside);
+	color: var(--text-primary);
 }
 
 .viewport .navbar .breadcrumbs .nav-link:last-of-type {
-	color: var(--primary);
+	color: var(--accent);
 }
 
 .viewport .navbar .breadcrumbs .nav-link:last-of-type:hover {
-	color: var(--primary);
+	background: var(--surface-inside);
+	color: var(--accent);
 }
 
 .viewport .user-chrome {
 	padding-right: 12px;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 4px;
 }
 
 .viewport .user-chrome a,
 .viewport .user-chrome a:hover,
 .viewport .user-chrome a:visited {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	border-radius: var(--radius-md);
 	text-decoration: none;
+	color: var(--text-secondary);
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.viewport .user-chrome a:hover {
+	background: var(--surface-inside);
+	color: var(--text-primary);
 }
 
 /* DOCK VIEW MODE */
@@ -296,7 +368,7 @@ body.mode-dock {
 	padding: 0;
 	width: 100%;
 	height: 100%;
-	background-color: #dfe6ee;
+	background-color: var(--surface-dock);
 }
 
 div.container.mode-dock {
@@ -322,11 +394,13 @@ div.viewport.mode-dock div.views {
 
 div.dock-page {
 	height: 100%;
-	border-top: solid 1px #848ca0;
-	box-shadow: inset 0px 2px 2px 0px #31344821;
+	/* Navbar already has the chrome hairline; avoid a double border here */
+	border-top: none;
+	box-shadow: none;
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
+	background-color: var(--surface-page);
 }
 
 /* Block views and session views with the shared jobs/daemon panel on the right */
@@ -421,10 +495,11 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 .block-view-bar {
 	margin: 7px;
 	padding: 4px 10px;
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	background-color: var(--surface-chrome);
+	border-radius: 0;
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	box-shadow: none;
 	box-sizing: border-box;
 	flex-shrink: 0;
 	display: grid;
@@ -449,7 +524,7 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 .block-view-bar > .block-view-bar-left > .job-meta-info,
 .block-view-bar > .block-view-bar-left > .job-meta-info-group {
 	grid-column: 1;
-	color: #666666;
+	color: var(--text-secondary);
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -522,9 +597,9 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	align-items: stretch;
 	flex-shrink: 0;
 	align-self: center;
-	border: 1px solid #cccfd7;
+	border: 1px solid var(--segmented-border);
 	border-radius: 7px;
-	background: #eef2f7;
+	background: var(--segmented-bg);
 	overflow: hidden;
 	margin: 0;
 	padding: 0;
@@ -560,7 +635,7 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 
 /* Divider between tabs. Needs !important to beat `.btn { border: none !important }` above. */
 .block-page-tab-buttons .btn:not(:last-child) {
-	border-right: 1px solid #9aa3b2 !important;
+	border-right: 1px solid var(--segmented-divider) !important;
 }
 
 .block-page-tab-buttons .btn.btn-primary-chip {
@@ -728,8 +803,8 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	justify-content: flex-end;
 	padding: 10px 14px 14px 14px;
 	margin-top: 0;
-	border-top: 1px solid #e6e8f0;
-	background-color: #ffffff;
+	border-top: 1px solid var(--border-default);
+	background-color: var(--surface-panel);
 }
 
 .block-page-parameters > .block-args-footer .buttons {
@@ -758,7 +833,7 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 .block-details-panel .block-details-section h3 {
 	font-size: 0.9rem;
 	margin: 10px 0 6px 0;
-	color: #666666;
+	color: var(--text-secondary);
 }
 
 .block-details-dl {
@@ -777,7 +852,7 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 
 .block-details-label {
 	font-weight: 600;
-	color: #555555;
+	color: var(--text-secondary);
 }
 
 .block-details-list {
@@ -786,21 +861,22 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .block-details-muted {
-	color: #888888;
+	color: var(--text-muted);
 }
 
 .block-logs-empty {
-	color: #666666;
+	color: var(--text-secondary);
 	padding: 16px 4px;
 	flex-shrink: 0;
 }
 
-/* Shared horizontal inset and flex layout for View pane tab panels (block + session pages). */
+/* Shared horizontal inset and flex layout for View pane tab panels (block + session pages).
+   No left padding — .block-view-content already matches the top bar's 8px inset. */
 .block-page-view > .tabs {
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow: hidden;
-	padding: 0 4px;
+	padding: 0 4px 0 0;
 	box-sizing: border-box;
 }
 
@@ -851,19 +927,26 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
  * Dock tab-row chromes also use .cluster-job-logs-segmented for the outlined tab style.
  */
 
-/* Dock chrome panels: transparent inside block page / session dock (outer container supplies the border). */
+/* Dock chrome panels: card chrome comes from .cluster-job-log-panel; keep flex layout. */
 .cluster-job-logs-segmented.cluster-job-log-panel {
 	position: relative;
-	border: none;
-	box-shadow: none;
-	outline: none;
 	margin: 0;
 	padding: 0;
-	background: transparent;
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
 	min-height: 0;
+	overflow: hidden;
+}
+
+/* Inside an outer content card (block page Logs tab), drop the nested card border
+   so the header strip reads as part of the parent panel. */
+.block-page-logs-host .cluster-job-logs-segmented.cluster-job-log-panel {
+	border: none;
+	box-shadow: none;
+	outline: none;
+	background: transparent;
+	border-radius: 0;
 }
 
 /* Primary tabs in block/session page View panes — outlined segmented style. */
@@ -878,7 +961,7 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	max-width: 100%;
 	gap: 0;
 	padding: 0;
-	border: 1px solid #cccfd7 !important;
+	border: 1px solid var(--segmented-border) !important;
 	border-radius: 7px;
 	background: transparent;
 	overflow: hidden;
@@ -908,7 +991,7 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 
 .block-page-view > .tabs > div > ul.nav-tabs .nav-item:not(:last-child),
 .cluster-job-logs-segmented ul.nav-tabs .nav-item:not(:last-child) {
-	border-right: 1px solid #cccfd7;
+	border-right: 1px solid var(--segmented-border);
 }
 
 .block-page-view > .tabs > div > ul.nav-tabs .nav-link,
@@ -920,7 +1003,7 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	font-size: var(--tab-compact-font-size);
 	font-weight: 400;
 	line-height: 1.2;
-	color: #5c6675;
+	color: var(--text-secondary);
 	background: transparent;
 	border: none !important;
 	border-radius: 0;
@@ -955,6 +1038,49 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	color: var(--primary);
 	background: var(--tabs-bar-selected);
 	box-shadow: none;
+}
+
+/*
+ * Logs panel tabs: outlined segmented control (same language as block View panes),
+ * sized a bit more compactly for the log chrome header.
+ */
+.cluster-job-logs-segmented ul.nav-tabs {
+	gap: 0;
+	padding: 0;
+	border: 1px solid var(--segmented-border) !important;
+	border-radius: 7px;
+	background: var(--surface-panel);
+	overflow: hidden;
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-item:not(:last-child) {
+	border-right: 1px solid var(--segmented-border);
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-link {
+	gap: 6px;
+	padding: 5px 12px;
+	font-size: 0.875rem;
+	border-radius: 0;
+	color: var(--text-secondary);
+	background: transparent;
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-link:hover:not(.active),
+.cluster-job-logs-segmented ul.nav-tabs .nav-link:focus:not(.active) {
+	background: var(--tabs-bar-hover);
+	color: #3d4654;
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-link.active,
+.cluster-job-logs-segmented ul.nav-tabs .nav-item.show .nav-link {
+	color: var(--primary);
+	background: var(--tabs-bar-selected);
+}
+
+.cluster-job-logs-segmented ul.nav-tabs .nav-link .icon,
+.cluster-job-logs-segmented ul.nav-tabs .nav-link i {
+	font-size: 0.9em;
 }
 
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar {
@@ -1019,16 +1145,30 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 /*
- * Block page + session dock header: tabs and context label share one row (grid row 1);
+ * Block page + session dock header: title/label and tabs share one row (grid row 1);
  * tab bodies sit on row 2. display:contents on the TabPanel wrappers only — with
  * explicit grid-row placement so bodies never stack over the tab bar.
+ * Header row uses sized-panel muted strip across the full width.
+ * Layout: [title] ........ [tabs] [actions]
  */
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar {
 	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) auto auto;
 	grid-template-rows: auto minmax(0, 1fr);
 	flex: 1 1 auto;
 	min-height: 0;
+}
+
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar::before {
+	content: "";
+	grid-column: 1 / -1;
+	grid-row: 1;
+	background: var(--jobs-header-bg, var(--surface-muted));
+	border-bottom: 1px solid var(--jobs-border, var(--border-default));
+	border-top-left-radius: var(--radius-lg);
+	border-top-right-radius: var(--radius-lg);
+	pointer-events: none;
+	z-index: 0;
 }
 
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs,
@@ -1037,15 +1177,22 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
-	grid-column: 1;
+	grid-column: 2;
 	grid-row: 1;
 	align-self: center;
-	justify-self: start;
+	justify-self: end;
 	width: fit-content;
 	max-width: 100%;
-	margin: 0;
+	margin: 6px 0;
 	padding: 0;
 	min-width: 0;
+	box-sizing: border-box;
+	background: var(--surface-panel);
+	border: 1px solid var(--segmented-border) !important;
+	border-radius: 7px;
+	overflow: hidden;
+	position: relative;
+	z-index: 1;
 }
 
 /* KVision TabPanelContent renders only the active tab body (no .active on the pane). */
@@ -1056,9 +1203,10 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	overflow: hidden;
 	display: flex;
 	flex-direction: column;
-	padding-top: 0;
+	padding: 0 10px 10px;
 	box-sizing: border-box;
 	align-self: stretch;
+	background: var(--jobs-bg, var(--surface-panel));
 }
 
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
@@ -1068,53 +1216,93 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	flex-direction: column;
 }
 
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-dock-label {
+	grid-column: 1;
+	grid-row: 1;
+	align-self: center;
+	justify-self: stretch;
+	min-width: 0;
+	max-width: 100%;
+	padding: 6px 8px 6px 10px;
+	font-size: 0.875rem;
+	font-weight: 500;
+	line-height: 1.3;
+	color: var(--text-secondary);
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	position: relative;
+	z-index: 1;
+	pointer-events: auto;
+	box-sizing: border-box;
+}
+
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-dock-row-end {
-	grid-column: 2;
+	grid-column: 3;
 	grid-row: 1;
 	align-self: center;
 	justify-self: end;
 	display: inline-flex;
 	flex-direction: row;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
 	max-width: 100%;
 	pointer-events: auto;
 	box-sizing: border-box;
+	padding: 6px 10px 6px 8px;
+	background: transparent;
+	border-bottom: none;
+	position: relative;
+	z-index: 1;
 }
 
-.cluster-job-logs-chrome-dock .cluster-job-logs-dock-label {
-	display: block;
-	min-width: 0;
-	max-width: 100%;
-	padding: var(--tab-block-view-primary-padding);
-	padding-left: 0;
-	padding-right: 0;
-	font-size: var(--tab-compact-font-size);
-	font-weight: 400;
-	line-height: 1.3;
-	color: #5c6675;
-	text-align: right;
-	white-space: normal;
-	overflow-wrap: anywhere;
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-dock-actions {
+	--logs-chrome-control-size: 1.625rem;
+	display: inline-flex;
+	flex-direction: row;
+	align-items: stretch;
+	flex-shrink: 0;
+	height: var(--logs-chrome-control-size);
+	border-radius: 6px;
+	overflow: hidden;
+}
+
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-dock-actions:empty {
+	display: none;
 }
 
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .pin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .unpin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .maximize-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .restore-button,
-.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-close {
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-close,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .pin-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .unpin-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .maximize-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .restore-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .cluster-job-logs-close {
 	flex-shrink: 0;
-	width: 28px;
-	height: 28px;
+	width: var(--logs-chrome-control-size, 1.5rem);
+	height: var(--logs-chrome-control-size, 1.5rem);
+	min-width: var(--logs-chrome-control-size, 1.5rem);
+	min-height: var(--logs-chrome-control-size, 1.5rem);
 	padding: 0;
 	margin: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 7px;
+	border-radius: 0;
+	box-sizing: border-box;
+	font-size: 0.75rem;
+}
+
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .btn:not(:last-child),
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .btn:not(:last-child) {
+	border-right: 1px solid rgba(37, 99, 212, 0.18);
 }
 
 /*
@@ -1126,12 +1314,17 @@ div.project-view div.block-page-logs-host .cluster-job-log-panel.cluster-job-log
 }
 
 div.project-view div.block-page-logs-host .cluster-job-logs-chrome-block-dock .cluster-job-logs-tab-bar {
-	padding: 0 4px;
+	padding: 0;
 	box-sizing: border-box;
 }
 
+div.project-view div.block-page-logs-host .cluster-job-logs-chrome-block-dock .cluster-job-logs-tab-bar::before {
+	border-radius: 0;
+}
+
 div.project-view div.block-page-logs-host .cluster-job-logs-chrome-block-dock .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
-	padding: 0;
+	margin-left: 0;
+	padding-left: 0;
 }
 
 /* Full-area logs overlay on the project/session main view (not the bottom dock). */
@@ -1147,12 +1340,13 @@ div.session-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
-	padding: 10px;
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	padding: 0;
+	background-color: var(--surface-panel);
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--border-default);
+	box-shadow: var(--shadow-panel);
 	box-sizing: border-box;
+	overflow: hidden;
 }
 
 .tabs.lazy-tabs-pending-init > div > ul.nav-tabs,
@@ -1163,17 +1357,18 @@ div.session-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs
 /* Floating content panel that fills the remaining height in block views */
 .block-view-content {
 	margin: 0 7px 7px 7px;
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	background-color: var(--surface-panel);
+	border-radius: var(--radius-md);
+	border: solid 1px var(--border-default);
+	box-shadow: var(--shadow-panel);
 	box-sizing: border-box;
 	flex-grow: 1;
 	min-height: 0;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
-	padding: 10px;
+	/* left 8px matches .block-view-bar so View pane tabs line up with the top-bar tabs */
+	padding: 10px 10px 10px 8px;
 	position: relative;
 }
 
@@ -1202,20 +1397,23 @@ div.session-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs
 	transform: translateY(-50%);
 	z-index: 2;
 	border: 1px solid transparent;
-	background: #e9f1fc;
-	color: var(--primary);
+	background: var(--accent-soft);
+	color: var(--accent);
 	pointer-events: none;
 }
 
 .block-view-content > .block-view-status-icon.job-running-indicator {
-	color: #767b90;
+	color: var(--text-secondary);
 }
 
-/* Project pages: align content panel edges with toolbar and jobs panel */
+/* Project pages: flush content with toolbar; side panel uses adjacent shade instead of a gutter */
 div.project-view > div.project-main-row .block-view-content {
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
 }
 
 /* Session pages: align content panel edges with status bar and daemons panel */
@@ -1223,22 +1421,26 @@ div.session-view > div.project-main-row .block-view-content {
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
 }
 
 div.dock-stage {
 	height: 100%;
 	padding: 4px;
-	border-top: solid 1px #848ca0;
-	box-shadow: inset 0px 2px 2px 0px #31344854;
+	border-top: solid 1px var(--border-strong);
+	box-shadow: none;
+	background-color: var(--surface-dock);
 }
 
 div.dock-window {
 	margin: 7px;
 	padding: 4px;
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	background-color: var(--surface-panel);
+	border-radius: var(--radius-md);
+	border: solid 1px var(--border-default);
+	box-shadow: var(--shadow-panel);
 }
 
 
@@ -1340,12 +1542,12 @@ div.single-particle-preprocessing .live .stats .log-button {
 /* PARTICLE CONTROLS — tinted-chip toolbar, consistent with the app's other control bars */
 
 .particle-controls {
-	--pc-accent: var(--primary);
-	--pc-chip: #e9f1fc;
-	--pc-chip-hover: #dce8f9;
-	--pc-border: #cccfd7;
-	--pc-muted: #8a94a6;
-	--pc-disabled: #b3bcc9;
+	--pc-accent: var(--accent);
+	--pc-chip: var(--accent-soft);
+	--pc-chip-hover: var(--accent-soft-hover);
+	--pc-border: var(--segmented-border);
+	--pc-muted: var(--text-muted);
+	--pc-disabled: var(--accent-disabled);
 	margin-top: 10px;
 	display: inline-flex;
 	flex-wrap: wrap;
@@ -2480,10 +2682,10 @@ div.modal-selection-image > div {
 /* SIZED PANEL */
 
 div.sized-panel {
-	--jobs-bg: #ffffff;
-	--jobs-border: #e6e8f0;
-	--jobs-header-bg: #fbfcfe;
-	--jobs-text: #2c3043;
+	--jobs-bg: var(--surface-panel);
+	--jobs-border: var(--border-default);
+	--jobs-header-bg: var(--surface-muted);
+	--jobs-text: var(--text-primary);
 
 	vertical-align: top;
 	display: inline-block;
@@ -2492,8 +2694,8 @@ div.sized-panel {
 	box-sizing: border-box;
 	background: var(--jobs-bg);
 	border: 1px solid var(--jobs-border);
-	border-radius: 10px;
-	box-shadow: 0 1px 2px rgba(44, 48, 67, 0.06);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-panel);
 	color: var(--jobs-text);
 }
 
@@ -2535,7 +2737,7 @@ div.sized-panel div.buttons {
 	flex-direction: row;
 	align-items: center;
 	gap: 8px;
-	padding: 8px 12px;
+	padding: 4px 10px;
 	margin-bottom: 0;
 	border-bottom: 1px solid var(--jobs-border);
 	background: var(--jobs-header-bg);
@@ -2544,11 +2746,11 @@ div.sized-panel div.buttons {
 }
 
 div.sized-panel div.buttons div.title {
-	font-size: 15px;
+	font-size: 14px;
 	font-weight: 600;
 	flex-grow: 1;
 	overflow: auto;
-	line-height: 1.3;
+	line-height: 1.25;
 	min-width: 0;
 }
 
@@ -2747,6 +2949,17 @@ div.dashboard.dock-stage {
 	padding: 0;
 }
 
+/* Flush toolbar: hairline under chrome, no floating dock margin */
+div.dashboard div.panel-host-left > div.dock-window {
+	margin: 0;
+	padding: 4px 8px;
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	border-radius: 0;
+	background-color: var(--surface-panel);
+	box-shadow: none;
+}
+
 .dashboard .selection {
 	min-height: 56px;
 	padding: 4px;
@@ -2779,22 +2992,34 @@ div.dashboard.dock-stage {
 	position: absolute;
 	top: 12px;
 	left: 12px;
-	color: #aaaaaa;
+	color: var(--text-muted);
 }
 
 .dashboard .selection .search-second-container {
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	vertical-align: middle;
 }
 
 .dashboard .selection .sharing {
 	width: 160px !important; /* override bootstrap defaults, which look bad here */
 	vertical-align: inherit; /* need to override bootstrap default here too */
+	margin: 0;
 }
 
 .dashboard .selection .sort-order {
 	width: 140px !important;
 	vertical-align: inherit;
-	margin-left: 12px;
+	margin: 0;
+}
+
+.dashboard .selection .starred-only-toggle {
+	position: relative;
+	z-index: 1;
+	flex-shrink: 0;
+	cursor: pointer;
 }
 
 .dashboard .selection .search-user-container {
@@ -2808,7 +3033,7 @@ div.dashboard.dock-stage {
 }
 
 .dashboard .selection .search-results {
-	margin-left: 20px;
+	margin-left: 8px;
 }
 
 .dashboard .selection-buttons {
@@ -2827,7 +3052,7 @@ div.dashboard div.projects {
 	align-items: flex-start;
 	align-content: flex-start;
 	gap: 7px;
-	padding: 0 0 7px 7px;
+	padding: 7px 0 7px 7px;
 	overflow-y: auto;
 }
 
@@ -2840,13 +3065,29 @@ div.dashboard div.projects div.empty {
 .dashboard .projects .project {
 	cursor: pointer;
 	position: relative;
-	height: 226px;
+	height: 236px;
 	max-width: calc(100% - 20px);
 }
 
+/* Project cards: same outline language as diagram blocks so they read on white canvas */
 .dashboard .projects .project.dock-window {
 	margin: 0;
 	padding: 0;
+	background-color: var(--diagram-node-body);
+	border: solid 1.5px var(--diagram-node-border);
+	border-radius: 8px;
+	box-shadow: none;
+	overflow: hidden;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dashboard .projects .project.dock-window:hover {
+	border-color: #7b8494;
+	background-color: #fafbfc;
+}
+
+.dashboard .projects .project.dock-window:hover .project-title {
+	background: #e8eaee;
 }
 
 .dashboard .projects .project.selected:after {
@@ -2857,46 +3098,77 @@ div.dashboard div.projects div.empty {
 	left: -2px;
 	right: -2px;
 	border: solid 4px #007bff;
-	border-radius: 8px;
+	border-radius: 10px;
+	pointer-events: none;
 }
 
 .dashboard .projects .project .project-title {
 	display: flex;
 	flex-direction: row;
+	align-items: center;
 	padding: 6px 8px 4px;
+	background: var(--diagram-node-header);
+	border-bottom: 1px solid var(--diagram-node-border);
 }
 
 .dashboard .projects .project .project-name {
 	font-weight: bold;
 	flex-grow: 1;
+	color: var(--text-primary);
 }
 
 .dashboard .projects .project .project-owner {
 	margin-left: 10px;
+	color: var(--text-secondary);
 }
 
 .dashboard .projects .project .project-owner .icon {
 	margin-right: 6px;
 }
 
+.dashboard .projects .project .project-star {
+	margin-left: 8px;
+	flex-shrink: 0;
+	color: #9aa3b2;
+	cursor: pointer;
+	line-height: 1;
+	padding: 2px 4px;
+	border-radius: 4px;
+}
+
+.dashboard .projects .project .project-star:hover {
+	color: #c9a227;
+	background: rgba(201, 162, 39, 0.12);
+}
+
+.dashboard .projects .project .project-star.starred {
+	color: #c9a227;
+}
+
+.dashboard .projects .project .project-star .icon {
+	margin: 0;
+}
+
 .dashboard .projects .project .representative-images {
 	clear: both;
-	margin-bottom: 6px;
 	display: flex;
 	flex-direction: row;
-	gap: 12px;
-	margin-left: 8px;
-	margin-right: 8px;
+	gap: 10px;
+	margin: 10px;
 }
 
 .dashboard .projects .project .representative-images .representative-image-container {
 	max-width: 256px;
+	overflow: hidden;
+	border-radius: 6px;
 }
 
 .dashboard .projects .project .representative-images img {
 	width: 100%;
 	height: 180px;
 	object-fit: cover;
+	border-radius: 6px;
+	display: block;
 }
 
 div.dashboard div.running-jobs h1 {
@@ -2944,11 +3216,21 @@ div.dashboard .not-logged-in {
 	margin-bottom: 60px;
 }
 
+/* Logged-out message still uses a dock-window; keep it flush with the stage */
+div.dashboard > div.dock-window {
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background-color: var(--surface-panel);
+}
+
 
 /* MAIN CONTENT + "currently running" SIDEBAR LAYOUT (dashboard & sessions) */
 
 div.panel-host-row {
-	--panel-split-gap: 7px;
+	--panel-split-gap: 0px;
 	--jobs-collapsed-width: 28px;
 	flex: 1 1 auto;
 	min-height: 0;
@@ -2973,13 +3255,20 @@ div.panel-host-left > div.dock-window {
 	margin-right: 0;
 }
 
+/* Dashboard / sessions: no floating gutter between main column and running sidebar */
+div.dashboard div.panel-host-left,
+div.sessions div.panel-host-left {
+	background-color: var(--surface-page);
+}
+
 /* Right column that hosts the running sidebar */
 div.panel-host-row div.panel-project-right {
-	background-color: transparent;
+	background-color: var(--surface-sidebar);
 	display: flex;
 	flex-direction: column;
 	align-self: stretch;
-	margin: 7px 7px 7px 0;
+	margin: 0;
+	border-left: solid 1px var(--border-edge-strong);
 }
 
 div.panel-host-row div.panel-project-right.jobs-resizable {
@@ -2988,6 +3277,17 @@ div.panel-host-row div.panel-project-right.jobs-resizable {
 	flex-shrink: 0;
 	overflow: hidden;
 	min-width: 0;
+	transition:
+		width var(--jobs-panel-collapse-duration, 0.22s) ease,
+		flex-basis var(--jobs-panel-collapse-duration, 0.22s) ease,
+		min-width var(--jobs-panel-collapse-duration, 0.22s) ease,
+		max-width var(--jobs-panel-collapse-duration, 0.22s) ease;
+}
+
+/* Instant while dragging the resize handle, or when restoring persisted state */
+div.panel-host-row div.panel-project-right.jobs-resizable.jobs-resizing,
+div.panel-host-row div.panel-project-right.jobs-resizable.jobs-panel-no-transition {
+	transition: none;
 }
 
 /* the running panel is the sole non-handle child */
@@ -3049,15 +3349,15 @@ div.panel-host-row div.panel-project-right:has(div.jobs-monitor.collapsed) > div
 
 /* The running sidebar card — mirrors the project Jobs/Run panel */
 div.running-panel {
-	--jobs-bg: #ffffff;
-	--jobs-border: #e6e8f0;
-	--jobs-header-bg: #fbfcfe;
+	--jobs-bg: var(--surface-chrome);
+	--jobs-border: var(--border-default);
+	--jobs-header-bg: var(--surface-sidebar);
 	--jobs-row-hover: #f1f3fa;
-	--jobs-muted: #767b90;
-	--jobs-text: #2c3043;
-	--jobs-accent: #2563d4;
+	--jobs-muted: var(--text-secondary);
+	--jobs-text: var(--text-primary);
+	--jobs-accent: var(--accent);
 	--jobs-waiting: #9a8f3c;
-	--jobs-running: #2563d4;
+	--jobs-running: var(--accent);
 	--jobs-succeeded: #2d8f47;
 	--jobs-failed: #c72e2e;
 	--jobs-canceled: #9296a6;
@@ -3072,11 +3372,12 @@ div.running-panel {
 	flex-direction: column;
 	margin: 0;
 	background-color: var(--jobs-bg);
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	border-radius: 0;
+	border: none;
+	box-shadow: none;
 	box-sizing: border-box;
 	overflow: hidden;
+	position: relative;
 	font-size: 15px;
 	color: var(--jobs-text);
 	font-weight: normal;
@@ -3573,7 +3874,7 @@ div.running-panel div.jobs-empty-state span.icon {
 	opacity: 0.6;
 }
 
-/* collapsed strip; click to expand */
+/* collapsed strip; click to expand — shown instantly; only the column width animates */
 div.running-panel div.jobs-collapsed-tab {
 	display: none;
 	flex: 1 1 auto;
@@ -3585,6 +3886,9 @@ div.running-panel div.jobs-collapsed-tab {
 	background: var(--jobs-header-bg);
 	border: none;
 	box-sizing: border-box;
+	position: absolute;
+	inset: 0;
+	z-index: 2;
 }
 
 div.running-panel div.jobs-collapsed-tab > span.jobs-collapsed-icon {
@@ -3602,7 +3906,7 @@ div.running-panel.collapsed div.jobs-collapsed-tab {
 }
 
 div.running-panel.collapsed div.jobs-panel-disclosure {
-	display: none !important;
+	pointer-events: none;
 }
 
 
@@ -3617,17 +3921,17 @@ div.project-view {
 	--project-toolbar-height: var(--chrome-bar-min-height);
 }
 
-/* Status bar left, jobs/daemon panel right — both span the full viewport height */
+/* Status bar left, jobs/daemon panel right — flush columns, shade marks the side panel */
 div.project-view > div.project-main-row,
 div.session-view > div.project-main-row {
-	--panel-split-gap: 7px;
+	--panel-split-gap: 0px;
 	flex: 1 1 auto;
 	min-height: 0;
 	display: flex;
 	flex-direction: row;
 	align-items: stretch;
 	gap: var(--panel-split-gap);
-	margin: 7px;
+	margin: 0;
 	box-sizing: border-box;
 }
 
@@ -3653,7 +3957,8 @@ div.project-view div.project-main-left > .project-view {
 	box-shadow: none;
 }
 
-/* Status bar in the left column (session pages and project block views) */
+/* Status bar in the left column (session pages and project block views) —
+   same flat chrome as the project toolbar */
 div.project-view div.project-main-left .block-view-bar,
 div.session-view div.project-main-left .block-view-bar {
 	margin: 0;
@@ -3668,10 +3973,11 @@ div.session-view div.project-main-left .block-view-bar {
 	overflow: visible;
 	gap: 8px;
 	align-items: center;
-	background-color: #ffffff;
-	border: solid 1px #bdc1da;
-	border-radius: 6px;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	background-color: var(--surface-chrome);
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	border-radius: 0;
+	box-shadow: none;
 	font-size: 0.85em;
 	display: flex;
 	flex-direction: row;
@@ -3706,7 +4012,7 @@ div.session-view div.project-main-left .block-view-bar-left .job-meta-info {
 	flex: 0 1 auto;
 	min-width: 0;
 	line-height: 1.25;
-	color: #666666;
+	color: var(--text-secondary);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -3943,8 +4249,12 @@ div.session-view div.project-main-left .block-view-bar .block-view-actions .btn.
 }
 
 div.project-view div.project-main-left div.toolbar {
-	border-top: solid 1px #cccfd7;
-	background-color: #f8f9fa;
+	/* Flat chrome row — clear .dock-window card chrome */
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	border-radius: 0;
+	box-shadow: none;
+	background-color: var(--surface-chrome);
 	padding: 4px 8px;
 	display: flex;
 	flex-direction: row;
@@ -4031,10 +4341,10 @@ div.project-view div.toolbar .project-view-control-label {
 	align-items: center;
 	padding: 0.375rem 0.55rem;
 	font-size: 1rem;
-	color: #5c6675;
+	color: var(--text-secondary);
 	white-space: nowrap;
-	border-right: 1px solid #cccfd7;
-	background: #f8f9fa;
+	border-right: 1px solid var(--segmented-border);
+	background: var(--surface-muted);
 }
 
 div.project-view div.toolbar .project-view-control-buttons {
@@ -4049,7 +4359,7 @@ div.project-view div.toolbar .project-view-control-buttons .btn {
 }
 
 div.project-view div.toolbar .project-view-control-buttons .btn:not(:last-child) {
-	border-right: 1px solid #cccfd7;
+	border-right: 1px solid var(--segmented-border);
 }
 
 div.project-view div.toolbar .project-view-control-buttons .btn.btn-primary-chip {
@@ -4091,7 +4401,8 @@ div.session-view div.project-main-left div.panel-project {
 	flex-grow: 1;
 	overflow-y: hidden;
 	min-height: 0;
-	margin-top: 7px;
+	/* Flush under the toolbar / block status bar — no gutter between chrome rows */
+	margin-top: 0;
 }
 
 /* Docked logs panel inside the block page Logs tab */
@@ -4115,21 +4426,21 @@ div.session-view > div.project-main-row div.panel-project-left > .panel-project-
 /* Session bottom dock sits on the page chrome (not inside .block-view-content) — restore the card surface */
 div.session-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned,
 div.project-view div.block-view-main > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-chrome-project.cluster-job-logs-pinned {
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
-	padding: 10px;
+	background-color: var(--surface-panel);
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--border-default);
+	box-shadow: var(--shadow-panel);
+	padding: 0;
 	box-sizing: border-box;
 }
 
 /* Project view bottom dock: segmented overlay chrome is transparent by default — restore the card when tucked */
 div.project-view .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-chrome-project.cluster-job-logs-pinned {
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
-	padding: 10px;
+	background-color: var(--surface-panel);
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--border-default);
+	box-shadow: var(--shadow-panel);
+	padding: 0;
 	margin: 0;
 	box-sizing: border-box;
 }
@@ -4212,11 +4523,118 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 .project-view .project-view-switcher .project-view-diagram-wrap {
 	display: flex;
 	flex-direction: column;
+	/* Keep position:absolute from the shared rule above so this layer fills the switcher.
+	   Absolute is still a containing block for the floating zoom nav. */
 }
 
 .project-view .project-view-switcher .project-view-diagram-wrap .diagram {
 	flex-grow: 1;
 	min-height: 0;
+	height: 100%;
+}
+
+/* Floating zoom navigation: minimap + zoom controls (sibling of .diagram) */
+.project-view .project-view-diagram-wrap > .diagram-zoom-nav {
+	position: absolute;
+	right: 12px;
+	bottom: 12px;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 180px;
+	padding: 8px;
+	background: var(--surface-panel);
+	border: 1px solid var(--border-edge-strong);
+	border-radius: 8px;
+	box-shadow: none;
+	user-select: none;
+	pointer-events: auto;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-controls {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+}
+
+.project-view .project-view-diagram-wrap button.diagram-zoom-nav-btn {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--border-edge);
+	border-radius: 6px;
+	background: var(--surface-chrome);
+	color: #2c3043;
+	font-size: 12px;
+	line-height: 1;
+	box-shadow: none;
+}
+
+.project-view .project-view-diagram-wrap button.diagram-zoom-nav-btn:hover {
+	background: var(--surface-inside);
+	border-color: var(--border-edge-strong);
+}
+
+.project-view .project-view-diagram-wrap span.diagram-zoom-nav-pct {
+	flex: 1 1 auto;
+	text-align: center;
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: #2c3043;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-map {
+	position: relative;
+	width: 100%;
+	height: 110px;
+	background: var(--surface-adjacent);
+	border: 1px solid var(--border-edge);
+	border-radius: 6px;
+	overflow: hidden;
+	cursor: crosshair;
+	touch-action: none;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-nodes {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-node {
+	position: absolute;
+	box-sizing: border-box;
+	background: var(--diagram-node-body);
+	border: 1px solid var(--diagram-node-border);
+	border-radius: 2px;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-node.selected {
+	border-color: #007bff;
+	background: #e9f1fc;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-viewport {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px solid #2563d4;
+	background: rgba(37, 99, 212, 0.12);
+	border-radius: 2px;
+	cursor: grab;
+	pointer-events: auto;
+}
+
+.project-view .project-view-diagram-wrap .diagram-zoom-nav-viewport:active,
+.project-view .project-view-diagram-wrap .diagram-zoom-nav.dragging .diagram-zoom-nav-viewport,
+.project-view .project-view-diagram-wrap .diagram-zoom-nav.dragging .diagram-zoom-nav-map {
+	cursor: grabbing;
 }
 
 .project-view .project-view-switcher .blocks-table-container {
@@ -4244,7 +4662,8 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 	left: 0;
 	right: 0;
 	bottom: 0;
-	z-index: 10;
+	/* Above the diagram zoom minimap (z-index: 30) so expanded logs cover it. */
+	z-index: 40;
 	pointer-events: none;
 }
 
@@ -4294,7 +4713,8 @@ div.project-view > div.project-main-row div.panel-project-left > .panel-project-
 	bottom: 0;
 	height: auto !important;
 	margin: 0 !important;
-	z-index: 20;
+	/* Above the diagram zoom minimap (z-index: 30). */
+	z-index: 40;
 }
 
 /* Maximized bottom logs dock: filling its column; hide the drag handle (use the restore control). */
@@ -4347,12 +4767,15 @@ div.session-view > div.project-main-row > div.panel-project-right {
 	height: 100%;
 }
 
-div.project-view div.panel-project-right {
+div.project-view div.panel-project-right,
+div.session-view div.panel-project-right {
 	height: 100%;
-	background-color: transparent;
+	background-color: var(--surface-sidebar);
 	display: flex;
 	flex-direction: column;
 	align-self: stretch;
+	/* Flush layout has no gutter — hairline + shade separate jobs from the main canvas */
+	border-left: solid 1px var(--border-edge-strong);
 }
 div.project-view div.panel-project-right.jobs-resizable,
 div.session-view div.panel-project-right.jobs-resizable {
@@ -4361,6 +4784,26 @@ div.session-view div.panel-project-right.jobs-resizable {
 	flex-shrink: 0;
 	overflow: hidden;
 	min-width: 0;
+	transition:
+		width var(--jobs-panel-collapse-duration, 0.22s) ease,
+		flex-basis var(--jobs-panel-collapse-duration, 0.22s) ease,
+		min-width var(--jobs-panel-collapse-duration, 0.22s) ease,
+		max-width var(--jobs-panel-collapse-duration, 0.22s) ease;
+}
+
+div.project-view div.panel-project-right.jobs-resizable.jobs-resizing,
+div.session-view div.panel-project-right.jobs-resizable.jobs-resizing,
+div.project-view div.panel-project-right.jobs-resizable.jobs-panel-no-transition,
+div.session-view div.panel-project-right.jobs-resizable.jobs-panel-no-transition {
+	transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	div.panel-host-row div.panel-project-right.jobs-resizable,
+	div.project-view div.panel-project-right.jobs-resizable,
+	div.session-view div.panel-project-right.jobs-resizable {
+		transition: none;
+	}
 }
 /* the stack-panel wrapper holding the jobs monitor; the resize handle is the other child */
 div.project-view div.panel-project-right > div:not(.jobs-resize-handle):not(.project-block-context-diagram) {
@@ -5380,15 +5823,15 @@ div.project-view div.import-workflow-menu .import-data-option-description {
 /* PROJECT VIEW - JOBS MONITOR (clean, dense panel with array progress bars) */
 
 div.project-view div.jobs-monitor {
-	--jobs-bg: #ffffff;
-	--jobs-border: #e6e8f0;
-	--jobs-header-bg: #fbfcfe;
+	--jobs-bg: var(--surface-panel);
+	--jobs-border: var(--border-default);
+	--jobs-header-bg: var(--surface-muted);
 	--jobs-row-hover: #f1f3fa;
-	--jobs-muted: #767b90;
-	--jobs-text: #2c3043;
-	--jobs-accent: #2563d4;
+	--jobs-muted: var(--text-secondary);
+	--jobs-text: var(--text-primary);
+	--jobs-accent: var(--accent);
 	--jobs-waiting: #9a8f3c;
-	--jobs-running: #2563d4;
+	--jobs-running: var(--accent);
 	--jobs-succeeded: #2d8f47;
 	--jobs-failed: #c72e2e;
 	--jobs-canceled: #9296a6;
@@ -5402,27 +5845,31 @@ div.project-view div.jobs-monitor {
 	flex-direction: column;
 	margin: 0 var(--jobs-panel-margin) var(--jobs-panel-margin) var(--jobs-panel-margin);
 	background-color: var(--jobs-bg);
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	border-radius: var(--radius-md);
+	border: solid 1px var(--jobs-border);
+	box-shadow: var(--shadow-panel);
 	box-sizing: border-box;
 	overflow: hidden;
+	position: relative;
 	font-size: 15px;
 	color: var(--jobs-text);
 }
 
-/* beside the project toolbar — full column height; gap is the separator (not the panel border) */
+/* beside the project toolbar — full column height; column border-left is the separator */
 div.project-view > div.project-main-row div.jobs-monitor,
 div.session-view > div.project-main-row div.jobs-monitor {
+	--jobs-bg: var(--surface-chrome);
+	--jobs-header-bg: var(--surface-sidebar);
 	margin: 0;
 	flex: 1 1 auto;
 	align-self: stretch;
 	min-height: 0;
 	height: auto;
-	border-left: none;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	position: relative;
+	overflow: hidden;
 }
 
 div.project-view div.jobs-monitor div.jobs-panel-disclosure {
@@ -5695,6 +6142,9 @@ div.session-view div.jobs-monitor div.jobs-collapsed-tab {
 	background: var(--jobs-header-bg);
 	border: none;
 	box-sizing: border-box;
+	position: absolute;
+	inset: 0;
+	z-index: 2;
 }
 
 div.project-view div.jobs-monitor div.jobs-collapsed-tab > span.jobs-collapsed-icon {
@@ -5727,7 +6177,7 @@ div.session-view div.jobs-monitor.collapsed div.jobs-collapsed-tab {
 
 div.project-view div.jobs-monitor.collapsed div.jobs-panel-disclosure,
 div.session-view div.jobs-monitor.collapsed div.jobs-panel-disclosure {
-	display: none !important;
+	pointer-events: none;
 }
 
 /* Thin column when collapsed: strip width plus the same side margins as the expanded panel */
@@ -5836,13 +6286,13 @@ div.project-view div.jobs-monitor div.jobs-run-group-actions span.jobs-run-actio
 div.project-view div.jobs-monitor div.run-config-blocks {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
-	padding: 1px 0 3px;
+	gap: 0;
+	padding: 0;
 }
 
 div.project-view div.jobs-monitor div.run-config-block.jobs-tree-leaf {
 	padding: 1px 6px;
-	border-radius: 4px;
+	border-radius: 0;
 	border-left: 3px solid transparent;
 	transition: background 0.12s ease, border-color 0.12s ease;
 }
@@ -6051,9 +6501,9 @@ div.project-view div.jobs-monitor div.runs .load-older-runs:hover {
 	border-style: solid;
 }
 
-/* tree rows: runs, jobs */
+/* tree rows: runs, jobs — flat bands (no radius) so highlight/hover reads as one region */
 div.project-view div.jobs-monitor div.jobs-tree-row {
-	border-radius: 4px;
+	border-radius: 0;
 }
 
 div.project-view div.jobs-monitor div.jobs-tree-row > div.disclosure-icon {
@@ -6074,7 +6524,7 @@ div.project-view div.jobs-monitor div.jobs-tree-row > div.disclosure-content > d
 	cursor: pointer;
 	background: transparent;
 	border: none;
-	border-radius: 4px;
+	border-radius: 0;
 	white-space: nowrap;
 }
 
@@ -6085,12 +6535,31 @@ div.project-view div.jobs-monitor div.jobs-tree-row:hover > div.disclosure-conte
 div.project-view div.jobs-monitor div.run.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
 div.session-view div.jobs-monitor div.run.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label {
 	background-color: #a3e9ff;
+	border-radius: 0;
+}
+
+/* flash/highlight covers label + nested cluster jobs as one continuous band */
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted {
+	background-color: #a3e9ff;
+	border-radius: 0;
 }
 
 div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content,
-div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content {
-	background-color: #a3e9ff;
-	border-radius: 4px;
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content,
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted > div.disclosure-content > div.disclosure-label,
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf {
+	background-color: transparent;
+	border-radius: 0;
+}
+
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted:hover > div.disclosure-content > div.disclosure-label,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted:hover > div.disclosure-content > div.disclosure-label,
+div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf:hover,
+div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf:hover {
+	background: transparent;
 }
 
 div.project-view div.jobs-monitor div.jobs-tree-row div.disclosure-label > span.status-icon {
@@ -6218,6 +6687,11 @@ div.project-view div.jobs-monitor div.job div.disclosure-label > span.name.jobs-
 
 div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link:hover > div.disclosure-content > div.disclosure-label {
 	background: #edf4fc;
+	border-radius: 0;
+}
+
+div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link.highlighted:hover > div.disclosure-content > div.disclosure-label {
+	background: transparent;
 }
 
 /* cumulative component runtime on finished blocks */
@@ -6254,17 +6728,17 @@ div.project-view div.jobs-monitor div.job div.disclosure-content {
 	overflow-x: hidden;
 }
 
-/* cluster jobs (leaves) */
+/* cluster jobs (leaves) — flush stack, no gaps between lines */
 div.project-view div.jobs-monitor div.cluster-jobs {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
-	padding: 1px 0 3px;
+	gap: 0;
+	padding: 0;
 }
 
 div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf {
 	padding: 1px 6px;
-	border-radius: 4px;
+	border-radius: 0;
 }
 
 div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf:hover {
@@ -6274,6 +6748,7 @@ div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf:hover {
 div.project-view div.jobs-monitor div.cluster-job.jobs-tree-leaf.highlighted,
 div.session-view div.jobs-monitor div.cluster-job.jobs-tree-leaf.highlighted {
 	background-color: #a3e9ff;
+	border-radius: 0;
 }
 
 div.project-view div.jobs-monitor div.cluster-job div.label-row {
@@ -7051,10 +7526,10 @@ div.block-page-view > .import-data-image-content {
 	display: inline-flex;
 	align-items: center;
 	flex-shrink: 0;
-	height: 18px;
-	padding: 0 6px;
-	border-radius: 8px;
-	font-size: 10px;
+	height: 16px;
+	padding: 0 5px;
+	border-radius: 7px;
+	font-size: 9px;
 	font-weight: 600;
 	line-height: 1;
 	color: var(--jobs-running);
@@ -7309,7 +7784,7 @@ div.block-page-view > .import-data-image-content {
 	min-height: 0;
 	max-height: 100%;
 	overflow: hidden;
-	padding: 10px 6px;
+	padding: 0;
 	/* sits below .block-view-content, which already has a 7px bottom margin — no top margin here
 	   so the gap matches other gutters (7px), not 14px; right margin removed so the gap to the
 	   Jobs panel equals the Jobs panel's own left margin (7px) rather than doubling it */
@@ -7800,8 +8275,13 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 }
 
 
-/* in-area log panel: fills the whole project area instead of opening as a modal popup */
+/* in-area log panel: sized-panel card chrome (muted header strip + white body) */
 .cluster-job-log-panel {
+	--jobs-bg: var(--surface-panel);
+	--jobs-border: var(--border-default);
+	--jobs-header-bg: var(--surface-muted);
+	--jobs-text: var(--text-primary);
+
 	position: absolute;
 	top: 0;
 	left: 0;
@@ -7810,15 +8290,16 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	pointer-events: auto;
 	display: flex;
 	flex-direction: column;
-	overflow-y: hidden;
+	overflow: hidden;
 	/* match the app's 7px panel gutters: align the top with the Jobs panel (top: 0),
 	   and drop the right margin since the Jobs panel already contributes its own 7px left margin */
 	margin: 0 0 7px 7px;
-	padding: 10px 14px;
-	background-color: #ffffff;
-	border-radius: 6px;
-	border: solid 1px #bdc1da;
-	box-shadow: 1px 2px 2px 0px #31344854;
+	padding: 0;
+	background-color: var(--jobs-bg);
+	color: var(--jobs-text);
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--jobs-border);
+	box-shadow: var(--shadow-panel);
 	box-sizing: border-box;
 }
 
@@ -7828,9 +8309,12 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	flex-direction: row;
 	align-items: center;
 	gap: 8px;
-	padding: 0;
-	margin-bottom: 4px;
-	border-bottom: none;
+	padding: 6px 10px;
+	margin: 0;
+	border-bottom: 1px solid var(--jobs-border);
+	background: var(--jobs-header-bg);
+	border-top-left-radius: var(--radius-lg);
+	border-top-right-radius: var(--radius-lg);
 }
 
 .cluster-job-log-panel > .header .title {
@@ -7838,14 +8322,15 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	gap: 9px;
+	gap: 8px;
 	min-width: 0;
 	margin: 0;
 	text-align: left;
-	font-size: 15px;
+	font-size: 0.875rem;
 	font-weight: 600;
 	letter-spacing: 0.01em;
-	color: #2c3043;
+	line-height: 1.25;
+	color: var(--jobs-text);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -7856,38 +8341,58 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	content: "\f15c"; /* fas fa-file-alt */
 	font-family: "Font Awesome 5 Free";
 	font-weight: 900;
-	font-size: 14px;
+	font-size: 12px;
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 26px;
-	height: 26px;
-	border-radius: 7px;
-	background: #e9f1fc;
-	color: #2563d4;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	background: var(--accent-soft);
+	color: var(--accent);
 }
 
 .cluster-job-log-panel > .header .header-actions {
+	--logs-chrome-control-size: 1.5rem;
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	gap: 0;
 	margin-left: 8px;
+	height: var(--logs-chrome-control-size);
+	border-radius: 6px;
+	overflow: hidden;
 }
 
 .cluster-job-log-panel > .header .header-actions .pin-button,
 .cluster-job-log-panel > .header .header-actions .unpin-button,
 .cluster-job-log-panel > .header .header-actions .close-button {
 	flex-shrink: 0;
-	width: 28px;
-	height: 28px;
+	width: var(--logs-chrome-control-size);
+	height: var(--logs-chrome-control-size);
+	min-width: var(--logs-chrome-control-size);
+	min-height: var(--logs-chrome-control-size);
 	padding: 0;
 	margin: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	border-radius: 7px;
+	border-radius: 0;
+	box-sizing: border-box;
+	font-size: 0.75rem;
+}
+
+.cluster-job-log-panel > .header .header-actions > .btn:not(:last-child) {
+	border-right: 1px solid rgba(37, 99, 212, 0.18);
+}
+
+/* Modal / classic chrome: white body padding under the sized-panel header */
+.cluster-job-log-panel > .tabs {
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 0 10px 8px;
+	box-sizing: border-box;
 }
 
 /* Block page Logs tab dock tab bar (no title row). */
@@ -8016,6 +8521,24 @@ div.max-height-dialog div.modal-dialog {
 	height: 100%;
 	margin-top: 0;
 	margin-bottom: 0;
+}
+
+/* Soften Bootstrap modal chrome to match panel surfaces */
+.modal-content {
+	border: 1px solid var(--border-default);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-panel);
+	background-color: var(--surface-panel);
+}
+
+.modal-header {
+	border-bottom-color: var(--border-default);
+	background-color: var(--surface-panel);
+}
+
+.modal-footer {
+	border-top-color: var(--border-default);
+	background-color: var(--surface-panel);
 }
 
 div.max-height-dialog div.modal-dialog div.modal-content {
@@ -9782,11 +10305,33 @@ div.sessions.dock-stage {
 	padding: 0;
 }
 
-/* Stacked dock-windows share the global 7px margin; without this the gap between panels
-   doubles (14px). Match block-view bar→content and project toolbar→Jobs spacing (7px).
-   Right margin is 0 so the panel's right edge lines up with the running-sessions sidebar. */
-.sessions .table-panel.dock-window {
-	margin: 0 0 7px 7px;
+/* Flush chrome + table: hairlines only (match dashboard / project view) */
+div.sessions div.panel-host-left > div.dock-window {
+	margin: 0;
+	padding: 0;
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	border-radius: 0;
+	background-color: var(--surface-panel);
+	box-shadow: none;
+}
+
+/* Breathing room between the selection chrome and the table panel */
+div.sessions div.panel-host-left > div.selection.dock-window {
+	margin-bottom: 8px;
+	/* dock-window flush rule zeros padding; inset so buttons aren't flush to the edges */
+	padding: 10px 10px 8px 12px;
+}
+
+div.sessions div.panel-host-left > div.table-panel.dock-window {
+	border-bottom: none;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	/* dock-window flush rule zeros padding; keep inset so the table isn't flush to the page edge */
+	padding: 8px 8px 8px 10px;
 }
 
 /* Top "selection" panel: same height/padding/font as .block-view-bar (individual session pages) */
@@ -10349,15 +10894,15 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 		an ancestor of this tab, so CSS custom properties don't inherit down here.
 		Redefine the palette so the dashboard's tokens (bar fills, borders, text) resolve.
 	*/
-	--jobs-bg: #ffffff;
-	--jobs-border: #e6e8f0;
-	--jobs-header-bg: #fbfcfe;
+	--jobs-bg: var(--surface-panel);
+	--jobs-border: var(--border-default);
+	--jobs-header-bg: var(--surface-muted);
 	--jobs-row-hover: #f1f3fa;
-	--jobs-muted: #767b90;
-	--jobs-text: #2c3043;
-	--jobs-accent: #2563d4;
+	--jobs-muted: var(--text-secondary);
+	--jobs-text: var(--text-primary);
+	--jobs-accent: var(--accent);
 	--jobs-waiting: #9a8f3c;
-	--jobs-running: #2563d4;
+	--jobs-running: var(--accent);
 	--jobs-succeeded: #2d8f47;
 	--jobs-failed: #c72e2e;
 	--jobs-canceled: #9296a6;
@@ -11147,13 +11692,13 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	min-height: calc(var(--log-control-height) + 2 * var(--log-controls-padding-y));
 }
 
-/* Tab-adjacent log panels: space below the tab row before toggle controls */
+/* Tab-adjacent log panels: controls sit in the white body under the sized-panel header */
 .tabs-nested .log-view .controls,
 .cluster-job-logs-segmented .log-view .controls,
 .cluster-job-logs-chrome-dock .log-view .controls,
 .cluster-job-logs .log-view .controls {
-	padding-top: var(--log-tabs-controls-gap);
-	min-height: calc(var(--log-control-height) + var(--log-controls-padding-y) + var(--log-tabs-controls-gap));
+	padding-top: var(--log-controls-padding-y);
+	min-height: calc(var(--log-control-height) + 2 * var(--log-controls-padding-y));
 }
 
 .log-view .controls .controls-spacer {
@@ -11990,14 +12535,25 @@ select.native {
 	overflow-y: auto;
 }
 
-/* Project view: spacing below navbar, bottom-of-bar style to match dashboard */
+/* Project view: flat hairline under the navbar (navbar already supplies the divider) */
 div.project-view {
 	--project-filter-bar-height: 52px;
-	border-top: solid 1px #848ca0;
-	box-shadow: inset 0px 2px 2px 0px #31344854;
+	border-top: none;
+	box-shadow: none;
 }
 
-/* Gallery card context menu: block modified date and size (stacked lines, compact to fit toolbar-like bar) */
+/* Gallery card context menu: modified date and size stacked on two lines.
+   The selection bar uses a fixed height that already fits both lines, so
+   loading real values cannot change the bar height or shift the card grid. */
+.blocks-card-view .card-context-menu .card-context-actions {
+	display: inline-flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	flex: 0 0 auto;
+	min-width: 0;
+}
+
 .blocks-card-view .card-context-menu .card-job-info {
 	display: flex;
 	flex-direction: column;
@@ -12008,13 +12564,20 @@ div.project-view {
 	border-left: solid 1px #dee2e6;
 	flex: 1 1 180px;
 	min-width: 0;
+	/* Always reserve space for both metadata lines */
+	min-height: calc(2 * 1.2 * 0.8em);
 	box-sizing: border-box;
+	overflow: hidden;
 }
 .blocks-card-view .card-context-menu .card-job-info .card-info-field {
 	font-size: 80%;
 	color: #6c757d;
 	white-space: nowrap;
 	line-height: 1.2;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	min-width: 0;
+	max-width: 100%;
 }
 
 /* List view filters bar: floating panel */
@@ -12022,23 +12585,50 @@ div.project-view {
 	--list-floating-panel-inset-x: 7px;
 }
 
-/* Project main view (list/gallery in side-by-side layout): flush left/right with toolbar and jobs panel */
+/* Project main view (list/gallery): flush control bars under toolbar */
 div.project-view > div.project-main-row .blocks-table .selection,
 div.project-view > div.project-main-row .blocks-card-view .card-filters,
 div.project-view > div.project-main-row .blocks-card-view .card-context-menu {
-	margin: 0 0 7px 0;
+	margin: 0;
 	width: 100%;
 	max-width: 100%;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background-color: #ffffff;
 }
 
 div.project-view > div.project-main-row .blocks-table .blocks-table-body {
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
+	border-radius: 0;
+	border: none;
+	box-shadow: none;
 }
 
 div.project-view > div.project-main-row .blocks-card-view .cards-container {
-	padding: 0;
+	padding: 12px;
+}
+
+/* No divider between filter bar and list/gallery content */
+div.project-view > div.project-main-row .blocks-table .selection,
+div.project-view > div.project-main-row .blocks-card-view .selection {
+	border-top: none;
+	border-bottom: none;
+	background-color: #ffffff;
+}
+
+/* Gallery: filters + context sit in one selection row; avoid doubled dock-window chrome */
+div.project-view > div.project-main-row .blocks-card-view .selection .card-filters.dock-window,
+div.project-view > div.project-main-row .blocks-card-view .selection .card-context-menu {
+	margin: 0;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background-color: transparent;
+	width: auto;
+	max-width: none;
 }
 
 .blocks-table .selection {
@@ -12123,37 +12713,50 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	overflow: visible;
 }
 
-/* Gallery view: selection/context bar — padding and density aligned with div.project-view div.toolbar (Import Data row) */
+/* Gallery view: selection/context bar — fixed height sized for two-line metadata
+   so filters ↔ selection never shifts the card grid */
 .blocks-card-view .selection {
+	/* 16px padding + ~38px controls/two meta lines */
+	--gallery-topbar-height: 56px;
 	flex-shrink: 0;
 	box-sizing: border-box;
 	min-width: 0;
 	width: 100%;
 	max-width: 100%;
-	overflow: visible;
-	--gallery-topbar-height: var(--project-filter-bar-height);
+	overflow: hidden;
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 8px;
+	height: var(--gallery-topbar-height);
+	min-height: var(--gallery-topbar-height);
+	max-height: var(--gallery-topbar-height);
 }
 
 /* Gallery view: filters bar — same layout as list view filter bar */
 .blocks-card-view .card-filters {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	align-content: center;
 	gap: 8px;
 	padding: 8px;
 	box-sizing: border-box;
-	min-height: var(--gallery-topbar-height);
-	height: auto;
-	width: calc(100% - 7px);
-	max-width: calc(100% - 7px);
+	height: 100%;
+	min-height: 0;
+	max-height: 100%;
+	width: auto;
+	max-width: none;
 	min-width: 0;
-	/* top margin removed so the gap from the toolbar matches the Jobs panel;
-	   bottom 7px to align with gallery card grid gap and list view panels;
-	   right margin removed so the combined gap to the Jobs panel equals the
-	   Jobs panel's own left margin (7 px) rather than doubling it (14 px) */
-	margin: 0 0 7px 7px;
-	overflow: visible;
+	flex: 1 1 auto;
+	margin: 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background: transparent;
 }
 /* Gallery view: vertically center form controls in the filter bar */
 .blocks-card-view .card-filters .search-box-container,
@@ -12213,10 +12816,11 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	box-sizing: border-box;
 }
 
-/* Gallery view: context menu bar — wraps on narrow viewports; horizontal scroll if still tight */
+/* Gallery view: context menu bar — fill the fixed selection row so selecting a
+   card does not shift the card grid when metadata/actions finish loading */
 .blocks-card-view .card-context-menu {
 	display: flex;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 	align-items: center;
 	align-content: center;
 	gap: 6px;
@@ -12229,14 +12833,16 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	width: calc(100% - 7px);
 	max-width: calc(100% - 7px);
 	min-width: 0;
+	flex: 1 1 auto;
 	background-color: #ffffff;
 	border-radius: 6px;
 	border: solid 1px #bdc1da;
 	box-shadow: 1px 2px 2px 0px #31344854;
-	min-height: var(--gallery-topbar-height);
-	height: auto;
+	height: 100%;
+	min-height: 0;
+	max-height: 100%;
 	overflow-x: auto;
-	overflow-y: visible;
+	overflow-y: hidden;
 }
 .blocks-card-view .card-context-menu .btn {
 	box-sizing: border-box;
@@ -12253,7 +12859,7 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	flex-wrap: wrap;
 	align-content: flex-start;
 	gap: 7px;
-	padding: 0 0 7px 7px;
+	padding: 0 12px 12px 12px;
 	box-sizing: border-box;
 	flex-grow: 1;
 	min-height: 0;
@@ -12264,6 +12870,11 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 /* Gallery view: individual block card — margin:0 so spacing matches list/Jobs rhythm (7px via container gap, not 7+gap+7) */
 .blocks-card-view .block-card.dock-window {
 	margin: 0;
+	background-color: var(--diagram-node-body);
+	border: solid var(--diagram-node-border-width) var(--diagram-node-border);
+	border-radius: 10px;
+	box-shadow: none;
+	padding: 0;
 }
 
 .blocks-card-view .block-card {
@@ -12272,38 +12883,47 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	transition: box-shadow 0.15s ease;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
 	/* Override shared .dock-window padding */
 	padding: 0;
-	overflow: visible;
+	overflow: hidden;
+	background-color: var(--diagram-node-body);
+	border: solid var(--diagram-node-border-width) var(--diagram-node-border);
+	border-radius: 10px;
+	box-shadow: none;
 }
 .blocks-card-view .block-card:hover {
-	box-shadow: 1px 2px 6px 0px rgba(49, 52, 72, 0.3);
+	box-shadow: none;
+	border-color: #7d8796;
+	background-color: #ffffff;
 }
 
 /* Gallery view: selected card blue outline (same as dashboard) */
 .blocks-card-view .block-card.selected::after {
 	content: '';
 	position: absolute;
-	top: -2px;
-	bottom: -2px;
-	left: -2px;
-	right: -2px;
-	border: solid 4px #007bff;
-	border-radius: 8px;
+	top: -3px;
+	bottom: -3px;
+	left: -3px;
+	right: -3px;
+	border: solid 2px var(--accent, #007bff);
+	border-radius: 12px;
 	pointer-events: none;
 }
 
-/* Gallery view: card header — plain row (no title-bar / graph-node styling) */
+/* Gallery view: shaded header bar (matches diagram node title) */
 .blocks-card-view .block-card-header {
-	background: transparent;
-	padding: 6px 8px 4px;
+	background: var(--diagram-node-header);
+	padding: 7px 10px;
 	border: none;
+	border-bottom: 1px solid var(--diagram-node-border);
 	border-radius: 0;
 	display: flex;
 	flex-direction: row;
 	align-items: center;
 	cursor: pointer;
+	min-height: 30px;
+	box-sizing: border-box;
 }
 .blocks-card-view .block-card-header .block-type-icon {
 	margin-right: 6px;
@@ -12312,6 +12932,7 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	line-height: 1.2;
 	border-radius: 0;
 	flex-shrink: 0;
+	color: #5a6478;
 }
 .blocks-card-view .block-card-header .block-card-title {
 	flex-grow: 1;
@@ -12319,6 +12940,9 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-size: 13px;
+	font-weight: 600;
+	color: #1b1f2a;
 }
 .blocks-card-view .block-card-header .block-card-status {
 	line-height: 1.2;
@@ -12335,32 +12959,36 @@ div.project-view > div.project-main-row .blocks-card-view .cards-container {
 	align-items: center;
 	justify-content: center;
 	min-height: 80px;
-	padding: 8px;
+	padding: 10px;
 	cursor: pointer;
 	overflow: hidden;
+	background: var(--diagram-node-body);
 }
 .blocks-card-view .block-card-body .block-card-thumbnail {
 	max-width: 100%;
 	max-height: 160px;
 	object-fit: contain;
-	border-radius: 3px;
+	border-radius: 6px;
+	border: 1px solid var(--diagram-node-border);
+	background: #ffffff;
 }
 .blocks-card-view .block-card-body .block-card-icon-large {
 	font-size: 36px;
-	color: #adb5bd;
+	color: #9aa3b2;
 }
 .blocks-card-view .block-card-body:hover .block-card-icon-large {
-	color: #007bff;
+	color: var(--accent, #007bff);
 }
 
 /* Gallery view: card footer (type name + metadata text) */
 .blocks-card-view .block-card-footer {
-	padding: 4px 8px 6px;
+	padding: 6px 10px 10px;
+	background: var(--diagram-node-body);
 }
 .blocks-card-view .block-card-footer .block-card-type {
 	display: block;
 	font-weight: 500;
-	color: #212529;
+	color: #1b1f2a;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

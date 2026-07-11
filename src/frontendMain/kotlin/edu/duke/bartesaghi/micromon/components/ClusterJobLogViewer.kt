@@ -253,14 +253,15 @@ class ClusterJobLogViewer(
 		}
 
 	private val dockTabRowEnd = Div(classes = setOf("cluster-job-logs-dock-row-end")).apply {
-		add(dockContextLabel)
-		if (chrome == ClusterJobLogChrome.ProjectOverlay && area != null) {
-			pinButton?.let { add(it) }
-			add(unpinButton)
+		div(classes = setOf("cluster-job-logs-dock-actions")) {
+			if (chrome == ClusterJobLogChrome.ProjectOverlay && area != null) {
+				pinButton?.let { add(it) }
+				add(unpinButton)
+			}
+			maximizeButton?.let { add(it) }
+			restoreButton?.let { add(it) }
+			tabRowCloseButton?.let { add(it) }
 		}
-		maximizeButton?.let { add(it) }
-		restoreButton?.let { add(it) }
-		tabRowCloseButton?.let { add(it) }
 	}
 
 	private var clusterJobLog: ClusterJobLog? = null
@@ -855,7 +856,7 @@ class ClusterJobLogViewer(
 		}
 		val logTab =
 			if (usesSegmentedTabs) {
-				tabs.addTab("Complete job output", icon = "fas fa-file-alt") { tab ->
+				tabs.addTab("Full job output", icon = "fas fa-file-alt") { tab ->
 					tab.elem.add(logsElem)
 					tab.onActivate = {
 						activateLogsTab()
@@ -896,8 +897,9 @@ class ClusterJobLogViewer(
 		}
 	}
 
-	/** Segmented tab row with context label and trailing actions on the right. */
+	/** Segmented tab row: context label on the left, tabs and trailing actions on the right. */
 	private fun mountTabBarChrome() {
+		logsTabBar.add(dockContextLabel)
 		logsTabBar.add(tabs)
 		logsTabBar.add(dockTabRowEnd)
 		dockableElem.add(logsTabBar)

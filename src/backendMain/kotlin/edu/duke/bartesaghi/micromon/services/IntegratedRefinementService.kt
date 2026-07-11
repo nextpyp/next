@@ -9,7 +9,6 @@ import edu.duke.bartesaghi.micromon.jobs.TomographyMcoreRefineJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
-import edu.duke.bartesaghi.micromon.pyp.McoreRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.RelionRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
@@ -312,7 +311,8 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
     override suspend fun getReconstructions(jobId: String): List<ReconstructionData> = sanitizeExceptions {
 		val auth = jobId.authJob(ProjectPermission.Read)
 		when (auth.job) {
-			is TomographyMcoreRefineJob -> McoreRefinementSync.sync(auth.job)
+			// Relion may backfill plots for existing reconstructions.
+			// M-core reconstructions are created only by pyp's observer.
 			is TomographyInitialRefineRelionJob,
 			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}

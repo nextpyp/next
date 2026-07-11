@@ -491,6 +491,7 @@ abstract class Node(
 	protected suspend fun runBlock() {
 		try {
 			Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+			BlockArgsForm.saveAndRunJobId = jobId
 			BlockArgsForm.onSaveAndRun?.invoke()
 		} catch (t: Throwable) {
 			Toast.error(t.message ?: "(Unknown error)")

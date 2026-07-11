@@ -55,45 +55,42 @@ class ProjectBlockContext(
 		if (!loaded) {
 			return
 		}
-		val diagram = requireDiagram()
-
-		for (node in diagram.nodes()) {
-			node.status = if (node.baseJob.isChanged()) {
-				Node.Status.Changed
-			} else {
-				Node.Status.Ended
-			}
-		}
-
+		// Prefer each job's status in the newest run that mentions it (recentRuns is oldest→newest).
+		val latestByJob = HashMap<String, RunStatus>()
 		for (run in msg.recentRuns) {
 			for (job in run.jobs) {
-				val node = diagram.findNode(job.jobId) ?: continue
-				node.status = when (node.status) {
-					Node.Status.Ended,
-					Node.Status.Changed -> when (job.status) {
-						RunStatus.Waiting -> Node.Status.Waiting
-						RunStatus.Running -> Node.Status.Running
-						else -> node.status
-					}
-
-					Node.Status.Waiting -> when (job.status) {
-						RunStatus.Running -> Node.Status.Running
-						RunStatus.Canceled,
-						RunStatus.Succeeded,
-						RunStatus.Failed -> if (node.baseJob.isChanged()) {
-							Node.Status.Changed
-						} else {
-							Node.Status.Ended
-						}
-						else -> node.status
-					}
-
-					else -> node.status
-				}
+				latestByJob[job.jobId] = job.status
 			}
 		}
+		applyLatestRunStatuses(latestByJob)
+	}
 
+	/** Sync diagram node statuses from the live jobs monitor (keeps finished blocks editable mid-run). */
+	fun syncStatusFromJobsMonitor(jobsMonitor: JobsMonitor) {
+		if (!loaded) {
+			return
+		}
+		val latestByJob = HashMap<String, RunStatus>()
+		for (node in requireDiagram().nodes()) {
+			jobsMonitor.latestStatusForJob(node.jobId)?.let { latestByJob[node.jobId] = it }
+		}
+		applyLatestRunStatuses(latestByJob)
+	}
+
+	private fun applyLatestRunStatuses(latestByJob: Map<String, RunStatus>) {
+		val diagram = requireDiagram()
+		for (node in diagram.nodes()) {
+			node.status = BlockRunState.nodeStatusFromRunStatus(latestByJob[node.jobId], node.baseJob)
+		}
 		diagram.update()
+	}
+
+	/** Update one node's status from the jobs monitor before rebinding Parameters. */
+	fun syncNodeStatusFromJobsMonitor(node: Node, jobsMonitor: JobsMonitor) {
+		node.status = BlockRunState.nodeStatusFromRunStatus(
+			jobsMonitor.latestStatusForJob(node.jobId),
+			node.baseJob,
+		)
 	}
 
 	fun onRunInit(jobIds: List<String>) {
@@ -184,7 +181,7 @@ class ProjectBlockContext(
 	}
 
 	private fun addJobToDiagram(job: JobData, status: Node.Status): Node {
-		val diagram = diagram ?: Diagram(hiddenHost).also {
+		val diagram = diagram ?: Diagram(hiddenHost, enableZoomNav = false).also {
 			this.diagram = it
 			loaded = true
 		}
@@ -233,7 +230,7 @@ class ProjectBlockContext(
 
 	private suspend fun loadDiagram() {
 		if (diagram == null) {
-			diagram = Diagram(hiddenHost)
+			diagram = Diagram(hiddenHost, enableZoomNav = false)
 		}
 		populateDiagram()
 	}
@@ -620,7 +617,13 @@ class ProjectBlockContext(
 
 		diagram.update()
 		diagram.place(inNode)
-		BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+		// Save and Run already starts the job — open View instead of Parameters.
+		val tab = if (BlockArgsForm.pendingSaveAndRun) {
+			BlockPageTab.View
+		} else {
+			BlockPageTab.Parameters
+		}
+		BlockPaths.go(project, inNode.jobId, tab)
 	}
 
 	private fun showUseDataFormForCreate(

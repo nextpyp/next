@@ -37,6 +37,14 @@ object McoreRefinementSync {
 	)
 
 	suspend fun sync(job: TomographyMcoreRefineJob) {
+		// Intentionally a no-op. Publishing reconstructions from inherited
+		// m/species maps at Launch/UI-load time caused premature Maps-tab
+		// entries. New reconstructions are published by pyp's MCore stdout
+		// observer via write_reconstruction.
+		log.debug("Skipping M-core reconstruction disk sync for job {}", job.idOrThrow)
+		return
+
+		@Suppress("UNREACHABLE_CODE")
 		val species = findSpecies(job.dir) ?: return
 		val versions = listVersionDirs(species.dir, species.name)
 		if (versions.isEmpty()) {
@@ -48,6 +56,7 @@ object McoreRefinementSync {
 		Files.createDirectories(mapsDir)
 		Files.createDirectories(logDir)
 
+		val publishedNames = mutableSetOf<String>()
 		var localVersionIndex = 0
 		for ((index, versionDir) in versions.withIndex()) {
 			if (versionIsSymlinkedFromUpstream(versionDir, species.name)) {
@@ -61,9 +70,17 @@ object McoreRefinementSync {
 			localVersionIndex += 1
 			val displayIteration = localVersionIndex + FirstIteration - 1
 			publishVersion(job, species.name, versionDir, displayIteration, mapsDir, logDir)
+				?.let { publishedNames.add(it) }
 		}
 
-		refreshJobInfoString(job)
+		// drop reconstruction records (and orphaned map files) left over from earlier runs that
+		// produced more/differently-numbered iterations, so the "latest" thumbnail can't point at
+		// an iteration this block no longer has
+		if (publishedNames.isNotEmpty()) {
+			pruneStaleReconstructions(job, publishedNames, mapsDir)
+		}
+
+		refreshJobInfoString(job, mapsDir)
 	}
 
 	private fun findSpecies(jobDir: Path): SpeciesInfo? {
@@ -145,7 +162,7 @@ object McoreRefinementSync {
 		iteration: Int,
 		mapsDir: Path,
 		logDir: Path
-	) {
+	): String? {
 		val classNum = 1
 		val name = Reconstruction.filenameFragment(job, classNum, iteration)
 		val half1 = versionDir / "${speciesName}_half1.mrc"
@@ -156,7 +173,7 @@ object McoreRefinementSync {
 		}
 		if (!mapExists(half1) || !mapExists(sharp)) {
 			log.warn("Skipping M-core version {} in {}: missing maps", iteration, versionDir)
-			return
+			return null
 		}
 
 		materialize(half1, mapsDir / "${name}_half1.mrc")
@@ -229,11 +246,59 @@ object McoreRefinementSync {
 		RefinementJobs.eventListeners.sendReconstruction(job.idOrThrow, name)
 		refreshMapPreview(job, name, mapsDir)
 		refreshMcoreBild(job, particlesStar, name, mapsDir)
+
+		return name
 	}
 
-	private fun refreshJobInfoString(job: TomographyMcoreRefineJob) {
+	private fun pruneStaleReconstructions(
+		job: TomographyMcoreRefineJob,
+		publishedNames: Set<String>,
+		mapsDir: Path,
+	) {
+		val stale = Reconstruction.getAll(job.idOrThrow) { reconstructions ->
+			reconstructions
+				.map { it.reconstructionId }
+				.filter { it !in publishedNames }
+				.toList()
+		}
+		if (stale.isEmpty()) {
+			return
+		}
+		for (name in stale) {
+			Database.instance.reconstructions.delete(job.idOrThrow, name)
+			deleteMapArtifacts(mapsDir, name)
+		}
+		log.info("Pruned {} stale M-core reconstruction(s) for job {}", stale.size, job.idOrThrow)
+	}
+
+	private fun deleteMapArtifacts(mapsDir: Path, name: String) {
+		if (!mapsDir.isDirectory()) {
+			return
+		}
+		try {
+			Files.list(mapsDir)
+				.filter { it.fileName.toString().startsWith(name) }
+				.toList()
+				.forEach { path ->
+					try {
+						Files.deleteIfExists(path)
+					} catch (_: Exception) {
+					}
+				}
+		} catch (ex: Exception) {
+			log.debug("Failed to clean stale M-core map artifacts for {}", name, ex)
+		}
+	}
+
+	private fun refreshJobInfoString(job: TomographyMcoreRefineJob, mapsDir: Path) {
+		// pick the newest iteration whose map preview actually exists, so the block thumbnail always
+		// resolves to a real image; only fall back to the raw newest iteration if none have a preview
 		val latest = Reconstruction.getAll(job.idOrThrow) { reconstructions ->
-			reconstructions.maxByOrNull { it.iteration }
+			val all = reconstructions.toList()
+			all
+				.filter { mapExists(mapsDir / "${it.reconstructionId}_map.webp") }
+				.maxByOrNull { it.iteration }
+				?: all.maxByOrNull { it.iteration }
 		} ?: return
 
 		val metadata = latest.metadata

@@ -91,7 +91,7 @@ object BlockArgsForm {
 	/** Refreshes the loading Run placeholder before the inline parameters form is ready. */
 	var refreshRunButtonHost: (() -> Unit)? = null
 
-	/** Default handler for [onSaveAndRun]: show Jobs tab, or open the copied block's Logs tab. */
+	/** Default handler for [onSaveAndRun]: leave Parameters, show Jobs, or open the copied block's Logs. */
 	fun handleSaveAndRun(project: ProjectData, jobsMonitor: JobsMonitor) {
 		pendingSaveAndRun = false
 		if (collapseJobsTreeOnNextRun) {
@@ -99,16 +99,18 @@ object BlockArgsForm {
 			collapseJobsTreeOnNextRun = false
 		}
 
-		val jobId = saveAndRunJobId
+		val jobId = saveAndRunJobId ?: currentNode?.jobId
 		val navigateToLogs = navigateToBlockLogsOnSaveAndRun
 		navigateToBlockLogsOnSaveAndRun = false
 		pendingCopyOperation = false
 		editingCopiedBlockOnBlockPage = false
 		saveAndRunJobId = null
 
-		if (navigateToLogs && jobId != null) {
-			BlockPaths.go(project, jobId, openLogs = true)
-		} else {
+		// After starting a run, leave the Parameters tab so the user sees View (and Jobs/Logs).
+		if (jobId != null) {
+			BlockPaths.go(project, jobId, openLogs = navigateToLogs)
+		}
+		if (!navigateToLogs) {
 			jobsMonitor.showJobsTab(openPanel = true)
 		}
 	}

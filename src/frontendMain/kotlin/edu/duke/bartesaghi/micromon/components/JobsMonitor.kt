@@ -964,7 +964,7 @@ class JobsMonitor(
 	/** Full-height strip shown when the panel is collapsed; click to expand. */
 	private val collapsedTab = Div(classes = setOf("jobs-collapsed-tab")).apply {
 		title = "Show jobs panel"
-		visible = false
+		// Visibility is driven by the root `.collapsed` class so width/opacity can animate.
 		onClick { setPanelOpen(true) }
 		iconStyled("fas fa-chevron-left", classes = setOf("jobs-collapsed-icon"))
 	}
@@ -1285,7 +1285,7 @@ class JobsMonitor(
 	private fun loadPersistedPanelOpen() {
 		try {
 			val raw = localStorage.getItem(panelOpenStorageKey) ?: return
-			setPanelOpen(raw.toBoolean())
+			setPanelOpen(raw.toBoolean(), animate = false)
 		} catch (t: Throwable) {
 			// localStorage may be unavailable (e.g. private mode); ignore
 		}
@@ -1308,18 +1308,23 @@ class JobsMonitor(
 	}
 
 	/** Expand or collapse the whole jobs panel. */
-	private fun setPanelOpen(open: Boolean) {
+	private fun setPanelOpen(open: Boolean, animate: Boolean = true) {
 		panelOpen = open
 		if (open) {
+			// Reveal content before sliding open so there is only the width motion.
 			elem.removeCssClass("collapsed")
-			collapsedTab.visible = false
-			panelDisclosure.visible = true
+			syncJobsPanelRightCollapsed(elem, collapsed = false, animate = animate)
+		} else if (animate) {
+			// Slide closed while content clips; show the chevron strip only at the end.
+			syncJobsPanelRightCollapsed(elem, collapsed = true, animate = true) {
+				if (!panelOpen) {
+					elem.addCssClass("collapsed")
+				}
+			}
 		} else {
 			elem.addCssClass("collapsed")
-			collapsedTab.visible = true
-			panelDisclosure.visible = false
+			syncJobsPanelRightCollapsed(elem, collapsed = true, animate = false)
 		}
-		syncJobsPanelRightCollapsed(elem, collapsed = !open)
 		syncStatsVisibility()
 		persistPanelOpen()
 	}
@@ -1780,6 +1785,24 @@ class JobsMonitor(
 			}
 		}
 		return false
+	}
+
+	/**
+	 * Status of [jobId] in its most recent run, or null if it is not in any loaded run.
+	 * Prefer this over a cached [RealTimeS2C.ProjectStatus] snapshot — it stays current as jobs finish.
+	 */
+	fun latestStatusForJob(jobId: String): RunStatus? {
+		var bestTime = Double.NEGATIVE_INFINITY
+		var bestStatus: RunStatus? = null
+		for (run in runEntries.values) {
+			val job = run.jobEntries[jobId] ?: continue
+			val time = run.timestamp.getTime()
+			if (bestStatus == null || time >= bestTime) {
+				bestTime = time
+				bestStatus = job.status
+			}
+		}
+		return bestStatus
 	}
 
 	/**

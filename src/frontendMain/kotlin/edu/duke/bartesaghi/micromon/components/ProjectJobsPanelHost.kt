@@ -196,7 +196,6 @@ class ProjectJobsPanelHost(
 	private var currentBarRight: Div? = null
 	private var currentContent: Div? = null
 	private var focusJobIdForStatus: String? = null
-	private var latestProjectStatus: RealTimeS2C.ProjectStatus? = null
 	private var blockPage: BlockPage? = null
 	private var currentLayout: ProjectJobsLayout? = null
 	private var pendingOpenLogs = false
@@ -335,7 +334,9 @@ class ProjectJobsPanelHost(
 					return@ensureLoaded
 				}
 
-				latestProjectStatus?.let { context.applyProjectStatus(it) }
+				// Use live JobsMonitor status — a cached ProjectStatus snapshot can still show
+				// finished blocks as Waiting/Running while other jobs in the same run continue.
+				context.syncStatusFromJobsMonitor(jobsMonitor)
 				actions.removeAll()
 				if (node == null) {
 					blockPage?.onParametersNodeUnavailable()
@@ -473,8 +474,11 @@ class ProjectJobsPanelHost(
 	private fun refreshFocusBlockStatus(syncFinishedBaseline: Boolean = false) {
 		val jobId = focusJobIdForStatus ?: return
 		val node = blockContext?.findNode(jobId) ?: return
+		// JobsMonitor is authoritative once a job finishes mid-run; keep node.status in sync.
+		blockContext?.syncNodeStatusFromJobsMonitor(node, jobsMonitor)
+		// Rebind Parameters when edit mode changes (e.g. Running → Ended) so fields lock/unlock live.
+		bindBlockPage(node)
 		if (BlockArgsForm.currentNode?.jobId == jobId) {
-			BlockArgsForm.currentNode = node
 			if (syncFinishedBaseline && BlockRunState.isServerUpToDate(node)) {
 				syncInlineFinishedBaselineFromCurrentForm()
 			}
@@ -531,7 +535,6 @@ class ProjectJobsPanelHost(
 			output.sendMessage(RealTimeC2S.ListenToProject(project.owner.id, project.projectId))
 
 			val msg = input.receiveMessage<RealTimeS2C.ProjectStatus>()
-			latestProjectStatus = msg
 			jobsMonitor.init(msg)
 			syncJobsMonitorNames()
 			blockContext?.applyProjectStatus(msg)
@@ -627,7 +630,6 @@ class ProjectJobsPanelHost(
 		blockActionsElem = null
 		blockActionsVisible = true
 		focusJobIdForStatus = null
-		latestProjectStatus = null
 		currentContent = null
 		blockContext?.close()
 		blockContext = null
@@ -647,6 +649,8 @@ const val defaultProjectJobsPanelWidth = 360
 const val jobsPanelCollapsedWidth = 28
 private const val projectJobsPanelMinWidth = 240
 private const val projectJobsPanelMaxWidth = 1000
+/** Keep in sync with `--jobs-panel-collapse-duration` in micromon.css */
+private const val jobsPanelCollapseDurationMs = 220
 
 fun resolvedProjectJobsPanelWidth(): Int =
 	(Storage.projectJobsPanelWidth ?: defaultProjectJobsPanelWidth)
@@ -667,16 +671,85 @@ private fun Container.findJobsPanelRight(): Container? {
 	return null
 }
 
+private var panelWidthTransitionEnd: ((Event) -> Unit)? = null
+private var panelWidthTransitionTimeout: Int? = null
+
 /** Keep the resizable right column in sync when the Jobs/Run or Daemons panel collapses. */
-fun syncJobsPanelRightCollapsed(panelHost: Container, collapsed: Boolean) {
-	panelHost.findJobsPanelRight()?.let { panelRight ->
-		if (collapsed) {
-			setProjectJobsPanelWidth(panelRight, jobsPanelCollapsedWidth)
-		} else {
-			applyProjectJobsPanelWidth(panelRight)
-		}
+fun syncJobsPanelRightCollapsed(
+	panelHost: Container,
+	collapsed: Boolean,
+	animate: Boolean = true,
+	onComplete: (() -> Unit)? = null,
+) {
+	val panelRight = panelHost.findJobsPanelRight()
+	if (panelRight == null) {
+		notifyContentAreaResized()
+		onComplete?.invoke()
+		return
 	}
-	notifyContentAreaResized()
+
+	val el = panelRight.getHTMLElement()
+	panelWidthTransitionEnd?.let { listener ->
+		el?.removeEventListener("transitionend", listener)
+	}
+	panelWidthTransitionEnd = null
+	panelWidthTransitionTimeout?.let { window.clearTimeout(it) }
+	panelWidthTransitionTimeout = null
+
+	if (!animate) {
+		el?.classList?.add("jobs-panel-no-transition")
+	}
+
+	if (collapsed) {
+		setProjectJobsPanelWidth(panelRight, jobsPanelCollapsedWidth)
+	} else {
+		applyProjectJobsPanelWidth(panelRight)
+	}
+
+	fun finish() {
+		notifyContentAreaResized()
+		onComplete?.invoke()
+	}
+
+	if (!animate) {
+		// Force layout so the next frame re-enables transitions from the final width.
+		el?.offsetWidth
+		el?.classList?.remove("jobs-panel-no-transition")
+		finish()
+		return
+	}
+
+	// Only notify after the width slide finishes — an early resize makes the
+	// main column reflow mid-animation and reads as a second phase.
+	if (el == null) {
+		finish()
+		return
+	}
+
+	lateinit var onEnd: (Event) -> Unit
+	onEnd = onEnd@{ ev ->
+		val propertyName = ev.asDynamic().propertyName as? String ?: return@onEnd
+		if (propertyName != "width" && propertyName != "flex-basis" && propertyName != "max-width") {
+			return@onEnd
+		}
+		el.removeEventListener("transitionend", onEnd)
+		if (panelWidthTransitionEnd === onEnd) {
+			panelWidthTransitionEnd = null
+		}
+		panelWidthTransitionTimeout?.let { window.clearTimeout(it) }
+		panelWidthTransitionTimeout = null
+		finish()
+	}
+	panelWidthTransitionEnd = onEnd
+	el.addEventListener("transitionend", onEnd)
+	panelWidthTransitionTimeout = window.setTimeout({
+		if (panelWidthTransitionEnd === onEnd) {
+			el.removeEventListener("transitionend", onEnd)
+			panelWidthTransitionEnd = null
+			panelWidthTransitionTimeout = null
+			finish()
+		}
+	}, jobsPanelCollapseDurationMs + 80)
 }
 
 private var contentAreaResizePending = false
@@ -755,6 +828,7 @@ fun makeJobsPanelResizable(panelRight: Container) {
 			return@onUp
 		}
 		dragging = false
+		panelRight.removeCssClass("jobs-resizing")
 		document.removeEventListener("mousemove", onMove)
 		document.removeEventListener("mouseup", onUp)
 		document.body?.style?.removeProperty("user-select")
@@ -766,6 +840,7 @@ fun makeJobsPanelResizable(panelRight: Container) {
 		mousedown = { me ->
 			me.preventDefault()
 			dragging = true
+			panelRight.addCssClass("jobs-resizing")
 			startX = me.clientX.toDouble()
 			startWidth = currentWidth()
 			document.addEventListener("mousemove", onMove)

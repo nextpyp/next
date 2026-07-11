@@ -988,7 +988,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 
 	private val collapsedTab = Div(classes = setOf("jobs-collapsed-tab")).apply {
 		title = "Show daemons panel"
-		visible = false
+		// Visibility is driven by the root `.collapsed` class so width/opacity can animate.
 		onClick { this@SessionJobsMonitor.setPanelOpen(true) }
 		iconStyled("fas fa-chevron-left", classes = setOf("jobs-collapsed-icon"))
 	}
@@ -1253,18 +1253,21 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		updateEmpty()
 	}
 
-	private fun setPanelOpen(open: Boolean) {
+	private fun setPanelOpen(open: Boolean, animate: Boolean = true) {
 		panelOpen = open
 		if (open) {
 			removeCssClass("collapsed")
-			collapsedTab.visible = false
-			panelDisclosure.visible = true
+			syncJobsPanelRightCollapsed(this, collapsed = false, animate = animate)
+		} else if (animate) {
+			syncJobsPanelRightCollapsed(this, collapsed = true, animate = true) {
+				if (!panelOpen) {
+					addCssClass("collapsed")
+				}
+			}
 		} else {
 			addCssClass("collapsed")
-			collapsedTab.visible = true
-			panelDisclosure.visible = false
+			syncJobsPanelRightCollapsed(this, collapsed = true, animate = false)
 		}
-		syncJobsPanelRightCollapsed(this, collapsed = !open)
 		statsElem.visible = panelOpen && !jobsLoading
 	}
 

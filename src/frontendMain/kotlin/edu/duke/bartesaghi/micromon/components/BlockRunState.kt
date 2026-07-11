@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.RunStatus
 
 
 /**
@@ -18,6 +20,24 @@ object BlockRunState {
 
 	fun isRunningOrWaiting(node: Node): Boolean =
 		node.status == Node.Status.Waiting || node.status == Node.Status.Running
+
+	/**
+	 * Map a job's latest run status to diagram node status.
+	 * Finished/canceled jobs are editable even while other jobs in the same run continue.
+	 */
+	fun nodeStatusFromRunStatus(runStatus: RunStatus?, job: JobData): Node.Status =
+		when (runStatus) {
+			RunStatus.Waiting -> Node.Status.Waiting
+			RunStatus.Running -> Node.Status.Running
+			RunStatus.Succeeded,
+			RunStatus.Failed,
+			RunStatus.Canceled,
+			null -> if (job.isChanged()) {
+				Node.Status.Changed
+			} else {
+				Node.Status.Ended
+			}
+		}
 
 	/** Runnable from persisted job state (Run panel, menus without an inline form). */
 	fun isServerRunnable(node: Node): Boolean =
