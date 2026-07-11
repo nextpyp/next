@@ -117,6 +117,13 @@ class DashboardView : View {
 		value = (Storage.projectSortOrder ?: SortOrder.Number).id
 	}
 
+	private val starredOnlyToggle = TogglePill(
+		value = Storage.showStarredProjectsOnly == true,
+		label = "Starred only",
+		title = "Show only starred projects",
+		classes = setOf("toggle-pill", "starred-only-toggle")
+	)
+
 	private val projects = ArrayList<ProjectData>()
 	private val allRunningProjects = ArrayList<ProjectData>()
 	private val projectElems = HashMap<ProjectData,Widget>()
@@ -126,6 +133,22 @@ class DashboardView : View {
 
 	/** visible when sharing filter is "User's projects"; holds the user dropdown */
 	private var userSelectContainer: Div? = null
+
+	private fun projectKey(project: ProjectData): String =
+		"${project.owner.id}/${project.projectId}"
+
+	private fun isStarred(project: ProjectData): Boolean =
+		projectKey(project) in Storage.starredProjectKeys
+
+	private fun setStarred(project: ProjectData, starred: Boolean) {
+		val keys = Storage.starredProjectKeys.toMutableSet()
+		if (starred) {
+			keys.add(projectKey(project))
+		} else {
+			keys.remove(projectKey(project))
+		}
+		Storage.starredProjectKeys = keys
+	}
 
 	override fun init(viewport: Viewport) {
 
@@ -224,6 +247,10 @@ class DashboardView : View {
 				updateSearchResults()
 			}
 		}
+		starredOnlyToggle.onChange = { starredOnly ->
+			Storage.showStarredProjectsOnly = starredOnly
+			updateRunningFilters()
+		}
 
 		loadProjects {
 			selectNothing()
@@ -257,6 +284,7 @@ class DashboardView : View {
 			div(classes = setOf("search-second-container")) {
 				add(sharingSelect)
 				add(sortSelect)
+				add(starredOnlyToggle)
 				add(searchResultsElem)
 			}
 		}
@@ -458,6 +486,7 @@ class DashboardView : View {
 
 					// update the view
 					projects.remove(project)
+					setStarred(project, false)
 					updateSearchResults()
 					selectNothing()
 				}
@@ -511,14 +540,12 @@ class DashboardView : View {
 
 		if (projects.isEmpty()) {
 
-			projectsElem.div(
-				if (searchBox.value != null) {
-					"No projects here. Try a different search query."
-				} else {
-					"No projects here. Try creating a new one."
-				},
-				classes = setOf("empty")
-			)
+			val emptyMessage = when {
+				searchBox.value != null -> "No projects here. Try a different search query."
+				starredOnlyToggle.value -> "No starred projects."
+				else -> "No projects here. Try creating a new one."
+			}
+			projectsElem.div(emptyMessage, classes = setOf("empty"))
 
 		} else {
 
@@ -534,6 +561,34 @@ class DashboardView : View {
 							chip(classes = setOf("project-owner")) {
 								iconStyled("fas fa-user", classes = setOf("icon"))
 								span(project.owner.name)
+							}
+						}
+
+						val starred = isStarred(project)
+						val starClasses = mutableSetOf("project-star")
+						if (starred) {
+							starClasses.add("starred")
+						}
+						val starButton = span(classes = starClasses) {
+							title = if (starred) "Unstar project" else "Star project"
+							iconStyled(if (starred) "fas fa-star" else "far fa-star")
+						}
+						starButton.onClick { event ->
+							event.stopPropagation()
+							val nowStarred = !isStarred(project)
+							setStarred(project, nowStarred)
+							if (starredOnlyToggle.value && !nowStarred) {
+								updateRunningFilters()
+							} else if (nowStarred) {
+								starButton.addCssClass("starred")
+								starButton.title = "Unstar project"
+								starButton.removeAll()
+								starButton.iconStyled("fas fa-star")
+							} else {
+								starButton.removeCssClass("starred")
+								starButton.title = "Star project"
+								starButton.removeAll()
+								starButton.iconStyled("far fa-star")
 							}
 						}
 					}
@@ -576,6 +631,7 @@ class DashboardView : View {
 		projects: List<ProjectData>,
 		sharingValue: String?,
 		searchQuery: String?,
+		starredOnly: Boolean = starredOnlyToggle.value,
 	): List<ProjectData> {
 
 		var filtered = projects
@@ -587,6 +643,11 @@ class DashboardView : View {
 				null -> filtered.filter { it.owner.id == filterValue }
 				else -> filtered.filter { option.filter(session, it) }
 			}
+		}
+
+		if (starredOnly) {
+			val starredKeys = Storage.starredProjectKeys
+			filtered = filtered.filter { projectKey(it) in starredKeys }
 		}
 
 		// apply the search query, if any
