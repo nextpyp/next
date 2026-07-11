@@ -114,7 +114,8 @@ class TomographyMcoreRefineJob(
 		Reconstruction.representativeImageUrl(idOrThrow, repImage)
 
 	override suspend fun finished() {
-		McoreRefinementSync.sync(this)
+		// Reconstructions are published by the GPU MCore stdout observer in pyp.
+		// Do not invent inherited maps here when Launch finishes.
 		Project.representativeImages[userId, projectId, RepresentativeImageType.Map, idOrThrow] = representativeImage()
 	}
 
@@ -123,6 +124,8 @@ class TomographyMcoreRefineJob(
 		Database.instance.refinements.deleteAll(idOrThrow)
 		args.unrun()
 		latestReconstructionId = null
+		jobInfoString = null
+		Project.representativeImages[userId, projectId, RepresentativeImageType.Map, idOrThrow] = null
 		update()
 	}
 

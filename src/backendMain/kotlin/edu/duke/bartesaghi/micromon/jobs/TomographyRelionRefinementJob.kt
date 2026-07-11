@@ -136,6 +136,8 @@ class TomographyRelionRefinementJob(
 		// also reset the finished args
 		args.unrun()
 		latestReconstructionId = null
+		jobInfoString = null
+		Project.representativeImages[userId, projectId, RepresentativeImageType.Map, idOrThrow] = null
 		update()
 	}
 

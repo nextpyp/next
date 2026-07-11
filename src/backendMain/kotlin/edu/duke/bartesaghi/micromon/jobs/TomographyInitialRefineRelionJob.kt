@@ -122,6 +122,8 @@ class TomographyInitialRefineRelionJob(
 		Database.instance.refinements.deleteAll(idOrThrow)
 		args.unrun()
 		latestReconstructionId = null
+		jobInfoString = null
+		Project.representativeImages[userId, projectId, RepresentativeImageType.Map, idOrThrow] = null
 		update()
 	}
 
