@@ -62,7 +62,7 @@ interface NodeClientInfo {
 
 	/**
 	 * Create a copy of [copyFrom] on the server and return the new diagram node.
-	 * Used when copying from the project page so parameters can open on the block page.
+	 * Used when copying from the project page so the new block stays on the diagram.
 	 */
 	suspend fun copyBlock(
 		viewport: Viewport,

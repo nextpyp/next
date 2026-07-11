@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.services.JobPosition
 import edu.duke.bartesaghi.micromon.services.Services
+import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import js.micromondiagrams.MicromonDiagrams
 import js.react.ReactDOM
@@ -16,18 +17,24 @@ import kotlinext.js.jsObject
 import io.kvision.core.Container
 import io.kvision.html.Div
 import js.values
+import kotlinx.browser.window
 import kotlinx.dom.addClass
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
+import kotlin.js.console
 
 
 class Diagram(
-	container: Container
+	private val host: Container,
+	private val enableZoomNav: Boolean = true
 ): Div(classes = setOf("diagram")) {
 
 	companion object {
 
 		private val nodeTypes: MutableSet<MicromonDiagrams.NodeType> = HashSet()
+
+		private const val MIN_ZOOM = 0.1
+		private const val MAX_ZOOM = 4.0
 
 		fun register(nodeType: MicromonDiagrams.NodeType) {
 			nodeTypes.add(nodeType)
@@ -36,7 +43,7 @@ class Diagram(
 
 	init {
 		// add to the DOM immediately
-		container.add(this)
+		host.add(this)
 	}
 
 	val elem = getHTMLElementOrThrow()
@@ -85,6 +92,7 @@ class Diagram(
 
 					// react-diagram's types are a bit of a mess,
 					// so the best we can do is hope this cast is correct
+					@Suppress("UNCHECKED_CAST_TO_EXTERNAL_INTERFACE", "UNCHECKED_CAST")
 					event as ReactCanvasCore.StateChangedEvent
 
 					val stateName = event.newState.options.name
@@ -321,14 +329,20 @@ class Diagram(
 
 	fun zoomOutToFitNodes() {
 
+		val boxes = nodes()
+			.map { it.model.getBoundingBox() }
+			.toTypedArray()
+		if (boxes.isEmpty()) {
+			update()
+			return
+		}
+
 		// sadly, the built-in version doesn't do what we want
 		//engine.zoomToFitNodes(10)
 
 		// so compute an axis-aligned bounding box over all the nodes
-		var aabb = Geometry.Polygon.boundingBoxFromPolygons(nodes()
-			.map { it.model.getBoundingBox() }
-			.toTypedArray()
-		)
+		@Suppress("UNCHECKED_CAST")
+		var aabb = Geometry.Polygon.boundingBoxFromPolygons(boxes as Array<Geometry.Polygon>)
 
 		// pad the box a bit
 		val pad = 50.0
@@ -363,8 +377,83 @@ class Diagram(
 		update()
 	}
 
+	/** Zoom factor where 1.0 == 100%. */
+	val zoomFactor: Double
+		get() = model.getZoomLevel().toDouble() / 100.0
+
+	val zoomPercent: Double
+		get() = model.getZoomLevel().toDouble()
+
+	val offsetX: Double
+		get() = model.getOffsetX().toDouble()
+
+	val offsetY: Double
+		get() = model.getOffsetY().toDouble()
+
+	val canvasWidth: Double
+		get() = try {
+			engine.getCanvas().clientWidth.toDouble()
+		} catch (_: Throwable) {
+			0.0
+		}
+
+	val canvasHeight: Double
+		get() = try {
+			engine.getCanvas().clientHeight.toDouble()
+		} catch (_: Throwable) {
+			0.0
+		}
+
+	fun setOffset(x: Double, y: Double) {
+		model.setOffset(x, y)
+		update()
+	}
+
+	/** Multiply the current zoom, keeping the viewport center fixed in world space. */
+	fun zoomBy(factor: Double) {
+		val oldZoom = zoomFactor.coerceAtLeast(0.01)
+		val newZoom = (oldZoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+		if (newZoom == oldZoom) {
+			refreshZoomNav()
+			return
+		}
+
+		val cx = canvasWidth / 2.0
+		val cy = canvasHeight / 2.0
+		val worldX = (cx - offsetX) / oldZoom
+		val worldY = (cy - offsetY) / oldZoom
+
+		model.setZoomLevel(newZoom * 100.0)
+		model.setOffset(
+			cx - worldX * newZoom,
+			cy - worldY * newZoom
+		)
+		update()
+	}
+
+	/** Center the viewport on a world-space point. */
+	fun centerOnWorld(worldX: Double, worldY: Double) {
+		val zoom = zoomFactor.coerceAtLeast(0.01)
+		model.setOffset(
+			canvasWidth / 2.0 - worldX * zoom,
+			canvasHeight / 2.0 - worldY * zoom
+		)
+		update()
+	}
+
+	private var zoomNav: DiagramZoomNav? = null
+
+	private fun refreshZoomNav() {
+		try {
+			zoomNav?.refreshNav()
+		} catch (t: Throwable) {
+			console.error("diagram zoom nav refresh failed", t)
+		}
+	}
+
 	fun update() {
 		engine.repaintCanvas()
+		refreshZoomNav()
 	}
 
 	var locked
@@ -438,6 +527,37 @@ class Diagram(
 			nodes().forEach { it.selected = it.jobId in upstreamLookup }
 			update()
 			onSelectionChanged(upstreamSet)
+		}
+	}
+
+	init {
+		// Mount zoom nav after the Diagram is fully constructed, via raw DOM, so KVision
+		// does not re-reconcile this host and wipe the React-rendered canvas.
+		if (enableZoomNav) {
+			window.setTimeout({
+				installZoomNav()
+			}, 0)
+		}
+	}
+
+	private fun installZoomNav() {
+		if (zoomNav != null) return
+		try {
+			val hostEl = host.getHTMLElement() ?: return
+			val nav = DiagramZoomNav(this)
+			zoomNav = nav
+			hostEl.appendChild(nav.root)
+			model.registerListener(jsObject {
+				eventDidFire = { event ->
+					when (event.function) {
+						"zoomUpdated", "offsetUpdated" -> refreshZoomNav()
+					}
+				}
+			})
+			refreshZoomNav()
+		} catch (t: Throwable) {
+			console.error("diagram zoom nav install failed", t)
+			zoomNav = null
 		}
 	}
 }
