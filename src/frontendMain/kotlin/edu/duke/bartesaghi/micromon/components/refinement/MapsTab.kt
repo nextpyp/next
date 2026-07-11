@@ -187,7 +187,7 @@ class MapsTab(
 
 		contentElem.flatLazyTabPanel {
 			persistence = Storage::mapsTabReconstructionSubTabIndex
-			addTab("Reconstruction") { lazyTab ->
+			addTab("Iterations") { lazyTab ->
 				this@MapsTab.addReconstructionContent(lazyTab.elem, reconstruction)
 			}
 			addLogTab(logTabTitle) {
