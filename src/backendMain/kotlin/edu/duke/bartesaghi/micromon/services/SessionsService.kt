@@ -534,4 +534,11 @@ actual class SessionsService : ISessionsService, Service {
 		user.authPermissionOrThrow(User.Permission.EditSession)
 		return name.toSafeFileName()
 	}
+
+	override suspend fun countSizes(sessionId: String): SessionSizes = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Read).session
+		SessionSizes(
+			filesystemBytes = edu.duke.bartesaghi.micromon.linux.DU.countBytes(session.dir)
+		)
+	}
 }

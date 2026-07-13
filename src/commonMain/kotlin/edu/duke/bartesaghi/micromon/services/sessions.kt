@@ -36,6 +36,8 @@ sealed interface SessionData {
 	val created: Long
 	val permissions: Set<SessionPermission>
 	val path: String
+	/** urls of representative images for the session, small size */
+	val images: List<String>
 
 	val newestArgs: SessionArgs?
 	val newestDisplay: SessionDisplay?
@@ -106,7 +108,8 @@ data class SingleParticleSessionData(
 	val args: JobArgs<SingleParticleSessionArgs>,
 	val display: JobArgs<SingleParticleSessionDisplay>,
 	val numMicrographs: Long,
-	val numFrames: Long
+	val numFrames: Long,
+	override val images: List<String> = emptyList()
 ) : SessionData {
 	override fun isChanged() = args.hasNext()
 
@@ -146,7 +149,8 @@ data class TomographySessionData(
 	val args: JobArgs<TomographySessionArgs>,
 	val display: JobArgs<TomographySessionDisplay>,
 	val numTiltSeries: Long,
-	val numTilts: Long
+	val numTilts: Long,
+	override val images: List<String> = emptyList()
 ) : SessionData {
 	override fun isChanged() = args.hasNext()
 
@@ -483,6 +487,26 @@ interface ISessionsService {
 	@ExportServiceFunction(AppPermission.SessionCreate)
 	@KVBindingRoute("sessions/suggestFolderName")
 	suspend fun suggestFolderName(name: String): String
+
+	@ExportServiceFunction(AppPermission.SessionRead)
+	@KVBindingRoute("sessions/countSizes")
+	suspend fun countSizes(sessionId: String): SessionSizes
+}
+
+
+@Serializable
+data class SessionSizes(
+	/**
+	 * The number of bytes used by the session in files and folders in the filesystem
+	 */
+	val filesystemBytes: Long?
+) {
+
+	companion object {
+
+		fun empty() =
+			SessionSizes(null)
+	}
 }
 
 

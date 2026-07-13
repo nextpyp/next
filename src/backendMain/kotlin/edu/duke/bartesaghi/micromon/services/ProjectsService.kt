@@ -428,7 +428,27 @@ actual class ProjectsService : IProjectsService {
 		val user = call.authOrThrow()
 		val job = user.authJobOrThrow(ProjectPermission.Read, jobId)
 
-		val modifiedMs = try {
+		BlockJobStats(
+			createdMs = jobDirModifiedMs(job),
+			sizeBytes = DU.countBytes(job.dir)
+		)
+	}
+
+	override suspend fun getJobModifiedTimes(userId: String, projectId: String): List<BlockJobModified> = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authProjectOrThrow(ProjectPermission.Read, userId, projectId)
+
+		Job.allFromProject(userId, projectId).map { job ->
+			BlockJobModified(
+				jobId = job.idOrThrow,
+				modifiedMs = jobDirModifiedMs(job)
+			)
+		}
+	}
+
+	private fun jobDirModifiedMs(job: Job): Long? =
+		try {
 			Files.readAttributes(job.dir, BasicFileAttributes::class.java)
 				.lastModifiedTime()
 				.toMillis()
@@ -436,12 +456,6 @@ actual class ProjectsService : IProjectsService {
 		} catch (e: Exception) {
 			null
 		}
-
-		BlockJobStats(
-			createdMs = modifiedMs,
-			sizeBytes = DU.countBytes(job.dir)
-		)
-	}
 
 	override suspend fun getSharedUsers(userId: String, projectId: String): List<UserData> = sanitizeExceptions {
 

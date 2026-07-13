@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.MicrographProp
 import edu.duke.bartesaghi.micromon.services.TiltSeriesProp
 import edu.duke.bartesaghi.micromon.views.DashboardView
+import edu.duke.bartesaghi.micromon.views.SessionsView
 import kotlinx.browser.localStorage
 import kotlin.reflect.KProperty
 
@@ -200,10 +201,13 @@ object Storage {
 	var logFontSizePx by IntStorageItem("logFontSizePx")
 	var projectSharingFilter by StringStorageItem("projectSharingFilter")
 	var projectSortOrder by EnumStorageItem("projectSortOrder", DashboardView.SortOrder.values())
+	var projectViewMode by EnumStorageItem("projectViewMode", DashboardView.ViewMode.values())
 	var projectSharingFilterUserId by StringStorageItem("projectSharingFilterUserId")
 	/** Composite keys as `ownerId/projectId` for dashboard-starred projects. */
 	var starredProjectKeys by StringSetStorageItem("starredProjectKeys")
 	var showStarredProjectsOnly by BoolStorageItem("showStarredProjectsOnly")
+	var sessionViewMode by EnumStorageItem("sessionViewMode", SessionsView.ViewMode.values())
+	var sessionSortOrder by EnumStorageItem("sessionSortOrder", SessionsView.SortOrder.values())
 	var singleParticleClass2dRefinementTabIndex by IntStorageItem("singleParticleClass2dRefinementTabIndex")
 	var twodClassesImageSize by ImageSizeStorageItem("twodClassesImageSize")
 	var classesMovieSize by ImageSizeStorageItem("classesMovieSize")
@@ -284,4 +288,11 @@ object Storage {
 	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")
 	/** When true, job logs open expanded over the main area; when false/null, tucked into the bottom dock. */
 	var clusterJobLogsExpanded by BoolStorageItem("clusterJobLogsExpanded")
+
+	/** Comma-separated pixel widths for dashboard projects list columns. */
+	var dashboardListColumnWidths by StringStorageItem("dashboardListColumnWidths")
+	/** Comma-separated pixel widths for sessions list columns. */
+	var sessionsListColumnWidths by StringStorageItem("sessionsListColumnWidths")
+	/** Comma-separated pixel widths for project blocks list columns. */
+	var blocksListColumnWidths by StringStorageItem("blocksListColumnWidths")
 }

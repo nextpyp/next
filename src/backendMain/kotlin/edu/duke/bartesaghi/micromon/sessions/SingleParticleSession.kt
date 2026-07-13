@@ -105,6 +105,13 @@ class SingleParticleSession(
 
 	override fun data(user: User?): SingleParticleSessionData {
 		val (numMicrographs, numFrames) = Database.instance.micrographs.counts(idOrThrow)
+		val recentIds = Database.instance.micrographs.recentIds(idOrThrow, 1)
+		val images = buildList {
+			for (dataId in recentIds) {
+				add("/kv/sessions/$idOrThrow/data/$dataId/image/${ImageSize.Small.id}")
+				add("/kv/sessions/$idOrThrow/data/$dataId/ctffind/${ImageSize.Small.id}")
+			}
+		}
 		return SingleParticleSessionData(
 			userId,
 			idOrThrow,
@@ -120,7 +127,8 @@ class SingleParticleSession(
 				)
 			},
 			numMicrographs = numMicrographs,
-			numFrames = numFrames
+			numFrames = numFrames,
+			images = images
 		)
 	}
 

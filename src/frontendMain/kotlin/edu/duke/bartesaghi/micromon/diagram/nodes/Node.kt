@@ -301,7 +301,7 @@ abstract class Node(
 			Status.Running -> EditMode.ReadOnly
 		}
 
-	/** Opens the block Parameters tab, matching the hamburger menu Edit/Read action. */
+	/** Opens the block Parameters tab, matching the actions menu Edit/Read action. */
 	fun openEditFromUi() {
 		when (currentEditMode()) {
 			EditMode.None -> Unit
@@ -351,10 +351,10 @@ abstract class Node(
 			val editMode = currentEditMode()
 
 
-			// add a menu button
+			// add a menu button (kebab — match gallery / list / dashboard)
 			dropdownButton(
 				className = "btn",
-				title = "Menu",
+				title = "Actions",
 				onMouseDown = { event ->
 					// The parent dom node of this one listens to mousedown events
 					// to handle node dragging and selection, but we don't want to
@@ -363,7 +363,7 @@ abstract class Node(
 					event.stopPropagation()
 				},
 				buttonBlock = {
-					icon("fas fa-bars")
+					icon("fas fa-ellipsis-v")
 				},
 				menuBlock = {
 

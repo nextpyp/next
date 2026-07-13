@@ -256,6 +256,15 @@ class Micrographs(db: MongoDatabase) {
 	fun count(jobId: String): Long =
 		collection.countDocuments(filterAll(jobId))
 
+	/** Newest micrograph IDs for a session/job, for representative thumbnails. */
+	fun recentIds(jobId: String, limit: Int = 3): List<String> =
+		collection.find(filterAll(jobId))
+			.sort(Sorts.descending("timestamp"))
+			.limit(limit)
+			.useCursor { cursor ->
+				cursor.mapNotNull { it.getString("micrographId") }.toList()
+			}
+
 	data class Counts(
 		val numMicrographs: Long,
 		val numFrames: Long
@@ -405,6 +414,15 @@ class TiltSerieses(db: MongoDatabase) {
 
 	fun count(jobId: String): Long =
 		collection.countDocuments(filterAll(jobId))
+
+	/** Newest tilt-series IDs for a session/job, for representative thumbnails. */
+	fun recentIds(jobId: String, limit: Int = 3): List<String> =
+		collection.find(filterAll(jobId))
+			.sort(Sorts.descending("timestamp"))
+			.limit(limit)
+			.useCursor { cursor ->
+				cursor.mapNotNull { it.getString("tiltSeriesId") }.toList()
+			}
 
 	/**
 	 * Creates or completely overwrites a micrograph document.

@@ -85,6 +85,9 @@ interface IProjectsService {
 	@KVBindingRoute("projects/jobInfo")
 	suspend fun getJobInfo(jobId: String): BlockJobStats
 
+	@KVBindingRoute("projects/jobModifiedTimes")
+	suspend fun getJobModifiedTimes(userId: String, projectId: String): List<BlockJobModified>
+
 	@KVBindingRoute("projects/sharedUsers/get")
 	suspend fun getSharedUsers(userId: String, projectId: String): List<UserData>
 
@@ -200,6 +203,13 @@ data class ProjectSizes(
 data class BlockJobStats(
 	val createdMs: Long?,
 	val sizeBytes: Long?
+)
+
+/** Filesystem last-modified time for a block (no disk-size scan). */
+@Serializable
+data class BlockJobModified(
+	val jobId: String,
+	val modifiedMs: Long?
 )
 
 

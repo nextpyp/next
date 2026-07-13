@@ -1,24 +1,22 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
-import edu.duke.bartesaghi.micromon.components.PathPopup
-import edu.duke.bartesaghi.micromon.components.RunningSessionsPanel
-import edu.duke.bartesaghi.micromon.components.TabulatorProxy
-import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
+import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.components.forms.CreateFolderChooser
 import edu.duke.bartesaghi.micromon.components.forms.setSubmitButton
 import edu.duke.bartesaghi.micromon.services.*
-import io.kvision.core.Widget
-import io.kvision.core.onEvent
+import io.kvision.core.*
 import io.kvision.form.formPanel
-import io.kvision.form.select.Select
+import io.kvision.form.select.SelectInput
 import io.kvision.form.text.Text
+import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.navbar.navLink
-import io.kvision.tabulator.*
 import io.kvision.toast.Toast
+import kotlinext.js.jsObject
+import org.w3c.dom.HTMLElement
 import kotlin.js.Date
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -46,10 +44,130 @@ class SessionsView : View {
 		}
 	}
 
+	enum class SortOrder(
+		override val id: String,
+		val label: String
+	) : Identified {
+
+		Alphabetical("alphabetical", "By Name"),
+		Type("type", "By Type"),
+		Group("group", "By Group"),
+		Status("status", "By Status"),
+		Count("count", "By Count"),
+		Frames("frames", "By Frames/Tilts"),
+		Chronologically("chronologically", "By Created");
+
+		companion object {
+
+			operator fun get(id: String?): SortOrder? =
+				values().find { it.id == id }
+		}
+
+		val defaultAscending: Boolean
+			get() = when (this) {
+				Alphabetical, Type, Group, Status -> true
+				Count, Frames, Chronologically -> false
+			}
+	}
+
+	enum class ViewMode(
+		override val id: String,
+		val label: String
+	) : Identified {
+
+		Grid("grid", "Grid"),
+		List("list", "List");
+
+		companion object {
+
+			operator fun get(id: String?): ViewMode? =
+				values().find { it.id == id }
+		}
+	}
+
 	override val routed = Companion
 	override val elem = Div(classes = setOf("dock-stage", "sessions"))
 
+	private lateinit var viewport: Viewport
+
+	private val toolbarFiltersElem = Div(classes = setOf("selection"))
+	private val toolbarButtonsElem = Div(classes = setOf("selection-buttons"))
+	private val sessionSizeElem = Div(classes = setOf("project-size-readout", "session-size-readout"))
+	private val sessionsElem = Div(classes = setOf("sessions-items"))
+	private val searchResultsElem = Span(classes = setOf("search-results"))
+	private val sessionsListColumns = listOf(
+		ResizableListColumns.Column(defaultPx = 260, minPx = 140),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 100, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 70, minPx = 50, maxPx = 140),
+		ResizableListColumns.Column(defaultPx = 90, minPx = 60, maxPx = 160),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 48, minPx = 40, maxPx = 80, resizable = false),
+	)
+	private val searchBox = TextInput(classes = setOf("search-box")).apply {
+		placeholder = "Search sessions…"
+	}
+
+	private val spaTypeToggle = TogglePill(
+		value = true,
+		label = "Single-particle",
+		title = "Show single-particle sessions",
+		classes = setOf("toggle-pill", "session-type-total", "type-spa")
+	)
+
+	private val tomoTypeToggle = TogglePill(
+		value = true,
+		label = "Tomography",
+		title = "Show tomography sessions",
+		classes = setOf("toggle-pill", "session-type-total", "type-tomo")
+	)
+
+	private val groupSelect = SelectInput(
+		options = listOf("" to "All groups"),
+		value = "",
+		classes = setOf("session-group-filter")
+	)
+
+	private val runningSelect = SelectInput(
+		options = listOf(
+			"" to "All statuses",
+			"running" to "Running",
+			"not-running" to "Not running"
+		),
+		value = "",
+		classes = setOf("session-status-filter")
+	)
+
+	private val sortSelect = SelectInput(
+		SortOrder.values().map { it.id to it.label },
+		classes = setOf("sort-order")
+	).apply {
+		value = (Storage.sessionSortOrder ?: SortOrder.Chronologically).id
+	}
+
+	private var viewMode: ViewMode = Storage.sessionViewMode ?: ViewMode.Grid
+	private var sortAscending: Boolean =
+		(Storage.sessionSortOrder ?: SortOrder.Chronologically).defaultAscending
+
+	private val gridViewButton = Button("", icon = "fas fa-th", classes = setOf("view-mode-btn")).apply {
+		title = "Grid view"
+	}
+	private val listViewButton = Button("", icon = "fas fa-list", classes = setOf("view-mode-btn")).apply {
+		title = "List view"
+	}
+
+	private lateinit var runningSessionsPanel: RunningSessionsPanel
+
+	private val sessions = ArrayList<SessionData>()
+	private val sessionElems = HashMap<SessionData, Widget>()
 	private val deletingSessionIds = HashSet<String>()
+	private val sessionSizes = HashMap<String, SessionSizes?>()
+	private var runningSessionIds = emptySet<String>()
+	private var allRunningSessions: List<SessionData> = emptyList()
+	private var selectedSession: SessionData? = null
+	private var sizeRequestId = 0
+	private var canStartSessions = false
 
 	private var SessionData.isDeleting
 		get() = sessionId in deletingSessionIds
@@ -61,9 +179,75 @@ class SessionsView : View {
 			}
 		}
 
-	override fun init(viewport: Viewport) {
+	private fun SessionData.isRunning(): Boolean =
+		sessionId in runningSessionIds
 
-		// update the navbar
+	private fun SessionData.typeLabel(): String =
+		when (this) {
+			is SingleParticleSessionData -> "Single-particle"
+			is TomographySessionData -> "Tomography"
+		}
+
+	private fun SessionData.typeId(): String =
+		when (this) {
+			is SingleParticleSessionData -> "spa"
+			is TomographySessionData -> "tomo"
+		}
+
+	private fun SessionData.groupName(): String =
+		newestDisplay?.groupName ?: "(no group)"
+
+	private fun SessionData.countValue(): Long =
+		when (this) {
+			is SingleParticleSessionData -> numMicrographs
+			is TomographySessionData -> numTiltSeries
+		}
+
+	private fun SessionData.countLabel(): String =
+		when (this) {
+			is SingleParticleSessionData -> {
+				val n = numMicrographs.formatWithDigitGroupsSeparator()
+				if (numMicrographs == 1L) "$n micrograph" else "$n micrographs"
+			}
+			is TomographySessionData -> {
+				val n = numTiltSeries.formatWithDigitGroupsSeparator()
+				if (numTiltSeries == 1L) "$n tilt series" else "$n tilt series"
+			}
+		}
+
+	private fun SessionData.framesOrTilts(): Long =
+		when (this) {
+			is SingleParticleSessionData -> numFrames
+			is TomographySessionData -> numTilts
+		}
+
+	private fun SessionData.framesLabel(): String =
+		when (this) {
+			is SingleParticleSessionData -> {
+				val n = numFrames.formatWithDigitGroupsSeparator()
+				if (numFrames == 1L) "$n frame" else "$n frames"
+			}
+			is TomographySessionData -> {
+				val n = numTilts.formatWithDigitGroupsSeparator()
+				if (numTilts == 1L) "$n tilt" else "$n tilts"
+			}
+		}
+
+	private fun SessionData.typeIcon(): String =
+		when (this) {
+			is SingleParticleSessionData -> "fas fa-circle-notch"
+			is TomographySessionData -> "fas fa-layer-group"
+		}
+
+	private fun SessionData.canRead(): Boolean =
+		SessionPermission.Read in permissions || SessionPermission.Write in permissions
+
+	private fun SessionData.canWrite(): Boolean =
+		SessionPermission.Write in permissions
+
+	override fun init(viewport: Viewport) {
+		this.viewport = viewport
+
 		viewport.navbarElem.apply {
 			navex {
 				navLink("Dashboard", icon = "fas fa-tachometer-alt")
@@ -73,286 +257,213 @@ class SessionsView : View {
 			}
 		}
 
-		// layout the page as floating panels (matching the Dashboard/Projects style):
-		//  - main content on the left: a top "selection" panel with start buttons first, then
-		//    session counts (two lines), then filters; and a "table" panel with the tabulator
-		//  - a running-sessions sidebar on the right (like the dashboard's running-jobs panel)
-		val mainRow = elem.div(classes = setOf("panel-host-row"))
-		val mainLeft = mainRow.div(classes = setOf("panel-host-left"))
+		sessionsElem.onClick {
+			if (selectedSession != null) {
+				selectNothing()
+			}
+		}
 
-		val selectionPanel = mainLeft.div(classes = setOf("selection", "dock-window"))
-		val startButtonsElem = selectionPanel.div(classes = setOf("start-buttons"))
-		val statsElem = selectionPanel.div(classes = setOf("stats"))
-		val filtersElem = selectionPanel.div(classes = setOf("filters"))
+		val mainRow = Div(classes = setOf("panel-host-row"))
+		val mainLeft = Div(classes = setOf("panel-host-left"))
+		mainLeft.div(classes = setOf("dock-window", "sessions-toolbar")) {
+			add(toolbarFiltersElem)
+			add(toolbarButtonsElem)
+		}
+		mainLeft.add(sessionsElem)
+		mainRow.add(mainLeft)
 
-		val tablePanel = mainLeft.div(classes = setOf("table-panel", "dock-window"))
-
-		val runningSessionsPanel = RunningSessionsPanel(viewport)
-		val panelRight = mainRow.div(classes = setOf("panel-project-right"))
+		val panelRight = Div(classes = setOf("panel-project-right"))
+		runningSessionsPanel = RunningSessionsPanel(viewport)
 		panelRight.add(runningSessionsPanel)
-		// apply the resizable width only after the panel is mounted, so it matches
-		// the project view's Jobs/Run panel (same stored width + default)
+		mainRow.add(panelRight)
+		elem.add(mainRow)
 		makeJobsPanelResizable(panelRight)
 
-		var sessions: List<SessionData> = ArrayList()
-		val tabulator = TabulatorProxy<SessionData>()
+		buildPersistentToolbar()
 
-		val typeSelect = Select(
-			options = listOf(
-				"" to "(All)",
-				"spa" to "Single Particle",
-				"tomo" to "Tomography"
-			),
-			value = "",
-			label = "Type:"
-		)
-
-		val groupSelect = Select(
-			label = "Group:"
-			// NOTE: will load options later
-		)
-
-		val runningSelect = Select(
-			options = listOf(
-				"" to "(All)",
-				"running" to "Running",
-				"not-running" to "Not running"
-			),
-			value = "",
-			label = "Status:"
-		)
-
-		var runningSessionIds = emptySet<String>()
-		var allRunningSessions: List<SessionData> = emptyList()
-
-		fun SessionData.isRunning(): Boolean =
-			sessionId in runningSessionIds
-
-		fun matchesTypeAndGroup(session: SessionData): Boolean {
-			val matchesType = typeSelect.value == null || typeSelect.value == "" || when (session) {
-				is SingleParticleSessionData -> typeSelect.value == "spa"
-				is TomographySessionData -> typeSelect.value == "tomo"
-			}
-			val matchesGroup = groupSelect.value == null || groupSelect.value == "" || groupSelect.value == session.newestArgs?.groupId
-			return matchesType && matchesGroup
+		searchBox.onEvent {
+			keyup = { updateResults() }
 		}
-
-		fun matchesSessionFilters(session: SessionData): Boolean {
-			val matchesRunning = runningSelect.value == null || runningSelect.value == "" || when (runningSelect.value) {
-				"running" -> session.isRunning()
-				"not-running" -> !session.isRunning()
-				else -> true
-			}
-			return matchesTypeAndGroup(session) && matchesRunning
-		}
-
-		fun updateRunningSessionsPanel() {
-			val filtered = when (runningSelect.value) {
-				"not-running" -> emptyList()
-				else -> allRunningSessions.filter { matchesTypeAndGroup(it) }
-			}
-			runningSessionsPanel.load(filtered)
-		}
-
-		// define some selectors for the SessionData
-		fun SessionData.type(): String =
-			when (this) {
-				is SingleParticleSessionData -> "Single-particle"
-				is TomographySessionData -> "Tomography"
-			}
-		fun SessionData.group(): String? =
-			newestDisplay?.groupName
-		fun SessionData.count(): Long =
-			when (this) {
-				is SingleParticleSessionData -> numMicrographs
-				is TomographySessionData -> numTiltSeries
-			}
-
-		fun SessionData.framesOrTilts(): Long =
-			when (this) {
-				is SingleParticleSessionData -> numFrames
-				is TomographySessionData -> numTilts
-			}
-
-		tabulator.tabulator = Tabulator.create(
-			classes = setOf("table"),
-			options = TabulatorOptions(
-				layout = Layout.FITDATA,
-				columns = listOf(
-					ColumnDefinition(
-						"",
-						cssClass = "actionsColumn",
-						formatterComponentFunction = tabulator.formatter { session -> Span().apply {
-
-							if (session.isDeleting) {
-								content = "Deleting ..."
-								return@apply
-							}
-
-							val viewButton = button("", icon = "fas fa-eye").apply {
-								title = if (SessionPermission.Write in session.permissions) {
-									"Manage this Session"
-								} else if(SessionPermission.Read in session.permissions) {
-									"View this Session"
-								} else {
-									"Do nothing with this Session"
-								}
-							}
-							if (listOf(SessionPermission.Write, SessionPermission.Read).any { it in session.permissions }) {
-								viewButton.onClick {
-									when (session) {
-										is SingleParticleSessionData -> SingleParticleSessionView.go(viewport, session)
-										is TomographySessionData -> TomographySessionView.go(viewport, session)
-									}
-								}
-							}
-
-							if (SessionPermission.Write in session.permissions) {
-
-								button("", icon = "far fa-clone").apply {
-									title = "Copy the settings for this session"
-								}.onClick {
-									copySession(viewport, session)
-								}
-
-								button("", icon = "fas fa-trash").apply {
-									title = "Delete this Session"
-								}.onClick {
-									deleteSession(session, tabulator)
-								}
-							}
-
-							if (SessionPermission.Read in session.permissions) {
-								add(PathPopup.button("${session.numberedName} Filesystem Location", session.path))
-							}
-						}},
-						headerSort = false,
-						minWidth = 100
-					),
-					ColumnDefinition(
-						"Type",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = session.type()
-							}
-						},
-						sorterFunction = tabulator.sorter { it.type() }
-					),
-					ColumnDefinition(
-						"Name",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = session.numberedName
-							}
-						},
-						sorterFunction = tabulator.sorter { it.numberedName }
-					),
-					ColumnDefinition(
-						"Group",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = session.group() ?: "(no group assigned)"
-							}
-						},
-						sorterFunction = tabulator.sorter { it.group() }
-					),
-					ColumnDefinition(
-						"Running",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = if (session.isRunning()) "Running" else "Not running"
-							}
-						},
-						sorterFunction = tabulator.sorter { if (it.isRunning()) 0 else 1 }
-					),
-					ColumnDefinition(
-						"Micrographs/Tilt Series",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = session.count().formatWithDigitGroupsSeparator().toString()
-							}
-						},
-						sorterFunction = tabulator.sorter { it.count() }
-					),
-					ColumnDefinition(
-						"Frames/Tilts",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = session.framesOrTilts().formatWithDigitGroupsSeparator().toString()
-							}
-						},
-						sorterFunction = tabulator.sorter { it.framesOrTilts() }
-					),
-					ColumnDefinition(
-						"Created",
-						formatterComponentFunction = tabulator.formatter { session ->
-							Span {
-								content = Date(session.created).toLocaleString()
-							}
-						},
-						sorterFunction = tabulator.sorter { it.created }
-					)
-				),
-				pagination = PaginationMode.LOCAL,
-				paginationSize = 20,
-				placeholder = "No sessions to show"
-			)
-		)
-
-		fun updateTable() {
-			tabulator.items = sessions.filter { matchesSessionFilters(it) }
-			updateRunningSessionsPanel()
-		}
-
-		// wire up events
-		typeSelect.onEvent {
-			change = {
-				updateTable()
-			}
-		}
+		spaTypeToggle.onChange = { updateRunningFilters() }
+		tomoTypeToggle.onChange = { updateRunningFilters() }
 		groupSelect.onEvent {
-			change = {
-				updateTable()
-			}
+			change = { updateRunningFilters() }
 		}
 		runningSelect.onEvent {
+			change = { updateRunningFilters() }
+		}
+		sortSelect.onEvent {
 			change = {
-				updateTable()
+				val order = SortOrder[sortSelect.value] ?: SortOrder.Chronologically
+				Storage.sessionSortOrder = order
+				sortAscending = order.defaultAscending
+				updateResults()
+			}
+		}
+		gridViewButton.onClick { setViewMode(ViewMode.Grid) }
+		listViewButton.onClick { setViewMode(ViewMode.List) }
+
+		loadSessions()
+	}
+
+	override fun close() {
+		RowActionsMenu.closeOpen()
+		if (::runningSessionsPanel.isInitialized) {
+			runningSessionsPanel.close()
+		}
+	}
+
+	private fun buildPersistentToolbar() {
+		toolbarFiltersElem.removeAll()
+		toolbarButtonsElem.removeAll()
+
+		toolbarFiltersElem.div(classes = setOf("dashboard-filters")) {
+			div(classes = setOf("search-box-container")) {
+				add(searchBox)
+				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+			}
+			div(classes = setOf("search-second-container")) {
+				add(groupSelect)
+				add(runningSelect)
+				add(sortSelect)
+				add(searchResultsElem)
+				div(classes = setOf("view-mode-toggle")) {
+					add(listViewButton)
+					add(gridViewButton)
+				}
 			}
 		}
 
-		// show the filters up-front so the selection panel isn't empty while we load
-		filtersElem.add(typeSelect)
-		filtersElem.add(groupSelect)
-		filtersElem.add(runningSelect)
+		updateStartButtons()
+		updateViewModeButtons()
+	}
 
-		// make buttons to start new sessions
-		val startSpaButton = Button("Start Single-Particle", icon = "fas fa-plus").onClick {
-			SingleParticleSessionView.go(viewport)
+	private fun updateStartButtons() {
+		toolbarButtonsElem.removeAll()
+
+		toolbarButtonsElem.div(classes = setOf("session-start-actions")) {
+			if (canStartSessions) {
+				button("Start Single-Particle", icon = "fas fa-plus").onClick {
+					SingleParticleSessionView.go(viewport)
+				}
+				button("Start Tomography", icon = "fas fa-plus").onClick {
+					TomographySessionView.go(viewport)
+				}
+			}
 		}
 
-		val startTomoButton = Button("Start Tomography", icon = "fas fa-plus").onClick {
-			TomographySessionView.go(viewport)
+		val spaCount = sessions.count { it is SingleParticleSessionData }.toLong()
+		val tomoCount = sessions.count { it is TomographySessionData }.toLong()
+		spaTypeToggle.content = "Single-particle · ${spaCount.formatWithDigitGroupsSeparator()}"
+		tomoTypeToggle.content = "Tomography · ${tomoCount.formatWithDigitGroupsSeparator()}"
+
+		toolbarButtonsElem.div(classes = setOf("session-type-totals")) {
+			add(spaTypeToggle)
+			add(tomoTypeToggle)
 		}
 
-		// get the sessions
+		toolbarButtonsElem.div(classes = setOf("session-size-slot")) {
+			add(sessionSizeElem)
+		}
+		sessionSizeElem.visible = selectedSession != null
+	}
+
+	private fun setViewMode(mode: ViewMode) {
+		if (viewMode == mode) return
+		viewMode = mode
+		Storage.sessionViewMode = mode
+		updateViewModeButtons()
+		updateResults()
+		selectedSession?.let { select(it) }
+	}
+
+	private fun updateViewModeButtons() {
+		gridViewButton.removeCssClass("active")
+		listViewButton.removeCssClass("active")
+		when (viewMode) {
+			ViewMode.Grid -> {
+				gridViewButton.addCssClass("active")
+				sessionsElem.removeCssClass("list-mode")
+				sessionsElem.addCssClass("grid-mode")
+			}
+			ViewMode.List -> {
+				listViewButton.addCssClass("active")
+				sessionsElem.removeCssClass("grid-mode")
+				sessionsElem.addCssClass("list-mode")
+			}
+		}
+	}
+
+	private fun selectNothing() {
+		selectedSession = null
+		sizeRequestId += 1
+		for (elem in sessionElems.values) {
+			elem.removeCssClass("selected")
+		}
+		sessionSizeElem.removeAll()
+		sessionSizeElem.visible = false
+	}
+
+	private fun select(session: SessionData) {
+		selectedSession = session
+		val requestId = ++sizeRequestId
+		for (elem in sessionElems.values) {
+			elem.removeCssClass("selected")
+		}
+		sessionElems[session]?.addCssClass("selected")
+
+		sessionSizeElem.visible = true
+		sessionSizeElem.removeAll()
+		sessionSizeElem.div(classes = setOf("project-size-label")) {
+			content = "Session Size"
+		}
+		val valueElem = sessionSizeElem.div(classes = setOf("project-size-value"))
+		valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+		valueElem.span("Calculating…", classes = setOf("project-size-calculating"))
+
 		AppScope.launch {
+			val sizes = getSessionSizes(session)
+			if (requestId != sizeRequestId || selectedSession?.sessionId != session.sessionId) {
+				return@launch
+			}
+			valueElem.removeAll()
+			valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+			valueElem.span(
+				sizes.filesystemBytes?.toBytesString() ?: "???",
+				classes = setOf("project-size-bytes")
+			)
+		}
+	}
 
-			var canStartSessions = false
+	private suspend fun getSessionSizes(session: SessionData): SessionSizes {
+		sessionSizes[session.sessionId]?.let { return it }
+		val sizes = try {
+			Services.sessions.countSizes(session.sessionId)
+		} catch (t: Throwable) {
+			t.reportError()
+			SessionSizes.empty()
+		}
+		sessionSizes[session.sessionId] = sizes
+		return sizes
+	}
+
+	private fun loadSessions() {
+		sessionsElem.removeAll()
+		AppScope.launch {
+			val loadingElem = sessionsElem.loading("Fetching sessions ...")
 			var runningSessions: RunningSessions? = null
-
-			// load sessions list and running sessions in parallel for a consistent snapshot
-			val loadingElem = tablePanel.loading("Fetching sessions ...")
 			try {
 				coroutineScope {
 					val runningDeferred = async { Services.sessions.running() }
 					delayAtLeast(200) {
 						groupSelect.options = Services.sessions.groups()
 							.map { it.idOrThrow to it.name }
-							.let { listOf("" to "(All)") + it }
-						sessions = (Services.singleParticleSessions.list() + Services.tomographySessions.list())
-							.sortedBy { it.created }
-							.reversed()
+							.let { listOf("" to "All groups") + it }
+						sessions.clear()
+						sessions.addAll(
+							(Services.singleParticleSessions.list() + Services.tomographySessions.list())
+								.sortedByDescending { it.created }
+						)
 						canStartSessions = Services.sessions.canStart()
 					}
 					runningSessions = try {
@@ -363,26 +474,11 @@ class SessionsView : View {
 					}
 				}
 			} catch (t: Throwable) {
-				tablePanel.errorMessage(t)
+				sessionsElem.errorMessage(t)
 				return@launch
 			} finally {
-				tablePanel.remove(loadingElem)
+				sessionsElem.remove(loadingElem)
 			}
-
-			// populate the selection panel with session counts
-			val spaCount = sessions.count { it is SingleParticleSessionData }.toLong()
-			val tomoCount = sessions.count { it is TomographySessionData }.toLong()
-			statsElem.div("${spaCount.formatWithDigitGroupsSeparator()} single-particle session(s)", classes = setOf("stat"))
-			statsElem.div("${tomoCount.formatWithDigitGroupsSeparator()} tomography session(s)", classes = setOf("stat"))
-
-			// populate the start buttons
-			if (canStartSessions) {
-				startButtonsElem.add(startSpaButton)
-				startButtonsElem.add(startTomoButton)
-			}
-
-			// populate the table panel
-			tablePanel.add(tabulator.tabulatorOrThrow)
 
 			runningSessionIds = runningSessions?.let { running ->
 				buildSet {
@@ -395,13 +491,360 @@ class SessionsView : View {
 				running.singleParticle + running.tomography
 			} ?: emptyList()
 
-			updateTable()
+			updateStartButtons()
+			updateRunningFilters()
+			selectNothing()
 		}
 	}
 
-	private fun deleteSession(session: SessionData, tabulator: TabulatorProxy<SessionData>) {
+	private fun matchesTypeAndGroup(session: SessionData): Boolean {
+		val showSpa = spaTypeToggle.value
+		val showTomo = tomoTypeToggle.value
+		val matchesType = when {
+			// both on or both off → show all types
+			showSpa == showTomo -> true
+			showSpa -> session is SingleParticleSessionData
+			else -> session is TomographySessionData
+		}
+		val matchesGroup = groupSelect.value.isNullOrBlank() || groupSelect.value == session.newestArgs?.groupId
+		return matchesType && matchesGroup
+	}
 
-		// show a confirmation dialog before deleting
+	private fun matchesSessionFilters(session: SessionData, searchQuery: String?): Boolean {
+		val matchesRunning = runningSelect.value.isNullOrBlank() || when (runningSelect.value) {
+			"running" -> session.isRunning()
+			"not-running" -> !session.isRunning()
+			else -> true
+		}
+		val query = searchQuery?.lowercase()
+		val matchesSearch = query == null || query in session.numberedName.lowercase()
+			|| query in session.groupName().lowercase()
+			|| query in session.typeLabel().lowercase()
+		return matchesTypeAndGroup(session) && matchesRunning && matchesSearch
+	}
+
+	private fun filterSessions(): List<SessionData> =
+		sessions.filter { matchesSessionFilters(it, searchBox.value) }
+
+	private fun updateRunningFilters() {
+		updateResults()
+		updateRunningSessionsPanel()
+	}
+
+	private fun updateRunningSessionsPanel() {
+		val filtered = when (runningSelect.value) {
+			"not-running" -> emptyList()
+			else -> allRunningSessions.filter { matchesTypeAndGroup(it) }
+		}
+		runningSessionsPanel.load(filtered)
+	}
+
+	private fun updateResults() {
+		var filtered = filterSessions()
+		val sortOrder = SortOrder[sortSelect.value] ?: SortOrder.Chronologically
+		val comparator = when (sortOrder) {
+			SortOrder.Alphabetical -> compareBy<SessionData> { it.numberedName.lowercase() }
+			SortOrder.Type -> compareBy { it.typeLabel() }
+			SortOrder.Group -> compareBy { it.groupName().lowercase() }
+			SortOrder.Status -> compareBy { if (it.isRunning()) 0 else 1 }
+			SortOrder.Count -> compareBy { it.countValue() }
+			SortOrder.Frames -> compareBy { it.framesOrTilts() }
+			SortOrder.Chronologically -> compareBy { it.created }
+		}
+		filtered = if (sortAscending) {
+			filtered.sortedWith(comparator)
+		} else {
+			filtered.sortedWith(comparator.reversed())
+		}
+
+		val noun = if (sessions.size == 1) "session" else "sessions"
+		searchResultsElem.content = "Showing ${filtered.size} of ${sessions.size} $noun"
+		showSessions(filtered)
+	}
+
+	private fun showSessions(sessions: List<SessionData>) {
+		val previouslySelectedId = selectedSession?.sessionId
+		sessionsElem.removeAll()
+		sessionElems.clear()
+		updateViewModeButtons()
+
+		if (sessions.isEmpty()) {
+			val emptyMessage = when {
+				searchBox.value != null -> "No sessions here. Try a different search query."
+				else -> "No sessions to show."
+			}
+			sessionsElem.div(emptyMessage, classes = setOf("empty"))
+			if (previouslySelectedId != null) {
+				selectNothing()
+			}
+			return
+		}
+
+		when (viewMode) {
+			ViewMode.Grid -> showSessionsGrid(sessions)
+			ViewMode.List -> showSessionsList(sessions)
+		}
+
+		val stillVisible = previouslySelectedId?.let { id -> sessions.find { it.sessionId == id } }
+		if (stillVisible != null) {
+			select(stillVisible)
+		} else if (previouslySelectedId != null) {
+			selectNothing()
+		}
+	}
+
+	private fun formatRelativeTime(timestampMs: Long): String {
+		val diffMs = Date().getTime() - timestampMs
+		if (diffMs < 0) return "just now"
+		val seconds = (diffMs / 1000.0).toLong()
+		return when {
+			seconds < 45 -> "just now"
+			seconds < 3600 -> {
+				val minutes = (seconds / 60).coerceAtLeast(1)
+				if (minutes == 1L) "1 minute ago" else "$minutes minutes ago"
+			}
+			seconds < 86400 -> {
+				val hours = seconds / 3600
+				if (hours == 1L) "1 hour ago" else "$hours hours ago"
+			}
+			seconds < 86400L * 14 -> {
+				val days = seconds / 86400
+				if (days == 1L) "1 day ago" else "$days days ago"
+			}
+			else -> Date(timestampMs).toLocaleDateString(options = jsObject {
+				month = "short"
+				day = "numeric"
+				year = "numeric"
+			})
+		}
+	}
+
+	private fun formatCreated(createdMs: Long): String =
+		"Created ${formatRelativeTime(createdMs)}"
+
+	/** One micrograph/tilt image plus its CTF twin (at most two thumbs). */
+	private fun sessionCardThumbnailUrls(session: SessionData): List<String> {
+		val images = session.images
+		if (images.isEmpty()) return emptyList()
+		val primary = images.firstOrNull { "/image/" in it } ?: images.first()
+		val ctf = images.firstOrNull { "/ctffind/" in it }
+			?: Regex("""^(/kv/sessions/[^/]+/data/[^/]+/)image(/[^/]+)$""", RegexOption.IGNORE_CASE)
+				.matchEntire(primary)
+				?.let { "${it.groupValues[1]}ctffind${it.groupValues[2]}" }
+		return listOfNotNull(primary, ctf).distinct()
+	}
+
+	private fun sessionActionItems(session: SessionData): List<RowActionsMenu.Item> =
+		buildList {
+			if (session.isDeleting) return@buildList
+			if (session.canRead()) {
+				add(RowActionsMenu.Item("Open", "far fa-eye") {
+					openSession(session)
+				})
+			}
+			if (session.canWrite()) {
+				add(RowActionsMenu.Item("Copy settings", "far fa-clone") {
+					copySession(session)
+				})
+			}
+			if (session.canRead()) {
+				add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
+					PathPopup.show("${session.numberedName} Filesystem Location", session.path)
+				})
+			}
+			if (session.canWrite()) {
+				add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
+					deleteSession(session)
+				})
+			}
+		}
+
+	private fun openSession(session: SessionData) {
+		when (session) {
+			is SingleParticleSessionData -> SingleParticleSessionView.go(viewport, session)
+			is TomographySessionData -> TomographySessionView.go(viewport, session)
+		}
+	}
+
+	private fun addActionsMenuButton(container: Container, session: SessionData) {
+		val menuButton = container.button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger", "session-actions-trigger"))
+		menuButton.title = "Actions"
+		menuButton.onClick { e ->
+			e.stopPropagation()
+			(menuButton.getElement() as? HTMLElement)?.let { anchor ->
+				RowActionsMenu.toggle(anchor, sessionActionItems(session))
+			}
+		}
+	}
+
+	private fun bindSessionSelection(widget: Widget, session: SessionData) {
+		widget.onClick { event ->
+			select(session)
+			event.stopPropagation()
+		}
+		widget.onEvent {
+			dblclick = { event ->
+				event.stopPropagation()
+				if (session.canRead() && !session.isDeleting) {
+					openSession(session)
+				}
+			}
+		}
+	}
+
+	private fun showSessionsGrid(sessions: List<SessionData>) {
+		for (session in sessions) {
+			sessionElems[session] = sessionsElem.div(classes = setOf("session-card", "dock-window")) {
+
+				div(classes = setOf("session-title")) {
+					div(session.numberedName, classes = setOf("session-name"))
+					chip(classes = setOf("session-type", "type-${session.typeId()}")) {
+						span(session.typeLabel())
+					}
+					if (session.isRunning()) {
+						chip(classes = setOf("session-running")) {
+							span("Running")
+						}
+					}
+					if (session.isDeleting) {
+						span("Deleting…", classes = setOf("session-deleting"))
+					} else {
+						addActionsMenuButton(this, session)
+					}
+				}
+
+				div(classes = setOf("representative-images")) {
+					val imageSize = ImageSize.Small
+					val thumbUrls = sessionCardThumbnailUrls(session)
+					if (thumbUrls.isNotEmpty()) {
+						for (url in thumbUrls) {
+							div(classes = setOf("representative-image-container")) {
+								image(url)
+									.ifNonExistentUsePlaceholder(imageSize)
+							}
+						}
+					} else {
+						div(classes = setOf("session-body", "type-${session.typeId()}")) {
+							iconStyled(session.typeIcon(), classes = setOf("session-type-icon"))
+						}
+					}
+				}
+
+				div(classes = setOf("session-meta")) {
+					div(classes = setOf("session-meta-row")) {
+						span(session.groupName(), classes = setOf("session-meta-item", "session-meta-left"))
+						span(session.countLabel(), classes = setOf("session-meta-item", "session-meta-right"))
+					}
+					div(classes = setOf("session-meta-row", "session-meta-created-row")) {
+						span(formatCreated(session.created), classes = setOf("session-meta-item", "session-meta-left"))
+						span(session.framesLabel(), classes = setOf("session-meta-item", "session-meta-right"))
+					}
+				}
+
+			}.also { bindSessionSelection(it, session) }
+		}
+	}
+
+	private fun showSessionsList(sessions: List<SessionData>) {
+		val table = sessionsElem.div(classes = setOf("sessions-list"))
+		val currentSort = SortOrder[sortSelect.value] ?: SortOrder.Chronologically
+
+		table.div(classes = setOf("sessions-list-header")) {
+			addSortableHeader("Name", SortOrder.Alphabetical, "col-name", currentSort)
+			addSortableHeader("Type", SortOrder.Type, "col-type", currentSort)
+			addSortableHeader("Group", SortOrder.Group, "col-group", currentSort)
+			addSortableHeader("Status", SortOrder.Status, "col-status", currentSort)
+			addSortableHeader("Count", SortOrder.Count, "col-count", currentSort)
+			addSortableHeader("Frames/Tilts", SortOrder.Frames, "col-frames", currentSort)
+			addSortableHeader("Created", SortOrder.Chronologically, "col-created", currentSort)
+			span("", classes = setOf("col-actions"))
+		}
+
+		for (session in sessions) {
+			sessionElems[session] = table.div(classes = setOf("sessions-list-row", "session-card")) {
+
+				div(classes = setOf("col-name")) {
+					div(classes = setOf("list-thumb", "type-${session.typeId()}")) {
+						val imageSize = ImageSize.Small
+						val url = session.images.firstOrNull()
+						if (url != null) {
+							image(url).ifNonExistentUsePlaceholder(imageSize)
+						} else {
+							iconStyled(session.typeIcon())
+						}
+					}
+					div(classes = setOf("list-name-stack")) {
+						div(session.numberedName, classes = setOf("session-name"))
+					}
+				}
+				span(session.typeLabel(), classes = setOf("col-type"))
+				span(session.groupName(), classes = setOf("col-group"))
+				span(
+					if (session.isDeleting) "Deleting…" else if (session.isRunning()) "Running" else "Not running",
+					classes = setOf("col-status")
+				)
+				span(session.countValue().formatWithDigitGroupsSeparator(), classes = setOf("col-count"))
+				span(session.framesOrTilts().formatWithDigitGroupsSeparator(), classes = setOf("col-frames"))
+				span(formatRelativeTime(session.created), classes = setOf("col-created"))
+				div(classes = setOf("col-actions")) {
+					if (!session.isDeleting) {
+						addActionsMenuButton(this, session)
+					}
+				}
+
+			}.also { bindSessionSelection(it, session) }
+		}
+
+		ResizableListColumns.applyToList(
+			listRoot = table,
+			columns = sessionsListColumns,
+			loadWidths = { ResizableListColumns.parseStored(Storage.sessionsListColumnWidths) },
+			saveWidths = { Storage.sessionsListColumnWidths = ResizableListColumns.formatStored(it) },
+		)
+	}
+
+	private fun Container.addSortableHeader(
+		label: String,
+		order: SortOrder,
+		cssClass: String,
+		currentSort: SortOrder,
+	) {
+		val active = currentSort == order
+		val classes = mutableSetOf("sortable-col", cssClass)
+		if (active) {
+			classes.add("sorted")
+			classes.add(if (sortAscending) "asc" else "desc")
+		}
+		span(classes = classes) {
+			title = if (active) {
+				"Sort by $label (${if (sortAscending) "ascending" else "descending"}). Click to reverse."
+			} else {
+				"Sort by $label"
+			}
+			span(label, classes = setOf("sortable-col-label"))
+			span(classes = setOf("sortable-col-icon")) {
+				iconStyled(
+					when {
+						active && sortAscending -> "fas fa-sort-up"
+						active -> "fas fa-sort-down"
+						else -> "fas fa-sort"
+					}
+				)
+			}
+		}.onClick { event ->
+			event.stopPropagation()
+			if (currentSort == order) {
+				sortAscending = !sortAscending
+			} else {
+				sortSelect.value = order.id
+				Storage.sessionSortOrder = order
+				sortAscending = order.defaultAscending
+			}
+			updateResults()
+		}
+	}
+
+	private fun deleteSession(session: SessionData) {
 		val sessionName = session.numberedName
 		val groupName = session.newestDisplay?.groupName ?: "(unknown)"
 		Confirm.show(
@@ -410,45 +853,34 @@ class SessionsView : View {
 				+ "This action will delete all associated data from the database and the filesystem, "
 				+ "INCLUDING THE RAW DATA (if you selected the option to *move* the raw data)! It cannot be undone."
 		) {
-
-			fun TabulatorProxy<SessionData>.updateSession() {
-				items
-					.indexOfFirst { it === session }
-					.takeIf { it >= 0 }
-					?.let { tabulator.updateItem(it) }
-			}
-
-			// put the session into a deleting state
 			session.isDeleting = true
-			tabulator.updateSession()
+			updateResults()
 
 			AppScope.launch {
-
 				try {
-					// delete on the server
 					when (session) {
 						is SingleParticleSessionData -> Services.singleParticleSessions.delete(session.sessionId)
 						is TomographySessionData -> Services.tomographySessions.delete(session.sessionId)
 					}
 				} catch (t: Throwable) {
-
-					// remove the deleting state
 					session.isDeleting = false
-					tabulator.updateSession()
-
-					throw t
+					updateResults()
+					Toast.error("Failed to delete session: ${t.message ?: t}")
+					return@launch
 				}
 
-				// finally, actually delete the session from the table
-				tabulator.items = tabulator.items
-					.filter { it !== session }
+				sessions.removeAll { it.sessionId == session.sessionId }
+				deletingSessionIds.remove(session.sessionId)
+				if (selectedSession?.sessionId == session.sessionId) {
+					selectNothing()
+				}
+				updateStartButtons()
+				updateResults()
 			}
 		}
 	}
 
-	private fun copySession(viewport: Viewport, session: SessionData) {
-
-		// show a popup to ask for a name for the copied session
+	private fun copySession(session: SessionData) {
 		Modal(
 			caption = "Copy session settings",
 			escape = true,
@@ -475,7 +907,6 @@ class SessionsView : View {
 			val errorsElem = div()
 			val copyButton = Button("Copy").onClick copy@{
 
-				// make sure we have valid input
 				if (!form.validate()) {
 					return@copy
 				}
@@ -485,7 +916,6 @@ class SessionsView : View {
 
 				AppScope.launch {
 
-					// copy the session on the server
 					val newSession = try {
 						when (session) {
 							is SingleParticleSessionData -> Services.singleParticleSessions.copy(session.sessionId, args)
@@ -499,7 +929,6 @@ class SessionsView : View {
 
 					this@modal.hide()
 
-					// go to the new session
 					when (newSession) {
 						is SingleParticleSessionData -> SingleParticleSessionView.go(viewport, newSession)
 						is TomographySessionData -> TomographySessionView.go(viewport, newSession)

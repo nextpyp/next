@@ -1,23 +1,18 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.BodySelectInput
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.ProjectData
-import edu.duke.bartesaghi.micromon.components.PathPopup
 import io.kvision.core.onEvent
-import io.kvision.core.Position
-import io.kvision.form.select.SelectInput
 import io.kvision.form.text.TextInput
-import kotlinx.coroutines.delay
 import io.kvision.html.*
-import io.kvision.tabulator.*
-import io.kvision.tabulator.js.Tabulator.RowComponent
-import io.kvision.utils.toKotlinObj
-import kotlin.js.Date
-import org.w3c.dom.Element
+import kotlinext.js.jsObject
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.Node as DomNode
-import org.w3c.dom.events.Event
+import kotlin.js.Date
+
 
 /**
  * Row data for one block (job) in the project blocks table.
@@ -29,6 +24,8 @@ data class BlockRow(
 	val blockNumber: String?,
 	/** Block name without the "B??-" prefix */
 	val blockName: String,
+	/** Display name with number prefix (e.g. "B01-name") */
+	val numberedName: String,
 	val typeName: String,
 	val typeIconClass: String,
 	val lastRunTimestamp: Long?,
@@ -36,12 +33,15 @@ data class BlockRow(
 	/** URL path to block view, or null if this block has no dedicated view */
 	val blockPath: String?,
 	/** Filesystem path of the block (job directory) */
-	val filesystemPath: String
+	val filesystemPath: String,
+	/** Representative thumbnail URL(s); first is used for list thumb */
+	val thumbnailUrls: List<String> = emptyList(),
+	/** Source diagram node — used for Add Block / Run actions */
+	val node: Node,
 )
 
 /**
- * Table listing all blocks in a project, using the same Tabulator primitives as the
- * pre-processing FilterTable. Columns: Name (with link), Type, Last run, State, Location, Actions, Block ID.
+ * List of all blocks in a project — same visual language as Dashboard/Sessions lists.
  */
 class BlocksTable(
 	val project: ProjectData,
@@ -50,245 +50,426 @@ class BlocksTable(
 	val onCopy: ((jobId: String) -> Unit)? = null,
 	val onEdit: ((jobId: String) -> Unit)? = null,
 	val onErase: ((jobId: String) -> Unit)? = null,
-	val onDelete: ((jobId: String) -> Unit)? = null
+	val onDelete: ((jobId: String) -> Unit)? = null,
+	val onRun: ((jobId: String) -> Unit)? = null,
+	val onAddBlock: ((
+		inConfig: NodeConfig,
+		outNode: Node,
+		outData: NodeConfig.Data,
+		inData: NodeConfig.Data,
+	) -> Unit)? = null,
+	var onSelectionChanged: ((BlockRow?) -> Unit)? = null,
 ) : Div(classes = setOf("filter-table", "blocks-table")) {
 
-	/**
-	 * Pointer for Tabulator row data (same pattern as FilterTable.DatumPointer).
-	 */
-	class RowPointer(val i: Int)
+	private enum class SortOrder(val id: String, val label: String) {
+		Number("number", "Number"),
+		Name("name", "Name"),
+		Type("type", "Type"),
+		Status("status", "Status"),
+		LastRun("lastrun", "Last run");
 
-	/** Get RowPointer from Tabulator RowComponent (same pattern as FilterTable). */
-	private val RowComponent.pointer: RowPointer get() =
-		toKotlinObj(getData(), RowPointer::class)
+		companion object {
+			operator fun get(id: String?): SortOrder? = values().find { it.id == id }
+		}
 
-	private var tableRef: Tabulator<RowPointer>? = null
-	private var pendingRowOpen: Int? = null
-
-	private fun openBlock(row: RowPointer, tab: BlockPageTab) {
-		val path = rows[row.i].blockPath ?: return
-		BlockPaths.go(path, tab)
+		val defaultAscending: Boolean
+			get() = when (this) {
+				Number, Name, Type, Status -> true
+				LastRun -> false
+			}
 	}
+
+	private var currentSort: SortOrder = SortOrder.Number
+	private var sortAscending: Boolean = SortOrder.Number.defaultAscending
+	private var selectedJobId: String? = null
+
+	private val listColumns = listOf(
+		ResizableListColumns.Column(defaultPx = 280, minPx = 140),
+		ResizableListColumns.Column(defaultPx = 70, minPx = 50, maxPx = 120),
+		ResizableListColumns.Column(defaultPx = 140, minPx = 80),
+		ResizableListColumns.Column(defaultPx = 110, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 48, minPx = 40, maxPx = 80, resizable = false),
+	)
+
+	private val typeSelect: BodySelectInput
+	private val stateSelect: BodySelectInput
+	private val sortSelect: BodySelectInput
+	private val nameSearchInput: TextInput
+	private val filterCountSpan: Span
+	private val blockSizeElem = Div(classes = setOf("project-size-readout", "block-size-readout")).apply {
+		visible = false
+	}
+	private val listElem: Div
 
 	init {
-		load()
-	}
-
-	private fun load() {
-		// Filter controls: same structure and classes as dashboard project filters
 		val typeOptions = listOf("" to "All Types") + rows.map { it.typeName }.distinct().sorted()
 			.filter { !it.equals("Time", ignoreCase = true) && !it.equals("By Time", ignoreCase = true) }
 			.map { it to it }
-		val stateOptions = listOf("" to "All States") + Node.Status.values().toList()
-			.filter { it != Node.Status.Unknown }
-			.map { statusLabel(it) to statusLabel(it) }
+		val stateOptions = listOf(
+			"" to "All States",
+			"changed" to "Changed",
+			"waiting" to "Waiting",
+			"running" to "Running",
+			"ended" to "Ended"
+		)
 
-		val typeSelect = SelectInput(typeOptions, classes = setOf("sharing")).apply {
-			value = ""
+		typeSelect = BodySelectInput(options = typeOptions, value = "", classes = setOf("type-filter", "form-control"))
+		stateSelect = BodySelectInput(options = stateOptions, value = "", classes = setOf("state-filter", "form-control"))
+		sortSelect = BodySelectInput(
+			options = listOf(
+				"number" to "By Number",
+				"name" to "By Name",
+				"type" to "By Type",
+				"status" to "By Status",
+				"lastrun" to "By Last run"
+			),
+			value = "number",
+			classes = setOf("sort-order", "form-control")
+		)
+		nameSearchInput = TextInput(classes = setOf("search-box")).apply {
+			placeholder = "Search blocks…"
 		}
-		val stateSelect = SelectInput(stateOptions, classes = setOf("sort-order")).apply {
-			value = ""
-		}
+		filterCountSpan = Span("Showing ${rows.size} of ${rows.size} blocks", classes = setOf("search-results"))
 
-		val nameSearchInput = TextInput(classes = setOf("search-box")).apply {
-			placeholder = "Search blocks..."
-		}
-
-		val filterCountSpan = Span("Showing ${rows.size} of ${rows.size} blocks", classes = setOf("search-results"))
-
-		fun updateFilter() {
-			val typeVal = typeSelect.value ?: ""
-			val stateVal = stateSelect.value ?: ""
-			val nameQuery = (nameSearchInput.value ?: "").trim().lowercase()
-			val filtered = rows.indices.filter { i ->
-				val r = rows[i]
-				(typeVal == "" || r.typeName == typeVal) &&
-					(stateVal == "" || statusLabel(r.status) == stateVal) &&
-					(nameQuery == "" || r.blockName.lowercase().contains(nameQuery))
-			}
-			tableRef?.setData(filtered.map { RowPointer(it) }.toTypedArray())
-			filterCountSpan.content = "Showing ${filtered.size} of ${rows.size} blocks"
-		}
-
-		// Match dashboard .selection layout: search-box-container (search + icon), then search-second-container (dropdowns + count)
-		val selectionBar = div(classes = setOf("selection")).apply {
-			div(classes = setOf("search-box-container")).apply {
-				add(nameSearchInput)
-				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
-			}
-			div(classes = setOf("search-second-container")).apply {
-				add(typeSelect)
-				add(stateSelect)
-				add(filterCountSpan)
+		div(classes = setOf("selection")) {
+			div(classes = setOf("dashboard-filters")) {
+				div(classes = setOf("search-box-container")).apply {
+					add(this@BlocksTable.nameSearchInput)
+					iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+				}
+				div(classes = setOf("search-second-container")).apply {
+					add(this@BlocksTable.typeSelect)
+					add(this@BlocksTable.stateSelect)
+					add(this@BlocksTable.sortSelect)
+					add(this@BlocksTable.filterCountSpan)
+				}
+				add(this@BlocksTable.blockSizeElem)
 			}
 		}
-		add(selectionBar)
 
-		val tableContainer = div(classes = setOf("blocks-table-body")).apply {
-			position = Position.RELATIVE
-		}
+		listElem = div(classes = setOf("blocks-list", "blocks-table-body"))
 
 		nameSearchInput.onEvent {
-			input = { updateFilter() }
-			change = { updateFilter() }
+			input = { renderList() }
+			change = { renderList() }
 		}
-		typeSelect.onEvent {
-			change = { updateFilter() }
-		}
-		stateSelect.onEvent {
-			change = { updateFilter() }
+		typeSelect.onEvent { change = { renderList() } }
+		stateSelect.onEvent { change = { renderList() } }
+		sortSelect.onEvent {
+			change = {
+				val order = SortOrder[sortSelect.value] ?: SortOrder.Number
+				currentSort = order
+				sortAscending = order.defaultAscending
+				renderList()
+			}
 		}
 
-		val columns = listOf(
-			ColumnDefinition<RowPointer>(
-				title = "Actions",
-				cssClass = "blocks-table-actions-col",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					// Collapse all per-row actions into a single overflow ("kebab") menu so the
-					// column stays compact instead of repeating up to six icon buttons on every row.
-					val items = buildList {
-						add(RowActionsMenu.Item("Filesystem location", "fas fa-location-arrow") {
-							PathPopup.show("${row.blockName} filesystem location", row.filesystemPath)
-						})
-						this@BlocksTable.onRename?.let { cb ->
-							add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") { cb(row.jobId, row.blockName) })
-						}
-						this@BlocksTable.onCopy?.let { cb ->
-							add(RowActionsMenu.Item("Make a copy", "far fa-clone") { cb(row.jobId) })
-						}
-						this@BlocksTable.onEdit?.let { cb ->
-							add(RowActionsMenu.Item("Edit settings", "fas fa-edit") { cb(row.jobId) })
-						}
-						this@BlocksTable.onErase?.let { cb ->
-							add(RowActionsMenu.Item("Erase files and data", "fas fa-eraser") { cb(row.jobId) })
-						}
-						this@BlocksTable.onDelete?.let { cb ->
-							add(RowActionsMenu.Item("Delete", "fas fa-trash") { cb(row.jobId) })
-						}
-					}
-					Div(classes = setOf("blocks-table-actions")).apply {
-						button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger")).apply {
-							title = "Actions"
-							onClick { e ->
-								e.stopPropagation()
-								(getElement() as? HTMLElement)?.let { anchor ->
-									RowActionsMenu.toggle(anchor, items)
-								}
+		addAfterInsertHook {
+			installColumnResize()
+		}
+
+		renderList()
+	}
+
+	private fun installColumnResize() {
+		ResizableListColumns.applyToList(
+			listRoot = listElem,
+			columns = listColumns,
+			loadWidths = { ResizableListColumns.parseStored(Storage.blocksListColumnWidths) },
+			saveWidths = { Storage.blocksListColumnWidths = ResizableListColumns.formatStored(it) },
+		)
+	}
+
+	fun clearSelectionMeta() {
+		clearSelectionSize()
+	}
+
+	fun showSelectionSizeCalculating() {
+		blockSizeElem.visible = true
+		blockSizeElem.removeAll()
+		blockSizeElem.div(classes = setOf("project-size-label")) {
+			content = "Block Size"
+		}
+		val valueElem = blockSizeElem.div(classes = setOf("project-size-value"))
+		valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+		valueElem.span("Calculating…", classes = setOf("project-size-calculating"))
+	}
+
+	fun setSelectionSize(sizeBytes: Long?) {
+		blockSizeElem.visible = true
+		blockSizeElem.removeAll()
+		blockSizeElem.div(classes = setOf("project-size-label")) {
+			content = "Block Size"
+		}
+		val valueElem = blockSizeElem.div(classes = setOf("project-size-value"))
+		valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+		valueElem.span(
+			sizeBytes?.toBytesString() ?: "???",
+			classes = setOf("project-size-bytes")
+		)
+	}
+
+	fun clearSelectionSize() {
+		blockSizeElem.removeAll()
+		blockSizeElem.visible = false
+	}
+
+	fun deselect() {
+		if (selectedJobId == null) return
+		selectedJobId = null
+		clearSelectionMeta()
+		renderList()
+		onSelectionChanged?.invoke(null)
+	}
+
+	private fun filteredRows(): List<BlockRow> {
+		val typeVal = typeSelect.value ?: ""
+		val stateVal = stateSelect.value ?: ""
+		val nameQuery = (nameSearchInput.value ?: "").trim().lowercase()
+		var filtered = rows.filter { r ->
+			(typeVal == "" || r.typeName == typeVal) &&
+				(stateVal == "" || statusFilterId(r.status) == stateVal) &&
+				(nameQuery == "" ||
+					r.blockName.lowercase().contains(nameQuery) ||
+					r.numberedName.lowercase().contains(nameQuery) ||
+					r.typeName.lowercase().contains(nameQuery))
+		}
+		val comparator = when (currentSort) {
+			SortOrder.Name -> compareBy<BlockRow> { it.blockName.lowercase() }
+			SortOrder.Type -> compareBy { it.typeName.lowercase() }
+			SortOrder.Status -> compareBy { it.status.ordinal }
+			SortOrder.LastRun -> compareBy { it.lastRunTimestamp ?: Long.MIN_VALUE }
+			SortOrder.Number -> compareBy<BlockRow> { it.blockNumber?.toIntOrNull() ?: Int.MAX_VALUE }
+				.thenBy { it.blockName }
+		}
+		return if (sortAscending) {
+			filtered.sortedWith(comparator)
+		} else {
+			filtered.sortedWith(comparator.reversed())
+		}
+	}
+
+	private fun renderList() {
+		val filtered = filteredRows()
+		filterCountSpan.content = "Showing ${filtered.size} of ${rows.size} blocks"
+		listElem.removeAll()
+
+		listElem.div(classes = setOf("blocks-list-header")) {
+			this@BlocksTable.addSortableHeader(this, "Name", SortOrder.Name, "col-name")
+			this@BlocksTable.addSortableHeader(this, "Number", SortOrder.Number, "col-number")
+			this@BlocksTable.addSortableHeader(this, "Type", SortOrder.Type, "col-type")
+			this@BlocksTable.addSortableHeader(this, "State", SortOrder.Status, "col-status")
+			this@BlocksTable.addSortableHeader(this, "Last run", SortOrder.LastRun, "col-lastrun")
+			span("", classes = setOf("col-actions"))
+		}
+
+		installColumnResize()
+
+		if (filtered.isEmpty()) {
+			listElem.div("No blocks match these filters.", classes = setOf("empty"))
+			return
+		}
+
+		for (row in filtered) {
+			val rowClasses = if (row.jobId == selectedJobId) {
+				setOf("blocks-list-row", "block-row", "selected")
+			} else {
+				setOf("blocks-list-row", "block-row")
+			}
+			listElem.div(classes = rowClasses) {
+				div(classes = setOf("col-name")) {
+					div(classes = setOf("list-thumbs")) {
+						val imageSize = ImageSize.Small
+						val url = row.thumbnailUrls.firstOrNull()
+						div(classes = setOf("list-thumb")) {
+							if (url != null) {
+								image(url, classes = setOf(dynamicImageClassName))
+									.ifNonExistentUsePlaceholder(imageSize)
+							} else {
+								iconStyled(row.typeIconClass)
 							}
 						}
 					}
-				},
-				field = "actions",
-				headerSort = false,
-				sorterFunction = { _, _, _, _, _, _, _ -> 0 }
-			),
-			ColumnDefinition<RowPointer>(
-				title = "Number",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					Span(row.blockNumber ?: "—")
-				},
-				field = "blockNumber",
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val a = rows[aRow.pointer.i].blockNumber?.toIntOrNull() ?: Int.MAX_VALUE
-					val b = rows[bRow.pointer.i].blockNumber?.toIntOrNull() ?: Int.MAX_VALUE
-					a.compareTo(b)
-				}
-			),
-			ColumnDefinition<RowPointer>(
-				title = "Type",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					Div(classes = setOf("block-type-cell")).apply {
-						span(classes = setOf("icon")) {
-							iconStyled(row.typeIconClass)
-						}
-						span(row.typeName)
+					div(classes = setOf("list-name-stack")) {
+						div(row.numberedName, classes = setOf("block-name"))
 					}
-				},
-				field = "typeName",
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					rows[aRow.pointer.i].typeName.compareTo(rows[bRow.pointer.i].typeName)
 				}
-			),
-			ColumnDefinition<RowPointer>(
-				title = "Name",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					Span(row.blockName)
-				},
-				field = "blockName",
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					rows[aRow.pointer.i].blockName.compareTo(rows[bRow.pointer.i].blockName)
-				}
-			),
-			ColumnDefinition<RowPointer>(
-				title = "Last run",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					val text = row.lastRunTimestamp
-						?.let { Date(it).toLocaleString() }
-						?: "—"
-					Span(text)
-				},
-				field = "lastRun",
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val a = rows[aRow.pointer.i].lastRunTimestamp ?: 0L
-					val b = rows[bRow.pointer.i].lastRunTimestamp ?: 0L
-					a.compareTo(b)
-				}
-			),
-			ColumnDefinition<RowPointer>(
-				title = "State",
-				formatterComponentFunction = { _, _, p ->
-					val row = rows[p.i]
-					Div(classes = setOf("block-state-cell")).apply {
-						span(classes = setOf("icon")) {
-							iconStyled(this@BlocksTable.statusIconClass(row.status))
-						}
-						span(this@BlocksTable.statusLabel(row.status))
+				span(row.blockNumber ?: "—", classes = setOf("col-number"))
+				div(classes = setOf("col-type")) {
+					span(classes = setOf("icon")) {
+						iconStyled(row.typeIconClass)
 					}
-				},
-				field = "status",
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					rows[aRow.pointer.i].status.ordinal.compareTo(rows[bRow.pointer.i].status.ordinal)
+					span(row.typeName)
 				}
-			)
-		)
-
-		val columnsElem = tableContainer.div(classes = setOf("columns"))
-		add(tableContainer)
-
-		// Defer Tabulator creation until this component is in the DOM (avoids "doesn't have a DOM node" when opening the Table tab)
-		AppScope.launch {
-			delay(0)
-			tableRef = columnsElem.tabulator(
-				options = TabulatorOptions(
-					layout = Layout.FITDATA,
-					columns = columns,
-					pagination = PaginationMode.LOCAL,
-					paginationSize = 20,
-					rowClick = { e, row ->
-						if (!shouldIgnoreRowClickForOpenBlock(e)) {
-							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
-							pendingRowOpen = kotlinx.browser.window.setTimeout({
-								pendingRowOpen = null
-								openBlock(row.pointer, BlockPageTab.View)
-							}, 250)
+				div(classes = setOf("col-status")) {
+					span(classes = setOf("icon")) {
+						iconStyled(this@BlocksTable.statusIconClass(row.status))
+					}
+					span(this@BlocksTable.statusLabel(row.status))
+				}
+				span(
+					row.lastRunTimestamp?.let { this@BlocksTable.formatRelativeTime(it) } ?: "Never",
+					classes = setOf("col-lastrun")
+				)
+				div(classes = setOf("col-actions")) {
+					button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger")).apply {
+						title = "Actions"
+						onClick { e ->
+							e.stopPropagation()
+							(getElement() as? HTMLElement)?.let { anchor ->
+								RowActionsMenu.toggle(anchor, this@BlocksTable.actionItems(row))
+							}
 						}
-					},
-					rowDblClick = { e, row ->
-						if (!shouldIgnoreRowClickForOpenBlock(e)) {
-							pendingRowOpen?.let { kotlinx.browser.window.clearTimeout(it) }
-							pendingRowOpen = null
-							openBlock(row.pointer, BlockPageTab.Parameters)
-						}
+					}
+				}
+
+				onClick { event ->
+					event.stopPropagation()
+					this@BlocksTable.selectRow(row)
+				}
+				onEvent {
+					dblclick = { event ->
+						event.stopPropagation()
+						this@BlocksTable.openBlock(row, BlockPageTab.View)
+					}
+				}
+			}
+		}
+	}
+
+	private fun selectRow(row: BlockRow) {
+		selectedJobId = row.jobId
+		renderList()
+		onSelectionChanged?.invoke(row)
+	}
+
+	private fun addSortableHeader(container: Div, label: String, order: SortOrder, cssClass: String) {
+		val active = currentSort == order
+		val classes = mutableSetOf("sortable-col", cssClass)
+		if (active) {
+			classes.add("sorted")
+			classes.add(if (sortAscending) "asc" else "desc")
+		}
+		container.div(classes = classes) {
+			title = if (active) {
+				"Sort by $label (${if (this@BlocksTable.sortAscending) "ascending" else "descending"}). Click to reverse."
+			} else {
+				"Sort by $label"
+			}
+			span(label, classes = setOf("sortable-col-label"))
+			span(classes = setOf("sortable-col-icon")) {
+				iconStyled(
+					when {
+						active && this@BlocksTable.sortAscending -> "fas fa-sort-up"
+						active -> "fas fa-sort-down"
+						else -> "fas fa-sort"
 					}
 				)
-			)
-			updateFilter()
+			}
+			onClick { event ->
+				event.stopPropagation()
+				if (this@BlocksTable.currentSort == order) {
+					this@BlocksTable.sortAscending = !this@BlocksTable.sortAscending
+				} else {
+					this@BlocksTable.currentSort = order
+					this@BlocksTable.sortSelect.value = order.id
+					this@BlocksTable.sortAscending = order.defaultAscending
+				}
+				this@BlocksTable.renderList()
+			}
 		}
+	}
+
+	private fun actionItems(row: BlockRow): List<RowActionsMenu.Item> = buildList {
+		if (row.blockPath != null) {
+			add(RowActionsMenu.Item("Open", "far fa-eye") {
+				openBlock(row, BlockPageTab.View)
+			})
+		}
+
+		val addChildren = onAddBlock?.let { cb ->
+			if (project.canWrite()) {
+				BlockActionsMenu.addBlockMenuChildren(row.node, cb)
+			} else {
+				emptyList()
+			}
+		}.orEmpty()
+		if (addChildren.isNotEmpty()) {
+			add(RowActionsMenu.Item(
+				label = "Add Block",
+				iconClass = "fas fa-plus",
+				children = addChildren,
+			))
+		}
+
+		val canRun = project.canWrite()
+			&& onRun != null
+			&& BlockRunState.isRunnableForRunPanel(row.node)
+			&& !BlockRunState.isRunningOrWaiting(row.node)
+		add(RowActionsMenu.Item(
+			label = "Run Block",
+			iconClass = "fas fa-play",
+			enabled = canRun,
+		) { onRun?.invoke(row.jobId) })
+
+		add(RowActionsMenu.Item("Filesystem location", "fas fa-location-arrow") {
+			PathPopup.show("${row.numberedName} filesystem location", row.filesystemPath)
+		})
+		onRename?.let { cb ->
+			add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") { cb(row.jobId, row.blockName) })
+		}
+		onCopy?.let { cb ->
+			add(RowActionsMenu.Item("Make a copy", "far fa-clone") { cb(row.jobId) })
+		}
+		onEdit?.let { cb ->
+			add(RowActionsMenu.Item("Edit settings", "fas fa-edit") { cb(row.jobId) })
+		}
+		onErase?.let { cb ->
+			add(RowActionsMenu.Item("Erase files and data", "fas fa-eraser") { cb(row.jobId) })
+		}
+		onDelete?.let { cb ->
+			add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") { cb(row.jobId) })
+		}
+	}
+
+	private fun openBlock(row: BlockRow, tab: BlockPageTab) {
+		val path = row.blockPath ?: return
+		BlockPaths.go(path, tab)
+	}
+
+	private fun formatRelativeTime(timestampMs: Long): String {
+		val diffMs = Date().getTime() - timestampMs
+		if (diffMs < 0) return "just now"
+		val seconds = (diffMs / 1000.0).toLong()
+		return when {
+			seconds < 45 -> "just now"
+			seconds < 3600 -> {
+				val minutes = (seconds / 60).coerceAtLeast(1)
+				if (minutes == 1L) "1 minute ago" else "$minutes minutes ago"
+			}
+			seconds < 86400 -> {
+				val hours = seconds / 3600
+				if (hours == 1L) "1 hour ago" else "$hours hours ago"
+			}
+			seconds < 86400L * 14 -> {
+				val days = seconds / 86400
+				if (days == 1L) "1 day ago" else "$days days ago"
+			}
+			else -> Date(timestampMs).toLocaleDateString(options = jsObject {
+				month = "short"
+				day = "numeric"
+				year = "numeric"
+			})
+		}
+	}
+
+	private fun statusFilterId(status: Node.Status): String = when (status) {
+		Node.Status.Unknown -> "unknown"
+		Node.Status.Changed -> "changed"
+		Node.Status.Waiting -> "waiting"
+		Node.Status.Running -> "running"
+		Node.Status.Ended -> "ended"
 	}
 
 	private fun statusIconClass(status: Node.Status): String = when (status) {
@@ -297,27 +478,6 @@ class BlocksTable(
 		Node.Status.Waiting -> "fas fa-clock"
 		Node.Status.Running -> JobsMonitor.IconRunning
 		Node.Status.Ended -> "fas fa-check"
-	}
-
-	/**
-	 * Row clicks open the block view; ignore clicks on action buttons and the actions column
-	 * so those keep their own behavior.
-	 */
-	private fun shouldIgnoreRowClickForOpenBlock(event: Event): Boolean {
-		var node: DomNode? = event.target.unsafeCast<DomNode?>()
-		while (node != null) {
-			(node as? Element)?.let { el ->
-				val tag = el.tagName.lowercase()
-				if (tag == "button" || tag == "a" || tag == "input" || tag == "select" || tag == "textarea") {
-					return true
-				}
-				if (el.classList.contains("blocks-table-actions")) {
-					return true
-				}
-			}
-			node = node.parentNode
-		}
-		return false
 	}
 
 	private fun statusLabel(status: Node.Status): String = when (status) {

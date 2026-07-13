@@ -159,22 +159,17 @@ class ProjectView(val project: ProjectData) : View {
 		}
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
 
-		// View toggle: right-aligned labeled control with icon-only buttons
-		val viewControl = toolbarRight.div(classes = setOf("project-view-control"))
-		viewControl.span("View", classes = setOf("project-view-control-label"))
-		val viewButtons = viewControl.div(classes = setOf("project-view-control-buttons"))
-		val diagramViewButton = viewButtons.button("", icon = "fas fa-project-diagram").apply {
+		// View toggle: right-aligned icon-only buttons (match Dashboard/Sessions)
+		val viewButtons = toolbarRight.div(classes = setOf("view-mode-toggle"))
+		val diagramViewButton = viewButtons.button("", icon = "fas fa-project-diagram", classes = setOf("view-mode-btn")).apply {
 			title = "Graph View"
-			addCssClass("btn-primary-chip")
 			addCssClass("active")
 		}
-		val tableViewButton = viewButtons.button("", icon = "fas fa-table").apply {
+		val tableViewButton = viewButtons.button("", icon = "fas fa-list", classes = setOf("view-mode-btn")).apply {
 			title = "List View"
-			addCssClass("btn-primary-chip")
 		}
-		val galleryViewButton = viewButtons.button("", icon = "fas fa-th-large").apply {
+		val galleryViewButton = viewButtons.button("", icon = "fas fa-th", classes = setOf("view-mode-btn")).apply {
 			title = "Gallery View"
-			addCssClass("btn-primary-chip")
 		}
 
 		// Function to switch views using CSS visibility so the diagram never loses layout/dimensions
@@ -484,7 +479,7 @@ class ProjectView(val project: ProjectData) : View {
 			stackPanel.visible = false
 		}
 
-		/** Clears the per-block filter applied when a gallery card is selected ([buildCardContextMenu]). */
+		/** Clears the per-block filter applied when a list/gallery block is selected. */
 		fun clearJobsPanelJobFilter() {
 			jobsMonitor.filterByJob(null)
 		}
@@ -590,16 +585,20 @@ class ProjectView(val project: ProjectData) : View {
 				val job = node.baseJob
 				val urlFragment = node.config.clientInfo.urlFragment
 
+				val thumbnailUrls = BlocksCardView.thumbnailUrlsFor(job)
 				BlockRow(
 					jobId = job.jobId,
 					blockNumber = job.common.jobNumber?.toString(),
 					blockName = job.name,
+					numberedName = job.numberedName,
 					typeName = node.config.name,
 					typeIconClass = node.type.iconClass,
 					lastRunTimestamp = lastRunTimestampByJobId[job.jobId],
 					status = node.status,
 					blockPath = BlockPaths.path(project, job.jobId),
-					filesystemPath = job.common.path
+					filesystemPath = job.common.path,
+					thumbnailUrls = thumbnailUrls,
+					node = node,
 				)
 			}.sortedWith(compareBy<BlockRow> { it.blockNumber?.toIntOrNull() ?: Int.MAX_VALUE }.thenBy { it.blockName })
 
@@ -647,6 +646,28 @@ class ProjectView(val project: ProjectData) : View {
 				},
 				onDelete = { jobId ->
 					diagram.findNode(jobId)?.onDeleteClick?.invoke()
+				},
+				onRun = { jobId ->
+					AppScope.launch {
+						try {
+							Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+						} catch (t: Throwable) {
+							Toast.error(t.message ?: "(Unknown error)")
+						}
+					}
+				},
+				onAddBlock = { inConfig, outNode, outData, inData ->
+					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+				},
+				onSelectionChanged = { row ->
+					loadBlockSelectionMeta(
+						jobId = row?.jobId,
+						onClear = { blocksTable?.clearSelectionMeta() },
+						onCalculating = { blocksTable?.showSelectionSizeCalculating() },
+						onResult = { _, sizeBytes ->
+							blocksTable?.setSelectionSize(sizeBytes)
+						},
+					)
 				}
 			)
 			stageContainer.add(blocksTable!!)
@@ -655,10 +676,75 @@ class ProjectView(val project: ProjectData) : View {
 		fun refreshBlocksCardView() {
 			val stageContainer = cardStageContainer ?: return
 
-			val cardView = BlocksCardView(project, getLastRunTimestamp = { lastRunTimestampByJobId[it] })
+			val cardView = BlocksCardView(
+				project,
+				getLastRunTimestamp = { lastRunTimestampByJobId[it] },
+				onRename = { jobId, currentName ->
+					val node = diagram.findNode(jobId) ?: return@BlocksCardView
+					val win = Modal(
+						caption = "Rename",
+						escape = true,
+						closeButton = true,
+						classes = setOf("dashboard-popup")
+					)
+					val nameText = TextInput(value = currentName)
+					win.add(nameText)
+					val renameButton = Button("Rename")
+					win.addButton(renameButton)
+					fun submit() {
+						val name = nameText.value ?: return
+						win.hide()
+						AppScope.launch {
+							node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
+							diagram.update()
+							refreshBlocksTable()
+							blocksCardView?.refreshCards()
+						}
+					}
+					renameButton.onClick { submit() }
+					nameText.onEnter { submit() }
+					win.show()
+				},
+				onCopy = { jobId ->
+					diagram.findNode(jobId)?.onCopyClick?.invoke()
+				},
+				onEdit = { jobId ->
+					diagram.findNode(jobId)?.let { node ->
+						BlockPaths.go(node.project, node.baseJob.jobId, BlockPageTab.Parameters)
+					}
+				},
+				onErase = { jobId ->
+					diagram.findNode(jobId)?.onDeleteFilesClick?.invoke()
+				},
+				onDelete = { jobId ->
+					diagram.findNode(jobId)?.onDeleteClick?.invoke()
+				},
+				onRun = { jobId ->
+					AppScope.launch {
+						try {
+							Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+						} catch (t: Throwable) {
+							Toast.error(t.message ?: "(Unknown error)")
+						}
+					}
+				},
+				onAddBlock = { inConfig, outNode, outData, inData ->
+					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+				}
+			)
 			cardView.setNodes(diagram.nodes().toList())
 			cardView.onSelectionChanged = { node ->
-				buildCardContextMenu(cardView, node)
+				loadBlockSelectionMeta(
+					jobId = node?.jobId,
+					onClear = { cardView.clearSelectionMeta() },
+					onCalculating = { cardView.showSelectionSizeCalculating() },
+					onResult = { modifiedMs, sizeBytes ->
+						cardView.setSelectionSize(sizeBytes)
+						if (node != null) {
+							cardView.setSelectedCardModified(node.jobId, modifiedMs)
+						}
+					},
+				)
 			}
 
 			stageContainer.removeAll()
@@ -666,71 +752,27 @@ class ProjectView(val project: ProjectData) : View {
 			stageContainer.add(cardView)
 		}
 
-		private fun buildCardContextMenu(cardView: BlocksCardView, node: Node?) {
+		private fun loadBlockSelectionMeta(
+			jobId: String?,
+			onClear: () -> Unit,
+			onCalculating: () -> Unit,
+			onResult: (modifiedMs: Long?, sizeBytes: Long?) -> Unit,
+		) {
 			contextMenuBuildJob?.cancel()
 			val token = ++contextMenuBuildToken
 
-			val ctx = cardView.contextMenuElem
-			ctx.removeAll()
-
-			if (node == null) {
+			if (jobId == null) {
+				onClear()
 				jobsMonitor.filterByJob(null)
 				return
 			}
 
-			// Reserve actions + metadata slots up front so the bar height stays stable
-			// while buttons render and while getJobInfo is in flight.
-			val actionsHost = ctx.div(classes = setOf("card-context-actions"))
-			val infoElem = ctx.div(classes = setOf("card-job-info"))
-			val modifiedSpan = infoElem.span("Modified: —", classes = setOf("card-info-field"))
-			val sizeSpan = infoElem.span("Size: —", classes = setOf("card-info-field"))
+			onCalculating()
+			jobsMonitor.filterByJob(jobId)
 
 			contextMenuBuildJob = AppScope.launch {
-				BlockActionsMenu.build(
-					container = actionsHost,
-					project = project,
-					node = node,
-					onRename = { name ->
-						BlockActionsMenu.defaultRename(node, name)
-						diagram.update()
-						cardView.refreshCards()
-					},
-					onRunnableStateChanged = {
-						cardView.refreshCards()
-						buildCardContextMenu(cardView, node)
-					},
-				)
-
-				// Run Block — compute up-to-date check lazily
-				val runnable = BlockRunState.isRunnableForRunPanel(node)
-				actionsHost.button("Run Block", icon = "fas fa-play").apply {
-					title = if (runnable) "Run this block immediately" else "Block is already up to date"
-					addCssClass("btn-primary")
-					enableClickIf(project.canWrite() && runnable && !BlockRunState.isRunningOrWaiting(node)) {
-						AppScope.launch {
-							try {
-								Services.projects.run(project.owner.id, project.projectId, listOf(node.jobId))
-							} catch (t: Throwable) {
-								Toast.error(t.message ?: "(Unknown error)")
-							}
-						}
-					}
-				}
-
-				BlockActionsMenu.buildAddBlockDropdown(
-					container = actionsHost,
-					project = project,
-					node = node,
-				) { inConfig, outNode, outData, inData ->
-					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
-				}
-
-				if (token != contextMenuBuildToken) {
-					return@launch
-				}
-
 				val info = try {
-					Services.projects.getJobInfo(node.jobId)
+					Services.projects.getJobInfo(jobId)
 				} catch (t: Throwable) {
 					null
 				}
@@ -739,13 +781,7 @@ class ProjectView(val project: ProjectData) : View {
 					return@launch
 				}
 
-				val dateStr = info?.createdMs?.let { Date(it.toDouble()).toLocaleString() } ?: "—"
-				val sizeStr = info?.sizeBytes?.toBytesString() ?: "—"
-				modifiedSpan.content = "Modified: $dateStr"
-				sizeSpan.content = "Size: $sizeStr"
-
-				// Filter JobsMonitor to only show logs for this block
-				jobsMonitor.filterByJob(node.jobId)
+				onResult(info?.createdMs, info?.sizeBytes)
 			}
 		}
 

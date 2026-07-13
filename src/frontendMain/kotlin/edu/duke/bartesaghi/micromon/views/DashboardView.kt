@@ -18,6 +18,8 @@ import io.kvision.modal.Modal
 import io.kvision.navbar.navLink
 import io.kvision.toast.Toast
 import io.kvision.utils.perc
+import kotlinext.js.jsObject
+import org.w3c.dom.HTMLElement
 import kotlin.js.Date
 
 
@@ -74,11 +76,36 @@ class DashboardView : View {
 
 		Number("number", "By Number"),
 		Alphabetical("alphabetical", "By Name"),
-		Chronologically("chronologically", "By Time");
+		Owner("owner", "By Owner"),
+		Chronologically("chronologically", "By Created"),
+		Blocks("blocks", "By Blocks"),
+		LastRun("lastrun", "By Last run");
 
 		companion object {
 
 			operator fun get(id: String?): SortOrder? =
+				values().find { it.id == id }
+		}
+
+		/** Default direction when this sort is first selected. */
+		val defaultAscending: Boolean
+			get() = when (this) {
+				Number, Alphabetical, Owner -> true
+				Chronologically, Blocks, LastRun -> false
+			}
+	}
+
+	enum class ViewMode(
+		override val id: String,
+		val label: String
+	) : Identified {
+
+		Grid("grid", "Grid"),
+		List("list", "List");
+
+		companion object {
+
+			operator fun get(id: String?): ViewMode? =
 				values().find { it.id == id }
 		}
 	}
@@ -88,10 +115,21 @@ class DashboardView : View {
 
 	private val selectionElem = Div(classes = setOf("selection"))
 	private val selectionButtonsElem = Div(classes = setOf("selection-buttons"))
+	private val projectSizeElem = Div(classes = setOf("project-size-readout"))
 	private val projectsElem = Div(classes = setOf("projects"))
 	private val runningJobsPanel = RunningJobsPanel()
 	private val searchResultsElem = Span(classes = setOf("search-results"))
-	private val searchBox = TextInput(classes = setOf("search-box"))
+	private val dashboardListColumns = listOf(
+		ResizableListColumns.Column(defaultPx = 280, minPx = 140),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 70, minPx = 50, maxPx = 140),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
+		ResizableListColumns.Column(defaultPx = 72, minPx = 56, maxPx = 100, resizable = false),
+	)
+	private val searchBox = TextInput(classes = setOf("search-box")).apply {
+		placeholder = "Search projects…"
+	}
 	private val sharingSelect = SelectInput(
 		SharingOption.values().map { it.id to it.label },
 		classes = setOf("sharing")
@@ -117,22 +155,35 @@ class DashboardView : View {
 		value = (Storage.projectSortOrder ?: SortOrder.Number).id
 	}
 
-	private val starredOnlyToggle = TogglePill(
+	private val starredOnlyToggle = LabeledToggle(
 		value = Storage.showStarredProjectsOnly == true,
 		label = "Starred only",
 		title = "Show only starred projects",
-		classes = setOf("toggle-pill", "starred-only-toggle")
+		classes = setOf("labeled-toggle", "starred-only-toggle")
 	)
+
+	private var viewMode: ViewMode = Storage.projectViewMode ?: ViewMode.Grid
+	private var sortAscending: Boolean =
+		(Storage.projectSortOrder ?: SortOrder.Number).defaultAscending
+	private val gridViewButton = Button("", icon = "fas fa-th", classes = setOf("view-mode-btn")).apply {
+		title = "Grid view"
+	}
+	private val listViewButton = Button("", icon = "fas fa-list", classes = setOf("view-mode-btn")).apply {
+		title = "List view"
+	}
 
 	private val projects = ArrayList<ProjectData>()
 	private val allRunningProjects = ArrayList<ProjectData>()
-	private val projectElems = HashMap<ProjectData,Widget>()
+	private val projectElems = HashMap<ProjectData, Widget>()
 
 	/** indexed by projectId */
-	private val projectSizes = HashMap<String,ProjectSizes?>()
+	private val projectSizes = HashMap<String, ProjectSizes?>()
 
-	/** visible when sharing filter is "User's projects"; holds the user dropdown */
-	private var userSelectContainer: Div? = null
+	/** indexed by projectId */
+	private val projectStats = HashMap<String, ProjectStats>()
+
+	private var selectedProject: ProjectData? = null
+	private var sizeRequestId = 0
 
 	private fun projectKey(project: ProjectData): String =
 		"${project.owner.id}/${project.projectId}"
@@ -152,7 +203,6 @@ class DashboardView : View {
 
 	override fun init(viewport: Viewport) {
 
-		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
 				navLink("Dashboard", icon = "fas fa-tachometer-alt")
@@ -160,14 +210,12 @@ class DashboardView : View {
 			}
 		}
 
-		// if we're not logged in, show a friendly message
 		if (Session.get() == null) {
 			elem.div(classes = setOf("dock-window")) {
 				div(classes = setOf("not-logged-in")) {
 
 					AppScope.launch {
 
-						// find out the auth mode of the server
 						val info = Admin.info.get()
 						when (info.authType) {
 
@@ -202,14 +250,12 @@ class DashboardView : View {
 			return
 		}
 
-		// add a de-select handler
 		projectsElem.onClick {
-			if (projectElems.values.any { it.hasCssClass("selected") }) {
+			if (selectedProject != null) {
 				selectNothing()
 			}
 		}
 
-		// layout the page: main content on the left, running-jobs sidebar on the right
 		val mainRow = Div(classes = setOf("panel-host-row"))
 		val mainLeft = Div(classes = setOf("panel-host-left"))
 		mainLeft.div(classes = setOf("dock-window")) {
@@ -225,31 +271,38 @@ class DashboardView : View {
 
 		elem.add(mainRow)
 
-		// apply the resizable width only after the panel is mounted, so it matches
-		// the project view's Jobs/Run panel (same stored width + default)
 		makeJobsPanelResizable(panelRight)
 
-		// wire up events
+		buildPersistentToolbar()
+
 		searchBox.onEvent {
 			keyup = {
 				updateRunningFilters()
 			}
 		}
 		sharingSelect.onEvent {
-			change = e@{
+			change = {
 				Storage.projectSharingFilter = sharingSelect.value
 				updateRunningFilters()
 			}
 		}
 		sortSelect.onEvent {
 			change = {
-				Storage.projectSortOrder = SortOrder[sortSelect.value]
+				val order = SortOrder[sortSelect.value] ?: SortOrder.Number
+				Storage.projectSortOrder = order
+				sortAscending = order.defaultAscending
 				updateSearchResults()
 			}
 		}
 		starredOnlyToggle.onChange = { starredOnly ->
 			Storage.showStarredProjectsOnly = starredOnly
 			updateRunningFilters()
+		}
+		gridViewButton.onClick {
+			setViewMode(ViewMode.Grid)
+		}
+		listViewButton.onClick {
+			setViewMode(ViewMode.List)
 		}
 
 		loadProjects {
@@ -259,24 +312,16 @@ class DashboardView : View {
 	}
 
 	override fun close() {
-
-		// close any running projects
+		RowActionsMenu.closeOpen()
 		runningJobsPanel.close()
 	}
 
-	private fun selectNothing() {
-
-		// clear selected project elems
-		for (elem in projectElems.values) {
-			elem.removeCssClass("selected")
-		}
+	private fun buildPersistentToolbar() {
 
 		selectionElem.removeAll()
 		selectionButtonsElem.removeAll()
 
-		updateSearchResults()
-
-		selectionElem.div {
+		selectionElem.div(classes = setOf("dashboard-filters")) {
 			div(classes = setOf("search-box-container")) {
 				add(searchBox)
 				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
@@ -286,211 +331,183 @@ class DashboardView : View {
 				add(sortSelect)
 				add(starredOnlyToggle)
 				add(searchResultsElem)
+				div(classes = setOf("view-mode-toggle")) {
+					add(listViewButton)
+					add(gridViewButton)
+				}
 			}
 		}
 
-		// turn off some stuff for demo mode
 		val isDemo = Session.get()?.isdemo ?: true
 
-		// show a button to create a new project
 		selectionButtonsElem.button("Create new project", icon = "fas fa-plus-square").enableClickIf(!isDemo) {
-
-			val win = Modal(
-				caption = "Create new project",
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup", "create-project-popup")
-			)
-
-			val nameText = win.text(label = "Name")
-			val folderChooser = CreateFolderChooser().control("Folder")
-			val advancedCheck = LabeledToggle(
-				value = false,
-				label = "Choose folder location (advanced)",
-			)
-			val advancedSection = Div(classes = setOf("create-project-advanced")).apply {
-				visible = false
-				add(folderChooser)
-			}
-			win.add(advancedCheck)
-			win.add(advancedSection)
-			advancedCheck.onEvent {
-				change = { advancedSection.visible = advancedCheck.value }
-			}
-			val errorsElem = win.div()
-			val createButton = Button("Create")
-				.also { win.addButton(it) }
-
-			// sync folder name with project name using backend's toSafeFileName rule (name + "-" + base62)
-			nameText.onEvent {
-				input = {
-					val name = nameText.value ?: ""
-					AppScope.launch {
-						if (name.isNotBlank()) {
-							val suggested = Services.projects.suggestFolderName(name)
-							folderChooser.input.setFolderName(suggested)
-						} else {
-							folderChooser.input.setFolderName("")
-						}
-					}
-				}
-			}
-
-			// load default project location when modal opens (parent only; folder name empty by default)
-			AppScope.launch {
-				folderChooser.value = Services.projects.pickFolder()
-				folderChooser.input.setFolderName("")
-			}
-
-			fun submit() {
-
-				// make sure we have valid input
-				val name = nameText.value
-					?.takeIf { it.isNotBlank() }
-					?: return
-				val path = folderChooser.value?.takeIf { it.isNotBlank() }
-
-				createButton.disabled = true
-
-				AppScope.launch {
-
-					// create the project on the server (path = null uses default location)
-					val project = try {
-						Services.projects.create(name, path)
-					} catch (t: Throwable) {
-						errorsElem.removeAll()
-						errorsElem.errorMessage(t)
-						return@launch
-					} finally {
-						createButton.enabled = true
-					}
-
-					win.hide()
-
-					// add the project locally
-					projects.add(0, project)
-
-					// update the UI
-					searchBox.value = null
-					updateSearchResults()
-					select(project)
-				}
-			}
-
-			// wire up events
-			createButton.onClick { submit() }
-			nameText.onEnter { submit() }
-
-			win.focusASAP(nameText)
-			win.show()
+			showCreateProjectPopup()
 		}
 
-		// show a button to go do the sessions view
 		selectionButtonsElem.button("Go to Sessions", icon = "fas fa-server")
 			.onClick {
 				SessionsView.go()
 			}
+
+		selectionButtonsElem.add(projectSizeElem)
+		projectSizeElem.visible = false
+		updateViewModeButtons()
+	}
+
+	private fun setViewMode(mode: ViewMode) {
+		if (viewMode == mode) return
+		viewMode = mode
+		Storage.projectViewMode = mode
+		updateViewModeButtons()
+		updateSearchResults()
+		selectedProject?.let { select(it) }
+	}
+
+	private fun updateViewModeButtons() {
+		gridViewButton.removeCssClass("active")
+		listViewButton.removeCssClass("active")
+		when (viewMode) {
+			ViewMode.Grid -> {
+				gridViewButton.addCssClass("active")
+				projectsElem.removeCssClass("list-mode")
+				projectsElem.addCssClass("grid-mode")
+			}
+			ViewMode.List -> {
+				listViewButton.addCssClass("active")
+				projectsElem.removeCssClass("grid-mode")
+				projectsElem.addCssClass("list-mode")
+			}
+		}
+	}
+
+	private fun showCreateProjectPopup() {
+
+		val win = Modal(
+			caption = "Create new project",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup", "create-project-popup")
+		)
+
+		val nameText = win.text(label = "Name")
+		val folderChooser = CreateFolderChooser().control("Folder")
+		val advancedCheck = LabeledToggle(
+			value = false,
+			label = "Choose folder location (advanced)",
+		)
+		val advancedSection = Div(classes = setOf("create-project-advanced")).apply {
+			visible = false
+			add(folderChooser)
+		}
+		win.add(advancedCheck)
+		win.add(advancedSection)
+		advancedCheck.onEvent {
+			change = { advancedSection.visible = advancedCheck.value }
+		}
+		val errorsElem = win.div()
+		val createButton = Button("Create")
+			.also { win.addButton(it) }
+
+		nameText.onEvent {
+			input = {
+				val name = nameText.value ?: ""
+				AppScope.launch {
+					if (name.isNotBlank()) {
+						val suggested = Services.projects.suggestFolderName(name)
+						folderChooser.input.setFolderName(suggested)
+					} else {
+						folderChooser.input.setFolderName("")
+					}
+				}
+			}
+		}
+
+		AppScope.launch {
+			folderChooser.value = Services.projects.pickFolder()
+			folderChooser.input.setFolderName("")
+		}
+
+		fun submit() {
+
+			val name = nameText.value
+				?.takeIf { it.isNotBlank() }
+				?: return
+			val path = folderChooser.value?.takeIf { it.isNotBlank() }
+
+			createButton.disabled = true
+
+			AppScope.launch {
+
+				val project = try {
+					Services.projects.create(name, path)
+				} catch (t: Throwable) {
+					errorsElem.removeAll()
+					errorsElem.errorMessage(t)
+					return@launch
+				} finally {
+					createButton.enabled = true
+				}
+
+				win.hide()
+
+				projects.add(0, project)
+
+				searchBox.value = null
+				updateSearchResults()
+				select(project)
+			}
+		}
+
+		createButton.onClick { submit() }
+		nameText.onEnter { submit() }
+
+		win.focusASAP(nameText)
+		win.show()
+	}
+
+	private fun selectNothing() {
+
+		selectedProject = null
+		sizeRequestId += 1
+
+		for (elem in projectElems.values) {
+			elem.removeCssClass("selected")
+		}
+
+		projectSizeElem.removeAll()
+		projectSizeElem.visible = false
 	}
 
 	private fun select(project: ProjectData) {
 
-		// update selected project elems
+		selectedProject = project
+		val requestId = ++sizeRequestId
+
 		for (elem in projectElems.values) {
 			elem.removeCssClass("selected")
 		}
 		projectElems[project]?.addCssClass("selected")
 
-		selectionElem.removeAll()
-		selectionButtonsElem.removeAll()
-
-		selectionElem.div(classes = setOf("description")) {
-
-			fun entry(label: String, block: Div.() -> Unit) {
-				div(classes = setOf("entry")) {
-					div(classes = setOf("label")) {
-						content = "$label:"
-					}
-					div(classes = setOf("content")) {
-						block()
-					}
-				}
-			}
-
-			entry("Project") {
-				content = project.numberedName
-			}
-
-			entry("Created") {
-				content = Date(project.created).toLocaleString()
-			}
-
-			val blocksSpan = span("")
-			val lastRunSpan = span("")
-			val statsLoading = loading()
-			entry("Blocks") {
-				add(statsLoading)
-				add(blocksSpan)
-			}
-			entry("Last run") {
-				add(lastRunSpan)
-			}
-			AppScope.launch {
-				val stats = Services.projects.getProjectStats(project.owner.id, project.projectId)
-				statsLoading.parent?.remove(statsLoading)
-				blocksSpan.content = stats.blockCount.toString()
-				lastRunSpan.content = stats.lastRunTimestampMs?.let { Date(it).toLocaleString() } ?: "Never"
-			}
-
-			entry("Size") {
-				val loading = loading()
-				AppScope.launch {
-					val sizes = getProjectSizes(project)
-					remove(loading)
-					span(sizes.filesystemBytes?.toBytesString() ?: "???")
-				}
-			}
+		projectSizeElem.visible = true
+		projectSizeElem.removeAll()
+		projectSizeElem.div(classes = setOf("project-size-label")) {
+			content = "Project Size"
 		}
+		val valueElem = projectSizeElem.div(classes = setOf("project-size-value"))
+		valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+		valueElem.span("Calculating…", classes = setOf("project-size-calculating"))
 
-		selectionButtonsElem.button("Open", icon = "far fa-eye")
-			.onGoToProject(project)
-
-		// show the sharing button
-		val sharingButton = selectionButtonsElem.button("Sharing", icon = "fas fa-share-alt")
-		sharingButton.enableClickIf(project.canWrite()) {
-			showSharingPopup(project)
-		}
-
-		// show the filesystem location button
-		selectionButtonsElem.add(PathPopup.button("Project filesystem location", project.path))
-
-		// show a delete button
-		val deleteButton = selectionButtonsElem.button("", icon = "fas fa-trash-alt")
-		deleteButton.enableClickIf(project.canWrite()) {
-			Confirm.show(
-				caption = "Delete project?",
-				text = "Are you sure you want to delete the project: ${project.numberedName}"
-			) {
-				deleteButton.enabled = false
-				AppScope.launch {
-
-					try {
-						Services.projects.delete(project.owner.id, project.projectId)
-					} catch (t: Throwable) {
-						Alert.show(
-							caption = "Error deleting project",
-							text = t.message ?: "Unknown error"
-						)
-						deleteButton.enabled = true
-						return@launch
-					}
-
-					// update the view
-					projects.remove(project)
-					setStarred(project, false)
-					updateSearchResults()
-					selectNothing()
-				}
+		AppScope.launch {
+			val sizes = getProjectSizes(project)
+			if (requestId != sizeRequestId || selectedProject?.projectId != project.projectId) {
+				return@launch
 			}
+			valueElem.removeAll()
+			valueElem.span("Calculating…", classes = setOf("project-size-sizer"))
+			valueElem.span(
+				sizes.filesystemBytes?.toBytesString() ?: "???",
+				classes = setOf("project-size-bytes")
+			)
 		}
 	}
 
@@ -502,8 +519,6 @@ class DashboardView : View {
 
 		AppScope.launch {
 
-			// load the projects
-			// but show at least a little delay, so the user sees we're doing work
 			val loadingElem = projectsElem.loading("Fetching projects ...")
 			val projects = try {
 				delayAtLeast(200) { Services.projects.list(session.id) }
@@ -514,12 +529,10 @@ class DashboardView : View {
 				projectsElem.remove(loadingElem)
 			}
 
-			// update the view
 			this@DashboardView.projects.apply {
 				clear()
 				addAll(projects)
 			}
-			// refresh sharing dropdown with user options from loaded projects
 			sharingSelect.options = sharingOptions()
 			val currentValue = sharingSelect.value
 			val validIds = sharingOptions().map { it.first }.toSet()
@@ -528,15 +541,198 @@ class DashboardView : View {
 				Storage.projectSharingFilter = SharingOption.All.id
 			}
 			updateSearchResults()
+			prefetchProjectStats(projects)
 
 			block()
 		}
 	}
 
+	private fun prefetchProjectStats(projects: List<ProjectData>) {
+		AppScope.launch {
+			var loadedAny = false
+			for (project in projects) {
+				if (project.projectId in projectStats) continue
+				try {
+					val stats = Services.projects.getProjectStats(project.owner.id, project.projectId)
+					projectStats[project.projectId] = stats
+					updateStatsInDom(project, stats)
+					loadedAny = true
+				} catch (t: Throwable) {
+					t.reportError()
+				}
+			}
+			val sort = SortOrder[sortSelect.value]
+			if (loadedAny && (sort == SortOrder.Blocks || sort == SortOrder.LastRun)) {
+				updateSearchResults()
+			}
+		}
+	}
+
+	private fun updateStatsInDom(project: ProjectData, stats: ProjectStats) {
+		val root = projectElems[project] ?: return
+		val el = root.getElement() as? HTMLElement ?: return
+		when (viewMode) {
+			ViewMode.Grid -> {
+				el.querySelector(".project-stat-blocks")?.textContent = formatBlockCount(stats.blockCount)
+				el.querySelector(".project-stat-lastrun")?.textContent = formatLastRun(stats.lastRunTimestampMs)
+			}
+			ViewMode.List -> {
+				el.querySelector(".project-stat-blocks")?.textContent = stats.blockCount.toString()
+				el.querySelector(".project-stat-lastrun")?.textContent =
+					stats.lastRunTimestampMs?.let { formatRelativeTime(it) } ?: "Never"
+			}
+		}
+	}
+
+	/** Compact relative time: just now, 5 minutes ago, 2 hours ago, 3 days ago, then a short date. */
+	private fun formatRelativeTime(timestampMs: Long): String {
+		val diffMs = Date().getTime() - timestampMs
+		if (diffMs < 0) return "just now"
+		val seconds = (diffMs / 1000.0).toLong()
+		return when {
+			seconds < 45 -> "just now"
+			seconds < 3600 -> {
+				val minutes = (seconds / 60).coerceAtLeast(1)
+				if (minutes == 1L) "1 minute ago" else "$minutes minutes ago"
+			}
+			seconds < 86400 -> {
+				val hours = seconds / 3600
+				if (hours == 1L) "1 hour ago" else "$hours hours ago"
+			}
+			seconds < 86400L * 14 -> {
+				val days = seconds / 86400
+				if (days == 1L) "1 day ago" else "$days days ago"
+			}
+			else -> formatAbsoluteDate(timestampMs)
+		}
+	}
+
+	private fun formatAbsoluteDate(timestampMs: Long): String =
+		Date(timestampMs).toLocaleDateString(options = jsObject {
+			month = "short"
+			day = "numeric"
+			year = "numeric"
+		})
+
+	private fun formatCreated(createdMs: Long): String =
+		"Created ${formatRelativeTime(createdMs)}"
+
+	private fun formatBlockCount(count: Int): String =
+		if (count == 1) "1 block" else "$count blocks"
+
+	private fun formatLastRun(lastRunTimestampMs: Long?): String =
+		lastRunTimestampMs?.let { "Last run ${formatRelativeTime(it)}" } ?: "Last run Never"
+
+	private fun projectActionItems(project: ProjectData): List<RowActionsMenu.Item> =
+		buildList {
+			add(RowActionsMenu.Item("Open", "far fa-eye") {
+				routing.go(ProjectView.path(project))
+			})
+			if (project.canWrite()) {
+				add(RowActionsMenu.Item("Sharing", "fas fa-share-alt") {
+					showSharingPopup(project)
+				})
+			}
+			add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
+				PathPopup.show("Project filesystem location", project.path)
+			})
+			if (project.canWrite()) {
+				add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
+					confirmDeleteProject(project)
+				})
+			}
+		}
+
+	private fun confirmDeleteProject(project: ProjectData) {
+		Confirm.show(
+			caption = "Delete project?",
+			text = "Are you sure you want to delete the project: ${project.numberedName}"
+		) {
+			AppScope.launch {
+
+				try {
+					Services.projects.delete(project.owner.id, project.projectId)
+				} catch (t: Throwable) {
+					Alert.show(
+						caption = "Error deleting project",
+						text = t.message ?: "Unknown error"
+					)
+					return@launch
+				}
+
+				projects.remove(project)
+				projectStats.remove(project.projectId)
+				projectSizes.remove(project.projectId)
+				setStarred(project, false)
+				if (selectedProject?.projectId == project.projectId) {
+					selectNothing()
+				}
+				updateSearchResults()
+			}
+		}
+	}
+
+	private fun addStarButton(container: Container, project: ProjectData) {
+		val starred = isStarred(project)
+		val starClasses = mutableSetOf("project-star")
+		if (starred) {
+			starClasses.add("starred")
+		}
+		val starButton = container.span(classes = starClasses) {
+			title = if (starred) "Unstar project" else "Star project"
+			iconStyled(if (starred) "fas fa-star" else "far fa-star")
+		}
+		starButton.onClick { event ->
+			event.stopPropagation()
+			val nowStarred = !isStarred(project)
+			setStarred(project, nowStarred)
+			if (starredOnlyToggle.value && !nowStarred) {
+				updateRunningFilters()
+			} else if (nowStarred) {
+				starButton.addCssClass("starred")
+				starButton.title = "Unstar project"
+				starButton.removeAll()
+				starButton.iconStyled("fas fa-star")
+			} else {
+				starButton.removeCssClass("starred")
+				starButton.title = "Star project"
+				starButton.removeAll()
+				starButton.iconStyled("far fa-star")
+			}
+		}
+	}
+
+	private fun addActionsMenuButton(container: Container, project: ProjectData) {
+		val menuButton = container.button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger", "project-actions-trigger"))
+		menuButton.title = "Actions"
+		menuButton.onClick { e ->
+			e.stopPropagation()
+			(menuButton.getElement() as? HTMLElement)?.let { anchor ->
+				RowActionsMenu.toggle(anchor, projectActionItems(project))
+			}
+		}
+	}
+
+	private fun bindProjectSelection(widget: Widget, project: ProjectData) {
+		widget.onClick { event ->
+			select(project)
+			event.stopPropagation()
+		}
+		widget.onEvent {
+			dblclick = { event ->
+				event.stopPropagation()
+				routing.go(ProjectView.path(project))
+			}
+		}
+	}
+
 	private fun showProjects(projects: List<ProjectData>) {
+
+		val previouslySelectedId = selectedProject?.projectId
 
 		projectsElem.removeAll()
 		projectElems.clear()
+		updateViewModeButtons()
 
 		if (projects.isEmpty()) {
 
@@ -546,84 +742,181 @@ class DashboardView : View {
 				else -> "No projects here. Try creating a new one."
 			}
 			projectsElem.div(emptyMessage, classes = setOf("empty"))
+			if (previouslySelectedId != null) {
+				selectNothing()
+			}
+			return
+		}
 
-		} else {
+		when (viewMode) {
+			ViewMode.Grid -> showProjectsGrid(projects)
+			ViewMode.List -> showProjectsList(projects)
+		}
 
-			for (project in projects) {
-				projectElems[project] = projectsElem.div(classes = setOf("project", "dock-window")) {
+		val stillVisible = previouslySelectedId?.let { id -> projects.find { it.projectId == id } }
+		if (stillVisible != null) {
+			select(stillVisible)
+		} else if (previouslySelectedId != null) {
+			selectNothing()
+		}
+	}
 
-					div(classes = setOf("project-title")) {
+	private fun showProjectsGrid(projects: List<ProjectData>) {
 
-						div(project.numberedName, classes = setOf("project-name"))
+		for (project in projects) {
+			val stats = projectStats[project.projectId]
+			projectElems[project] = projectsElem.div(classes = setOf("project", "dock-window")) {
 
-						// if it's not our project, show the owner
-						if (!project.isOwner()) {
-							chip(classes = setOf("project-owner")) {
-								iconStyled("fas fa-user", classes = setOf("icon"))
-								span(project.owner.name)
-							}
-						}
+				div(classes = setOf("project-title")) {
 
-						val starred = isStarred(project)
-						val starClasses = mutableSetOf("project-star")
-						if (starred) {
-							starClasses.add("starred")
-						}
-						val starButton = span(classes = starClasses) {
-							title = if (starred) "Unstar project" else "Star project"
-							iconStyled(if (starred) "fas fa-star" else "far fa-star")
-						}
-						starButton.onClick { event ->
-							event.stopPropagation()
-							val nowStarred = !isStarred(project)
-							setStarred(project, nowStarred)
-							if (starredOnlyToggle.value && !nowStarred) {
-								updateRunningFilters()
-							} else if (nowStarred) {
-								starButton.addCssClass("starred")
-								starButton.title = "Unstar project"
-								starButton.removeAll()
-								starButton.iconStyled("fas fa-star")
-							} else {
-								starButton.removeCssClass("starred")
-								starButton.title = "Star project"
-								starButton.removeAll()
-								starButton.iconStyled("far fa-star")
-							}
+					div(project.numberedName, classes = setOf("project-name"))
+
+					if (!project.isOwner()) {
+						chip(classes = setOf("project-owner")) {
+							iconStyled("fas fa-user", classes = setOf("icon"))
+							span(project.owner.name)
 						}
 					}
 
-					// show representative images
-					div(classes = setOf("representative-images")) {
-						val imageSize = ImageSize.Small
-						if (project.images.isNotEmpty()) {
-							for (url in project.images) {
-								div(classes = setOf("representative-image-container")) {
-									image(url)
-										.ifNonExistentUsePlaceholder(imageSize)
-								}
+					addStarButton(this, project)
+					addActionsMenuButton(this, project)
+				}
+
+				div(classes = setOf("representative-images")) {
+					val imageSize = ImageSize.Small
+					if (project.images.isNotEmpty()) {
+						for (url in project.images) {
+							div(classes = setOf("representative-image-container")) {
+								image(url)
+									.ifNonExistentUsePlaceholder(imageSize)
 							}
+						}
+					} else {
+						image("/img/placeholder/${imageSize.id}")
+					}
+				}
+
+				div(classes = setOf("project-meta")) {
+					div(classes = setOf("project-meta-row")) {
+						span(formatCreated(project.created), classes = setOf("project-meta-item", "project-stat-created"))
+						span(
+							stats?.let { formatBlockCount(it.blockCount) } ?: "…",
+							classes = setOf("project-meta-item", "project-stat-blocks")
+						)
+					}
+					div(classes = setOf("project-meta-row", "project-meta-lastrun-row")) {
+						span(
+							stats?.let { formatLastRun(it.lastRunTimestampMs) } ?: "…",
+							classes = setOf("project-meta-item", "project-stat-lastrun")
+						)
+					}
+				}
+
+			}.also { bindProjectSelection(it, project) }
+		}
+	}
+
+	private fun showProjectsList(projects: List<ProjectData>) {
+
+		val table = projectsElem.div(classes = setOf("projects-list"))
+		val currentSort = SortOrder[sortSelect.value] ?: SortOrder.Number
+
+		table.div(classes = setOf("projects-list-header")) {
+			addSortableHeader("Name", SortOrder.Alphabetical, "col-name", currentSort)
+			addSortableHeader("Owner", SortOrder.Owner, "col-owner", currentSort)
+			addSortableHeader("Created", SortOrder.Chronologically, "col-created", currentSort)
+			addSortableHeader("Blocks", SortOrder.Blocks, "col-blocks", currentSort)
+			addSortableHeader("Last run", SortOrder.LastRun, "col-lastrun", currentSort)
+			span("", classes = setOf("col-actions"))
+		}
+
+		for (project in projects) {
+			val stats = projectStats[project.projectId]
+			projectElems[project] = table.div(classes = setOf("projects-list-row", "project")) {
+
+				div(classes = setOf("col-name")) {
+					div(classes = setOf("list-thumb")) {
+						val imageSize = ImageSize.Small
+						val url = project.images.firstOrNull()
+						if (url != null) {
+							image(url).ifNonExistentUsePlaceholder(imageSize)
 						} else {
 							image("/img/placeholder/${imageSize.id}")
 						}
 					}
-
-				}.apply {
-					onClick { event ->
-
-						select(project)
-
-						// don't let the de-select handler run
-						event.stopPropagation()
-					}
-					onEvent {
-						dblclick = { event ->
-							event.stopPropagation()
-							routing.go(ProjectView.path(project))
-						}
+					div(classes = setOf("list-name-stack")) {
+						div(project.numberedName, classes = setOf("project-name"))
 					}
 				}
+
+				span(
+					if (project.isOwner()) "You" else (project.owner.name ?: project.owner.id),
+					classes = setOf("col-owner")
+				)
+				span(formatRelativeTime(project.created), classes = setOf("col-created", "project-stat-created"))
+				span(
+					stats?.blockCount?.toString() ?: "…",
+					classes = setOf("col-blocks", "project-stat-blocks")
+				)
+				span(
+					stats?.lastRunTimestampMs?.let { formatRelativeTime(it) } ?: (if (stats != null) "Never" else "…"),
+					classes = setOf("col-lastrun", "project-stat-lastrun")
+				)
+
+				div(classes = setOf("col-actions")) {
+					addStarButton(this, project)
+					addActionsMenuButton(this, project)
+				}
+
+			}.also { bindProjectSelection(it, project) }
+		}
+
+		ResizableListColumns.applyToList(
+			listRoot = table,
+			columns = dashboardListColumns,
+			loadWidths = { ResizableListColumns.parseStored(Storage.dashboardListColumnWidths) },
+			saveWidths = { Storage.dashboardListColumnWidths = ResizableListColumns.formatStored(it) },
+		)
+	}
+
+	private fun Container.addSortableHeader(
+		label: String,
+		order: SortOrder,
+		cssClass: String,
+		currentSort: SortOrder,
+	) {
+		val active = currentSort == order
+		val classes = mutableSetOf("sortable-col", cssClass)
+		if (active) {
+			classes.add("sorted")
+			classes.add(if (sortAscending) "asc" else "desc")
+		}
+		span(classes = classes) {
+			title = if (active) {
+				"Sort by $label (${if (sortAscending) "ascending" else "descending"}). Click to reverse."
+			} else {
+				"Sort by $label"
 			}
+			span(label, classes = setOf("sortable-col-label"))
+			span(classes = setOf("sortable-col-icon")) {
+				iconStyled(
+					when {
+						active && sortAscending -> "fas fa-sort-up"
+						active -> "fas fa-sort-down"
+						else -> "fas fa-sort"
+					}
+				)
+			}
+		}.onClick { event ->
+			event.stopPropagation()
+			if (currentSort == order) {
+				sortAscending = !sortAscending
+			} else {
+				sortSelect.value = order.id
+				Storage.projectSortOrder = order
+				sortAscending = order.defaultAscending
+			}
+			updateSearchResults()
 		}
 	}
 
@@ -636,7 +929,6 @@ class DashboardView : View {
 
 		var filtered = projects
 
-		// apply the sharing filter (My/Shared/All or a specific user id)
 		val filterValue = sharingValue ?: SharingOption.All.id
 		Session.get()?.let { session ->
 			filtered = when (val option = SharingOption[filterValue]) {
@@ -650,7 +942,6 @@ class DashboardView : View {
 			filtered = filtered.filter { projectKey(it) in starredKeys }
 		}
 
-		// apply the search query, if any
 		val query = searchQuery?.lowercase()
 		if (query != null) {
 			filtered = filtered.filter { query in it.numberedName.lowercase() }
@@ -663,20 +954,28 @@ class DashboardView : View {
 
 		var projects = filterProjects(projects, sharingSelect.value, searchBox.value)
 		val sortOrder = SortOrder[sortSelect.value] ?: SortOrder.Number
-		projects = when (sortOrder) {
-			SortOrder.Number -> projects.sortedWith(
-				compareBy<ProjectData> { it.projectNumber ?: Int.MAX_VALUE }.thenBy { it.projectName }
-			)
-			SortOrder.Alphabetical -> projects.sortedBy { it.projectName.lowercase() }
-			SortOrder.Chronologically -> projects.sortedByDescending { it.created }
+		val comparator = when (sortOrder) {
+			SortOrder.Number -> compareBy<ProjectData> { it.projectNumber ?: Int.MAX_VALUE }
+				.thenBy { it.projectName.lowercase() }
+			SortOrder.Alphabetical -> compareBy { it.projectName.lowercase() }
+			SortOrder.Owner -> compareBy {
+				(if (it.isOwner()) "You" else (it.owner.name ?: it.owner.id)).lowercase()
+			}
+			SortOrder.Chronologically -> compareBy { it.created }
+			SortOrder.Blocks -> compareBy { projectStats[it.projectId]?.blockCount ?: -1 }
+			SortOrder.LastRun -> compareBy { projectStats[it.projectId]?.lastRunTimestampMs ?: Long.MIN_VALUE }
+		}
+		projects = if (sortAscending) {
+			projects.sortedWith(comparator)
+		} else {
+			projects.sortedWith(comparator.reversed())
 		}
 
-		// update the UI with the search results
 		val noun = if (this.projects.size == 1) {
-				"project"
-			} else {
-				"projects"
-			}
+			"project"
+		} else {
+			"projects"
+		}
 		searchResultsElem.content = "Showing ${projects.size} of ${this.projects.size} $noun"
 		showProjects(projects)
 	}
@@ -706,11 +1005,9 @@ class DashboardView : View {
 
 	private suspend fun getProjectSizes(project: ProjectData): ProjectSizes {
 
-		// check the cache first
 		projectSizes[project.projectId]
 			?.let { return it }
 
-		// cache miss, ask the server
 		val sizes = try {
 			Services.projects.countSizes(project.owner.id, project.projectId)
 		} catch (t: Throwable) {
@@ -744,7 +1041,6 @@ class DashboardView : View {
 				IFormService::users
 			)
 			val addUserButton = Button("Add", icon = "fas fa-user-plus", classes = setOf("add-user-button")).apply {
-				// wait until later before enabling this button
 				enabled = false
 			}
 			div(classes = setOf("add-user")) {
@@ -754,7 +1050,6 @@ class DashboardView : View {
 
 			AppScope.launch load@{
 
-				// load the current sharing settings
 				val loading = sharedUsersElem.loading("loading ...")
 				val sharedUsers = try {
 					Services.projects.getSharedUsers(project.owner.id, project.projectId)
@@ -778,7 +1073,6 @@ class DashboardView : View {
 
 				fun showUserChip(user: UserData): ButtonChip {
 
-					// create and add the chip
 					val chip = sharedUsersElem.buttonChip("fas fa-times") {
 						content = user.name ?: "(unknown user with id = ${user.id})"
 					}
@@ -786,12 +1080,10 @@ class DashboardView : View {
 
 					chip.button.onClick {
 
-						// disable the button until we're done
 						chip.waiting = true
 
 						AppScope.launch {
 
-							// update the server
 							try {
 								Services.projects.unsetSharedUser(project.owner.id, project.projectId, user.id)
 							} catch (t: Throwable) {
@@ -800,7 +1092,6 @@ class DashboardView : View {
 								return@launch
 							}
 
-							// it worked!
 							sharedUsers.remove(user)
 							sharedUsersElem.remove(chip)
 							updateEmpty()
@@ -810,22 +1101,17 @@ class DashboardView : View {
 					return chip
 				}
 
-				// show the shared users, if any
 				for (user in sharedUsers) {
 					showUserChip(user)
 				}
 
-				// wire up events
 				userSelect.onEvent {
 					change = {
-
-						// allow adding if we have selected a user
 						addUserButton.enabled = userSelect.value != null
 					}
 				}
 				addUserButton.onClick {
 
-					// get the selected user, if any
 					val userId = userSelect.value
 						?: return@onClick
 					val userName = userSelect.valueOption
@@ -833,22 +1119,18 @@ class DashboardView : View {
 						?: return@onClick
 					val user = UserData(userId, userName)
 
-					// ignore duplicates
 					if (user in sharedUsers) {
 						return@onClick
 					}
 
-					// remove the selection
 					userSelect.value = null
 					addUserButton.enabled = false
 
-					// make the chip, but disable the button until we hear back from the server
 					val chip = showUserChip(user)
 					chip.waiting = true
 
 					AppScope.launch set@{
 
-						// update the server
 						try {
 							Services.projects.setSharedUser(project.owner.id, project.projectId, user.id)
 						} catch (t: Throwable) {
@@ -859,14 +1141,12 @@ class DashboardView : View {
 							return@set
 						}
 
-						// it worked! enable the chip
 						sharedUsers.add(user)
 						chip.waiting = false
 					}
 				}
 			}
 
-			// add a button to close the popup
 			val okButton = Button("Ok")
 			okButton.onClick {
 				this@modal.hide()

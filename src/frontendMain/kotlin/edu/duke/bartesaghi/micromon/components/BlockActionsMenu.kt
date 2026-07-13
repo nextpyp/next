@@ -163,31 +163,22 @@ object BlockActionsMenu {
 		node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
 	}
 
-	/** Dropdown to create a new block downstream of [node], matching the gallery context menu. */
-	fun buildAddBlockDropdown(
-		container: Container,
-		project: ProjectData,
-		node: Node,
-		onCreate: (
-			inConfig: NodeConfig,
-			outNode: Node,
-			outData: NodeConfig.Data,
-			inData: NodeConfig.Data,
-		) -> Unit,
-	) {
+	data class AddBlockEntry(
+		val outData: NodeConfig.Data,
+		val inData: NodeConfig.Data,
+		val inConfig: NodeConfig,
+	)
+
+	/**
+	 * Downstream blocks that can consume [node]'s outputs — same set as the gallery / status-bar
+	 * "Add Block" dropdown (all statuses, plus the MiLoPYP special case).
+	 */
+	fun listAddBlockEntries(node: Node): List<AddBlockEntry> {
 		val outputDatas = node.config.outputs
-		if (outputDatas.isEmpty() || !project.canWrite()) {
-			return
+		if (outputDatas.isEmpty()) {
+			return emptyList()
 		}
 
-		data class AddBlockEntry(
-			val outData: NodeConfig.Data,
-			val inData: NodeConfig.Data,
-			val inConfig: NodeConfig,
-		)
-
-		// Collect every downstream block that can consume any of this node's outputs,
-		// mirroring the project page's "use data" popup (all statuses, plus the MiLoPYP special case).
 		val entries = mutableListOf<AddBlockEntry>()
 		for (data in outputDatas) {
 			val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, usingInputs) ->
@@ -210,11 +201,24 @@ object BlockActionsMenu {
 			}
 			entries.addAll(rows)
 		}
-		if (entries.isEmpty()) {
-			return
+		return entries.distinctBy { it.inConfig.configId }
+	}
+
+	/** Nested menu items for [listAddBlockEntries], grouped Regular / Legacy / Preview. */
+	fun addBlockMenuChildren(
+		node: Node,
+		onCreate: (
+			inConfig: NodeConfig,
+			outNode: Node,
+			outData: NodeConfig.Data,
+			inData: NodeConfig.Data,
+		) -> Unit,
+	): List<RowActionsMenu.Item> {
+		val distinctEntries = listAddBlockEntries(node)
+		if (distinctEntries.isEmpty()) {
+			return emptyList()
 		}
 
-		val distinctEntries = entries.distinctBy { it.inConfig.configId }
 		val byStatus = distinctEntries.groupBy { it.inConfig.status }
 		fun section(status: NodeConfig.NodeStatus) =
 			byStatus[status].orEmpty().sortedBy { it.inConfig.name }
@@ -227,7 +231,75 @@ object BlockActionsMenu {
 			emptyList()
 		}
 		if (regular.isEmpty() && legacy.isEmpty() && preview.isEmpty()) {
+			return emptyList()
+		}
+
+		fun entryItem(entry: AddBlockEntry) = RowActionsMenu.Item(
+			label = entry.inConfig.name,
+			iconClass = entry.inConfig.clientInfo.type.iconClass,
+			enabled = entry.inConfig.enabled,
+		) {
+			onCreate(entry.inConfig, node, entry.outData, entry.inData)
+		}
+
+		return buildList {
+			for (entry in regular) {
+				add(entryItem(entry))
+			}
+			if (legacy.isNotEmpty()) {
+				if (regular.isNotEmpty()) {
+					add(RowActionsMenu.Item("", "", isSeparator = true))
+				}
+				add(RowActionsMenu.Item("Legacy", "", isHeader = true))
+				for (entry in legacy) {
+					add(entryItem(entry))
+				}
+			}
+			if (preview.isNotEmpty()) {
+				if (regular.isNotEmpty() || legacy.isNotEmpty()) {
+					add(RowActionsMenu.Item("", "", isSeparator = true))
+				}
+				add(RowActionsMenu.Item("Preview", "", isHeader = true))
+				for (entry in preview) {
+					add(entryItem(entry))
+				}
+			}
+		}
+	}
+
+	/** Dropdown to create a new block downstream of [node], matching the gallery context menu. */
+	fun buildAddBlockDropdown(
+		container: Container,
+		project: ProjectData,
+		node: Node,
+		onCreate: (
+			inConfig: NodeConfig,
+			outNode: Node,
+			outData: NodeConfig.Data,
+			inData: NodeConfig.Data,
+		) -> Unit,
+	) {
+		if (!project.canWrite()) {
 			return
+		}
+
+		val children = addBlockMenuChildren(node, onCreate)
+		if (children.isEmpty()) {
+			return
+		}
+
+		// Keep the existing Bootstrap dropdown UI for the status bar / host toolbars.
+		val distinctEntries = listAddBlockEntries(node)
+		val byStatus = distinctEntries.groupBy { it.inConfig.status }
+		fun section(status: NodeConfig.NodeStatus) =
+			byStatus[status].orEmpty().sortedBy { it.inConfig.name }
+
+		val regular = section(NodeConfig.NodeStatus.Regular)
+		val legacy = section(NodeConfig.NodeStatus.Legacy)
+		val preview = if (Admin.info.peek()?.debug == true) {
+			section(NodeConfig.NodeStatus.Preview)
+		} else {
+			emptyList()
 		}
 
 		container.dropDown("Add Block", icon = "fas fa-plus") {

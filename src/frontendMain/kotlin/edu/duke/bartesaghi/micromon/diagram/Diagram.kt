@@ -266,6 +266,15 @@ class Diagram(
 
 	fun addLink(link: ReactDiagrams.LinkModel) {
 
+		// Soft-chip design: stroke matches circular port dots
+		val linkDyn = link.asDynamic()
+		if (linkDyn.setColor != null) {
+			linkDyn.setColor("#007bff")
+		}
+		if (linkDyn.setWidth != null) {
+			linkDyn.setWidth(2)
+		}
+
 		// HACKHACK: force the link model to use the correct port points
 		// react diagrams is supposed to do this automatically, but for some reason, it's not. maybe bug?
 		listOf(link.getSourcePort(), link.getTargetPort())
