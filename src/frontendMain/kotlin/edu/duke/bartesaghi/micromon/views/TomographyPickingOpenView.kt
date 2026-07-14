@@ -142,7 +142,7 @@ class TomographyPickingOpenView(override val project: ProjectData, val job: Tomo
 						particlesImage.load()
 					}
 				}
-				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, tiltSeries.id)
 				}
 			}

@@ -63,6 +63,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<MicrographMetadata>? = null
 	private var filterTable: FilterTable<MicrographMetadata>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<MicrographMetadata>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -150,15 +151,9 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 					"Micrograph",
 					micrographs,
 					MicrographProp.tableColumns,
-					MicrographProp.values().toList(),
+					MicrographProp.filterProps,
 					writable = project.canWrite(),
 					showDetail = { elem, index, micrograph ->
-
-						// show the micrograph stuff
-						elem.div {
-							link(micrograph.id, classes = setOf("link"))
-								.onClick { showMicrograph(index, true) }
-						}
 						elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
 							loadParticles()
 						})
@@ -167,6 +162,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 						})
 						elem.add(Micrograph2DPlot(job, micrograph))
 					},
+					onOpenDatum = { index, _ -> showMicrograph(index, true) },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -176,6 +172,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -187,9 +184,8 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 					linker = { _, index ->
 						showMicrograph(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(job, micrographs, finishedValues?.detectRadOrDefault)
@@ -313,12 +309,14 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 
 			micrographElem.flatLazyTabPanel {
 				persistence = Storage::singleParticlePreprocessingMicrographsSubTabIndex
-				addTab("Pre-processing") { lazyTab ->
+				addTab(micrograph.id) { lazyTab ->
 					addImportContent(lazyTab.elem)
 				}
-				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, micrograph.id)
 				}
+			}.also { panel ->
+				inclusion.wireDatumStatusTab(panel, 0, micrograph.id)
 			}
 		}
 
@@ -327,11 +325,12 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			inclusion.installLive(elem, listNav, micrographs, "Micrograph")
 			elem.add(micrographElem)
 
 			// start with the newest micrograph
 			listNav.showItem(micrographs.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

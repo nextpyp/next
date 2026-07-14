@@ -63,6 +63,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<MicrographMetadata>? = null
 	private var filterTable: FilterTable<MicrographMetadata>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<MicrographMetadata>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -150,21 +151,16 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 					micrographs,
 					MicrographProp.tableColumns
 						.filter { it != MicrographProp.NumParticles },
-					MicrographProp.values().toList()
+					MicrographProp.filterProps
 						.filter { it != MicrographProp.NumParticles },
 					writable = project.canWrite(),
 					showDetail = { elem, index, micrograph ->
-
-						// show the micrograph stuff
-						elem.div {
-							link(micrograph.id, classes = setOf("link"))
-								.onClick { showMicrograph(index, true) }
-						}
 						originalMicrographsJobId?.let { jobId ->
 							elem.add(OriginalMicrographImage(jobId, micrograph))
 						}
 						elem.add(DenoisedMicrographImage(project, job, micrograph))
 					},
+					onOpenDatum = { index, _ -> showMicrograph(index, true) },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -174,6 +170,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -185,9 +182,8 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 					linker = linker@{ _, index ->
 						showMicrograph(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(job, micrographs)
@@ -285,7 +281,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 
 			micrographElem.flatLazyTabPanel {
 				persistence = Storage::singleParticleDenoisingMicrographsSubTabIndex
-				addTab("Original") { lazyTab ->
+				addTab(micrograph.id) { lazyTab ->
 					val originalJobId = originalMicrographsJobId
 					if (originalJobId != null) {
 						lazyTab.elem.add(OriginalMicrographImage(originalJobId, micrograph))
@@ -296,9 +292,11 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 				addTab("Denoised") { lazyTab ->
 					lazyTab.elem.add(DenoisedMicrographImage(project, job, micrograph))
 				}
-				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, micrograph.id)
 				}
+			}.also { panel ->
+				inclusion.wireDatumStatusTab(panel, 0, micrograph.id)
 			}
 		}
 
@@ -307,11 +305,14 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			// The Included/Excluded pill now lives on the micrograph-named tab (via
+			// wireDatumStatusTab), so we don't add the standalone header above the tabs.
+			inclusion.installLive(elem, listNav, micrographs, "Micrograph")
 			elem.add(micrographElem)
 
 			// start with the newest micrograph
 			listNav.showItem(micrographs.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

@@ -123,6 +123,35 @@ object Storage {
 	var ctffindSize by ImageSizeStorageItem("ctffindSize")
 	var filterTableRows by IntStorageItem("filterTableRows")
 	var filterTableExcludeColumnVisible by BoolStorageItem("filterTableExcludeColumnVisible")
+	/** Field ids of FilterTable columns the user has hidden (prop ids and/or "exclude"). */
+	var filterTableHiddenColumns by StringSetStorageItem("filterTableHiddenColumns")
+	/** When false, the preprocessing Table tab detail drawer is collapsed. Null/true means open. */
+	var filterTableDetailOpen by BoolStorageItem("filterTableDetailOpen")
+	/** Comma-separated 0/1 flags for which FilterTable detail panels are visible (index order). */
+	var filterTableDetailVisible by StringStorageItem("filterTableDetailVisible")
+	/** Width in px of the FilterTable detail panel. Null uses the default (~400). */
+	var filterTableDetailWidth by IntStorageItem("filterTableDetailWidth")
+	/** When false, Gallery/Live hide included items. Null/true means show. */
+	var inclusionShowIncluded by BoolStorageItem("inclusionShowIncluded")
+	/** When false, Gallery/Live hide excluded items. Null/true means show. */
+	var inclusionShowExcluded by BoolStorageItem("inclusionShowExcluded")
+
+	/** Persist Table display order (newline-separated IDs) per job/session owner. */
+	fun filterTableDisplayOrder(ownerId: String): List<String> =
+		get("filterTableDisplayOrder:$ownerId")
+			?.lineSequence()
+			?.map { it.trim() }
+			?.filter { it.isNotEmpty() }
+			?.toList()
+			?: emptyList()
+
+	fun setFilterTableDisplayOrder(ownerId: String, ids: List<String>) {
+		set(
+			"filterTableDisplayOrder:$ownerId",
+			if (ids.isEmpty()) null else ids.joinToString("\n")
+		)
+	}
+
 	var blockPageTabIndex by IntStorageItem("blockPageTabIndex")
 	var sessionPageTabIndex by IntStorageItem("sessionPageTabIndex")
 	var clusterJobLogTabIndex by IntStorageItem("clusterJobLogTabIndex")
@@ -208,6 +237,21 @@ object Storage {
 	var showStarredProjectsOnly by BoolStorageItem("showStarredProjectsOnly")
 	var sessionViewMode by EnumStorageItem("sessionViewMode", SessionsView.ViewMode.values())
 	var sessionSortOrder by EnumStorageItem("sessionSortOrder", SessionsView.SortOrder.values())
+	/** Session IDs for starred sessions. */
+	var starredSessionKeys by StringSetStorageItem("starredSessionKeys")
+	var showStarredSessionsOnly by BoolStorageItem("showStarredSessionsOnly")
+	/** Job IDs for starred project blocks (list / gallery). */
+	var starredBlockKeys by StringSetStorageItem("starredBlockKeys")
+	var showStarredBlocksOnly by BoolStorageItem("showStarredBlocksOnly")
+	/**
+	 * Bumped whenever [starredBlockKeys] or [showStarredBlocksOnly] change.
+	 * List/Gallery use this to skip sync work when switching views with no star changes.
+	 */
+	var starredBlocksRevision: Int = 0
+		private set
+	fun noteStarredBlocksChanged() {
+		starredBlocksRevision++
+	}
 	var singleParticleClass2dRefinementTabIndex by IntStorageItem("singleParticleClass2dRefinementTabIndex")
 	var twodClassesImageSize by ImageSizeStorageItem("twodClassesImageSize")
 	var classesMovieSize by ImageSizeStorageItem("classesMovieSize")
@@ -289,10 +333,12 @@ object Storage {
 	/** When true, job logs open expanded over the main area; when false/null, tucked into the bottom dock. */
 	var clusterJobLogsExpanded by BoolStorageItem("clusterJobLogsExpanded")
 
+	// NOTE: key suffix bumped to v2 after the Number/Name column split so stale saved
+	// widths (from the old column layout) are discarded and the new defaults apply.
 	/** Comma-separated pixel widths for dashboard projects list columns. */
-	var dashboardListColumnWidths by StringStorageItem("dashboardListColumnWidths")
+	var dashboardListColumnWidths by StringStorageItem("dashboardListColumnWidthsV2")
 	/** Comma-separated pixel widths for sessions list columns. */
-	var sessionsListColumnWidths by StringStorageItem("sessionsListColumnWidths")
+	var sessionsListColumnWidths by StringStorageItem("sessionsListColumnWidthsV2")
 	/** Comma-separated pixel widths for project blocks list columns. */
-	var blocksListColumnWidths by StringStorageItem("blocksListColumnWidths")
+	var blocksListColumnWidths by StringStorageItem("blocksListColumnWidthsV2")
 }

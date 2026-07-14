@@ -42,6 +42,8 @@ class TomoDualPanel(
 	val hideSideViews: Boolean = true,
 	val hideDownloadBadges: Boolean = false,
 	val hideOriginalTabWhenOnlyTab: Boolean = false,
+	/** Title for the first ("Original") tab. Defaults to "Original"; picking views pass the tilt-series name. */
+	val originalTabTitle: String = "Original",
 	val pickingControls: SingleListParticleControls? = null
 ): Div(classes = setOf("tomo-multipanel")) {
 
@@ -152,7 +154,7 @@ class TomoDualPanel(
 		}
 	}
 
-	val tabs = if (showOriginalAsTab || hasNonOriginalTabs) flatLazyTabPanel {
+	var tabs = if (showOriginalAsTab || hasNonOriginalTabs) flatLazyTabPanel {
 
 		// DSLs make it super annoying to get to the outer scope
 		val self = this@TomoDualPanel
@@ -160,7 +162,7 @@ class TomoDualPanel(
 		persistence = Storage::tomographyPreprocessingMultiPanelTabIndex
 
 		if (self.showOriginalAsTab) {
-			val lzOriginal = addTab("Original") { lazyTab ->
+			val lzOriginal = addTab(self.originalTabTitle) { lazyTab ->
 				self.addOriginalContent(lazyTab.elem)
 			}
 			if (self.pickingControls != null) {
@@ -238,7 +240,7 @@ class TomoDualPanel(
 				}
 		}
 
-		addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+		addLogTab("Processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
 			Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
 		}
 
@@ -246,14 +248,14 @@ class TomoDualPanel(
 
 	init {
 		if (!showOriginalAsTab && !hasNonOriginalTabs) {
-			flatLazyTabPanel {
+			tabs = flatLazyTabPanel {
 				val self = this@TomoDualPanel
 
 				persistence = Storage::tomographyPreprocessingMultiPanelTabIndex
-				addTab("Original") { lazyTab ->
+				addTab(self.originalTabTitle) { lazyTab ->
 					self.addOriginalContent(lazyTab.elem)
 				}
-				addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
 				}
 			}

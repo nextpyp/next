@@ -1,7 +1,6 @@
 package js.nouislider
 
 import js.UnshadowedWidget
-import js.getHTMLElementOrThrow
 import io.kvision.core.Container
 import io.kvision.html.Div
 
@@ -18,7 +17,12 @@ class NoUiSliderElem : Div() {
 		add(widget)
 	}
 
-	val elem get() = widget.getHTMLElementOrThrow()
+	/**
+	 * Use the UnshadowedWidget's stable HTMLElement, not KVision's snabbdom node.
+	 * getHTMLElementOrThrow() only works after the after-insert hook runs, which is too
+	 * late when creating a slider synchronously in a newly-added filter card.
+	 */
+	val elem get() = widget.elem
 
 	fun getSingle() = elem.noUiSlider.getSingle()
 	fun getMulti() = elem.noUiSlider.getMulti()

@@ -20,5 +20,7 @@ external class HyperList(
 		var total: Number
 		var generate: (index: Number) -> Element
 		var reverse: Boolean
+		var width: dynamic
+		var height: dynamic
 	}
 }

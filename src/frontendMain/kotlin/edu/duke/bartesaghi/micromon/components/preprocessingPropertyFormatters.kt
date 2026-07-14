@@ -13,13 +13,40 @@ fun doubleFormatter(precision: Int) = jsObject<NoUiSlider.Format> {
 }
 
 fun intFormatter() = jsObject<NoUiSlider.Format> {
-	to = { it.toString() }
-	from = { it.toInt() }
+	// Pip positions are evenly spaced, so labels are often fractional even for
+	// integer properties — never dump raw Double.toString() precision.
+	to = { raw: dynamic ->
+		val v = when (raw) {
+			is Number -> raw.toDouble()
+			else -> raw.toString().toDoubleOrNull() ?: 0.0
+		}
+		v.toFixed(2).trimEnd('0').trimEnd('.')
+	}
+	from = { it.toDoubleOrNull() ?: 0.0 }
 }
 
 fun datetimeFormatter() = jsObject<NoUiSlider.Format> {
 	to = { Date(it).toLocaleString() }
 	from = { 0 } // don't really need to parse date/time strings in the slider
+}
+
+/** Compact axis labels for Time range sliders (avoids overlapping long locale strings). */
+fun datetimePipFormatter() = jsObject<NoUiSlider.Format> {
+	to = { raw: dynamic ->
+		val ms = when (raw) {
+			is Number -> raw.toDouble()
+			else -> raw.toString().toDoubleOrNull() ?: 0.0
+		}
+		Date(ms).asDynamic().toLocaleDateString(
+			js("undefined"),
+			jsObject {
+				year = "2-digit"
+				month = "numeric"
+				day = "numeric"
+			}
+		) as String
+	}
+	from = { 0 }
 }
 
 

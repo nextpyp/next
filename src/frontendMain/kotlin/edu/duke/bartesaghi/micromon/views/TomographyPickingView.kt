@@ -67,6 +67,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 	/** Tilt series backing the picking UI (plots/table/gallery); used to refresh plots after live particle counts update. */
 	private var pickingData: TiltSeriesesData? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -227,19 +228,21 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 						}
 					},
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries, galleryDenoisedSourceJobId).apply {
 							loadParticles()
 						})
-					}
+					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
+					filterer = FilterTable.Filterer(
+						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
+						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
+						names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
+						get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
+					)
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -258,9 +261,8 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					linker = { _, index ->
 						showTiltSeries(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(data, tiltSeriesStats, finishedValues?.tomoPickMethod, hasDenoisedInput)
@@ -342,6 +344,8 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 		val showDenoisedToggle: Boolean
 	) {
 
+		private var liveHeader: LiveCurrentItemHeader? = null
+
 		private val tiltSeriesesElem = Div()
 		private val denoisedAvailabilityByTiltSeriesId = HashMap<String, Boolean>()
 		private var lastRequestedIndex: Int? = null
@@ -391,6 +395,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					hideDownloadBadges = tomoPickMethod != TomoPickMethod.Pytom,
 					showScoreMetrics = tomoPickMethod == TomoPickMethod.Pytom,
 					hideOriginalTabWhenOnlyTab = true,
+					originalTabTitle = tiltSeries.id,
 					pickingControls = pickingControls
 				)
 				tomoPanel.bindPickingParticlesSync {
@@ -404,6 +409,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					Unit
 				}
 				tiltSeriesesElem.add(tomoPanel)
+				tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 
 				tomoPanel.load()
 				try {
@@ -427,11 +433,12 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			liveHeader = inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			// start with the newest tilt series
 			listNav.showItem(data.tiltSerieses.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

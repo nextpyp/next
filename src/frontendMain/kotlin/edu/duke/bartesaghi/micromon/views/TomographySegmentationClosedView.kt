@@ -62,6 +62,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -161,19 +162,21 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 						.filter { it != TiltSeriesProp.NumParticles },
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
 							loadParticles()
 						})
-					}
+					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
+					filterer = FilterTable.Filterer(
+						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
+						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
+						names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
+						get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
+					)
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -185,9 +188,8 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 					linker = { _, index ->
 						showTiltSeries(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(data, listNav, tiltSeriesStats)
@@ -287,12 +289,14 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 			}
 
 			tiltSeriesesElem.flatLazyTabPanel {
-				addTab("Reconstruction") { lazyTab ->
+				addTab(tiltSeries.id) { lazyTab ->
 					addReconstructionContent(lazyTab.elem)
 				}
-				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, tiltSeries.id)
 				}
+			}.also { panel ->
+				inclusion.wireDatumStatusTab(panel, 0, tiltSeries.id)
 			}
 		}
 
@@ -301,10 +305,11 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			listNav.reshowLocal()
+			listNav.revalidateVisibility()
 		}
 	}
 
@@ -335,7 +340,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 						thresholds.load()
 					}
 				}
-				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, tiltSeries.id)
 				}
 			}

@@ -1810,6 +1810,7 @@ class JobsMonitor(
 	 * Pass null to remove the filter and show all entries.
 	 */
 	fun filterByJob(jobId: String?) {
+		if (jobFilter == jobId) return
 		jobFilter = jobId
 		updateFilterCounts()
 		applyFilters()

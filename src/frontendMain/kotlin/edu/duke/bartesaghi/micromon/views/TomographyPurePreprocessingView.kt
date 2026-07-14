@@ -66,6 +66,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -85,10 +86,28 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 				.map { it + 1 }
 			excludedIndexesByTiltSeries[tiltSeriesId] = excluded
 			gallery?.update()
+			filterTable?.update()
 		} catch (_: Throwable) {
 			excludedIndexesByTiltSeries.remove(tiltSeriesId)
 			gallery?.update()
+			filterTable?.update()
 		}
+	}
+
+	private suspend fun loadAllExcludedViews(tiltSerieses: List<TiltSeriesData>) {
+		try {
+			tiltSerieses.forEach { ts ->
+				excludedIndexesByTiltSeries[ts.id] = Services.jobs.getTiltExclusions(job.jobId, ts.id).exclusionsByTiltIndex
+					.filter { it.value }
+					.keys
+					.sorted()
+					.map { it + 1 }
+			}
+		} catch (_: Throwable) {
+			excludedIndexesByTiltSeries.clear()
+		}
+		gallery?.update()
+		filterTable?.update()
 	}
 
 	override fun init(viewport: Viewport) {
@@ -182,12 +201,6 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 						.filter { it != TiltSeriesProp.NumParticles },
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
 							loadParticles()
 						})
@@ -196,6 +209,8 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 						})
 						elem.add(TiltSeries2DPlot(job, tiltSeries))
 					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
+					excludedViews = { ts -> excludedIndexesByTiltSeries[ts.id] },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -205,6 +220,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -224,29 +240,18 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 						showTiltSeries(index, true)
 					}
 				}
-				lazyTab.elem.add(gallery!!)
-				gallery?.update()
-				// Fetch exclusion data in background and refresh overlays when ready
-				AppScope.launch {
-					try {
-						data.tiltSerieses.forEach { ts ->
-							excludedIndexesByTiltSeries[ts.id] = Services.jobs.getTiltExclusions(job.jobId, ts.id).exclusionsByTiltIndex
-								.filter { it.value }
-								.keys
-								.sorted()
-								.map { it + 1 }
-						}
-					} catch (_: Throwable) {
-						excludedIndexesByTiltSeries.clear()
-					}
-					gallery?.update()
-				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(job, data, tomoRecGenerateHalves = finishedValues?.tomoRecGenerateHalves)
 			liveTabId = addTab("Tilt Series", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id
+		}
+
+		// Load excluded views once for the table column and gallery overlays
+		AppScope.launch {
+			loadAllExcludedViews(data.tiltSerieses)
 		}
 
 		// open the websocket connection to listen for server-side updates
@@ -309,6 +314,8 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 		val tomoRecGenerateHalves: Boolean? = null
 	) {
 
+		private var liveHeader: LiveCurrentItemHeader? = null
+
 		private val tiltSeriesesElem = Div()
 		private var tiltSeriesPanelLoadJob: Job? = null
 
@@ -342,6 +349,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 					AppScope.launch { refreshGalleryExclusions(tiltSeriesId) }
 				}
 				tiltSeriesesElem.add(tomoPanel)
+				inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 				tomoPanel.load()
 			}
 		}
@@ -351,11 +359,12 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			liveHeader = inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			// start with the newest tilt series
 			listNav.showItem(data.tiltSerieses.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

@@ -149,6 +149,9 @@ enum class MicrographProp(
 				.find { it.id == id }
 				?: throw NoSuchElementException("no micrograph property with id $id")
 
+			/** Properties available in the Table filter dropdown (Time omitted). */
+			val filterProps: List<MicrographProp> = values().filter { it != Time }
+
 			/** Columns for Table view: no Time, Defocus1/Defocus2 replaced by MeanDefocus. */
 			val tableColumns: List<MicrographProp> = listOf(
 				CCC, CCCC, Defocus1, Defocus2, AngleAstig, AverageMotion, MaxMotion, NumParticles

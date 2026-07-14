@@ -19,17 +19,22 @@ import org.w3c.dom.events.MouseEvent
  *
  * The menu reuses Bootstrap's `.dropdown-menu` / `.dropdown-item` styles for a consistent look.
  * Items may nest children (flyout submenu) and may be disabled.
+ *
+ * Use [toggleCheckMenu] for show/hide lists (columns, detail panels) that stay open while
+ * toggling multiple checkboxes.
  */
 object RowActionsMenu {
 
 	/** One entry in the actions menu. */
 	data class Item(
 		val label: String,
-		val iconClass: String,
+		val iconClass: String = "",
 		val enabled: Boolean = true,
 		val children: List<Item> = emptyList(),
 		val isHeader: Boolean = false,
 		val isSeparator: Boolean = false,
+		/** When non-null, rendered as a checkbox item (checked = true). */
+		val checked: Boolean? = null,
 		val onClick: () -> Unit = {},
 	)
 
@@ -37,6 +42,9 @@ object RowActionsMenu {
 	private var openMenu: HTMLElement? = null
 	private var openSubmenu: HTMLElement? = null
 	private var cleanup: (() -> Unit)? = null
+	private var openAnchor: HTMLElement? = null
+	private var rebuildItems: (() -> List<Item>)? = null
+	private var checkMenuMode = false
 
 	/** Closes the currently open menu, if any. */
 	fun closeOpen() {
@@ -46,6 +54,9 @@ object RowActionsMenu {
 		openSubmenu = null
 		openMenu?.remove()
 		openMenu = null
+		openAnchor = null
+		rebuildItems = null
+		checkMenuMode = false
 	}
 
 	/**
@@ -57,12 +68,33 @@ object RowActionsMenu {
 			closeOpen()
 			return
 		}
-		open(anchor, items)
+		open(anchor, items, checkMode = false, itemsBuilder = null)
+	}
+
+	/**
+	 * Toggles a checkbox-style menu. The menu stays open while toggling items; call
+	 * [itemsBuilder] again after each click so checkbox state stays in sync.
+	 */
+	fun toggleCheckMenu(anchor: HTMLElement, itemsBuilder: () -> List<Item>) {
+		if (openMenu != null && openAnchor === anchor && checkMenuMode) {
+			closeOpen()
+			return
+		}
+		if (openMenu != null) {
+			closeOpen()
+		}
+		open(anchor, itemsBuilder(), checkMode = true, itemsBuilder = itemsBuilder)
 	}
 
 	private fun closeSubmenu() {
 		openSubmenu?.remove()
 		openSubmenu = null
+	}
+
+	private fun checkboxHtml(checked: Boolean): String {
+		val stateClass = if (checked) "checked" else "unchecked"
+		val mark = if (checked) "<i class=\"fas fa-check\" aria-hidden=\"true\"></i>" else ""
+		return "<span class=\"ft-check $stateClass\" aria-hidden=\"true\">$mark</span>"
 	}
 
 	private fun appendItems(menu: HTMLElement, items: List<Item>, closeOnLeafClick: Boolean) {
@@ -104,6 +136,37 @@ object RowActionsMenu {
 					}
 					menu.appendChild(link)
 				}
+				item.checked != null -> {
+					val link = document.createElement("button") as HTMLElement
+					link.setAttribute("type", "button")
+					link.className = "dropdown-item ft-check-item"
+					link.setAttribute("role", "menuitemcheckbox")
+					link.setAttribute("aria-checked", item.checked.toString())
+					if (!item.enabled) {
+						link.classList.add("disabled")
+						link.setAttribute("aria-disabled", "true")
+						link.setAttribute("disabled", "true")
+					}
+					link.innerHTML = checkboxHtml(item.checked) + "<span class=\"ft-check-label\">${item.label}</span>"
+					if (item.enabled) {
+						link.addEventListener("click", { e: Event ->
+							e.stopPropagation()
+							e.preventDefault()
+							item.onClick()
+							if (closeOnLeafClick) {
+								closeOpen()
+							} else {
+								rebuildCheckMenu()
+							}
+						})
+					} else {
+						link.addEventListener("click", { e: Event ->
+							e.stopPropagation()
+							e.preventDefault()
+						})
+					}
+					menu.appendChild(link)
+				}
 				else -> {
 					val link = document.createElement("button") as HTMLElement
 					link.setAttribute("type", "button")
@@ -113,9 +176,12 @@ object RowActionsMenu {
 						link.setAttribute("aria-disabled", "true")
 						link.setAttribute("disabled", "true")
 					}
-					link.innerHTML =
-						"<span class=\"icon\"><i class=\"${item.iconClass}\"></i></span>" +
-							"<span>${item.label}</span>"
+					val iconHtml = if (item.iconClass.isNotBlank()) {
+						"<span class=\"icon\"><i class=\"${item.iconClass}\"></i></span>"
+					} else {
+						""
+					}
+					link.innerHTML = iconHtml + "<span>${item.label}</span>"
 					if (item.enabled) {
 						link.addEventListener("click", { e: Event ->
 							e.stopPropagation()
@@ -135,6 +201,17 @@ object RowActionsMenu {
 				}
 			}
 		}
+	}
+
+	private fun rebuildCheckMenu() {
+		val menu = openMenu ?: return
+		val builder = rebuildItems ?: return
+		val anchor = openAnchor ?: return
+		while (menu.firstChild != null) {
+			menu.removeChild(menu.firstChild!!)
+		}
+		appendItems(menu, builder(), closeOnLeafClick = false)
+		positionMenu(menu, anchor, alignStart = true)
 	}
 
 	private fun showSubmenu(anchor: HTMLElement, children: List<Item>) {
@@ -166,26 +243,21 @@ object RowActionsMenu {
 		submenu.style.zIndex = "3001"
 	}
 
-	private fun open(anchor: HTMLElement, items: List<Item>) {
-
-		closeOpen()
-
-		val menu = document.createElement("div") as HTMLElement
-		menu.className = "dropdown-menu row-actions-menu show"
-		appendItems(menu, items, closeOnLeafClick = true)
-
-		val body = document.body ?: return
-		body.appendChild(menu)
-		openMenu = menu
-
-		// position below the anchor, right-aligned; flip above if it would overflow the viewport
+	private fun positionMenu(menu: HTMLElement, anchor: HTMLElement, alignStart: Boolean) {
 		val rect = anchor.getBoundingClientRect()
 		val menuRect = menu.getBoundingClientRect()
-		var top = rect.bottom + 2.0
-		if (top + menuRect.height > window.innerHeight && rect.top - menuRect.height - 2.0 > 0.0) {
-			top = rect.top - menuRect.height - 2.0
+		var top = rect.bottom + 4.0
+		if (top + menuRect.height > window.innerHeight && rect.top - menuRect.height - 4.0 > 0.0) {
+			top = rect.top - menuRect.height - 4.0
 		}
-		var left = rect.right - menuRect.width
+		var left = if (alignStart) {
+			rect.left
+		} else {
+			rect.right - menuRect.width
+		}
+		if (left + menuRect.width > window.innerWidth - 4.0) {
+			left = (window.innerWidth - menuRect.width - 4.0).coerceAtLeast(4.0)
+		}
 		if (left < 4.0) {
 			left = 4.0
 		}
@@ -193,21 +265,45 @@ object RowActionsMenu {
 		menu.style.top = "${top}px"
 		menu.style.left = "${left}px"
 		menu.style.zIndex = "3000"
+	}
 
-		// dismiss handlers
+	private fun open(
+		anchor: HTMLElement,
+		items: List<Item>,
+		checkMode: Boolean,
+		itemsBuilder: (() -> List<Item>)?
+	) {
+		closeOpen()
+
+		val menu = document.createElement("div") as HTMLElement
+		menu.className = if (checkMode) {
+			"dropdown-menu row-actions-menu ft-check-menu show"
+		} else {
+			"dropdown-menu row-actions-menu show"
+		}
+		menu.setAttribute("role", "menu")
+		appendItems(menu, items, closeOnLeafClick = !checkMode)
+
+		val body = document.body ?: return
+		body.appendChild(menu)
+		openMenu = menu
+		openAnchor = anchor
+		rebuildItems = itemsBuilder
+		checkMenuMode = checkMode
+
+		positionMenu(menu, anchor, alignStart = checkMode)
+
 		val onDocClick = EventListener { e ->
 			val target = (e as? MouseEvent)?.target
 			val el = target as? HTMLElement
-			if (el != null && (menu.contains(el) || openSubmenu?.contains(el) == true)) {
+			if (el != null && (menu.contains(el) || openSubmenu?.contains(el) == true || anchor.contains(el))) {
 				return@EventListener
 			}
 			closeOpen()
 		}
 		val onKey = EventListener { e -> if ((e as KeyboardEvent).key == "Escape") closeOpen() }
-		// any scroll (e.g. of the table body) would leave the fixed menu mispositioned, so just close it
 		val onScrollOrResize = EventListener { closeOpen() }
 
-		// defer registering the document click so the click that opened the menu doesn't immediately close it
 		window.setTimeout({
 			document.addEventListener("click", onDocClick)
 		}, 0)

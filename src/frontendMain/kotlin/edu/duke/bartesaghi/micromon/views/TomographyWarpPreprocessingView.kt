@@ -64,12 +64,49 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
 	private var statsLine: PypStatsLine? = null
 
 	private var connector: WebsocketConnector? = null
+
+	/** Mutable map of tilt-series id -> 1-based excluded view indexes. */
+	private val excludedIndexesByTiltSeries = mutableMapOf<String, List<Int>>()
+
+	private suspend fun refreshExcludedViews(tiltSeriesId: String) {
+		try {
+			val excluded = Services.jobs.getTiltExclusions(job.jobId, tiltSeriesId).exclusionsByTiltIndex
+				.filter { it.value }
+				.keys
+				.sorted()
+				.map { it + 1 }
+			excludedIndexesByTiltSeries[tiltSeriesId] = excluded
+			gallery?.update()
+			filterTable?.update()
+		} catch (_: Throwable) {
+			excludedIndexesByTiltSeries.remove(tiltSeriesId)
+			gallery?.update()
+			filterTable?.update()
+		}
+	}
+
+	private suspend fun loadAllExcludedViews(tiltSerieses: List<TiltSeriesData>) {
+		try {
+			tiltSerieses.forEach { ts ->
+				excludedIndexesByTiltSeries[ts.id] = Services.jobs.getTiltExclusions(job.jobId, ts.id).exclusionsByTiltIndex
+					.filter { it.value }
+					.keys
+					.sorted()
+					.map { it + 1 }
+			}
+		} catch (_: Throwable) {
+			excludedIndexesByTiltSeries.clear()
+		}
+		gallery?.update()
+		filterTable?.update()
+	}
 
 	override fun init(viewport: Viewport) {
 
@@ -152,12 +189,6 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 						.filter { it != TiltSeriesProp.NumParticles },
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
 							loadParticles()
 						})
@@ -166,6 +197,8 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 						})
 						elem.add(TiltSeries2DPlot(job, tiltSeries))
 					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
+					excludedViews = { ts -> excludedIndexesByTiltSeries[ts.id] },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -175,6 +208,7 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -183,18 +217,26 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 					html = { tiltSeries ->
 						listenToImageSize(document.create.img(src = tiltSeries.imageUrl(job, ImageSize.Small)))
 					}
+					overlayLabel = { ts ->
+						excludedIndexesByTiltSeries[ts.id]
+							?.takeIf { it.isNotEmpty() }
+							?.let { indices -> "${indices.joinToString(", ")} ignored" }
+					}
 					linker = { _, index ->
 						showTiltSeries(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(job, data)
 			liveTabId = addTab("Tilt Series", "fas fa-desktop") {
 				liveTab?.show(it.elem)
 			}.id
+		}
+
+		AppScope.launch {
+			loadAllExcludedViews(data.tiltSerieses)
 		}
 
 		// open the websocket connection to listen for server-side updates
@@ -256,6 +298,8 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 		val data: TiltSeriesesData
 	) {
 
+		private var liveHeader: LiveCurrentItemHeader? = null
+
 		private val tiltSeriesesElem = Div()
 
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
@@ -276,7 +320,11 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries)
+			tomoPanel.onTiltExclusionChanged = { tiltSeriesId ->
+				AppScope.launch { refreshExcludedViews(tiltSeriesId) }
+			}
 			tiltSeriesesElem.add(tomoPanel)
+			inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 			AppScope.launch {
 				tomoPanel.load()
 			}
@@ -287,11 +335,12 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			liveHeader = inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			// start with the newest tilt series
 			listNav.showItem(data.tiltSerieses.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

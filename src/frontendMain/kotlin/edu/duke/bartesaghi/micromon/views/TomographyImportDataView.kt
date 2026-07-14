@@ -65,6 +65,7 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -166,12 +167,6 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 					TiltSeriesProp.tableColumns,
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
 							loadParticles()
 						})
@@ -179,6 +174,7 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 							loadData()
 						})
 					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -188,6 +184,7 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -202,9 +199,8 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 					linker = { _, index ->
 						showTiltSeries(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(job, data)
@@ -272,6 +268,8 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 		val data: TiltSeriesesData
 	) {
 
+		private var liveHeader: LiveCurrentItemHeader? = null
+
 		private val tiltSeriesesElem = Div()
 
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
@@ -296,6 +294,7 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 				tiltSeriesStats.picked(data, pickingControls)
 			}
 			tiltSeriesesElem.add(tomoPanel)
+			inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 			AppScope.launch {
 				tomoPanel.load()
 			}
@@ -306,11 +305,12 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			liveHeader = inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			// start with the newest tilt series
 			listNav.showItem(data.tiltSerieses.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

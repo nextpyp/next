@@ -95,6 +95,9 @@ class SingleParticleSessionView(
 	private var galleryTab: GalleryTab? = null
 	private var connector: WebsocketConnector? = null
 	private val micrographs = ArrayList<MicrographMetadata>()
+	/** Shares include/exclude, visibility filters, and Table display order across Table/Gallery/Micrographs tabs. */
+	private val inclusion: InclusionPropagation? =
+		session?.let { InclusionPropagation(it.sessionId) }
 	private var twoDClassesTab: TwoDClassesTab? = null
 	/** Latest [RealTimeS2C.SessionLargeData] from the server; kept in sync so clears stay correct before reload. */
 	private var sessionLargeDataSnapshot: RealTimeS2C.SessionLargeData? = null
@@ -642,15 +645,9 @@ class SingleParticleSessionView(
 				"Micrograph",
 				micrographs,
 				MicrographProp.tableColumns,
-				MicrographProp.values().toList(),
+				MicrographProp.filterProps,
 				writable = SessionPermission.Write in session.permissions,
 				showDetail = { elem, index, micrograph ->
-
-					// show the micrograph stuff
-					elem.div {
-						link(micrograph.id, classes = setOf("link"))
-							.onClick { showMicrograph(index, true) }
-					}
 					elem.add(SessionMicrographImage(session, micrograph).apply {
 						loadParticles()
 					})
@@ -659,6 +656,7 @@ class SingleParticleSessionView(
 					})
 					elem.add(SessionMicrograph2DPlot(session, micrograph))
 				},
+				onOpenDatum = { index, _ -> showMicrograph(index, true) },
 				filterer = FilterTable.Filterer(
 					save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
 					delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
@@ -681,6 +679,7 @@ class SingleParticleSessionView(
 					removeAll()
 					add(table!!)
 					table.load()
+					inclusion?.attachFilterTable(table)
 				}
 			}
 		}
@@ -729,7 +728,12 @@ class SingleParticleSessionView(
 				// wire up events
 				loader.onData = {
 					removeAll()
-					add(gallery!!)
+					val gallery = gallery!!
+					if (inclusion != null) {
+						inclusion.installGallery(this@GalleryTab, gallery)
+					} else {
+						add(gallery)
+					}
 					gallery.update()
 				}
 			}
@@ -786,12 +790,14 @@ class SingleParticleSessionView(
 
 			micrographElem.flatLazyTabPanel {
 				persistence = Storage::singleParticleSessionMicrographsSubTabIndex
-				addTab("Pre-processing") { lazyTab ->
+				addTab(micrograph.id) { lazyTab ->
 					addPreprocessingContent(lazyTab.elem)
 				}
-				addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {
 					Services.sessions.dataLog(session.sessionId, micrograph.id)
 				}
+			}.also { panel ->
+				inclusion?.wireDatumStatusTab(panel, 0, micrograph.id)
 			}
 		}
 
@@ -805,7 +811,11 @@ class SingleParticleSessionView(
 				// wire up events
 				loader.onData = {
 					removeAll()
-					add(listNav)
+					if (inclusion != null) {
+						inclusion.installLive(this@MicrographsTab, listNav, micrographs, "Micrograph")
+					} else {
+						add(listNav)
+					}
 					add(micrographElem)
 
 					if (micrographs.isNotEmpty()) {

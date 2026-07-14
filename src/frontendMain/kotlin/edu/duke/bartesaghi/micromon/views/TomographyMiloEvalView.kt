@@ -290,7 +290,7 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 						particlesImage.load()
 					}
 				}
-				addLogTab("Log for ${tiltSeries.id} processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
+				addLogTab("Processed on ${Date(tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, tiltSeries.id)
 				}
 			}

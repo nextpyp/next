@@ -193,6 +193,10 @@ class ProjectView(val project: ProjectData) : View {
 			galleryViewButton.removeCssClass("active")
 			selectionDropdown.enabled = false
 			Storage.projectViewTabIndex = 1
+			// After the CSS toggle paints — star sync is usually a no-op.
+			kotlinx.browser.window.requestAnimationFrame {
+				blocksTable?.syncFromStorage()
+			}
 		}
 
 		fun showGalleryView() {
@@ -204,6 +208,9 @@ class ProjectView(val project: ProjectData) : View {
 			galleryViewButton.addCssClass("active")
 			selectionDropdown.enabled = false
 			Storage.projectViewTabIndex = 2
+			kotlinx.browser.window.requestAnimationFrame {
+				blocksCardView?.syncFromStorage()
+			}
 		}
 
 		// Restore last view from storage
@@ -668,7 +675,7 @@ class ProjectView(val project: ProjectData) : View {
 							blocksTable?.setSelectionSize(sizeBytes)
 						},
 					)
-				}
+				},
 			)
 			stageContainer.add(blocksTable!!)
 		}
@@ -1715,6 +1722,19 @@ class ProjectView(val project: ProjectData) : View {
 				// update the jobs monitor
 				nodesToDelete.forEach {
 					jobsMonitor.jobDeleted(it.jobId)
+				}
+
+				// Drop any starred markers for the deleted jobs
+				val starredKeys = Storage.starredBlockKeys.toMutableSet()
+				var starredChanged = false
+				for (node in nodesToDelete) {
+					if (starredKeys.remove(node.jobId)) {
+						starredChanged = true
+					}
+				}
+				if (starredChanged) {
+					Storage.starredBlockKeys = starredKeys
+					Storage.noteStarredBlocksChanged()
 				}
 
 				// remove the node from the server too

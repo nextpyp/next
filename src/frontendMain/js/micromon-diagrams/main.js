@@ -7,7 +7,9 @@ import {
 	PortWidget,
 	DragNewLinkState,
 	DragDiagramItemsState,
-	PortModel
+	PortModel,
+	DefaultLinkFactory,
+	DefaultLinkModel
 } from "@projectstorm/react-diagrams";
 import {
 	AbstractReactFactory,
@@ -361,6 +363,21 @@ class MicromonDiagramState extends State {
 	}
 }
 
+/** Soft-chip ports + matching connection stroke (see --diagram-link in micromon.css). */
+const DIAGRAM_LINK_COLOR = '#007bff';
+const DIAGRAM_LINK_SELECTED = '#0056b3';
+const DIAGRAM_LINK_WIDTH = 2;
+
+class MicromonLinkFactory extends DefaultLinkFactory {
+	generateModel() {
+		return new DefaultLinkModel({
+			color: DIAGRAM_LINK_COLOR,
+			selectedColor: DIAGRAM_LINK_SELECTED,
+			width: DIAGRAM_LINK_WIDTH
+		});
+	}
+}
+
 export function configureDiagramInteractions(engine) {
 	const sm = engine.getStateMachine();
 	const oldState = sm.getCurrentState();
@@ -375,6 +392,9 @@ export function configureDiagramInteractions(engine) {
 	sm.stateStack = [newState];
 	sm.currentState = newState;
 	newState.activated(oldState);
+
+	// Replace default link factory so new / dragged links match port dots
+	engine.getLinkFactories().registerFactory(new MicromonLinkFactory());
 
 	engine.registerListener({
 		canvasReady: () => {

@@ -131,6 +131,12 @@ open class UnshadowedWidget(classes: Set<String>? = null) : Widget() {
 			// update the vnode reference itself in snabdom
 			vnode.elm = elem
 		}
+
+		// The stable node can outlive Snabbdom's placeholder (especially with
+		// position:fixed children like HyperGallery). Always detach on destroy.
+		addAfterDestroyHook {
+			elem.remove()
+		}
 	}
 
 	final override fun addAfterInsertHook(hook: (VNode) -> Unit) =
@@ -170,6 +176,10 @@ open class UnshadowedCheck(
 
 			// update the vnode reference itself in snabdom
 			vnode.elm = elem
+		}
+
+		addAfterDestroyHook {
+			elem.remove()
 		}
 	}
 

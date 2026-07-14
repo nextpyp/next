@@ -11,7 +11,6 @@ import io.kvision.core.onEvent
 import io.kvision.form.check.RadioGroup
 import io.kvision.form.check.radioGroup
 import io.kvision.form.select.SimpleSelect
-import io.kvision.form.select.simpleSelect
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Confirm
@@ -25,10 +24,18 @@ import io.kvision.toast.ToastPosition
 import io.kvision.utils.px
 import io.kvision.utils.toKotlinObj
 import js.getHTMLElement
+import js.ResizeObserver
+import js.nouislider.NoUiSlider
+import js.nouislider.NoUiSliderElem
 import js.nouislider.noUiSlider
 import kotlinext.js.jsObject
 import kotlinx.browser.document
 import kotlinx.browser.window
+import kotlin.js.console
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.MouseEvent
 
 
 class FilterTable<T:PreprocessingData>(
@@ -40,17 +47,34 @@ class FilterTable<T:PreprocessingData>(
 	val showDetail: (Container, Int, T) -> Unit,
 	val propValueOverride: ((PreprocessingDataProperty, T) -> Double?)? = null,
 	val filterer: Filterer? = null,
-	val filtersOnly: Boolean = false
+	val filtersOnly: Boolean = false,
+	/** Kept for API stability; thumbnails column is no longer rendered. */
+	@Suppress("UNUSED_PARAMETER")
+	val thumbUrl: ((T) -> String)? = null,
+	val onOpenDatum: ((Int, T) -> Unit)? = null,
+	/**
+	 * Optional tomography column: returns 1-based excluded view indexes for a datum.
+	 * When non-null, an "Excluded Views" column is shown (and can be toggled in Columns).
+	 */
+	val excludedViews: ((T) -> List<Int>?)? = null
 ) : Div(classes = setOf("filter-table") + if (filtersOnly) setOf("filters-only") else emptySet()) {
 
 	companion object {
-
 		object Keys {
 			const val include = "c"
 			const val exclude = "x"
 			const val up = "ArrowUp"
 			const val down = "ArrowDown"
 		}
+
+		private const val detailWidthDefault = 400
+		private const val detailWidthMin = 280
+		private const val detailWidthMax = 700
+		private const val statusColumnField = "exclude"
+		private const val excludedViewsColumnField = "excludedViews"
+		/** Avoid Tabulator's reserved index field name `"id"`. */
+		private const val idColumnField = "datumId"
+		private const val numberColumnField = "rownum"
 	}
 
 	class Filterer(
@@ -66,126 +90,623 @@ class FilterTable<T:PreprocessingData>(
 		val includeButton: Button,
 		val excludeButton: Button,
 		val directionRadio: RadioGroup,
+		val viewpane: Div,
 		val viewpaneContent: Div,
+		val columnsElem: Div,
 		val prop: Div,
-		val filters: Div,
-		val filterCount: Span,
+		val chipsRow: Div,
+		val chipsLeft: Div,
+		val liveLine: Span,
+		val editors: Div,
+		val clearAll: Span,
+		val unsavedBadge: Span,
 		val filterNameText: TextInput,
 		val filterDeleteButton: Button,
-		val filterExportButton: Button
+		val filterExportButton: Button,
+		val collapseButton: Button,
+		val detailSectionsButton: Button,
+		val detailResizeHandle: Div
 	)
 
-	/**
-	 * Once again, KVision is having trouble translating Kotlin object to plain js Objects,
-	 * and vice versa. It worked for a long time, and now all of a sudden KVision is complaining
-	 * about not being able to write to read-only properties. Maybe the browser isn't allowing
-	 * it all of a sudden? Either way, we'll have to avoid the problem entirely by only giving
-	 * KVision very simple classes to serialize, but still have a way to reference the original class instance.
-	 * Like a pointer.
-	 */
 	class DatumPointer(val i: Int)
 
 	private var elems: Elems? = null
 	private var currentFilter: PreprocessingFilter? = null
-	private val emptyFiltersMessage = Div("No filters added yet", classes = setOf("empty"))
 	private val excludedDatumIds = HashSet<String>()
-	private val excludedChecks = HashMap<String,ReverseCheck>()
+	private val excludedChecks = HashMap<String, ReverseCheck>()
+
+	/** Fired whenever the set of excluded datum ids changes (include/exclude, bulk actions, filter load).
+	 *  [changedId] is set for single-item toggles so Gallery can patch one chip; null for bulk changes. */
+	var onExcludedChanged: ((Set<String>, changedId: String?) -> Unit)? = null
+
+	/** Fired when the Table's visible row order changes (filter/sort). */
+	var onDisplayOrderChanged: ((List<String>) -> Unit)? = null
+
+	/**
+	 * Preferred row order (IDs) restored from Gallery/Live persistence.
+	 * Applied in [updateFilter] so Table matches the last-used order.
+	 */
+	var preferredDisplayOrder: List<String>? = null
+
+	fun isExcluded(id: String): Boolean =
+		id in excludedDatumIds
+
+	fun excludedIds(): Set<String> =
+		excludedDatumIds
+
+	/** Toggle include/exclude for a datum by id (Gallery/Live status pills). No-op when not writable. */
+	fun toggleExcluded(id: String): Boolean {
+		if (!writable) return false
+		val currentlyExcluded = id in excludedDatumIds
+		// Avoid O(n) existence scans and ReverseCheck change cascades (which refresh every filter line).
+		if (currentlyExcluded) {
+			excludedDatumIds.remove(id)
+		} else {
+			excludedDatumIds.add(id)
+		}
+		val newState = if (id in excludedDatumIds) {
+			ReverseCheck.State.Rejected
+		} else {
+			ReverseCheck.State.Ignored
+		}
+		excludedChecks[id]?.let { check ->
+			// Update check UI without re-firing change (set already applied above).
+			check.setStateSilent(newState)
+			// Keep the adjacent status chip label in sync if the cell is mounted.
+			val parent = check.parent
+			if (parent is io.kvision.core.Container) {
+				parent.getChildren().filterIsInstance<Span>().firstOrNull()?.let { label ->
+					label.content = newState.label
+					label.removeCssClass("included")
+					label.removeCssClass("excluded")
+					label.addCssClass(if (newState == ReverseCheck.State.Rejected) "excluded" else "included")
+				}
+			}
+		}
+		notifyExcludedChanged(changedId = id)
+		refreshDirtyState()
+		// Only the excluded count in the live line changes; skip when Table UI isn't mounted.
+		if (elems != null) {
+			refreshLiveLine()
+		}
+		return true
+	}
+
+	private fun notifyExcludedChanged(changedId: String? = null) {
+		onExcludedChanged?.invoke(excludedDatumIds, changedId)
+	}
 	private var currentRow: RowComponent? = null
+	private var advanceDirection = 1
+	private var liveFilterTimer: Int? = null
+	private var detailOpen = Storage.filterTableDetailOpen != false
+	private var detailWidth = (Storage.filterTableDetailWidth ?: detailWidthDefault)
+		.coerceIn(detailWidthMin, detailWidthMax)
+	private val detailSectionVisible: MutableList<Boolean> = parseDetailSectionVisible(Storage.filterTableDetailVisible)
+	private val hiddenColumnIds: MutableSet<String> = Storage.filterTableHiddenColumns.toMutableSet()
+	private var idQuery = ""
+	private var lastMatchedCount = 0
+	private var lastMatchedIds: List<String> = emptyList()
+	private val filterElems = mutableListOf<FilterElem>()
+	/**
+	 * Persistent raw <input> for the ID-column header search. It is NOT a KVision
+	 * component on purpose: KVision re-renders (e.g. live count updates) would otherwise
+	 * reconcile it out of the Tabulator header we inject it into. See [injectIdColumnSearch].
+	 */
+	private var idSearchInputEl: HTMLInputElement? = null
+
+	private data class ToggleableColumn(val field: String, val label: String)
+
+	private fun toggleableColumns(): List<ToggleableColumn> =
+		dataPropsCols.map { ToggleableColumn(it.id, it.label) } +
+			listOfNotNull(
+				excludedViews?.let { ToggleableColumn(excludedViewsColumnField, "Excluded Views") }
+			) +
+			ToggleableColumn(statusColumnField, "Status")
+
+	private fun isColumnVisible(field: String): Boolean =
+		field !in hiddenColumnIds
+
+	private fun persistHiddenColumns() {
+		Storage.filterTableHiddenColumns = hiddenColumnIds.toSet()
+	}
+
+	private fun setColumnVisible(field: String, visible: Boolean) {
+		if (visible) hiddenColumnIds.remove(field) else hiddenColumnIds.add(field)
+		persistHiddenColumns()
+		applyColumnVisibility()
+	}
+
+	private fun applyColumnVisibility() {
+		val tab = elems?.table?.jsTabulator ?: return
+		for (col in toggleableColumns()) {
+			val column = tab.asDynamic().getColumn(col.field)
+			if (column == null || column == undefined) continue
+			if (isColumnVisible(col.field)) {
+				column.show()
+			} else {
+				column.hide()
+			}
+		}
+		window.setTimeout({
+			injectStatusColumnMenu()
+			injectIdColumnSearch()
+		}, 0)
+	}
+
+	private fun openColumnsMenu(anchor: HTMLElement) {
+		RowActionsMenu.toggleCheckMenu(anchor) {
+			toggleableColumns().map { col ->
+				val visible = isColumnVisible(col.field)
+				RowActionsMenu.Item(
+					label = col.label,
+					checked = visible,
+					onClick = { setColumnVisible(col.field, !visible) }
+				)
+			}
+		}
+	}
+
+	private fun parseDetailSectionVisible(raw: String?): MutableList<Boolean> {
+		val parsed = raw
+			?.split(',')
+			?.mapNotNull { token ->
+				when (token.trim()) {
+					"1", "true", "yes" -> true
+					"0", "false", "no" -> false
+					else -> null
+				}
+			}
+			?.toMutableList()
+		return if (parsed.isNullOrEmpty()) mutableListOf(true, true, true) else parsed
+	}
+
+	private fun persistDetailSectionVisible() {
+		Storage.filterTableDetailVisible = detailSectionVisible.joinToString(",") { if (it) "1" else "0" }
+	}
+
+	private fun isDetailSectionVisible(index: Int): Boolean =
+		detailSectionVisible.getOrElse(index) { true }
+
+	private fun setDetailSectionVisible(index: Int, visible: Boolean) {
+		while (detailSectionVisible.size <= index) {
+			detailSectionVisible.add(true)
+		}
+		detailSectionVisible[index] = visible
+		persistDetailSectionVisible()
+		applyDetailSectionVisibility()
+	}
+
+	private fun detailContentChildren(): List<io.kvision.core.Component> {
+		val elems = elems ?: return emptyList()
+		return elems.viewpaneContent.getChildren().filter { child ->
+			!child.hasCssClass("empty") && !child.hasCssClass("hurray")
+		}
+	}
+
+	private fun detailSectionLabel(child: io.kvision.core.Component, index: Int): String {
+		val title = (child as? SizedPanel)?.panelTitle?.trim().orEmpty()
+		return when {
+			title.isEmpty() -> "Panel ${index + 1}"
+			title.startsWith("Estimated Resolution") -> "1D CTF Profile"
+			else -> title
+		}
+	}
+
+	private fun applyDetailSectionVisibility(remeasureHeight: Boolean = true) {
+		detailContentChildren().forEachIndexed { index, child ->
+			child.visible = isDetailSectionVisible(index)
+		}
+		refreshDetailSectionsButton()
+		if (remeasureHeight) {
+			// Section toggles may shrink content — allow remounting the lock downward.
+			refreshDetailContentHeightLock(allowShrink = true)
+		}
+	}
+
+	private fun refreshDetailSectionsButton() {
+		val elems = elems ?: return
+		val children = detailContentChildren()
+		elems.detailSectionsButton.visible = children.size > 1
+	}
+
+	private fun openDetailSectionsMenu(anchor: HTMLElement) {
+		if (detailContentChildren().size <= 1) return
+		RowActionsMenu.toggleCheckMenu(anchor) {
+			val children = detailContentChildren()
+			children.mapIndexed { index, child ->
+				val visible = isDetailSectionVisible(index)
+				val visibleCount = children.indices.count { isDetailSectionVisible(it) }
+				RowActionsMenu.Item(
+					label = detailSectionLabel(child, index),
+					checked = visible,
+					enabled = !visible || visibleCount > 1,
+					onClick = {
+						if (visible && visibleCount <= 1) {
+							Toast.info("Keep at least one panel visible")
+							return@Item
+						}
+						setDetailSectionVisible(index, !visible)
+					}
+				)
+			}
+		}
+	}
 
 	private fun selectPropValue(prop: PreprocessingDataProperty, datum: T): Double? =
 		propValueOverride?.invoke(prop, datum) ?: prop.formatter.selector(datum)
 
-	private inner class FilterElem(initialRange: PreprocessingPropRange? = null) : Div(classes = setOf("filter")) {
+	private fun formatPropValue(prop: PreprocessingDataProperty, value: Double): String =
+		PreprocessingDataPropertyFormatters[prop].formatter(value)
 
-		val table = this@FilterTable
+	private fun refreshChipsBar() {
+		val elems = elems ?: return
+		elems.clearAll.visible = filterElems.isNotEmpty()
+		elems.liveLine.visible = filterElems.isNotEmpty() || idQuery.isNotEmpty()
+		refreshLiveLine()
+	}
 
-		// add to the container first, so we can use the slider
-		init {
-			val elems = table.elems
-			if (elems != null) {
-				elems.filters.remove(table.emptyFiltersMessage)
-				elems.filters.add(this)
+	private fun refreshLiveLine() {
+		val liveLine = elems?.liveLine ?: return
+		val excluded = excludedDatumIds.size
+		val n = lastMatchedCount
+		val total = data.size
+		liveLine.removeAll()
+		liveLine.span("Live: ")
+		liveLine.span("$n", classes = setOf("ft-live-count"))
+		liveLine.span(" of $total match")
+		if (excluded > 0) {
+			liveLine.span(" ($excluded excluded)")
+		}
+	}
+
+	private inner class FilterElem(initialRange: PreprocessingPropRange? = null) : Div(classes = setOf("ft-filter-card")) {
+
+		private var syncing = false
+		private var propId: String = initialRange?.propId ?: this@FilterTable.dataProps.first().id
+
+		val chip = Div(classes = setOf("ft-chip"))
+		val editor: Div get() = this
+		private val chipLabel = Span(classes = setOf("ft-chip-label"))
+		private var chipMinWidthPx = 0
+		private var chipWidthPropId: String? = null
+
+		val prop: PreprocessingDataProperty
+			get() = this@FilterTable.dataProps.find { it.id == propId }
+				?: throw NoSuchElementException("no datum property with id = $propId")
+
+		private val propSelect = SimpleSelect(
+			options = this@FilterTable.dataProps.map { it.id to it.label },
+			value = propId
+		).apply { addCssClass("ft-control") }
+
+		private val minInput = TextInput(classes = setOf("ft-control", "ft-num")).apply {
+			placeholder = "Min"
+		}
+		private val maxInput = TextInput(classes = setOf("ft-control", "ft-num")).apply {
+			placeholder = "Max"
+		}
+
+		private lateinit var slider: NoUiSliderElem
+		private lateinit var sliderHost: Div
+		private val histHost = Div(classes = setOf("ft-hist"))
+		private var histBins: IntArray = IntArray(0)
+		private var histMin = 0.0
+		private var histMax = 1.0
+
+		private fun isTimeProp(prop: PreprocessingDataProperty): Boolean =
+			prop.id == MicrographProp.Time.id || prop.id == TiltSeriesProp.Time.id
+
+		private fun applySliderHostClass(prop: PreprocessingDataProperty) {
+			if (!::sliderHost.isInitialized) return
+			if (isTimeProp(prop)) {
+				sliderHost.addCssClass("ft-slider-time")
+			} else {
+				sliderHost.removeCssClass("ft-slider-time")
 			}
 		}
 
-		// use a select box to pick the field
-		val propSelect = simpleSelect(
-			options = table.dataProps
-				.map { it.id to it.label },
-			value = initialRange?.propId
-				?: table.dataProps.first().id
-		)
-
-		val prop: PreprocessingDataProperty get() = table.dataProps
-			.find { it.id == propSelect.value!! }
-			?: throw NoSuchElementException("no datum property with id = ${propSelect.value}")
-
-		// add a delete button
-		init {
-			button("", icon = "fas fa-trash").onClick {
-				remove()
-			}
+		private fun pipOptions(prop: PreprocessingDataProperty): NoUiSlider.Pips = jsObject {
+			mode = "count"
+			// Time labels are wide — fewer ticks keeps them readable.
+			values = if (isTimeProp(prop)) 3 else 7
+			density = if (isTimeProp(prop)) 2 else 4
+			format = sliderValueFormat(prop)
 		}
 
-		private fun getRange(): Pair<Double,Double> {
-			val numbers = table.data.mapNotNull { datum -> table.selectPropValue(prop, datum) }
-			val min = numbers.minOrNull() ?: 0.0
-			val max = (numbers.maxOrNull() ?: min)
-				.let { max ->
-					// min and max can't be the same, or the slider widget will complain
-					if (max <= min) {
-						// so make them arbitrarily different
-						min + 1
-					} else {
-						max
+		init {
+			// Attach the card to the live DOM before creating noUiSlider (same pattern as the
+			// original FilterElem). Creating the slider off-DOM throws and makes Add filter a no-op.
+			val host = this@FilterTable.elems
+				?: throw IllegalStateException("FilterTable.load() must finish before adding filters")
+			this@FilterTable.filterElems.forEach { it.setExpanded(false) }
+			if (!host.chipsLeft.addBefore(chip, host.clearAll)) {
+				host.chipsLeft.add(chip)
+				host.chipsLeft.remove(host.clearAll)
+				host.chipsLeft.add(host.clearAll)
+			}
+			host.editors.add(this)
+			this@FilterTable.filterElems.add(this)
+			this@FilterTable.refreshChipsBar()
+
+			chip.add(chipLabel)
+			chip.span(classes = setOf("ft-chip-x")) { icon("fas fa-times") }.onClick { e ->
+				e.stopPropagation()
+				this@FilterElem.remove()
+				this@FilterTable.scheduleLiveFilter()
+			}
+			chip.onClick { this@FilterElem.setExpanded(true) }
+
+			button("", icon = "fas fa-chevron-up", classes = setOf("ft-icon-btn", "ft-collapse-filter")).onClick {
+				this@FilterElem.setExpanded(false)
+			}
+
+			val (min, max) = getRange()
+			val startMin = initialRange?.min ?: min
+			val startMax = initialRange?.max ?: max
+
+			div(classes = setOf("ft-filter-card-body")) {
+				div(classes = setOf("ft-range-row")) {
+					div(classes = setOf("ft-field", "ft-field-prop")) {
+						span("Property", classes = setOf("ft-field-caption"))
+						add(this@FilterElem.propSelect)
+					}
+					div(classes = setOf("ft-field", "ft-field-slider")) {
+						span("Range", classes = setOf("ft-field-caption"))
+						add(this@FilterElem.histHost)
+						val sliderHost = div(classes = setOf("ft-slider"))
+						this@FilterElem.sliderHost = sliderHost
+						this@FilterElem.applySliderHostClass(this@FilterElem.prop)
+						this@FilterElem.slider = sliderHost.noUiSlider(jsObject {
+							range = jsObject {
+								this.min = min
+								this.max = max
+							}
+							connect = true
+							start = arrayOf(startMin, startMax)
+							pips = this@FilterElem.pipOptions(this@FilterElem.prop)
+						})
+					}
+					div(classes = setOf("ft-minmax")) {
+						div(classes = setOf("ft-field")) {
+							span("Min", classes = setOf("ft-field-caption"))
+							add(this@FilterElem.minInput)
+						}
+						div(classes = setOf("ft-field")) {
+							span("Max", classes = setOf("ft-field-caption"))
+							add(this@FilterElem.maxInput)
+						}
+					}
+					button("", icon = "fas fa-trash", classes = setOf("ft-icon-btn", "ft-filter-delete")).onClick {
+						this@FilterElem.remove()
+						this@FilterTable.scheduleLiveFilter()
 					}
 				}
+			}
+
+			setInputs(startMin, startMax)
+			rebuildHistogram()
+			refreshChipLabel()
+			this@FilterTable.refreshLiveLine()
+			setExpanded(true)
+
+			propSelect.onEvent {
+				change = {
+					propId = propSelect.value ?: propId
+					val (nmin, nmax) = getRange()
+					syncing = true
+					applySliderHostClass(prop)
+					slider.updateOptions(jsObject {
+						range = jsObject {
+							this.min = nmin
+							this.max = nmax
+						}
+						pips = pipOptions(prop)
+					})
+					slider.setMulti(arrayOf(nmin, nmax))
+					setInputs(nmin, nmax)
+					syncing = false
+					rebuildHistogram()
+					refreshChipLabel()
+					this@FilterTable.scheduleLiveFilter()
+				}
+			}
+
+			slider.onChange {
+				if (syncing) return@onChange
+				val vals = slider.getMulti()
+				setInputs(vals[0].toDouble(), vals[1].toDouble())
+				updateHistSelection()
+				refreshChipLabel()
+				this@FilterTable.scheduleLiveFilter()
+			}
+			slider.onSlide {
+				if (syncing) return@onSlide
+				val vals = slider.getMulti()
+				setInputs(vals[0].toDouble(), vals[1].toDouble())
+				updateHistSelection()
+				refreshChipLabel()
+			}
+
+			fun applyFromInputs() {
+				if (syncing) return
+				val (rmin, rmax) = getRange()
+				val a = minInput.value?.toDoubleOrNull() ?: return
+				val b = maxInput.value?.toDoubleOrNull() ?: return
+				val lo = a.coerceIn(rmin, rmax)
+				val hi = b.coerceIn(rmin, rmax).coerceAtLeast(lo)
+				syncing = true
+				slider.setMulti(arrayOf(lo, hi))
+				setInputs(lo, hi)
+				syncing = false
+				updateHistSelection()
+				refreshChipLabel()
+				this@FilterTable.scheduleLiveFilter()
+			}
+			minInput.onEvent {
+				change = { applyFromInputs() }
+				blur = { applyFromInputs() }
+			}
+			maxInput.onEvent {
+				change = { applyFromInputs() }
+				blur = { applyFromInputs() }
+			}
+		}
+
+		private fun propValues(): List<Double> =
+			this@FilterTable.data.mapNotNull { datum ->
+				this@FilterTable.selectPropValue(prop, datum)
+			}
+
+		private fun getRange(): Pair<Double, Double> {
+			val numbers = propValues()
+			val min = numbers.minOrNull() ?: 0.0
+			val max = (numbers.maxOrNull() ?: min).let { m -> if (m <= min) min + 1 else m }
 			return min to max
 		}
 
-		// use a slider to get the value range
-		val slider = div(classes = setOf("slider")).run {
-			val filter = this@FilterElem
-			noUiSlider(jsObject {
-				val (min, max) = filter.getRange()
-				range = jsObject {
-					this.min = min
-					this.max = max
+		private fun rebuildHistogram() {
+			val numbers = propValues()
+			val (min, max) = getRange()
+			histMin = min
+			histMax = max
+			val nBins = when {
+				numbers.size <= 1 -> 1
+				numbers.size < 20 -> 16
+				numbers.size < 100 -> 28
+				else -> 40
+			}
+			val bins = IntArray(nBins)
+			val span = max - min
+			for (v in numbers) {
+				val i = if (span <= 0.0) {
+					0
+				} else {
+					(((v - min) / span) * nBins).toInt().coerceIn(0, nBins - 1)
 				}
-				connect = true
-				start = initialRange
-					?.let { arrayOf(it.min, it.max) }
-					?: arrayOf(min, max)
-				tooltips = arrayOf(filter.prop.formatter.sliderFormatter, filter.prop.formatter.sliderFormatter)
-			})
+				bins[i]++
+			}
+			histBins = bins
+			histHost.removeAll()
+			val peak = bins.maxOrNull()?.coerceAtLeast(1) ?: 1
+			for (count in bins) {
+				val pct = if (count <= 0) 0 else ((count.toDouble() / peak) * 100.0).coerceAtLeast(6.0)
+				histHost.div(classes = setOf("ft-hist-bar", "out")) {
+					setStyle("height", "${pct.toInt()}%")
+				}
+			}
+			updateHistSelection()
 		}
 
-		init {
-
-			// reset the slider range when the number selector changes
-			propSelect.onEvent {
-				change = {
-					val (min, max) = getRange()
-					slider.updateOptions(jsObject {
-						range = jsObject {
-							this.min = min
-							this.max = max
-						}
-						tooltips = arrayOf(prop.formatter.sliderFormatter, prop.formatter.sliderFormatter)
-					})
-					slider.setMulti(arrayOf(min, max))
+		private fun updateHistSelection() {
+			val nBins = histBins.size
+			if (nBins == 0) return
+			val vals = try {
+				slider.getMulti()
+			} catch (_: Throwable) {
+				return
+			}
+			val lo = vals[0].toDouble()
+			val hi = vals[1].toDouble()
+			val span = histMax - histMin
+			val children = histHost.getChildren()
+			for (i in 0 until nBins) {
+				val child = children.getOrNull(i) ?: continue
+				val binLo = histMin + span * i / nBins
+				val binHi = histMin + span * (i + 1) / nBins
+				val inRange = binHi >= lo && binLo <= hi
+				if (inRange) {
+					child.addCssClass("in")
+					child.removeCssClass("out")
+				} else {
+					child.addCssClass("out")
+					child.removeCssClass("in")
 				}
 			}
 		}
 
-		fun makeFilter(): (Pair<T,Int>) -> Boolean {
+		private fun setInputs(min: Double, max: Double) {
+			minInput.value = trimNum(min)
+			maxInput.value = trimNum(max)
+		}
 
+		private fun trimNum(v: Double): String =
+			v.toFixed(2)
+
+		/** Axis labels under the histogram: at most two decimal places. */
+		private fun formatPipAxisValue(v: Double): String {
+			if (v == 0.0) return "0"
+			return v.toFixed(2).trimEnd('0').trimEnd('.')
+		}
+
+		private fun sliderValueFormat(prop: PreprocessingDataProperty): NoUiSlider.Format =
+			when (prop.id) {
+				MicrographProp.Time.id, TiltSeriesProp.Time.id -> datetimePipFormatter()
+				MicrographProp.NumParticles.id, TiltSeriesProp.NumParticles.id -> intFormatter()
+				else -> jsObject {
+					to = { raw: dynamic ->
+						val v = when (raw) {
+							is Number -> raw.toDouble()
+							else -> raw.toString().toDoubleOrNull() ?: 0.0
+						}
+						formatPipAxisValue(v)
+					}
+					from = { s: String -> s.toDoubleOrNull() ?: 0.0 }
+				}
+			}
+
+		fun setExpanded(value: Boolean) {
+			if (value) {
+				this@FilterTable.filterElems.forEach { other ->
+					if (other !== this) other.setExpanded(false)
+				}
+			}
+			visible = value
+			if (value) chip.addCssClass("active") else chip.removeCssClass("active")
+		}
+
+		fun refreshChipLabel() {
+			val vals = try {
+				slider.getMulti()
+			} catch (_: Throwable) {
+				return
+			}
+			val lo = vals[0].toDouble()
+			val hi = vals[1].toDouble()
+			val propChanged = chipWidthPropId != prop.id
+			if (propChanged) {
+				chipWidthPropId = prop.id
+				chipMinWidthPx = 0
+				chip.getHTMLElement()?.style?.minWidth = ""
+			}
+			val format = { v: Double -> this@FilterTable.formatPropValue(prop, v) }
+			chipLabel.content = "${prop.label}: ${format(lo)} – ${format(hi)}"
+			// Grow-only min-width so slider text updates don't shrink/expand the pill.
+			// When the property changes, seed from the full domain so the starting size is stable.
+			window.requestAnimationFrame {
+				val el = chip.getHTMLElement() ?: return@requestAnimationFrame
+				if (propChanged && chipMinWidthPx == 0) {
+					val (rmin, rmax) = getRange()
+					val seed = "${prop.label}: ${format(rmin)} – ${format(rmax)}"
+					val prev = chipLabel.content
+					chipLabel.content = seed
+					chipMinWidthPx = el.scrollWidth
+					el.style.minWidth = "${chipMinWidthPx}px"
+					chipLabel.content = prev ?: ""
+				}
+				val w = el.scrollWidth
+				if (w > chipMinWidthPx) {
+					chipMinWidthPx = w
+					el.style.minWidth = "${w}px"
+				}
+			}
+		}
+
+		fun makeFilter(): (Pair<T, Int>) -> Boolean {
 			val min = slider.getMulti()[0].toDouble()
 			val max = slider.getMulti()[1].toDouble()
-
 			return filter@{ (datum, _) ->
-				val value = table.selectPropValue(prop, datum) ?: return@filter false
-				return@filter value in min .. max
+				val value = this@FilterTable.selectPropValue(prop, datum) ?: return@filter false
+				value in min..max
 			}
 		}
 
@@ -196,316 +717,586 @@ class FilterTable<T:PreprocessingData>(
 		)
 
 		fun remove() {
+			val host = this@FilterTable.elems ?: return
+			host.chipsLeft.remove(chip)
+			host.editors.remove(this)
+			this@FilterTable.filterElems.remove(this)
+			this@FilterTable.refreshChipsBar()
+		}
+	}
 
-			val elems = this@FilterTable.elems ?: return
+	private fun scheduleLiveFilter() {
+		liveFilterTimer?.let { window.clearTimeout(it) }
+		liveFilterTimer = window.setTimeout({
+			liveFilterTimer = null
+			update()
+			refreshDirtyState()
+		}, 120)
+	}
 
-			elems.filters.remove(this@FilterElem)
+	private fun refreshDirtyState() {
+		elems?.unsavedBadge?.visible = isDirty()
+	}
 
-			// put the empty message back, if needed
-			if (elems.filters.getChildren().isEmpty()) {
-				elems.filters.add(this@FilterTable.emptyFiltersMessage)
+	private fun isDirty(): Boolean {
+		val ranges = filterElems.map { it.makePropRange() }
+		val saved = currentFilter
+		if (saved == null) return ranges.isNotEmpty() || excludedDatumIds.isNotEmpty()
+		if (saved.excludedIds.size != excludedDatumIds.size) return true
+		if (saved.excludedIds.any { it !in excludedDatumIds }) return true
+		if (saved.ranges.size != ranges.size) return true
+		return saved.ranges.zip(ranges).any { (a, b) ->
+			a.propId != b.propId || a.min != b.min || a.max != b.max
+		}
+	}
+
+	private fun applyDetailOpenState() {
+		val elems = elems ?: return
+		if (detailOpen) {
+			elems.columnsElem.removeCssClass("detail-collapsed")
+			elems.collapseButton.title = "Collapse detail"
+			elems.collapseButton.icon = "fas fa-chevron-right"
+		} else {
+			elems.columnsElem.addCssClass("detail-collapsed")
+			elems.collapseButton.title = "Expand detail"
+			elems.collapseButton.icon = "fas fa-chevron-left"
+		}
+		Storage.filterTableDetailOpen = detailOpen
+	}
+
+	private fun applyDetailWidth(width: Int = detailWidth) {
+		val elems = elems ?: return
+		val w = width.coerceIn(detailWidthMin, detailWidthMax)
+		detailWidth = w
+		val widthPx = "${w}px"
+		elems.viewpane.getHTMLElement()?.style?.let { style ->
+			style.setProperty("flex", "0 0 $widthPx")
+			style.width = widthPx
+			style.minWidth = widthPx
+			style.maxWidth = widthPx
+		}
+		// Keep CSS var in sync so layout stays stable even before/without the DOM node.
+		elems.columnsElem.getHTMLElement()?.style?.setProperty("--ft-detail-width", widthPx)
+	}
+
+	private var detailContentLockHeight = 0
+
+	private fun lockDetailContentHeight() {
+		val el = elems?.viewpaneContent?.getHTMLElement() ?: return
+		val h = el.offsetHeight
+		if (h > detailContentLockHeight) {
+			detailContentLockHeight = h
+		}
+		if (detailContentLockHeight > 0) {
+			el.style.minHeight = "${detailContentLockHeight}px"
+		}
+	}
+
+	/**
+	 * Remeasure detail content and lock min-height.
+	 * By default this is grow-only so switching table rows does not resize the Detail panel.
+	 * Pass [allowShrink] when hiding Detail sections so the lock can drop to the new contents.
+	 */
+	private fun refreshDetailContentHeightLock(allowShrink: Boolean = false) {
+		val el = elems?.viewpaneContent?.getHTMLElement() ?: return
+		if (allowShrink) {
+			el.style.minHeight = ""
+			detailContentLockHeight = 0
+		}
+		window.requestAnimationFrame {
+			// Second frame: wait for layout after visibility/display changes.
+			window.requestAnimationFrame {
+				val h = el.scrollHeight
+				if (h > detailContentLockHeight) {
+					detailContentLockHeight = h
+				}
+				if (detailContentLockHeight > 0) {
+					el.style.minHeight = "${detailContentLockHeight}px"
+				}
 			}
 		}
 	}
 
-	private fun filterText(numMatched: Int) =
-		"$numMatched matches"
+	private fun setupDetailResize(handle: Div, viewpane: Div) {
+		var dragging = false
+		var startX = 0.0
+		var startWidth = 0
+
+		lateinit var onMove: (Event) -> Unit
+		lateinit var onUp: (Event) -> Unit
+
+		onMove = onMove@{ ev ->
+			if (!dragging) return@onMove
+			val me = ev as MouseEvent
+			val dx = me.clientX - startX
+			// Detail panel is on the right: drag left grows it, drag right shrinks it.
+			applyDetailWidth((startWidth - dx).toInt())
+		}
+
+		onUp = onUp@{ _ ->
+			if (!dragging) return@onUp
+			dragging = false
+			document.removeEventListener("mousemove", onMove)
+			document.removeEventListener("mouseup", onUp)
+			document.body?.style?.removeProperty("user-select")
+			Storage.filterTableDetailWidth = detailWidth
+		}
+
+		handle.onEvent {
+			mousedown = { me ->
+				me.preventDefault()
+				me.stopPropagation()
+				dragging = true
+				startX = me.clientX.toDouble()
+				startWidth = viewpane.getHTMLElement()?.offsetWidth ?: detailWidth
+				document.addEventListener("mousemove", onMove)
+				document.addEventListener("mouseup", onUp)
+				document.body?.style?.setProperty("user-select", "none")
+			}
+		}
+	}
+
+	private fun ftButton(text: String, icon: String? = null, vararg extra: String, onClick: (() -> Unit)? = null): Button =
+		Button(text, icon = icon, classes = setOf("ft-btn") + extra.toSet()).apply {
+			if (onClick != null) this.onClick { onClick() }
+		}
 
 	fun load() {
-
-		div("Table filters", classes = setOf("filters-title"))
-
-		// add controls to load/save filters
-		val filterNameText = TextInput(classes = setOf("name")).apply {
-			placeholder = "Name your filters"
+		val filterNameText = TextInput(classes = setOf("ft-control", "name")).apply {
+			placeholder = "Filter name"
 			onEvent {
-				focus = {
-					elems?.filterNameText?.removeCssClass("filter-name-error")
-				}
+				focus = { elems?.filterNameText?.removeCssClass("filter-name-error") }
+				input = { refreshDirtyState() }
 			}
 		}
 
-		val saveButton = Button("Save", icon = "fas fa-cloud-upload-alt").apply {
-			enableClickIf(writable) {
-				saveFilter()
-			}
+		val saveButton = ftButton("Save", "fas fa-cloud-upload-alt", "btn-primary-chip").apply {
+			title = "Save the current filter preset"
 		}
+		saveButton.enableClickIf(writable) { saveFilter() }
 
-		val deleteButton = Button("Delete", icon = "fas fa-trash").apply {
+		val deleteButton = ftButton("Delete", "fas fa-trash", "btn-primary-chip").apply {
+			title = "Delete the loaded filter preset"
 			enabled = false
-			if (writable) {
-				onClick {
-					deleteFilter()
-				}
-			}
+			if (writable) onClick { deleteFilter() }
 		}
-
-		val loadButton = Button("Load", icon = "fas fa-cloud-download-alt").apply {
-			onClick {
-				showFilters()
-			}
+		val loadButton = ftButton("Load", "fas fa-cloud-download-alt", "btn-primary-chip").apply {
+			title = "Load a saved filter preset"
+			onClick { showFilters() }
 		}
-
-		val exportButton = Button("Export", icon = "fas fa-file-export").apply {
+		val exportButton = ftButton("Export", "fas fa-file-export", "btn-primary-chip").apply {
+			title = "Export the loaded filter"
 			enabled = false
-			if (writable) {
-				onClick {
-					exportFilter()
-				}
-			}
+			if (writable) onClick { exportFilter() }
 		}
 
-		// layout the controls
-		val filterer = filterer
-		if (filterer != null) {
-			div(classes = setOf("filters-load-save")) {
-				add(filterNameText)
-				add(saveButton)
-				add(deleteButton)
-				add(loadButton)
-				if (filterer.export != null) {
-					add(exportButton)
-				}
-			}
+		val unsavedBadge = Span(classes = setOf("unsaved-badge")).apply {
+			span(classes = setOf("unsaved-dot"))
+			span("Unsaved changes")
+			visible = false
 		}
 
-		// make a place to put the UI for individual filters
-		val filtersElem = div(classes = setOf("filters")) {
-			add(this@FilterTable.emptyFiltersMessage)
-		}
-
-		// button to add a new filter
-		val addButton = Button("Add", icon = "fas fa-plus").onClick {
-			FilterElem()
-		}
-
-		// button to apply the existing filters
-		val applyFiltersButton = Button("Apply filters", icon = "fas fa-filter")
-
-		val filterCountElem = Span(filterText(data.size), classes = setOf("matched"))
-
-		// add the buttons in a div so we can style them
-		div(classes = setOf("filter-buttons")) {
-			add(addButton)
-			add(applyFiltersButton)
-			add(filterCountElem)
-		}
-
-		// when filtersOnly is true, the table section is hidden via CSS
-		val tableSectionDiv = div(classes = setOf("table-section"))
-		add(tableSectionDiv)
-
-		// add a dropdown to choose the number of rows to show at once
 		val defaultRows = 20
 		var currentRows = Storage.filterTableRows ?: defaultRows
 		val rowsSelect = SimpleSelect(
 			options = listOf(
-				"10" to "10",
-				"20" to "20",
-				"50" to "50",
-				"100" to "100"
+				"10" to "10 / page",
+				"20" to "20 / page",
+				"50" to "50 / page",
+				"100" to "100 / page"
 			),
-			value = currentRows.toString(),
-			label = "Show"
-		)
-
-		// layout the rows components
-		tableSectionDiv.div(classes = setOf("rows")) {
-			add(rowsSelect)
-			span("entries at once")
+			value = currentRows.toString()
+		).apply {
+			addCssClass("ft-control")
+			addCssClass("ft-page-size")
 		}
 
-		// make a container for the table, with relative positioning
-		val tableContainer = div().apply {
-			position = Position.RELATIVE
-		}
-		tableSectionDiv.add(tableContainer)
-
-		// show the data as a table
-		// FYI: http://tabulator.info/docs/4.9
-
-		// build the columns
-		val columns = mutableListOf(
-			ColumnDefinition<DatumPointer>(
-				datumLabel,
-				formatterComponentFunction = { _, _, p ->
-					val datum = data[p.i]
-					Span(datum.id)
-				},
-				field = "id",
-				headerFilter = Editor.INPUT,
-				headerFilterFuncCustom = { query, _, p, _ ->
-					val datum = data[p.i as Int]
-					query as String in datum.id
-				},
-				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					aRow.datum.id.compareTo(bRow.datum.id)
+		val addButton = ftButton("Add filter", "fas fa-plus", "ft-btn-accent").apply {
+			title = "Add a property range filter"
+			onClick {
+				try {
+					FilterElem()
+					this@FilterTable.scheduleLiveFilter()
+				} catch (t: Throwable) {
+					console.error("Failed to add filter", t)
+					Toast.error(t.message ?: "Unknown error", "Could not add filter")
 				}
-			)
-		)
+			}
+		}
+		val columnsButton = ftButton("Columns", "fas fa-columns", "btn-primary-chip").apply {
+			title = "Show / hide table columns"
+			onClick { e ->
+				e.stopPropagation()
+				val anchor = e.currentTarget as? HTMLElement ?: return@onClick
+				openColumnsMenu(anchor)
+			}
+		}
 
-		for (prop in dataPropsCols) {
-			val formatter = PreprocessingDataPropertyFormatters[prop]
+		val activeFilterer = filterer
+		div(classes = setOf("ft-filters-section")) {
+			div("Filters", classes = setOf("ft-section-title"))
+			div(classes = setOf("filter-toolbar")) {
+				if (activeFilterer != null) {
+					div(classes = setOf("filters-load-save")) {
+						add(filterNameText)
+						add(loadButton)
+						add(saveButton)
+						add(deleteButton)
+						if (activeFilterer.export != null) add(exportButton)
+					}
+				}
+				add(addButton)
+				add(unsavedBadge)
+				div(classes = setOf("ft-toolbar-right")) {
+					add(columnsButton)
+					div(classes = setOf("ft-page-size-wrap")) {
+						span("Show", classes = setOf("ft-page-size-label"))
+						add(rowsSelect)
+					}
+				}
+			}
+		}
+
+		val clearAll = Span("Clear all", classes = setOf("ft-clear-all")).apply {
+			visible = false
+			onClick {
+				this@FilterTable.clearFilters()
+				this@FilterTable.scheduleLiveFilter()
+			}
+		}
+		val liveLine = Span(classes = setOf("ft-live-line")).apply {
+			visible = false
+		}
+		val chipsRow = div(classes = setOf("ft-chips-row"))
+		val chipsLeft = chipsRow.div(classes = setOf("ft-chips-left"))
+		chipsLeft.add(clearAll)
+		chipsRow.add(liveLine)
+		val editors = div(classes = setOf("ft-editors"))
+
+		val tableSectionDiv = div(classes = setOf("table-section"))
+		val tableCard = tableSectionDiv.div(classes = setOf("ft-table-card"))
+		val tableContainer = tableCard.div(classes = setOf("table-container")).apply {
+			position = Position.RELATIVE
+			tabindex = 0
+			onEvent {
+				keyup = { event ->
+					when (event.key) {
+						Keys.include -> this@FilterTable.processCurrent(ReverseCheck.State.Ignored)
+						Keys.exclude -> this@FilterTable.processCurrent(ReverseCheck.State.Rejected)
+						Keys.up -> {
+							this@FilterTable.advanceDirection = -1
+							this@FilterTable.advance(-1)
+						}
+						Keys.down -> {
+							this@FilterTable.advanceDirection = 1
+							this@FilterTable.advance(1)
+						}
+					}
+					event.stopPropagation()
+					event.preventDefault()
+				}
+			}
+		}
+
+		val columns = mutableListOf<ColumnDefinition<DatumPointer>>()
+
+		// Row number (reflects the current sort/filter order). Sorting on it uses the
+		// natural (load) order, so ascending restores the original order and descending reverses it.
+		columns.add(ColumnDefinition(
+			"Number",
+			formatter = Formatter.ROWNUM,
+			field = numberColumnField,
+			// Wide enough for the "Number" header (uppercase + sort arrow) to fit on one line.
+			width = "120",
+			headerSort = true,
+			sorterFunction = { _, _, aRow, bRow, _, _, _ ->
+				aRow.index.compareTo(bRow.index)
+			}
+		))
+
+		columns.add(ColumnDefinition(
+			datumLabel,
+			formatterComponentFunction = { _, _, p ->
+				val open = onOpenDatum
+				val datum = this@FilterTable.data[p.i]
+				if (open != null) {
+					// Use the Link constructor (not the `link()` DSL): the DSL would append the
+					// widget to `this@FilterTable`, so every formatter re-run (sort, tab re-show)
+					// leaks another copy of the first cell below the table.
+					Link(datum.id, classes = setOf("link", "datum-id")).apply {
+						onClick { e ->
+							e.stopPropagation()
+							open(p.i, datum)
+						}
+					}
+				} else {
+					Span(datum.id, classes = setOf("datum-id"))
+				}
+			},
+			field = idColumnField,
+			minWidth = 220,
+			headerSort = true,
+			sorterFunction = { _, _, aRow, bRow, _, _, _ ->
+				aRow.datum.id.compareTo(bRow.datum.id)
+			}
+		))
+
+		for (propCol in dataPropsCols) {
+			val formatter = PreprocessingDataPropertyFormatters[propCol]
 			columns.add(ColumnDefinition(
-				prop.label,
+				propCol.label,
+				field = propCol.id,
+				visible = isColumnVisible(propCol.id),
 				formatterComponentFunction = { _, _, p ->
-					val datum = data[p.i]
-					Span(selectPropValue(prop, datum)?.let { formatter.formatter(it) } ?: "")
+					Span(
+						selectPropValue(propCol, data[p.i])?.let { formatter.formatter(it) } ?: "",
+						classes = setOf("tabular-num")
+					)
 				},
 				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
-					val aval = selectPropValue(prop, aRow.datum)
-					val bval = selectPropValue(prop, bRow.datum)
-					if (aval != null && bval != null) {
-						aval.compareTo(bval)
-					} else if (aval != null) {
-						-1
-					} else if (bval != null) {
-						1
-					} else {
-						0
+					val aval = selectPropValue(propCol, aRow.datum)
+					val bval = selectPropValue(propCol, bRow.datum)
+					when {
+						aval != null && bval != null -> aval.compareTo(bval)
+						aval != null -> -1
+						bval != null -> 1
+						else -> 0
 					}
 				}
 			))
 		}
 
-		// add a checkbox to exclude individual data (field = "exclude" for show/hide column API)
+		if (excludedViews != null) {
+			columns.add(ColumnDefinition(
+				"Excluded Views",
+				field = excludedViewsColumnField,
+				visible = isColumnVisible(excludedViewsColumnField),
+				minWidth = 120,
+				formatterComponentFunction = { _, _, p ->
+					val views = excludedViews.invoke(data[p.i]).orEmpty()
+					Span(
+						if (views.isEmpty()) "—" else views.joinToString(", "),
+						classes = setOf("tabular-num", "ft-excluded-views") +
+							if (views.isEmpty()) setOf("empty") else emptySet()
+					)
+				},
+				sorterFunction = { _, _, aRow, bRow, _, _, _ ->
+					val a = excludedViews.invoke(aRow.datum).orEmpty()
+					val b = excludedViews.invoke(bRow.datum).orEmpty()
+					when {
+						a.size != b.size -> a.size.compareTo(b.size)
+						else -> a.joinToString(",").compareTo(b.joinToString(","))
+					}
+				}
+			))
+		}
+
 		columns.add(ColumnDefinition(
-			"Exclude",
+			"Status",
 			formatterComponentFunction = { _, _, p ->
 				val datum = data[p.i]
-
-				// read the current choice for this datum
 				val initialState = if (datum.id in excludedDatumIds) {
 					ReverseCheck.State.Rejected
 				} else {
 					ReverseCheck.State.Ignored
 				}
-
-				ReverseCheck(initialState).apply {
-					this@FilterTable.excludedChecks[datum.id] = this
-					onEvent {
-						change = {
-							this@FilterTable.updateExcluded(datum, state)
+				Div(classes = setOf("status-cell")).apply {
+					val label = Span(
+						initialState.label,
+						classes = setOf("status-chip") + if (initialState == ReverseCheck.State.Rejected) {
+							setOf("excluded")
+						} else {
+							setOf("included")
+						}
+					)
+					val check = ReverseCheck(initialState).apply {
+						addCssClass("ft-status-check")
+						this@FilterTable.excludedChecks[datum.id] = this
+						onEvent {
+							change = {
+								this@FilterTable.updateExcluded(datum, state)
+								label.content = state.label
+								if (state == ReverseCheck.State.Rejected) {
+									label.addCssClass("excluded")
+									label.removeCssClass("included")
+								} else {
+									label.addCssClass("included")
+									label.removeCssClass("excluded")
+								}
+								this@FilterTable.refreshDirtyState()
+								this@FilterTable.refreshLiveLine()
+							}
+						}
+					}
+					add(check)
+					add(label)
+					label.onClick {
+						check.state = if (check.state == ReverseCheck.State.Rejected) {
+							ReverseCheck.State.Ignored
+						} else {
+							ReverseCheck.State.Rejected
 						}
 					}
 				}
 			},
-			field = "exclude",
-			headerSort = false
+			field = statusColumnField,
+			visible = isColumnVisible(statusColumnField),
+			headerSort = true,
+			sorterFunction = { _, _, aRow, bRow, _, _, _ ->
+				// Included (0) sorts before Excluded (1).
+				val a = if (aRow.datum.id in excludedDatumIds) 1 else 0
+				val b = if (bRow.datum.id in excludedDatumIds) 1 else 0
+				a.compareTo(b)
+			}
 		))
 
 		val columnsElem = tableContainer.div(classes = setOf("columns"))
-		val table = columnsElem.tabulator(
+		if (!detailOpen) columnsElem.addCssClass("detail-collapsed")
+
+		// Table column: grid + footer (page size). Height is independent of the Detail panel.
+		val tableMain = columnsElem.div(classes = setOf("ft-table-main"))
+
+		val table = tableMain.tabulator(
 			options = TabulatorOptions(
-				layout = Layout.FITDATA,
+				layout = Layout.FITDATAFILL,
 				columns = columns,
 				pagination = PaginationMode.LOCAL,
 				paginationSize = currentRows,
 				rowClick = { _, row ->
+					if (!detailOpen) {
+						detailOpen = true
+						applyDetailOpenState()
+					}
 					rowClick(row)
+				},
+				dataSorted = { _, _ ->
+					// Column sorts re-run formatters; KVision can park those nodes
+					// as siblings of the real Tabulator chrome.
+					scheduleOrphanScrub()
+					publishDisplayOrder()
+					// The ID column uses a custom header, so update its sort arrow too.
+					updateIdSortIndicator()
+				},
+				renderComplete = {
+					// Tabulator (re)built its DOM: initial build, redraw, or — crucially —
+					// when the Table tab becomes visible again after a switch. Our custom
+					// header search box + status-column menu live outside Tabulator's model,
+					// so Tabulator wipes them on every rebuild. Re-inject them here so they
+					// always come back. injectIdColumnSearch() is idempotent (it no-ops when
+					// the input is already mounted), so this is cheap on repeated renders.
+					injectStatusColumnMenu()
+					injectIdColumnSearch()
+					scheduleOrphanScrub()
 				}
 			)
 		)
 		table.setData(data.indices.map { DatumPointer(it) }.toTypedArray())
 
-		// show table selections in a viewpane
-		val viewpaneContent = Div()
-
-		val includeButton = Button("Include (${Keys.include})").apply {
+		val viewpaneContent = Div(classes = setOf("viewpane-content"))
+		val includeButton = Button("Include", icon = "fas fa-check", classes = setOf("status-chip", "included", "ft-status-action")).apply {
 			enabled = false
-			if (writable) {
-				onClick {
-					processCurrent(ReverseCheck.State.Ignored)
-				}
-			}
+			title = "Include this row (${Keys.include})"
+			if (writable) onClick { processCurrent(ReverseCheck.State.Ignored) }
 		}
-		val excludeButton = Button("Exclude (${Keys.exclude})").apply {
+		val excludeButton = Button("Exclude", icon = "fas fa-times", classes = setOf("status-chip", "excluded", "ft-status-action")).apply {
 			enabled = false
-			if (writable) {
-				onClick {
-					processCurrent(ReverseCheck.State.Rejected)
-				}
-			}
+			title = "Exclude this row (${Keys.exclude})"
+			if (writable) onClick { processCurrent(ReverseCheck.State.Rejected) }
 		}
-		val directionRadio = RadioGroup(options = listOf(
-			"next" to "Next",
-			"prev" to "Previous"
-		)).apply {
+		val prevButton = ftButton("", "fas fa-chevron-up", "ft-icon-btn").apply {
+			title = "Previous row (${Keys.up})"
+			onClick { advanceDirection = -1; advance(-1) }
+		}
+		val nextButton = ftButton("", "fas fa-chevron-down", "ft-icon-btn").apply {
+			title = "Next row (${Keys.down})"
+			onClick { advanceDirection = 1; advance(1) }
+		}
+		val directionRadio = RadioGroup(options = listOf("next" to "Next", "prev" to "Previous")).apply {
 			value = "next"
+			visible = false
 		}
-
-		// wire up the keyboard shortcuts
-		tableContainer.onEvent {
-			keyup = { event ->
-
-				when (event.key) {
-					Keys.include -> processCurrent(ReverseCheck.State.Ignored)
-					Keys.exclude -> processCurrent(ReverseCheck.State.Rejected)
-					Keys.up -> advance(-1)
-					Keys.down -> advance(1)
-				}
-
-				// try to prevent the default browser behavior that scrolls the page up and down
-				event.stopPropagation()
-				event.preventDefault()
+		val detailSectionsButton = ftButton("", "fas fa-layer-group", "ft-icon-btn").apply {
+			title = "Show / hide detail panels"
+			visible = false
+			onClick { e ->
+				e.stopPropagation()
+				val anchor = e.currentTarget as? HTMLElement ?: return@onClick
+				openDetailSectionsMenu(anchor)
+			}
+		}
+		val collapseButton = Button(
+			"",
+			icon = if (detailOpen) "fas fa-chevron-right" else "fas fa-chevron-left",
+			classes = setOf("ft-icon-btn", "detail-collapse-btn")
+		).apply {
+			title = if (detailOpen) "Collapse detail" else "Expand detail"
+			onClick {
+				detailOpen = !detailOpen
+				applyDetailOpenState()
 			}
 		}
 
-		// lay out the viewpane
-		columnsElem.div(classes = setOf("viewpane")) {
+		val detailResizeHandle = columnsElem.div(classes = setOf("ft-detail-resize-handle"))
 
+		val viewpane = columnsElem.div(classes = setOf("viewpane")) {
+			div(classes = setOf("viewpane-header")) {
+				span("Detail", classes = setOf("viewpane-title"))
+				div(classes = setOf("viewpane-header-actions")) {
+					add(detailSectionsButton)
+					add(collapseButton)
+				}
+			}
 			if (this@FilterTable.filterer != null) {
 				div(classes = setOf("controls")) {
-					div {
-						add(includeButton)
-						add(excludeButton)
+					add(includeButton)
+					add(excludeButton)
+					div(classes = setOf("nav-buttons")) {
+						add(prevButton)
+						add(nextButton)
 					}
-					span("and then move to the")
-					add(directionRadio)
-					span("entry")
 				}
 			}
-
 			add(viewpaneContent)
 		}
+		setupDetailResize(detailResizeHandle, viewpane)
 
-		/*
-			Whenever we refresh the data in the table, the browser often jumps to a new scroll position.
-			This is caused by the table removing all its HTML elements during the refresh, and temporarily
-			taking up much less vertical space. But then we then table re-fills with HTML elements, the
-			browser isn't smart enough to know that we want to go back to the previous scroll position.
-			However, we can trick the browser into not messing up the scroll position in the first place
-			by "propping" open the page size with another HTML element that's relatively positioned.
-		*/
-		val prop = tableContainer.div().apply {
-			position = Position.ABSOLUTE
+		columnsElem.div(classes = setOf("ft-detail-collapsed-bar")) {
+			title = "Expand detail"
+			button("", icon = "fas fa-chevron-left", classes = setOf("ft-icon-btn")).onClick {
+				this@FilterTable.detailOpen = true
+				this@FilterTable.applyDetailOpenState()
+			}
+			span("Detail", classes = setOf("ft-detail-collapsed-label"))
+			onClick {
+				this@FilterTable.detailOpen = true
+				this@FilterTable.applyDetailOpenState()
+			}
 		}
 
+		val prop = tableContainer.div().apply { position = Position.ABSOLUTE }
+
 		elems = Elems(
-			table,
-			includeButton,
-			excludeButton,
-			directionRadio,
-			viewpaneContent,
-			prop,
-			filtersElem,
-			filterCountElem,
-			filterNameText,
-			deleteButton,
-			exportButton
+			table, includeButton, excludeButton, directionRadio, viewpane, viewpaneContent,
+			columnsElem, prop, chipsRow, chipsLeft, liveLine, editors, clearAll, unsavedBadge,
+			filterNameText, deleteButton, exportButton, collapseButton, detailSectionsButton, detailResizeHandle
 		)
-
-		// Inject toggle into Exclude column header (toggle all rows between Exclude / Include)
+		applyDetailWidth()
+		installShowScrubber()
+		HyperGallery.scrubOrphanedDom()
+		// Redraw first, then inject header widgets — redraw wipes custom header DOM.
 		window.setTimeout({
-			injectExcludeColumnHeaderToggle()
+			elems?.table?.jsTabulator?.let { tab ->
+				tab.asDynamic().redraw(true)
+			}
+			window.setTimeout({
+				injectStatusColumnMenu()
+				injectIdColumnSearch()
+				HyperGallery.scrubOrphanedDom()
+				scheduleOrphanScrub()
+			}, 0)
 		}, 0)
-
 		setViewNone()
-
-		// set the inital (empty) filter
 		updateFilter(emptyList())
-
-		// wire up events
 		rowsSelect.onEvent {
 			change = {
 				currentRows = rowsSelect.value?.toInt() ?: currentRows
@@ -513,109 +1304,103 @@ class FilterTable<T:PreprocessingData>(
 				Storage.filterTableRows = currentRows
 			}
 		}
-		applyFiltersButton.onClick {
-			update()
-		}
-	}
-
-	fun update() {
-		updateFilter(filters().map { it.makeFilter() })
-	}
-
-	private fun setViewNone() {
-
-		val elems = elems ?: return
-
-		elems.viewpaneContent.removeAll()
-
-		// start with an empty message
-		elems.viewpaneContent.div(classes = setOf("empty")) {
-			content = "Nothing selected yet"
-		}
 	}
 
 	/**
-	 * Getting kotlin objects back from the js library takes a little extra work
+	 * When the Table tab is hidden then shown again, KVision can re-insert cell
+	 * formatters outside the grid — scrub once the host has a non-zero size again.
 	 */
-	private val RowComponent.index: Int get() {
-		val p = toKotlinObj(getData(), DatumPointer::class)
-		return p.i
+	private fun installShowScrubber() {
+		val host = getHTMLElement() ?: return
+		var wasHidden = host.clientWidth == 0 && host.clientHeight == 0
+		ResizeObserver { entries ->
+			val entry = entries.firstOrNull() ?: return@ResizeObserver
+			val hidden = entry.contentRect.width == 0.0 && entry.contentRect.height == 0.0
+			if (hidden) {
+				wasHidden = true
+			} else if (wasHidden) {
+				wasHidden = false
+				// Realign header vs. body columns: when the table is first built while
+				// hidden (e.g. inside a lazy tab) Tabulator sizes columns against a
+				// zero-width container, so once shown the header and rows can be out of
+				// sync. A forced redraw now that we have real dimensions recomputes the
+				// widths. redraw() wipes our custom header DOM, so re-inject afterwards.
+				elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
+				injectStatusColumnMenu()
+				injectIdColumnSearch()
+				scheduleOrphanScrub()
+				// Formatters/header rebuild often land a tick after the tab becomes visible.
+				window.setTimeout({
+					elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
+					injectStatusColumnMenu()
+					injectIdColumnSearch()
+					scheduleOrphanScrub()
+				}, 50)
+			}
+		}.observe(host)
 	}
 
-	private val RowComponent.datum: T get() =
-		data[index]
+	fun update() {
+		updateFilter(filterElems.map { it.makeFilter() })
+	}
+
+	private fun setViewNone() {
+		val elems = elems ?: return
+		detailContentLockHeight = 0
+		elems.viewpaneContent.getHTMLElement()?.style?.minHeight = ""
+		elems.viewpaneContent.removeAll()
+		elems.viewpaneContent.div(classes = setOf("empty")) {
+			content = "Select a row to preview"
+		}
+		refreshDetailSectionsButton()
+	}
+
+	private val RowComponent.index: Int
+		get() = toKotlinObj(getData(), DatumPointer::class).i
+
+	private val RowComponent.datum: T
+		get() = data[index]
 
 	private fun rowClick(row: RowComponent) {
-
 		val elems = elems ?: return
-
-		// ignore clicks for the same row
-		if (currentRow === row) {
-			return
-		}
-
-		// update the row selection
+		if (currentRow === row) return
 		currentRow?.let { elems.table.deselectRow(it) }
 		row.select()
 		currentRow = row
-
-		// load the datum info in the right pane
 		setView(row.index)
 	}
 
 	private fun setView(index: Int) {
-
 		val elems = elems ?: return
-
+		lockDetailContentHeight()
 		elems.viewpaneContent.removeAll()
-
 		showDetail(elems.viewpaneContent, index, data[index])
-
-		// enable the controls
+		// Don't remeasure/shrink here — grow-only lock keeps Detail size stable across rows.
+		applyDetailSectionVisibility(remeasureHeight = false)
+		applyDetailWidth()
+		refreshDetailContentHeightLock(allowShrink = false)
 		elems.includeButton.enabled = writable
 		elems.excludeButton.enabled = writable
 	}
 
 	private fun processCurrent(state: ReverseCheck.State) {
-
-		val elems = elems ?: return
 		val currentRow = currentRow ?: return
-
-		// actually update the filter
-		excludedChecks.get(currentRow.datum.id)?.state = state
-
-		// advance!
-		advance(when (elems.directionRadio.value) {
-			"next" -> +1
-			"prev" -> -1
-			else -> return
-		})
+		excludedChecks[currentRow.datum.id]?.state = state
+		advance(advanceDirection)
 	}
 
 	private fun advance(deltaIndex: Int) {
-
 		val elems = elems ?: return
 		val currentRow = currentRow ?: return
-
-		val index = currentRow.getPosition(true).toInt()
-		val nextIndex = index + deltaIndex
-
-		// is the new index even in range?
+		val nextIndex = currentRow.getPosition(true).toInt() + deltaIndex
 		val nextRow = elems.table.jsTabulator?.getRowFromPosition(nextIndex, true).falseToNull()
 			?: run {
-
-				// nope, clear the current row selections
 				this.currentRow = null
 				elems.table.deselectRow(currentRow)
-
 				setViewHurray()
 				return
 			}
-
-		// otherwise, go to the new row
-		nextRow.pageTo().then {
-			rowClick(nextRow)
-		}
+		nextRow.pageTo().then { rowClick(nextRow) }
 	}
 
 	private fun updateExcluded(datum: T, state: ReverseCheck.State) {
@@ -623,112 +1408,321 @@ class FilterTable<T:PreprocessingData>(
 			ReverseCheck.State.Ignored -> excludedDatumIds.remove(datum.id)
 			ReverseCheck.State.Rejected -> excludedDatumIds.add(datum.id)
 		}
+		notifyExcludedChanged(changedId = datum.id)
 	}
 
-	/** Toggle each row's Exclude checkbox according to its current value (flip each). */
-	private fun toggleAllExcludeState() {
-		for (datum in data) {
-			val newState = if (datum.id in excludedDatumIds) {
-				ReverseCheck.State.Ignored
-			} else {
-				ReverseCheck.State.Rejected
+	private fun setMatchingStatus(state: ReverseCheck.State) {
+		for (id in lastMatchedIds) {
+			when (state) {
+				ReverseCheck.State.Ignored -> excludedDatumIds.remove(id)
+				ReverseCheck.State.Rejected -> excludedDatumIds.add(id)
 			}
-			when (newState) {
-				ReverseCheck.State.Ignored -> excludedDatumIds.remove(datum.id)
-				ReverseCheck.State.Rejected -> excludedDatumIds.add(datum.id)
-			}
-			excludedChecks[datum.id]?.state = newState
+			excludedChecks[id]?.state = state
 		}
+		notifyExcludedChanged()
+		refreshDirtyState()
+		update()
 	}
 
-	/** Injects a toggle button into the Exclude column header: toggles all checkboxes Exclude/Include. */
-	private fun injectExcludeColumnHeaderToggle() {
+	private fun invertMatchingStatus() {
+		for (id in lastMatchedIds) {
+			val newState = if (id in excludedDatumIds) ReverseCheck.State.Ignored else ReverseCheck.State.Rejected
+			when (newState) {
+				ReverseCheck.State.Ignored -> excludedDatumIds.remove(id)
+				ReverseCheck.State.Rejected -> excludedDatumIds.add(id)
+			}
+			excludedChecks[id]?.state = newState
+		}
+		notifyExcludedChanged()
+		refreshDirtyState()
+		update()
+	}
+
+	private fun injectStatusColumnMenu() {
 		val jsTab = elems?.table?.jsTabulator ?: return
-		val tab = jsTab.asDynamic()
-		val col = tab.getColumn("exclude") ?: return
+		val col = jsTab.asDynamic().getColumn(statusColumnField) ?: return
 		val headerEl = col.getElement()
 		if (headerEl == null || headerEl == undefined) return
-		val el = headerEl.unsafeCast<dynamic>()
-		// Remove any previously injected toggle so we don't duplicate
-		val existing = el.querySelector(".exclude-column-toggle-wrap")
-		if (existing != null) existing.parentNode?.removeChild(existing)
-		val wrap = document.createElement("span").unsafeCast<dynamic>()
+		val el = headerEl.unsafeCast<HTMLElement>()
+		el.querySelector(".exclude-column-toggle-wrap")?.let { it.parentNode?.removeChild(it) }
+		// Inject into the content holder (not the bare col) so the button stays inside the
+		// visible header: the tall (72px) header + `.tabulator-col-content { min-height: 100% }`
+		// would otherwise push a col-level sibling below the header, hiding it.
+		val host = (el.querySelector(".tabulator-col-content") as? HTMLElement) ?: el
+		val wrap = document.createElement("span") as HTMLElement
 		wrap.className = "exclude-column-toggle-wrap"
-		val btn = document.createElement("button").unsafeCast<dynamic>()
-		btn["type"] = "button"
-		btn["title"] = "Toggle all: flip each row's Exclude/Include state"
+		val btn = document.createElement("button") as HTMLElement
+		btn.setAttribute("type", "button")
 		btn.className = "exclude-column-toggle-btn"
-		btn.setAttribute("aria-label", "Toggle all Exclude checkboxes")
-		btn.innerHTML = "<i class=\"fas fa-exchange-alt\" aria-hidden=\"true\"></i>"
-		val toggleHandler: () -> Unit = {
-			toggleAllExcludeState()
-		}
-		btn["onclick"] = toggleHandler.unsafeCast<dynamic>()
+		btn.setAttribute("title", "Status actions")
+		btn.innerHTML = "<i class=\"fas fa-ellipsis-v\" aria-hidden=\"true\"></i>"
+		btn.addEventListener("click", { event ->
+			event.stopPropagation()
+			val matched = lastMatchedIds.size
+			RowActionsMenu.toggle(btn, listOf(
+				RowActionsMenu.Item(
+					"Exclude all matching ($matched)", "fas fa-ban",
+					enabled = writable && matched > 0,
+					onClick = { setMatchingStatus(ReverseCheck.State.Rejected) }
+				),
+				RowActionsMenu.Item(
+					"Include all matching ($matched)", "fas fa-check-circle",
+					enabled = writable && matched > 0,
+					onClick = { setMatchingStatus(ReverseCheck.State.Ignored) }
+				),
+				RowActionsMenu.Item(
+					"Invert selection ($matched)", "fas fa-exchange-alt",
+					enabled = writable && matched > 0,
+					onClick = { invertMatchingStatus() }
+				)
+			))
+		})
 		wrap.appendChild(btn)
-		el.appendChild(wrap)
+		host.appendChild(wrap)
+	}
+
+	/** Lazily create the persistent raw search input (kept across header rebuilds). */
+	private fun idSearchInput(): HTMLInputElement {
+		idSearchInputEl?.let { return it }
+		val input = document.createElement("input") as HTMLInputElement
+		input.type = "text"
+		input.className = "ft-control ft-id-header-search"
+		input.placeholder = "Search ${datumLabel.lowercase()} ID…"
+		input.value = idQuery
+		val stop: (Event) -> Unit = { e -> e.stopPropagation() }
+		input.addEventListener("click", stop)
+		input.addEventListener("mousedown", stop)
+		input.addEventListener("input", {
+			idQuery = input.value.trim()
+			scheduleLiveFilter()
+		})
+		idSearchInputEl = input
+		return input
+	}
+
+	private fun injectIdColumnSearch() {
+		elems ?: return
+		val jsTab = elems?.table?.jsTabulator ?: return
+		var col = jsTab.asDynamic().getColumn(idColumnField)
+		if (col == null || col == undefined) {
+			val cols = jsTab.asDynamic().getColumns()
+			col = cols?.get(0)
+		}
+		if (col == null || col == undefined) return
+		val headerEl = col.getElement()
+		if (headerEl == null || headerEl == undefined) return
+		val el = headerEl.unsafeCast<HTMLElement>()
+
+		// Prefer injecting into the content holder so Tabulator sizes the header correctly.
+		val host = (el.querySelector(".tabulator-col-content") as? HTMLElement) ?: el
+
+		val input = idSearchInput()
+
+		// If our wrap is already present in this header and holds our input, leave it be.
+		// Rebuilding on every filter/render pass would drop focus/caret mid-search, and
+		// resetting input.value would strip a trailing space the user just typed.
+		val existing = el.querySelector(".ft-id-header") as? HTMLElement
+		if (existing != null && existing.contains(input)) {
+			return
+		}
+		existing?.parentNode?.removeChild(existing)
+
+		// (Re)mounting a fresh wrap: sync the input to the current query.
+		input.value = idQuery
+
+		val wrap = document.createElement("div") as HTMLElement
+		wrap.className = "ft-id-header"
+		// NOTE: don't stop propagation on the whole wrap — the title must let clicks reach
+		// Tabulator's header so the column stays sortable. Only the search box swallows clicks.
+		val stop: (Event) -> Unit = { e -> e.stopPropagation() }
+
+		val title = document.createElement("div") as HTMLElement
+		title.className = "ft-id-header-title"
+		val titleText = document.createElement("span") as HTMLElement
+		titleText.className = "ft-id-header-title-text"
+		titleText.textContent = datumLabel
+		val sortArrow = document.createElement("span") as HTMLElement
+		sortArrow.className = "ft-id-header-sort"
+		sortArrow.setAttribute("aria-hidden", "true")
+		title.appendChild(titleText)
+		title.appendChild(sortArrow)
+
+		val searchBox = document.createElement("div") as HTMLElement
+		searchBox.className = "ft-id-header-search-box"
+		searchBox.addEventListener("click", stop)
+		searchBox.addEventListener("mousedown", stop)
+
+		val icon = document.createElement("span") as HTMLElement
+		icon.className = "search-icon"
+		icon.innerHTML = "<i class=\"fas fa-search\" aria-hidden=\"true\"></i>"
+
+		searchBox.appendChild(icon)
+		searchBox.appendChild(input)
+		wrap.appendChild(title)
+		wrap.appendChild(searchBox)
+
+		(host.querySelector(".tabulator-col-title") as? HTMLElement)?.style?.display = "none"
+		(host.querySelector(".tabulator-col-title-holder") as? HTMLElement)?.style?.display = "none"
+		host.appendChild(wrap)
+		updateIdSortIndicator()
+	}
+
+	/** Current sort direction for the ID column ("asc"/"desc"), or null when unsorted. */
+	private fun currentIdSortDir(): String? {
+		val tab = elems?.table?.jsTabulator ?: return null
+		val sorters = tab.asDynamic().getSorters() ?: return null
+		val length = sorters.length as? Int ?: return null
+		for (i in 0 until length) {
+			val sorter = sorters[i] ?: continue
+			val field = sorter.field as? String
+			if (field == idColumnField) {
+				return sorter.dir as? String
+			}
+		}
+		return null
+	}
+
+	/**
+	 * The ID column hides Tabulator's native title/sorter (we inject our own header), so
+	 * reflect the current sort direction with a custom arrow in the injected title.
+	 */
+	private fun updateIdSortIndicator() {
+		val headerWrap = elems?.table?.getHTMLElement()
+			?.querySelector(".ft-id-header") as? HTMLElement ?: return
+		val arrow = headerWrap.querySelector(".ft-id-header-sort") as? HTMLElement ?: return
+		when (currentIdSortDir()) {
+			"asc" -> {
+				arrow.innerHTML = "<i class=\"fas fa-sort-up\"></i>"
+				arrow.classList.add("active")
+			}
+			"desc" -> {
+				arrow.innerHTML = "<i class=\"fas fa-sort-down\"></i>"
+				arrow.classList.add("active")
+			}
+			else -> {
+				// Unsorted: faint dual-arrow hint that the column is sortable.
+				arrow.innerHTML = "<i class=\"fas fa-sort\"></i>"
+				arrow.classList.remove("active")
+			}
+		}
 	}
 
 	private fun setViewHurray() {
-
 		val elems = elems ?: return
-
-		// disable the controls
 		elems.includeButton.enabled = false
 		elems.excludeButton.enabled = false
-
 		elems.viewpaneContent.removeAll()
-
 		elems.viewpaneContent.div(classes = setOf("hurray")) {
-			span(classes = setOf("empty")) {
-				icon("fas fa-star")
-				span("You've reached the end. Congratulations!")
-				icon("fas fa-star")
-			}
-			div(classes = setOf("trophy")) {
-				icon("fas fa-award")
-				icon("fas fa-trophy")
-				icon("fas fa-medal")
-			}
-			span(classes = setOf("empty")) {
-				content = "Don't forget to save your filter."
-			}
+			div(classes = setOf("empty")) { content = "You've reached the end of the list." }
+			div(classes = setOf("empty", "hurray-cta")) { content = "Don't forget to save your filter." }
 		}
+		refreshDetailSectionsButton()
 	}
 
-	private fun updateFilter(filters: List<(Pair<T,Int>) -> Boolean>) {
-
+	private fun updateFilter(filters: List<(Pair<T, Int>) -> Boolean>) {
 		val elems = elems ?: return
-
-		// filter the data
 		var filtered = data.zip(data.indices)
-		for (filter in filters) {
-			filtered = filtered.filter(filter)
+		for (filter in filters) filtered = filtered.filter(filter)
+		if (idQuery.isNotEmpty()) {
+			filtered = filtered.filter { (datum, _) -> idQuery in datum.id }
 		}
-
-		// sort so the most recent data are at the top by default
-		filtered = filtered
-			.sortedBy { (datum, _) -> datum.timestamp }
-			.reversed()
-
-		// update the table
+		val preferred = preferredDisplayOrder
+		filtered = if (preferred != null && preferred.isNotEmpty()) {
+			val rank = preferred.withIndex().associate { (i, id) -> id to i }
+			filtered.sortedWith(
+				compareBy<Pair<T, Int>> { rank[it.first.id] ?: Int.MAX_VALUE }
+					.thenByDescending { it.first.timestamp }
+			)
+		} else {
+			filtered.sortedBy { (datum, _) -> datum.timestamp }.reversed()
+		}
 		elems.table.setData(filtered.map { (_, i) -> DatumPointer(i) }.toTypedArray())
-
-		// update count
-		elems.filterCount.content = filterText(filtered.size)
-
-		// update the prop, to save the page height when the table changes (and the scroll position)
+		scheduleOrphanScrub()
+		lastMatchedCount = filtered.size
+		lastMatchedIds = filtered.map { (datum, _) -> datum.id }
+		refreshDirtyState()
+		refreshChipsBar()
 		elems.prop.top = (elems.table.getHTMLElement()?.clientHeight ?: 100).px
+		window.setTimeout({
+			injectStatusColumnMenu()
+			injectIdColumnSearch()
+			HyperGallery.scrubOrphanedDom()
+			scheduleOrphanScrub()
+			publishDisplayOrder(lastMatchedIds)
+		}, 0)
 	}
 
-	private fun filters(): List<FilterElem> =
-		elems?.filters
-			?.getChildren()
-			?.filterIsInstance<FilterElem>()
-			?: emptyList()
+	/** Publish the current Table row order (Tabulator active rows, or [fallbackIds]). */
+	private fun publishDisplayOrder(fallbackIds: List<String>? = null) {
+		val ids = readActiveDisplayOrder() ?: fallbackIds ?: return
+		preferredDisplayOrder = ids
+		onDisplayOrderChanged?.invoke(ids)
+		// Sorting / setData can leave formatter DOM outside cells; scrub after publish.
+		scheduleOrphanScrub()
+	}
+
+	private fun readActiveDisplayOrder(): List<String>? {
+		val tab = elems?.table?.jsTabulator ?: return null
+		val rowsDyn = tab.asDynamic().getRows("active") ?: return null
+		val length = rowsDyn.length as? Int ?: return null
+		val ids = ArrayList<String>(length)
+		for (i in 0 until length) {
+			val row = rowsDyn[i] as? RowComponent ?: continue
+			val id = data.getOrNull(row.index)?.id ?: continue
+			ids.add(id)
+		}
+		return ids.takeIf { it.isNotEmpty() }
+	}
+
+	private var orphanScrubPending = false
+
+	/**
+	 * KVision Tabulator can leave formatter components (e.g. datum ID links) as direct
+	 * children of the table root or beside it — they show up as a line of IDs under the grid.
+	 * Scrub immediately and again after the browser paints (formatters often insert async).
+	 */
+	private fun scheduleOrphanScrub() {
+		scrubOrphanedTabulatorNodes()
+		if (orphanScrubPending) return
+		orphanScrubPending = true
+		window.requestAnimationFrame {
+			window.setTimeout({
+				orphanScrubPending = false
+				scrubOrphanedTabulatorNodes()
+			}, 0)
+		}
+	}
+
+	/** KVision Tabulator can leave formatter components as direct children of the table root. */
+	private fun scrubOrphanedTabulatorNodes() {
+		val tableEl = elems?.table?.getHTMLElement() ?: return
+		fun scrubChildren(parent: HTMLElement, keepIf: (HTMLElement) -> Boolean) {
+			val toRemove = mutableListOf<HTMLElement>()
+			val children = parent.children
+			for (i in 0 until children.length) {
+				val el = children.item(i) as? HTMLElement ?: continue
+				if (!keepIf(el)) toRemove.add(el)
+			}
+			toRemove.forEach { it.remove() }
+		}
+		scrubChildren(tableEl) { el ->
+			el.classList.contains("tabulator-header") ||
+				el.classList.contains("tabulator-tableHolder") ||
+				el.classList.contains("tabulator-footer") ||
+				el.classList.contains("tabulator-alert") ||
+				el.classList.contains("tabulator-loader")
+		}
+		// Formatters sometimes land as siblings of the `.tabulator` root under `.ft-table-main`.
+		val main = tableEl.parentElement as? HTMLElement
+		if (main != null && main.classList.contains("ft-table-main")) {
+			scrubChildren(main) { el ->
+				el === tableEl || el.classList.contains("tabulator")
+			}
+		}
+	}
 
 	private fun clearFilters() {
-		filters()
-			.forEach { it.remove() }
+		filterElems.toList().forEach { it.remove() }
 	}
 
 	private val toastOptions = ToastOptions(
@@ -738,117 +1732,77 @@ class FilterTable<T:PreprocessingData>(
 	)
 
 	private fun makeFilter(): PreprocessingFilter? {
-
 		val elems = elems ?: return null
-
-		// get the filter name, if any
 		val name = elems.filterNameText.value ?: ""
-		if (name.isBlank() || name == NoneFilterOption) {
-			return null
-		}
-
-		return PreprocessingFilter(
-			name,
-			ranges = filters().map { it.makePropRange() },
-			excludedIds = excludedDatumIds.toList()
-		)
+		if (name.isBlank() || name == NoneFilterOption) return null
+		return PreprocessingFilter(name, ranges = filterElems.map { it.makePropRange() }, excludedIds = excludedDatumIds.toList())
 	}
 
 	private fun saveFilter() {
-
 		val filterer = filterer ?: return
 		val elems = elems ?: return
-
 		val filter = makeFilter()
 		if (filter == null) {
 			elems.filterNameText.addCssClass("filter-name-error")
 			return
 		}
-
-		// set as the active filter
 		currentFilter = filter
 		elems.filterDeleteButton.enabled = writable
 		elems.filterExportButton.enabled = writable
-
+		refreshDirtyState()
 		AppScope.launch {
 			try {
 				filterer.save(filter)
 				Toast.success("Filters saved!", options = toastOptions)
+				refreshDirtyState()
 			} catch (t: Throwable) {
-				Toast.error(t.message ?: "(unknown reason)",  "Filter save failed", options = toastOptions)
+				Toast.error(t.message ?: "(unknown reason)", "Filter save failed", options = toastOptions)
 			}
 		}
 	}
 
 	private fun deleteFilter() {
-
 		val filterer = filterer ?: return
 		val elems = elems ?: return
-
-		// is a filter loaded?
-		val name = currentFilter?.name
-			?: return
-
-		// confirm the deletion
+		val name = currentFilter?.name ?: return
 		Confirm.show(text = "Really delete the filter: $name?") {
-
 			AppScope.launch {
 				try {
 					filterer.delete(name)
 					Toast.success("Filters deleted!", options = toastOptions)
-
-					// remove the active filter
 					currentFilter = null
 					elems.filterNameText.value = null
 					elems.filterDeleteButton.enabled = false
 					elems.filterExportButton.enabled = false
-
+					refreshDirtyState()
 				} catch (t: Throwable) {
-					Toast.error(t.message ?: "(unknown reason)",  "Filter deletion failed", options = toastOptions)
+					Toast.error(t.message ?: "(unknown reason)", "Filter deletion failed", options = toastOptions)
 				}
 			}
 		}
 	}
 
 	private fun showFilters() {
-
 		val filterer = filterer ?: return
-
-		// show a popup with the filters names
 		val win = Modal(
 			caption = "Load table filters",
 			escape = true,
 			closeButton = true,
 			classes = setOf("dashboard-popup")
 		)
-
-		val okButton = Button("Load")
-			.apply {
-				enabled = false
-			}
+		val okButton = Button("Load").apply { enabled = false }
 		win.addButton(okButton)
-
 		win.show()
-
 		AppScope.launch {
-
 			val loading = win.loading("Loading filters ...")
 			try {
-
 				val names = filterer.names()
-
 				if (names.isEmpty()) {
 					win.div("No filters to show", classes = setOf("empty"))
 					return@launch
 				}
-
-				val radio = win.radioGroup(
-					options = names.map { StringPair(it, it) }
-				)
-
-				// set the initial selection
+				val radio = win.radioGroup(options = names.map { StringPair(it, it) })
 				radio.value = currentFilter?.name ?: names.first()
-
 				okButton.enabled = true
 				okButton.onClick {
 					radio.value?.let {
@@ -856,7 +1810,6 @@ class FilterTable<T:PreprocessingData>(
 						loadFilter(it)
 					}
 				}
-
 			} catch (t: Throwable) {
 				win.errorMessage(t)
 			} finally {
@@ -866,51 +1819,36 @@ class FilterTable<T:PreprocessingData>(
 	}
 
 	private fun loadFilter(name: String) {
-
 		val filterer = filterer ?: return
 		val elems = elems ?: return
-
 		AppScope.launch {
-
-			// try to load the filter
 			val filter = try {
 				filterer.get(name)
 			} catch (t: Throwable) {
-				Toast.error(t.message ?: "(unknown reason)",  "Filter load failed", options = toastOptions)
+				Toast.error(t.message ?: "(unknown reason)", "Filter load failed", options = toastOptions)
 				return@launch
 			}
-
 			clearFilters()
 			excludedDatumIds.clear()
 			setViewNone()
-
-			// show the filter
 			currentFilter = filter
 			elems.filterNameText.value = filter.name
 			elems.filterDeleteButton.enabled = writable
 			elems.filterExportButton.enabled = writable
 			val validPropIds = dataPropsCols.mapTo(HashSet()) { it.id }
 			for (range in filter.ranges) {
-				if (range.propId in validPropIds) {
-					FilterElem(range)
-				}
+				if (range.propId in validPropIds) FilterElem(range)
 			}
 			excludedDatumIds.addAll(filter.excludedIds)
-
-			// update all the table rows, so they show the new choices from this filter
+			notifyExcludedChanged()
 			update()
+			refreshDirtyState()
 		}
 	}
 
 	private fun exportFilter() {
-
 		val export = filterer?.export ?: return
-
-		// is a filter loaded?
-		val name = currentFilter?.name
-			?: return
-
-		// just punt to the caller on this one
+		val name = currentFilter?.name ?: return
 		export(name)
 	}
 }

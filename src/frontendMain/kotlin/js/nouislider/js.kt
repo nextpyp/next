@@ -21,9 +21,11 @@ external class NoUiSlider {
 	}
 
 	interface Pips {
-		var mode: String // eg "steps"
+		var mode: String // eg "steps", "count", "positions", "values", "range"
 		var stepped: Boolean
 		var density: Number
+		var values: Number
+		var format: Format
 	}
 
 	interface Format {

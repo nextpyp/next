@@ -12,14 +12,17 @@ class ReverseCheck(
 	state: State = State.Ignored
 ) : Div(classes = setOf("reverse-check", "far")) {
 
-	enum class State(val icon: String) {
-		Ignored("fa-circle"),
-		Rejected("fa-times-circle")
+	enum class State(val icon: String, val label: String) {
+		Ignored("fa-circle", "Included"),
+		Rejected("fa-times-circle", "Excluded")
 	}
 
-	var state: State = state
+	private var stateField: State = state
+
+	var state: State
+		get() = stateField
 		set(value) {
-			field = value
+			stateField = value
 			update()
 
 			// send the change event
@@ -39,20 +42,27 @@ class ReverseCheck(
 		}
 	}
 
+	/** Update visuals without firing change (e.g. sync from Gallery toggle). */
+	fun setStateSilent(value: State) {
+		if (stateField == value) return
+		stateField = value
+		update()
+	}
+
 	private fun update() {
 
 		// remove the old styles
 		State.values().forEach { removeCssClass(it.icon) }
 
 		// add the new styles
-		addCssClass(state.icon)
-		title = state.name
+		addCssClass(stateField.icon)
+		title = stateField.label
 	}
 
 	private fun onClick() {
 
 		// cycle through the options
-		val i = (state.ordinal + 1) % State.values().size
+		val i = (stateField.ordinal + 1) % State.values().size
 		state = State.values()[i]
 	}
 }

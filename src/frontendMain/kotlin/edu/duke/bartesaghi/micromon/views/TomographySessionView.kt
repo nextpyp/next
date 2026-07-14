@@ -99,6 +99,9 @@ class TomographySessionView(
 	private var galleryTab: GalleryTab? = null
 	private var connector: WebsocketConnector? = null
 	private val tiltSeriesesData = TiltSeriesesData()
+	/** Shares include/exclude, visibility filters, and Table display order across Table/Gallery/Tilt Series tabs. */
+	private val inclusion: InclusionPropagation? =
+		session?.let { InclusionPropagation(it.sessionId) }
 	private var twoDClassesTab: TwoDClassesTab? = null
 	/** Latest [RealTimeS2C.SessionLargeData] from the server; kept in sync so clears stay correct before reload. */
 	private var sessionLargeDataSnapshot: RealTimeS2C.SessionLargeData? = null
@@ -650,12 +653,6 @@ class TomographySessionView(
 				TiltSeriesProp.tableColumns,
 				writable = SessionPermission.Write in session.permissions,
 				showDetail = { elem, index, tiltSeries ->
-
-					// show the micrograph stuff
-					elem.div {
-						link(tiltSeries.id, classes = setOf("link"))
-							.onClick { showTiltSeries(index, true) }
-					}
 					elem.add(SessionTiltSeriesImage(session, tiltSeries).apply {
 						loadParticles()
 					})
@@ -664,6 +661,7 @@ class TomographySessionView(
 					})
 					elem.add(SessionTiltSeries2DPlot(session, tiltSeries))
 				},
+				onOpenDatum = { index, _ -> showTiltSeries(index, true) },
 				filterer = FilterTable.Filterer(
 					save = { filter -> Services.sessions.saveFilter(session.sessionId, filter) },
 					delete = { name -> Services.sessions.deleteFilter(session.sessionId, name) },
@@ -686,6 +684,7 @@ class TomographySessionView(
 					removeAll()
 					add(table!!)
 					table.load()
+					inclusion?.attachFilterTable(table)
 				}
 			}
 		}
@@ -734,7 +733,12 @@ class TomographySessionView(
 				// wire up events
 				loader.onData = {
 					removeAll()
-					add(gallery!!)
+					val gallery = gallery!!
+					if (inclusion != null) {
+						inclusion.installGallery(this@GalleryTab, gallery)
+					} else {
+						add(gallery)
+					}
 					gallery.update()
 				}
 			}
@@ -790,6 +794,7 @@ class TomographySessionView(
 					tiltSeriesElem.remove(loadingElem)
 					val tomoPanel = SessionTomoMultiPanel(session, tiltSeriesesData, tiltSeries, hasDenoising, hasSegmentation, half1Exists, half2Exists)
 					tiltSeriesElem.add(tomoPanel)
+					inclusion?.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 					tomoPanel.load()
 				} catch (t: Throwable) {
 					if (t is CancellationException) throw t
@@ -809,7 +814,11 @@ class TomographySessionView(
 				// wire up events
 				loader.onData = {
 					removeAll()
-					add(listNav)
+					if (inclusion != null) {
+						inclusion.installLive(this@TiltSeriesTab, listNav, tiltSeriesesData.tiltSerieses, "Tilt-series")
+					} else {
+						add(listNav)
+					}
 					add(tiltSeriesElem)
 
 					if (tiltSeriesesData.tiltSerieses.isNotEmpty()) {

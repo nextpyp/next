@@ -63,6 +63,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<MicrographMetadata>? = null
 	private var filterTable: FilterTable<MicrographMetadata>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<MicrographMetadata>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -149,22 +150,17 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 					micrographs,
 					MicrographProp.tableColumns
 						.filter { it != MicrographProp.NumParticles },
-					MicrographProp.values().toList()
+					MicrographProp.filterProps
 						.filter { it != MicrographProp.NumParticles },
 					writable = project.canWrite(),
 					showDetail = { elem, index, micrograph ->
-
-						// show the micrograph stuff
-						elem.div {
-							link(micrograph.id, classes = setOf("link"))
-								.onClick { showMicrograph(index, true) }
-						}
 						elem.add(PureMicrographImage(project, job, micrograph))
 						elem.add(Micrograph1DPlot(job, micrograph).apply {
 							loadData()
 						})
 						elem.add(Micrograph2DPlot(job, micrograph))
 					},
+					onOpenDatum = { index, _ -> showMicrograph(index, true) },
 					filterer = FilterTable.Filterer(
 						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
 						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
@@ -174,6 +170,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -185,9 +182,8 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 					linker = linker@{ _, index ->
 						showMicrograph(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 		val showAmyloidTab = try {
@@ -325,7 +321,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 
 				micrographElem.flatLazyTabPanel {
 					persistence = Storage::singleParticlePurePreprocessingMicrographsSubTabIndex
-					addTab("Pre-processing") { lazyTab ->
+					addTab(micrograph.id) { lazyTab ->
 						addPreprocessingContent(lazyTab.elem)
 					}
 					if (showAmyloidTab) {
@@ -359,9 +355,11 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 							lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
 						}
 					}
-					addLogTab("Log for ${micrograph.id} processed on ${Date(micrograph.timestamp).toLocaleString()}") {
+					addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {
 						Services.jobs.getLog(job.jobId, micrograph.id)
 					}
+				}.also { panel ->
+					inclusion.wireDatumStatusTab(panel, 0, micrograph.id)
 				}
 			}
 		}
@@ -371,11 +369,12 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 			elem.addCssClass("live")
 
 			// layout the tab
-			elem.add(listNav)
+			inclusion.installLive(elem, listNav, micrographs, "Micrograph")
 			elem.add(micrographElem)
 
 			// start with the newest micrograph
 			listNav.showItem(micrographs.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

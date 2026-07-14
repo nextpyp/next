@@ -75,6 +75,13 @@ class BlocksCardView(
 
 	private val filterCountSpan = Span(classes = setOf("search-results"))
 
+	private val starredOnlyToggle = LabeledToggle(
+		value = Storage.showStarredBlocksOnly == true,
+		label = "Starred only",
+		title = "Show only starred blocks",
+		classes = setOf("labeled-toggle", "starred-only-toggle")
+	)
+
 	private val blockSizeElem = Div(classes = setOf("project-size-readout", "block-size-readout")).apply {
 		visible = false
 	}
@@ -83,6 +90,9 @@ class BlocksCardView(
 	private val modifiedMsByJobId = mutableMapOf<String, Long>()
 	private val modifiedSpansByJobId = mutableMapOf<String, Span>()
 	private var modifiedLoadToken = 0
+	private val starButtonsByJobId = mutableMapOf<String, Span>()
+	/** Matches [Storage.starredBlocksRevision] when this view’s stars are up to date. */
+	private var lastSyncedStarredRevision: Int = -1
 
 	private val filtersBar = Div(classes = setOf("selection")).apply {
 		div(classes = setOf("dashboard-filters")) {
@@ -94,6 +104,7 @@ class BlocksCardView(
 				add(this@BlocksCardView.typeSelect)
 				add(this@BlocksCardView.stateSelect)
 				add(this@BlocksCardView.sortSelect)
+				add(this@BlocksCardView.starredOnlyToggle)
 				add(this@BlocksCardView.filterCountSpan)
 			}
 			add(this@BlocksCardView.blockSizeElem)
@@ -110,6 +121,12 @@ class BlocksCardView(
 		typeSelect.onEvent { change = { renderCards() } }
 		stateSelect.onEvent { change = { renderCards() } }
 		sortSelect.onEvent { change = { renderCards() } }
+		starredOnlyToggle.onChange = { starredOnly ->
+			Storage.showStarredBlocksOnly = starredOnly
+			Storage.noteStarredBlocksChanged()
+			lastSyncedStarredRevision = Storage.starredBlocksRevision
+			renderCards()
+		}
 
 		cardsContainer.onClick {
 			if (selectedNode != null) {
@@ -123,6 +140,7 @@ class BlocksCardView(
 		val types = nodes.map { it.config.name }.distinct().sorted()
 		typeSelect.options = listOf("" to "All Types") + types.map { it to it }
 		renderCards()
+		lastSyncedStarredRevision = Storage.starredBlocksRevision
 		loadModifiedTimes()
 	}
 
@@ -145,6 +163,61 @@ class BlocksCardView(
 	fun refreshCards() {
 		renderCards()
 		loadModifiedTimes()
+	}
+
+	/**
+	 * Re-read shared star Storage. No-ops when nothing changed so List↔Gallery switches stay cheap.
+	 * Rebuilds only when the Starred-only filter (or its membership) needs it.
+	 */
+	fun syncFromStorage() {
+		val revision = Storage.starredBlocksRevision
+		if (revision == lastSyncedStarredRevision) return
+		lastSyncedStarredRevision = revision
+
+		val starredOnly = Storage.showStarredBlocksOnly == true
+		val starredKeys = Storage.starredBlockKeys
+		val filterChanged = starredOnlyToggle.value != starredOnly
+		if (filterChanged) {
+			starredOnlyToggle.value = starredOnly
+			renderCards()
+			return
+		}
+		if (starredOnly && starredFilterMembershipStale(starredKeys)) {
+			renderCards()
+			return
+		}
+		syncStarIconsInPlace(starredKeys)
+	}
+
+	/** True when Starred-only is on and visible cards no longer match Storage. */
+	private fun starredFilterMembershipStale(stored: Set<String>): Boolean {
+		for (node in nodes) {
+			val shouldShow = node.jobId in stored
+			val shown = node.jobId in starButtonsByJobId
+			if (shouldShow != shown) return true
+		}
+		return false
+	}
+
+	private fun syncStarIconsInPlace(stored: Set<String> = Storage.starredBlockKeys) {
+		for ((jobId, starButton) in starButtonsByJobId) {
+			applyStarVisual(starButton, jobId in stored)
+		}
+	}
+
+	private fun applyStarVisual(starButton: Span, starred: Boolean) {
+		if (starButton.hasCssClass("starred") == starred) return
+		if (starred) {
+			starButton.addCssClass("starred")
+			starButton.title = "Unstar block"
+			starButton.removeAll()
+			starButton.iconStyled("fas fa-star")
+		} else {
+			starButton.removeCssClass("starred")
+			starButton.title = "Star block"
+			starButton.removeAll()
+			starButton.iconStyled("far fa-star")
+		}
 	}
 
 	private fun loadModifiedTimes() {
@@ -279,6 +352,7 @@ class BlocksCardView(
 	}
 
 	private fun renderCards() {
+		starButtonsByJobId.clear()
 		cardsContainer.removeAll()
 		selectedCardElem = null
 		modifiedSpansByJobId.clear()
@@ -310,6 +384,10 @@ class BlocksCardView(
 			}
 		}
 
+		if (Storage.showStarredBlocksOnly == true) {
+			filtered = filtered.filter { isStarred(it.jobId) }
+		}
+
 		filtered = when (sortSelect.value) {
 			"name" -> filtered.sortedBy { it.baseJob.name.lowercase() }
 			"type" -> filtered.sortedBy { it.config.name.lowercase() }
@@ -322,6 +400,14 @@ class BlocksCardView(
 
 		filterCountSpan.content = "Showing ${filtered.size} of ${nodes.size} blocks"
 
+		if (filtered.isEmpty()) {
+			cardsContainer.div(
+				if (Storage.showStarredBlocksOnly == true) "No starred blocks." else "No blocks match these filters.",
+				classes = setOf("empty")
+			)
+			return
+		}
+
 		for (node in filtered) {
 			val job = node.baseJob
 			var pendingOpen: Int? = null
@@ -330,6 +416,7 @@ class BlocksCardView(
 
 			val card = cardsContainer.div(classes = setOf("block-card", "dock-window")) {
 				setAttribute("data-job-id", job.jobId)
+				setAttribute("title", "Click to select")
 
 				div(classes = setOf("block-card-header")) {
 					iconStyled(node.type.iconClass, classes = setOf("block-type-icon"))
@@ -339,6 +426,7 @@ class BlocksCardView(
 							add(statusIcon)
 						}
 					}
+					this@BlocksCardView.addStarButton(this, job.jobId)
 					button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger", "block-card-actions-trigger")).apply {
 						title = "Actions"
 						onClick { e ->
@@ -370,11 +458,8 @@ class BlocksCardView(
 					setAttribute("title", "Click to open block · Double-click for parameters")
 					val imageSize = ImageSize.Small
 					val displayUrls = when {
-						thumbUrls.isEmpty() -> {
-							val placeholder = "/img/placeholder/${imageSize.id}"
-							listOf(placeholder, placeholder)
-						}
-						thumbUrls.size == 1 -> listOf(thumbUrls[0], thumbUrls[0])
+						thumbUrls.isEmpty() -> listOf("/img/placeholder/${imageSize.id}")
+						thumbUrls.size == 1 -> listOf(thumbUrls[0])
 						else -> thumbUrls.take(2)
 					}
 					for (url in displayUrls) {
@@ -436,6 +521,44 @@ class BlocksCardView(
 
 		selectedNode = node
 		onSelectionChanged?.invoke(node)
+	}
+
+	private fun isStarred(jobId: String): Boolean =
+		jobId in Storage.starredBlockKeys
+
+	private fun setStarred(jobId: String, starred: Boolean) {
+		val keys = Storage.starredBlockKeys.toMutableSet()
+		if (starred) {
+			keys.add(jobId)
+		} else {
+			keys.remove(jobId)
+		}
+		Storage.starredBlockKeys = keys
+		Storage.noteStarredBlocksChanged()
+		lastSyncedStarredRevision = Storage.starredBlocksRevision
+	}
+
+	private fun addStarButton(container: Div, jobId: String) {
+		val starred = isStarred(jobId)
+		val starClasses = mutableSetOf("block-star")
+		if (starred) {
+			starClasses.add("starred")
+		}
+		val starButton = container.span(classes = starClasses) {
+			title = if (starred) "Unstar block" else "Star block"
+			iconStyled(if (starred) "fas fa-star" else "far fa-star")
+		}
+		starButtonsByJobId[jobId] = starButton
+		starButton.onClick { event ->
+			event.stopPropagation()
+			val nowStarred = !isStarred(jobId)
+			setStarred(jobId, nowStarred)
+			if (Storage.showStarredBlocksOnly == true && !nowStarred) {
+				renderCards()
+			} else {
+				applyStarVisual(starButton, nowStarred)
+			}
+		}
 	}
 
 	private fun formatModified(modifiedMs: Long?): String =

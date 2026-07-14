@@ -175,6 +175,17 @@ class TomoMultiPanel(
 
 		persistence = Storage::tomographyPreprocessingMultiPanelTabIndex
 
+		// Same three components as the Table tab Details panel
+		addTab(self.tiltSeries.id) { lazyTab ->
+			lazyTab.elem.add(TiltSeriesImage(self.project, self.job, self.tiltSeries).apply {
+				loadParticles()
+			})
+			lazyTab.elem.add(TiltSeries1DPlot(self.job, self.tiltSeries).apply {
+				loadData()
+			})
+			lazyTab.elem.add(TiltSeries2DPlot(self.job, self.tiltSeries))
+		}
+
 		addTab("Tilts") { lazyTab ->
 			lazyTab.elem.add(self.driftBarPlot)
 			lazyTab.elem.add(self.rawTiltSeriesImage)
@@ -245,7 +256,7 @@ class TomoMultiPanel(
 			}
 		}
 
-		addLogTab("Log for ${self.tiltSeries.id} processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
+		addLogTab("Processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
 			Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
 		}
 	}

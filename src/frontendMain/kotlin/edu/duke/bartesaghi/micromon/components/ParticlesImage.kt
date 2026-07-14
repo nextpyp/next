@@ -602,6 +602,7 @@ class TiltSeriesImage(
 	imageDims = tiltSeries.imageDims,
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
+	showParticlesCheckbox = false,
 	measureDims = tiltSeries.imageDimsForMeasure()
 )
 
@@ -635,6 +636,7 @@ class SessionTiltSeriesImage(
 	imageDims = tiltSeries.imageDims,
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
+	showParticlesCheckbox = false,
 	measureDims = tiltSeries.imageDimsForMeasure()
 )
 

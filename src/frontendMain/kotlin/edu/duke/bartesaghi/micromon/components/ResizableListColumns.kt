@@ -22,6 +22,14 @@ object ResizableListColumns {
 		val resizable: Boolean = true,
 	)
 
+	// Double-click tracking kept at object scope so it is immune to list re-renders that
+	// replace the handle DOM elements between the two clicks (e.g. dashboard/sessions lists
+	// rebuild the whole list when sorting or when async stats arrive).
+	private const val doubleClickMs = 450.0
+	private var lastDownIndex = -1
+	private var lastDownTimeMs = 0.0
+	private var lastDownWasDrag = false
+
 	fun cssVars(columnCount: Int): String =
 		(0 until columnCount).joinToString(" ") { "var(--list-col-$it)" }
 
@@ -109,12 +117,12 @@ object ResizableListColumns {
 			if (handle == null) {
 				handle = document.createElement("div") as HTMLElement
 				handle.className = "col-resize-handle"
-				handle.title = "Drag to resize column"
+				handle.title = "Drag to resize column (double-click to fit contents)"
 				cell.appendChild(handle)
 			} else {
 				// Clear previous listener by replacing the node when re-binding after re-render.
 				val fresh = handle.cloneNode(false) as HTMLElement
-				fresh.title = "Drag to resize column"
+				fresh.title = "Drag to resize column (double-click to fit contents)"
 				handle.parentElement?.replaceChild(fresh, handle)
 				handle = fresh
 			}
@@ -123,9 +131,105 @@ object ResizableListColumns {
 				val me = ev as MouseEvent
 				me.preventDefault()
 				me.stopPropagation()
-				startDrag(rootEl, columns, widths, index, me.clientX.toDouble(), saveWidths)
+				val now = kotlin.js.Date().getTime()
+				// Detect a double-click via timestamps kept at object scope (not on the DOM),
+				// so it survives list re-renders that replace the handle between the two clicks.
+				// Requires the prior click to not have been a drag.
+				val isDouble = index == lastDownIndex &&
+					(now - lastDownTimeMs) < doubleClickMs &&
+					!lastDownWasDrag
+				if (isDouble) {
+					lastDownIndex = -1
+					lastDownTimeMs = 0.0
+					// Auto-fit resizes the column now, which shifts the handle out from under
+					// the pointer; the resulting click then lands on the header cell and would
+					// trigger its sort handler. Swallow that one click in the capture phase.
+					suppressNextClickOnce()
+					autoFitColumn(rootEl, headerEl, columns, widths, index, saveWidths)
+				} else {
+					lastDownIndex = index
+					lastDownTimeMs = now
+					lastDownWasDrag = false
+					startDrag(rootEl, columns, widths, index, me.clientX.toDouble(), saveWidths)
+				}
+			}
+			// Swallow clicks so they don't bubble to the header's sort handler (which would
+			// re-render the list) when the user is interacting with the resize divider.
+			handle.onclick = { ev ->
+				val me = ev as MouseEvent
+				me.preventDefault()
+				me.stopPropagation()
 			}
 		}
+	}
+
+	/**
+	 * Resize a column to fit its widest entry (header + all rows), clamped to the column's
+	 * min/max. The header and each row are independent grids that all reference the same
+	 * `--list-col-N` var, so setting it to `max-content` makes every grid size that track to
+	 * its own content; we then take the widest cell across all of them.
+	 */
+	private fun autoFitColumn(
+		rootEl: HTMLElement,
+		headerEl: HTMLElement,
+		columns: List<Column>,
+		widths: MutableList<Int>,
+		index: Int,
+		saveWidths: (List<Int>) -> Unit,
+	) {
+		val col = columns[index]
+
+		val previous = rootEl.style.getPropertyValue("--list-col-$index")
+		rootEl.style.setProperty("--list-col-$index", "max-content")
+
+		// Reading offsetWidth forces a synchronous reflow, so all measurements below reflect
+		// the `max-content` sizing. Measure the index-th cell of every grid row (+ header).
+		var measured = 0
+		val rows = rootEl.children
+		for (i in 0 until rows.length) {
+			val rowEl = rows.item(i) as? HTMLElement ?: continue
+			if (rowEl.childElementCount <= index) continue
+			val cell = rowEl.children.item(index) as? HTMLElement ?: continue
+			if (cell.offsetWidth > measured) {
+				measured = cell.offsetWidth
+			}
+		}
+
+		if (previous.isNotEmpty()) {
+			rootEl.style.setProperty("--list-col-$index", previous)
+		}
+		if (measured <= 0) return
+
+		// Small buffer so ellipsis doesn't kick in from sub-pixel rounding.
+		val next = (measured + 2).coerceIn(col.minPx, col.maxPx)
+		widths[index] = next
+		writeWidths(rootEl, widths)
+		saveWidths(widths.toList())
+	}
+
+	/**
+	 * Swallows the next `click` event (capture phase, before it reaches any header sort
+	 * handler), then removes itself. Falls back to auto-removing after a short delay in case
+	 * no click follows. Used so double-click auto-fit doesn't also sort the column.
+	 */
+	private fun suppressNextClickOnce() {
+		var timeoutId = 0
+		var listener: ((Event) -> Unit)? = null
+		val remove = {
+			listener?.let { document.removeEventListener("click", it, true) }
+			if (timeoutId != 0) {
+				kotlinx.browser.window.clearTimeout(timeoutId)
+				timeoutId = 0
+			}
+		}
+		val l: (Event) -> Unit = { e ->
+			e.stopPropagation()
+			e.preventDefault()
+			remove()
+		}
+		listener = l
+		document.addEventListener("click", l, true)
+		timeoutId = kotlinx.browser.window.setTimeout({ remove() }, 400)
 	}
 
 	private fun headerChildren(headerEl: HTMLElement): List<HTMLElement> {
@@ -158,6 +262,11 @@ object ResizableListColumns {
 		onMove = onMove@{ ev ->
 			val me = ev as MouseEvent
 			val dx = me.clientX - startX
+			// Mark as a real drag once the pointer moves, so a following quick click isn't
+			// misread as a double-click auto-fit.
+			if (kotlin.math.abs(dx) > 2) {
+				lastDownWasDrag = true
+			}
 			val next = (startWidth + dx).toInt().coerceIn(col.minPx, col.maxPx)
 			widths[index] = next
 			writeWidths(rootEl, widths)

@@ -10,6 +10,8 @@ import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
 import io.kvision.html.*
 import io.kvision.modal.Modal
+import js.getHTMLElement
+import io.kvision.utils.ch
 
 
 /**
@@ -49,6 +51,65 @@ class BigListNav private constructor(
 
 		var labeler: ((Int) -> String)? = null
 
+		/** When false, navigation skips the item (Gallery/Live inclusion filters). */
+		var isItemVisible: (Int) -> Boolean = { true }
+
+		/**
+		 * Optional Table display order as source indices. Used when [live] is false.
+		 * When Follow is on, navigation uses natural list order (newest at the end).
+		 */
+		var displayOrderIndices: List<Int>? = null
+
+		/** Indices to walk for first/prev/next/last — table order unless Follow is on. */
+		private fun orderedIndices(): List<Int> {
+			val order = displayOrderIndices
+			return if (live || order == null) {
+				items.indices.toList()
+			} else {
+				val valid = order.filter { it in items.indices }
+				if (valid.size == items.size) {
+					valid
+				} else {
+					val seen = valid.toHashSet()
+					valid + items.indices.filter { it !in seen }
+				}
+			}
+		}
+
+		fun findVisible(start: Int, direction: Int): Int? {
+			val order = orderedIndices()
+			if (order.isEmpty()) return null
+			var pos = order.indexOf(start)
+			if (pos < 0) {
+				// Start is not in the order — begin from an edge in the walk direction.
+				pos = if (direction >= 0) -1 else order.size
+			}
+			pos += direction
+			while (pos in order.indices) {
+				val index = order[pos]
+				if (isItemVisible(index)) return index
+				pos += direction
+			}
+			return null
+		}
+
+		fun firstVisible(): Int? =
+			orderedIndices().firstOrNull { isItemVisible(it) }
+
+		fun lastVisible(): Int? =
+			orderedIndices().lastOrNull { isItemVisible(it) }
+
+		fun stepFrom(from: Int, delta: Int): Int? {
+			val visible = orderedIndices().filter { isItemVisible(it) }
+			if (visible.isEmpty()) return null
+			if (delta == 0) return from.takeIf { isItemVisible(it) }
+			val pos = visible.indexOf(from)
+			if (pos < 0) {
+				return if (delta > 0) visible.firstOrNull() else visible.lastOrNull()
+			}
+			return visible.getOrNull(pos + delta)
+		}
+
 		fun showItem(index: Int, stopLive: Boolean) {
 
 			if (stopLive) {
@@ -66,10 +127,9 @@ class BigListNav private constructor(
 		fun setLive(value: Boolean) {
 			live = value
 			if (value) {
-				// turning on live mode, go to the newest item
-				items.size
-					.takeIf { it > 0 }
-					?.let { showItem(it - 1, false) }
+				// turning on live mode, go to the newest visible item
+				(lastVisible() ?: items.indices.lastOrNull())
+					?.let { showItem(it, false) }
 			} else {
 				updateAll()
 			}
@@ -89,7 +149,8 @@ class BigListNav private constructor(
 				return
 			}
 			if (hasLive && live) {
-				showItem(items.size - 1, false)
+				(lastVisible() ?: (items.size - 1))
+					.let { showItem(it, false) }
 			} else {
 				updateAll()
 			}
@@ -106,11 +167,57 @@ class BigListNav private constructor(
 				?: return
 			showItem(index, false)
 		}
+
+		/** If the current item is hidden by filters, jump to the nearest visible item. */
+		fun revalidateVisibility() {
+			val current = index
+			if (current == null) {
+				firstVisible()?.let { showItem(it, false) } ?: updateAll()
+				return
+			}
+			if (isItemVisible(current)) {
+				updateAll()
+				return
+			}
+			val order = orderedIndices()
+			val pos = order.indexOf(current)
+			val next = when {
+				pos >= 0 -> findVisible(current, 1) ?: findVisible(current, -1)
+				else -> firstVisible()
+			}
+			if (next != null) {
+				showItem(next, false)
+			} else {
+				index = null
+				updateAll()
+				for (instance in instances) {
+					instance.onShow(-1)
+				}
+			}
+		}
+
+		fun visibleIndices(): List<Int> =
+			orderedIndices().filter { isItemVisible(it) }
 	}
 
 	var labeler: ((Int) -> String)?
 		get() = core.labeler
 		set(value) { core.labeler = value }
+
+	var isItemVisible: (Int) -> Boolean
+		get() = core.isItemVisible
+		set(value) {
+			core.isItemVisible = value
+			update()
+		}
+
+	/** Table display order as source indices; ignored while Follow is on. */
+	var displayOrderIndices: List<Int>?
+		get() = core.displayOrderIndices
+		set(value) {
+			core.displayOrderIndices = value
+			update()
+		}
 
 	val currentIndex: Int?
 		get() = core.index
@@ -121,9 +228,7 @@ class BigListNav private constructor(
 
 	private val navFirst = backGroup.button("", icon = "fas fa-step-backward").apply {
 		onClick {
-			if (core.items.isNotEmpty()) {
-				core.showItem(0, true)
-			}
+			core.firstVisible()?.let { core.showItem(it, true) }
 		}
 		enabled = false
 	}
@@ -133,7 +238,7 @@ class BigListNav private constructor(
 			backGroup.button("100", icon = "fas fa-angle-double-left").apply {
 				onClick {
 					core.index
-						?.let { core.showItem(it - 100, true) }
+						?.let { from -> core.stepFrom(from, -100)?.let { core.showItem(it, true) } }
 				}
 				enabled = false
 			}
@@ -144,7 +249,7 @@ class BigListNav private constructor(
 	private val navBack10 = backGroup.button("10", icon = "fas fa-angle-double-left").apply {
 		onClick {
 			core.index
-				?.let { core.showItem(it - 10, true) }
+				?.let { from -> core.stepFrom(from, -10)?.let { core.showItem(it, true) } }
 		}
 		enabled = false
 	}
@@ -152,7 +257,7 @@ class BigListNav private constructor(
 	private val navBack = backGroup.button("1", icon = "fas fa-angle-left").apply {
 		onClick {
 			core.index
-				?.let { core.showItem(it - 1, true) }
+				?.let { from -> core.stepFrom(from, -1)?.let { core.showItem(it, true) } }
 		}
 		enabled = false
 	}
@@ -191,7 +296,7 @@ class BigListNav private constructor(
 	private val navForward = fwdGroup.button("1", icon = "fas fa-angle-right").apply {
 		onClick {
 			core.index
-				?.let { core.showItem(it + 1, true) }
+				?.let { from -> core.stepFrom(from, 1)?.let { core.showItem(it, true) } }
 		}
 		enabled = false
 	}
@@ -199,7 +304,7 @@ class BigListNav private constructor(
 	private val navForward10 = fwdGroup.button("10", icon = "fas fa-angle-double-right").apply {
 		onClick {
 			core.index
-				?.let { core.showItem(it + 10, true) }
+				?.let { from -> core.stepFrom(from, 10)?.let { core.showItem(it, true) } }
 		}
 		enabled = false
 	}
@@ -209,7 +314,7 @@ class BigListNav private constructor(
 			fwdGroup.button("100", icon = "fas fa-angle-double-right").apply {
 				onClick {
 					core.index
-						?.let { core.showItem(it + 100, true) }
+						?.let { from -> core.stepFrom(from, 100)?.let { core.showItem(it, true) } }
 				}
 				enabled = false
 			}
@@ -219,9 +324,7 @@ class BigListNav private constructor(
 
 	private val navLast = fwdGroup.button("", icon = "fas fa-step-forward").apply {
 		onClick {
-			core.items.size
-				.takeIf { it > 0 }
-				?.let { core.showItem(it - 1, true) }
+			core.lastVisible()?.let { core.showItem(it, true) }
 		}
 		enabled = false
 	}
@@ -276,22 +379,37 @@ class BigListNav private constructor(
 		core.index?.let { onShow(it) }
 	}
 
+	fun revalidateVisibility() {
+		core.revalidateVisibility()
+	}
+
 	private fun update() {
 
-		navFirst.enabled = core.index?.let { it > 0 } ?: false
-		navBack100?.enabled = core.index?.let { it >= 100 } ?: false
-		navBack10.enabled = core.index?.let { it >= 10 } ?: false
-		navBack.enabled = core.index?.let { it > 0 } ?: false
+		val index = core.index
+		val visible = core.visibleIndices()
+		val pos = index?.let { visible.indexOf(it) } ?: -1
+
+		navFirst.enabled = pos > 0
+		val back100 = index?.let { core.stepFrom(it, -100) }
+		navBack100?.enabled = back100 != null && back100 != index
+		val back10 = index?.let { core.stepFrom(it, -10) }
+		navBack10.enabled = back10 != null && back10 != index
+		navBack.enabled = index?.let { core.stepFrom(it, -1) != null } ?: false
 
 		writeIndex()
-		navCount.content = core.items
-			.takeIf { it.isNotEmpty() }
-			?.let { indexLabel(it.indices.last) }
+		navCount.content = when {
+			visible.isEmpty() -> if (core.items.isEmpty()) null else "0"
+			labeler != null -> index?.let { indexLabel(it) } ?: indexLabel(visible.last())
+			else -> "${visible.size}"
+		}
+		resizeCounterFields()
 
-		navForward.enabled = core.index?.let { it + 1 < core.items.size } ?: false
-		navForward10.enabled = core.index?.let { it + 10 < core.items.size } ?: false
-		navForward100?.enabled = core.index?.let { it + 100 < core.items.size } ?: false
-		navLast.enabled = core.index?.let { it != core.items.size - 1 } ?: false
+		navForward.enabled = index?.let { core.stepFrom(it, 1) != null } ?: false
+		val fwd10 = index?.let { core.stepFrom(it, 10) }
+		navForward10.enabled = fwd10 != null && fwd10 != index
+		val fwd100 = index?.let { core.stepFrom(it, 100) }
+		navForward100?.enabled = fwd100 != null && fwd100 != index
+		navLast.enabled = pos >= 0 && pos < visible.lastIndex
 
 		navLive.value = core.live
 	}
@@ -303,8 +421,26 @@ class BigListNav private constructor(
 			?: "${index + 1}"
 
 	private fun writeIndex() {
-		navIndex.value =
-			core.index?.let { indexLabel(it) }
+		val index = core.index
+		navIndex.value = when {
+			index == null -> null
+			labeler != null -> indexLabel(index)
+			else -> {
+				val pos = core.visibleIndices().indexOf(index)
+				if (pos >= 0) "${pos + 1}" else indexLabel(index)
+			}
+		}
+	}
+
+	/** Grow the index/count fields so multi-digit totals (e.g. 1333) are not clipped. */
+	private fun resizeCounterFields() {
+		val indexLen = (navIndex.value?.length ?: 0).coerceAtLeast(3)
+		val countLen = (navCount.content?.length ?: 0).coerceAtLeast(2)
+		val digits = maxOf(indexLen, countLen)
+		navIndex.width = digits.ch
+		navCount.width = digits.ch
+		navIndex.setAttribute("size", digits.toString())
+		navIndex.getHTMLElement()?.setAttribute("size", digits.toString())
 	}
 
 	private fun readIndex(): Int? {
@@ -312,11 +448,23 @@ class BigListNav private constructor(
 		val value = navIndex.value
 			?: return null
 
-		// look for the value in the list of labels
-		return core.items.indices
-			.map { indexLabel(it) }
-			.indexOfFirst { it == value }
-			.takeIf { it >= 0 }
+		// When a custom labeler is set, resolve by label first
+		if (labeler != null) {
+			val byLabel = core.items.indices
+				.map { indexLabel(it) }
+				.indexOfFirst { it == value }
+				.takeIf { it >= 0 }
+			if (byLabel != null) {
+				return byLabel.takeIf { core.isItemVisible(it) }
+					?: core.findVisible(byLabel, 1)
+					?: core.findVisible(byLabel, -1)
+			}
+		}
+
+		// Numeric entry: 1-based position among visible items
+		val asNumber = value.toIntOrNull()?.takeIf { it >= 1 }
+			?: return null
+		return core.visibleIndices().getOrNull(asNumber - 1)
 	}
 
 	private fun onIndex() {
@@ -387,18 +535,21 @@ class BigListNav private constructor(
 			resultsElem.removeAll()
 			elems.clear()
 
-			// do the search
+			// do the search (skip items hidden by inclusion filters)
 			results = searchText.value
 				?.takeIf { it.isNotBlank() }
 				?.let { onSearch(it) }
+				?.filter { core.isItemVisible(it.i) }
 				?: emptyList()
 
 			// show the results
 			batch {
 				if (results.isNotEmpty()) {
+					val visible = core.visibleIndices()
 					for ((index, result) in results.withIndex()) {
+						val visiblePos = visible.indexOf(result.i).takeIf { it >= 0 }?.plus(1) ?: (result.i + 1)
 						val elem = resultsElem.div(classes = setOf("result")) {
-							span("${result.i + 1}", classes = setOf("index"))
+							span("$visiblePos", classes = setOf("index"))
 							span(result.label, classes = setOf("label"))
 						}
 						elem.onClick {

@@ -49,6 +49,7 @@ class SessionsView : View {
 		val label: String
 	) : Identified {
 
+		Number("number", "By Number"),
 		Alphabetical("alphabetical", "By Name"),
 		Type("type", "By Type"),
 		Group("group", "By Group"),
@@ -65,7 +66,7 @@ class SessionsView : View {
 
 		val defaultAscending: Boolean
 			get() = when (this) {
-				Alphabetical, Type, Group, Status -> true
+				Number, Alphabetical, Type, Group, Status -> true
 				Count, Frames, Chronologically -> false
 			}
 	}
@@ -96,7 +97,8 @@ class SessionsView : View {
 	private val sessionsElem = Div(classes = setOf("sessions-items"))
 	private val searchResultsElem = Span(classes = setOf("search-results"))
 	private val sessionsListColumns = listOf(
-		ResizableListColumns.Column(defaultPx = 260, minPx = 140),
+		ResizableListColumns.Column(defaultPx = 120, minPx = 80),
+		ResizableListColumns.Column(defaultPx = 200, minPx = 120),
 		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
 		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
 		ResizableListColumns.Column(defaultPx = 100, minPx = 70),
@@ -129,14 +131,11 @@ class SessionsView : View {
 		classes = setOf("session-group-filter")
 	)
 
-	private val runningSelect = SelectInput(
-		options = listOf(
-			"" to "All statuses",
-			"running" to "Running",
-			"not-running" to "Not running"
-		),
-		value = "",
-		classes = setOf("session-status-filter")
+	private val starredOnlyToggle = LabeledToggle(
+		value = Storage.showStarredSessionsOnly == true,
+		label = "Starred only",
+		title = "Show only starred sessions",
+		classes = setOf("labeled-toggle", "starred-only-toggle")
 	)
 
 	private val sortSelect = SelectInput(
@@ -289,8 +288,9 @@ class SessionsView : View {
 		groupSelect.onEvent {
 			change = { updateRunningFilters() }
 		}
-		runningSelect.onEvent {
-			change = { updateRunningFilters() }
+		starredOnlyToggle.onChange = { starredOnly ->
+			Storage.showStarredSessionsOnly = starredOnly
+			updateRunningFilters()
 		}
 		sortSelect.onEvent {
 			change = {
@@ -303,6 +303,8 @@ class SessionsView : View {
 		gridViewButton.onClick { setViewMode(ViewMode.Grid) }
 		listViewButton.onClick { setViewMode(ViewMode.List) }
 
+		// Resolve start permission ASAP so the buttons appear while sessions load
+		loadCanStartSessions()
 		loadSessions()
 	}
 
@@ -324,8 +326,12 @@ class SessionsView : View {
 			}
 			div(classes = setOf("search-second-container")) {
 				add(groupSelect)
-				add(runningSelect)
 				add(sortSelect)
+				div(classes = setOf("session-type-totals")) {
+					add(spaTypeToggle)
+					add(tomoTypeToggle)
+				}
+				add(starredOnlyToggle)
 				add(searchResultsElem)
 				div(classes = setOf("view-mode-toggle")) {
 					add(listViewButton)
@@ -356,11 +362,6 @@ class SessionsView : View {
 		val tomoCount = sessions.count { it is TomographySessionData }.toLong()
 		spaTypeToggle.content = "Single-particle · ${spaCount.formatWithDigitGroupsSeparator()}"
 		tomoTypeToggle.content = "Tomography · ${tomoCount.formatWithDigitGroupsSeparator()}"
-
-		toolbarButtonsElem.div(classes = setOf("session-type-totals")) {
-			add(spaTypeToggle)
-			add(tomoTypeToggle)
-		}
 
 		toolbarButtonsElem.div(classes = setOf("session-size-slot")) {
 			add(sessionSizeElem)
@@ -447,6 +448,18 @@ class SessionsView : View {
 		return sizes
 	}
 
+	private fun loadCanStartSessions() {
+		AppScope.launch {
+			canStartSessions = try {
+				Services.sessions.canStart()
+			} catch (t: Throwable) {
+				t.reportError()
+				false
+			}
+			updateStartButtons()
+		}
+	}
+
 	private fun loadSessions() {
 		sessionsElem.removeAll()
 		AppScope.launch {
@@ -464,7 +477,6 @@ class SessionsView : View {
 							(Services.singleParticleSessions.list() + Services.tomographySessions.list())
 								.sortedByDescending { it.created }
 						)
-						canStartSessions = Services.sessions.canStart()
 					}
 					runningSessions = try {
 						runningDeferred.await()
@@ -501,8 +513,9 @@ class SessionsView : View {
 		val showSpa = spaTypeToggle.value
 		val showTomo = tomoTypeToggle.value
 		val matchesType = when {
-			// both on or both off → show all types
-			showSpa == showTomo -> true
+			// neither selected → show nothing
+			!showSpa && !showTomo -> false
+			showSpa && showTomo -> true
 			showSpa -> session is SingleParticleSessionData
 			else -> session is TomographySessionData
 		}
@@ -511,16 +524,12 @@ class SessionsView : View {
 	}
 
 	private fun matchesSessionFilters(session: SessionData, searchQuery: String?): Boolean {
-		val matchesRunning = runningSelect.value.isNullOrBlank() || when (runningSelect.value) {
-			"running" -> session.isRunning()
-			"not-running" -> !session.isRunning()
-			else -> true
-		}
+		val matchesStarred = !starredOnlyToggle.value || isStarred(session)
 		val query = searchQuery?.lowercase()
 		val matchesSearch = query == null || query in session.numberedName.lowercase()
 			|| query in session.groupName().lowercase()
 			|| query in session.typeLabel().lowercase()
-		return matchesTypeAndGroup(session) && matchesRunning && matchesSearch
+		return matchesTypeAndGroup(session) && matchesStarred && matchesSearch
 	}
 
 	private fun filterSessions(): List<SessionData> =
@@ -532,10 +541,7 @@ class SessionsView : View {
 	}
 
 	private fun updateRunningSessionsPanel() {
-		val filtered = when (runningSelect.value) {
-			"not-running" -> emptyList()
-			else -> allRunningSessions.filter { matchesTypeAndGroup(it) }
-		}
+		val filtered = allRunningSessions.filter { matchesTypeAndGroup(it) }
 		runningSessionsPanel.load(filtered)
 	}
 
@@ -543,6 +549,7 @@ class SessionsView : View {
 		var filtered = filterSessions()
 		val sortOrder = SortOrder[sortSelect.value] ?: SortOrder.Chronologically
 		val comparator = when (sortOrder) {
+			SortOrder.Number -> compareBy<SessionData> { it.sessionNumber ?: Int.MAX_VALUE }
 			SortOrder.Alphabetical -> compareBy<SessionData> { it.numberedName.lowercase() }
 			SortOrder.Type -> compareBy { it.typeLabel() }
 			SortOrder.Group -> compareBy { it.groupName().lowercase() }
@@ -571,6 +578,7 @@ class SessionsView : View {
 		if (sessions.isEmpty()) {
 			val emptyMessage = when {
 				searchBox.value != null -> "No sessions here. Try a different search query."
+				starredOnlyToggle.value -> "No starred sessions."
 				else -> "No sessions to show."
 			}
 			sessionsElem.div(emptyMessage, classes = setOf("empty"))
@@ -666,6 +674,50 @@ class SessionsView : View {
 		}
 	}
 
+	private fun isStarred(session: SessionData): Boolean =
+		session.sessionId in Storage.starredSessionKeys
+
+	private fun setStarred(session: SessionData, starred: Boolean) {
+		val keys = Storage.starredSessionKeys.toMutableSet()
+		if (starred) {
+			keys.add(session.sessionId)
+		} else {
+			keys.remove(session.sessionId)
+		}
+		Storage.starredSessionKeys = keys
+	}
+
+	private fun addStarButton(container: Container, session: SessionData) {
+		val starred = isStarred(session)
+		val starClasses = mutableSetOf("session-star")
+		if (starred) {
+			starClasses.add("starred")
+		}
+		val starButton = container.span(classes = starClasses) {
+			title = if (starred) "Unstar session" else "Star session"
+			iconStyled(if (starred) "fas fa-star" else "far fa-star")
+		}
+		starButton.onClick { event ->
+			event.stopPropagation()
+			val nowStarred = !isStarred(session)
+			setStarred(session, nowStarred)
+			if (starredOnlyToggle.value && !nowStarred) {
+				// Session no longer matches the starred-only filter; re-filter to drop it.
+				updateRunningFilters()
+			} else if (nowStarred) {
+				starButton.addCssClass("starred")
+				starButton.title = "Unstar session"
+				starButton.removeAll()
+				starButton.iconStyled("fas fa-star")
+			} else {
+				starButton.removeCssClass("starred")
+				starButton.title = "Star session"
+				starButton.removeAll()
+				starButton.iconStyled("far fa-star")
+			}
+		}
+	}
+
 	private fun addActionsMenuButton(container: Container, session: SessionData) {
 		val menuButton = container.button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger", "session-actions-trigger"))
 		menuButton.title = "Actions"
@@ -696,7 +748,9 @@ class SessionsView : View {
 		for (session in sessions) {
 			sessionElems[session] = sessionsElem.div(classes = setOf("session-card", "dock-window")) {
 
-				div(classes = setOf("session-title")) {
+				setAttribute("title", "Click to select \u00b7 Double-click to open")
+
+				div(classes = setOf("session-title", "type-${session.typeId()}")) {
 					div(session.numberedName, classes = setOf("session-name"))
 					chip(classes = setOf("session-type", "type-${session.typeId()}")) {
 						span(session.typeLabel())
@@ -709,6 +763,7 @@ class SessionsView : View {
 					if (session.isDeleting) {
 						span("Deleting…", classes = setOf("session-deleting"))
 					} else {
+						addStarButton(this, session)
 						addActionsMenuButton(this, session)
 					}
 				}
@@ -750,6 +805,7 @@ class SessionsView : View {
 		val currentSort = SortOrder[sortSelect.value] ?: SortOrder.Chronologically
 
 		table.div(classes = setOf("sessions-list-header")) {
+			addSortableHeader("Number", SortOrder.Number, "col-number", currentSort)
 			addSortableHeader("Name", SortOrder.Alphabetical, "col-name", currentSort)
 			addSortableHeader("Type", SortOrder.Type, "col-type", currentSort)
 			addSortableHeader("Group", SortOrder.Group, "col-group", currentSort)
@@ -763,7 +819,7 @@ class SessionsView : View {
 		for (session in sessions) {
 			sessionElems[session] = table.div(classes = setOf("sessions-list-row", "session-card")) {
 
-				div(classes = setOf("col-name")) {
+				div(classes = setOf("col-number")) {
 					div(classes = setOf("list-thumb", "type-${session.typeId()}")) {
 						val imageSize = ImageSize.Small
 						val url = session.images.firstOrNull()
@@ -773,9 +829,10 @@ class SessionsView : View {
 							iconStyled(session.typeIcon())
 						}
 					}
-					div(classes = setOf("list-name-stack")) {
-						div(session.numberedName, classes = setOf("session-name"))
-					}
+					span(session.sessionNumber?.let { "S$it" } ?: "—", classes = setOf("list-number"))
+				}
+				div(classes = setOf("col-name")) {
+					div(session.name, classes = setOf("session-name"))
 				}
 				span(session.typeLabel(), classes = setOf("col-type"))
 				span(session.groupName(), classes = setOf("col-group"))
@@ -788,6 +845,7 @@ class SessionsView : View {
 				span(formatRelativeTime(session.created), classes = setOf("col-created"))
 				div(classes = setOf("col-actions")) {
 					if (!session.isDeleting) {
+						addStarButton(this, session)
 						addActionsMenuButton(this, session)
 					}
 				}
@@ -871,6 +929,7 @@ class SessionsView : View {
 
 				sessions.removeAll { it.sessionId == session.sessionId }
 				deletingSessionIds.remove(session.sessionId)
+				setStarred(session, false)
 				if (selectedSession?.sessionId == session.sessionId) {
 					selectNothing()
 				}

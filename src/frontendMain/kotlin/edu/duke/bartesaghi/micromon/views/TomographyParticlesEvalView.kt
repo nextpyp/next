@@ -63,6 +63,7 @@ class TomographyParticlesEvalView(override val project: ProjectData, val job: To
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
 	private var liveTabId: Int? = null
@@ -162,19 +163,21 @@ class TomographyParticlesEvalView(override val project: ProjectData, val job: To
 					TiltSeriesProp.tableColumns,
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
-
-						// show the tilt series stuff
-						elem.div {
-							link(tiltSeries.id, classes = setOf("link"))
-								.onClick { showTiltSeries(index, true) }
-						}
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
 							loadParticles()
 						})
-					}
+					},
+					onOpenDatum = { index, _ -> showTiltSeries(index, true) },
+					filterer = FilterTable.Filterer(
+						save = { filter -> Services.blocks.saveFilter(job.jobId, filter, PreprocessingFilterType.TABLE) },
+						delete = { name -> Services.blocks.deleteFilter(job.jobId, name, PreprocessingFilterType.TABLE) },
+						names = { Services.blocks.listFilters(job.jobId, PreprocessingFilterType.TABLE) },
+						get = { name -> Services.blocks.getFilter(job.jobId, name, PreprocessingFilterType.TABLE) }
+					)
 				).apply {
 					lazyTab.elem.add(this)
 					load()
+					inclusion.attachFilterTable(this)
 				}
 			}
 
@@ -189,9 +192,8 @@ class TomographyParticlesEvalView(override val project: ProjectData, val job: To
 					linker = { _, index ->
 						showTiltSeries(index, true)
 					}
-					lazyTab.elem.add(this)
-					update()
 				}
+				inclusion.installGallery(lazyTab.elem, gallery!!)
 			}
 
 			liveTab = LiveTab(data, tiltSeriesStats,showDenoised=finishedValues?.detectNn3dUseDenoised)
@@ -308,9 +310,11 @@ class TomographyParticlesEvalView(override val project: ProjectData, val job: To
 					showDenoised = showDenoisedTab,
 					hideSideViews = false,
 					hideDownloadBadges = false,
-					hideOriginalTabWhenOnlyTab = true
+					hideOriginalTabWhenOnlyTab = true,
+					originalTabTitle = tiltSeries.id
 				)
 				tiltSeriesesElem.add(tomoPanel)
+				tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 				tomoPanel.load()
 			}
 		}
@@ -319,12 +323,13 @@ class TomographyParticlesEvalView(override val project: ProjectData, val job: To
 
 			elem.addCssClass("live")
 
-			// layout the tab
-			elem.add(listNav)
+			// layout the tab (Included/Excluded pill lives on the tilt-series-named tab)
+			inclusion.installLive(elem, listNav, data.tiltSerieses, "Tilt-series")
 			elem.add(tiltSeriesesElem)
 
 			// start with the newest tilt series
 			listNav.showItem(data.tiltSerieses.size - 1, false)
+			listNav.revalidateVisibility()
 		}
 	}
 }

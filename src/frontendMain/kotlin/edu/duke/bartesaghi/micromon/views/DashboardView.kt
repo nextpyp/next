@@ -120,7 +120,8 @@ class DashboardView : View {
 	private val runningJobsPanel = RunningJobsPanel()
 	private val searchResultsElem = Span(classes = setOf("search-results"))
 	private val dashboardListColumns = listOf(
-		ResizableListColumns.Column(defaultPx = 280, minPx = 140),
+		ResizableListColumns.Column(defaultPx = 130, minPx = 80),
+		ResizableListColumns.Column(defaultPx = 220, minPx = 120),
 		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
 		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
 		ResizableListColumns.Column(defaultPx = 70, minPx = 50, maxPx = 140),
@@ -767,6 +768,8 @@ class DashboardView : View {
 			val stats = projectStats[project.projectId]
 			projectElems[project] = projectsElem.div(classes = setOf("project", "dock-window")) {
 
+				setAttribute("title", "Click to select \u00b7 Double-click to open")
+
 				div(classes = setOf("project-title")) {
 
 					div(project.numberedName, classes = setOf("project-name"))
@@ -822,6 +825,7 @@ class DashboardView : View {
 		val currentSort = SortOrder[sortSelect.value] ?: SortOrder.Number
 
 		table.div(classes = setOf("projects-list-header")) {
+			addSortableHeader("Number", SortOrder.Number, "col-number", currentSort)
 			addSortableHeader("Name", SortOrder.Alphabetical, "col-name", currentSort)
 			addSortableHeader("Owner", SortOrder.Owner, "col-owner", currentSort)
 			addSortableHeader("Created", SortOrder.Chronologically, "col-created", currentSort)
@@ -834,7 +838,7 @@ class DashboardView : View {
 			val stats = projectStats[project.projectId]
 			projectElems[project] = table.div(classes = setOf("projects-list-row", "project")) {
 
-				div(classes = setOf("col-name")) {
+				div(classes = setOf("col-number")) {
 					div(classes = setOf("list-thumb")) {
 						val imageSize = ImageSize.Small
 						val url = project.images.firstOrNull()
@@ -844,9 +848,10 @@ class DashboardView : View {
 							image("/img/placeholder/${imageSize.id}")
 						}
 					}
-					div(classes = setOf("list-name-stack")) {
-						div(project.numberedName, classes = setOf("project-name"))
-					}
+					span(project.projectNumber?.let { "P$it" } ?: "—", classes = setOf("list-number"))
+				}
+				div(classes = setOf("col-name")) {
+					div(project.projectName, classes = setOf("project-name"))
 				}
 
 				span(

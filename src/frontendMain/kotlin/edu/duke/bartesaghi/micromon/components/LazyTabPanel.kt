@@ -7,6 +7,7 @@ import io.kvision.html.Div
 import io.kvision.panel.TabPanel
 import js.getHTMLElement
 import kotlinx.browser.window
+import org.w3c.dom.HTMLElement
 import kotlin.reflect.KMutableProperty0
 
 
@@ -32,6 +33,10 @@ class LazyTabPanel(
 				init(this)
 			}
 			onActivate()
+			// Nested Micrograph/Tilt-series panels attach status pills to nav links.
+			// KVision rebuilds those links when this parent tab is hidden/shown, so
+			// re-apply accessories whenever we become visible again.
+			scheduleReapplyNestedTabChrome(elem)
 		}
 
 		fun show() {
@@ -47,6 +52,7 @@ class LazyTabPanel(
 	private var suppressTabChangeActivation = false
 	private val tabLinkClasses = mutableMapOf<Int, MutableSet<String>>()
 	private val rightAlignedTabs = mutableSetOf<Int>()
+	private val tabLinkAccessories = mutableMapOf<Int, (HTMLElement) -> Unit>()
 
 	init {
 
@@ -65,9 +71,13 @@ class LazyTabPanel(
 					tabs[id].activate()
 				}
 
-				// KVision re-renders tab links on change; restore right-aligned log tabs.
+				// KVision re-renders tab links on change; restore right-aligned log tabs
+				// and any custom accessories (e.g. Live include/exclude status pill).
 				if (initialized && rightAlignedTabs.isNotEmpty()) {
 					scheduleReapplyTabAlignRight()
+				}
+				if (initialized && tabLinkAccessories.isNotEmpty()) {
+					scheduleReapplyTabLinkAccessories()
 				}
 			}
 		}
@@ -143,6 +153,7 @@ class LazyTabPanel(
 		}
 		tabs.getOrNull(panel.activeIndex)?.activate()
 		reapplyTabAlignRight()
+		scheduleReapplyTabLinkAccessories()
 	}
 
 	fun activeTabIndex(): Int =
@@ -154,8 +165,11 @@ class LazyTabPanel(
 		val tab = tabs.getOrNull(tabId)
 			?: return false
 
-		// if the tab is already active, do nothing
+		// if the tab is already active, still restore chrome that may have been wiped
 		if (panel.activeIndex == tab.id) {
+			scheduleReapplyTabAlignRight()
+			scheduleReapplyTabLinkAccessories()
+			scheduleReapplyNestedTabChrome(tab.elem)
 			return false
 		}
 
@@ -163,6 +177,7 @@ class LazyTabPanel(
 		// NOTE: KVision tab panel will fire the change event even if the tab index dosen't actually change
 		panel.activeIndex = tab.id
 		scheduleReapplyTabAlignRight()
+		scheduleReapplyTabLinkAccessories()
 
 		return true
 	}
@@ -177,6 +192,23 @@ class LazyTabPanel(
 		applyTabLinkClass(tabId, cssClass, enabled)
 	}
 
+	/** Attach custom DOM to a tab link; reapplied after KVision re-renders nav links. */
+	fun setTabLinkAccessory(tabId: Int, apply: (HTMLElement) -> Unit) {
+		tabLinkAccessories[tabId] = apply
+		scheduleReapplyTabLinkAccessories()
+	}
+
+	fun reapplyTabLinkAccessories() {
+		scheduleReapplyTabLinkAccessories()
+	}
+
+	/** Synchronously re-apply one tab’s accessory (avoids deferred rAF for status-pill flips). */
+	fun applyTabLinkAccessoryNow(tabId: Int) {
+		val apply = tabLinkAccessories[tabId] ?: return
+		val link = tabLinkElement(tabId) ?: return
+		apply(link)
+	}
+
 	/** Re-apply tab link classes after the panel is moved in the DOM (eg, docking logs). */
 	fun reapplyTabLinkClasses() {
 		AppScope.launch {
@@ -189,6 +221,7 @@ class LazyTabPanel(
 			for (tabId in rightAlignedTabs) {
 				applyTabAlignRight(tabId)
 			}
+			reapplyTabLinkAccessoriesNow()
 		}
 	}
 
@@ -208,6 +241,47 @@ class LazyTabPanel(
 			window.requestAnimationFrame {
 				reapplyTabAlignRight()
 			}
+		}
+	}
+
+	private fun scheduleReapplyTabLinkAccessories(attempt: Int = 0) {
+		window.requestAnimationFrame {
+			reapplyTabLinkAccessoriesNow()
+			val missing = tabLinkAccessories.isNotEmpty() &&
+				tabLinkAccessories.keys.any { tabLinkElement(it) == null }
+			if (missing && attempt < 10) {
+				scheduleReapplyTabLinkAccessories(attempt + 1)
+			} else if (attempt == 0) {
+				// Second pass after KVision finishes link DOM updates.
+				window.requestAnimationFrame {
+					reapplyTabLinkAccessoriesNow()
+				}
+			}
+		}
+	}
+
+	private fun reapplyTabLinkAccessoriesNow() {
+		for ((tabId, apply) in tabLinkAccessories) {
+			val link = tabLinkElement(tabId) ?: continue
+			apply(link)
+		}
+	}
+
+	/** Restore accessories/classes on this panel (e.g. after becoming visible again). */
+	fun reapplyChrome() {
+		if (rightAlignedTabs.isNotEmpty()) {
+			scheduleReapplyTabAlignRight()
+		}
+		if (tabLinkAccessories.isNotEmpty() || tabLinkClasses.isNotEmpty()) {
+			reapplyTabLinkClasses()
+			scheduleReapplyTabLinkAccessories()
+		}
+	}
+
+	/** Visit each tab's content container (for nested panel discovery). */
+	fun forEachTabContent(block: (Container) -> Unit) {
+		for (tab in tabs) {
+			block(tab.elem)
 		}
 	}
 
@@ -277,6 +351,43 @@ fun Container.reapplyLogTabAlignment() {
 			is Container -> child.reapplyLogTabAlignment()
 		}
 	}
+}
+
+/** Re-apply nested tab link accessories/classes after a parent tab becomes visible again. */
+fun scheduleReapplyNestedTabChrome(container: Container) {
+	fun pass() {
+		for (panel in collectLazyTabPanels(container)) {
+			panel.reapplyChrome()
+		}
+	}
+	window.requestAnimationFrame {
+		pass()
+		window.requestAnimationFrame {
+			pass()
+			// KVision sometimes replaces nav links after layout; one delayed pass restores the pill.
+			window.setTimeout({
+				pass()
+			}, 50)
+		}
+	}
+}
+
+private fun collectLazyTabPanels(
+	container: Container,
+	out: MutableList<LazyTabPanel> = mutableListOf()
+): List<LazyTabPanel> {
+	for (child in container.getChildren()) {
+		when (child) {
+			is LazyTabPanel -> {
+				out.add(child)
+				child.forEachTabContent { content ->
+					collectLazyTabPanels(content, out)
+				}
+			}
+			is Container -> collectLazyTabPanels(child, out)
+		}
+	}
+	return out
 }
 
 

@@ -84,12 +84,12 @@ class BlocksTable(
 	private var selectedJobId: String? = null
 
 	private val listColumns = listOf(
-		ResizableListColumns.Column(defaultPx = 280, minPx = 140),
-		ResizableListColumns.Column(defaultPx = 70, minPx = 50, maxPx = 120),
+		ResizableListColumns.Column(defaultPx = 110, minPx = 80),
+		ResizableListColumns.Column(defaultPx = 300, minPx = 140),
 		ResizableListColumns.Column(defaultPx = 140, minPx = 80),
 		ResizableListColumns.Column(defaultPx = 110, minPx = 70),
 		ResizableListColumns.Column(defaultPx = 120, minPx = 70),
-		ResizableListColumns.Column(defaultPx = 48, minPx = 40, maxPx = 80, resizable = false),
+		ResizableListColumns.Column(defaultPx = 72, minPx = 56, maxPx = 100, resizable = false),
 	)
 
 	private val typeSelect: BodySelectInput
@@ -97,10 +97,20 @@ class BlocksTable(
 	private val sortSelect: BodySelectInput
 	private val nameSearchInput: TextInput
 	private val filterCountSpan: Span
+	private val starredOnlyToggle = LabeledToggle(
+		value = Storage.showStarredBlocksOnly == true,
+		label = "Starred only",
+		title = "Show only starred blocks",
+		classes = setOf("labeled-toggle", "starred-only-toggle")
+	)
 	private val blockSizeElem = Div(classes = setOf("project-size-readout", "block-size-readout")).apply {
 		visible = false
 	}
 	private val listElem: Div
+	private val starButtonsByJobId = mutableMapOf<String, Span>()
+	private val rowElemsByJobId = mutableMapOf<String, Div>()
+	/** Matches [Storage.starredBlocksRevision] when this view’s stars are up to date. */
+	private var lastSyncedStarredRevision: Int = -1
 
 	init {
 		val typeOptions = listOf("" to "All Types") + rows.map { it.typeName }.distinct().sorted()
@@ -142,6 +152,7 @@ class BlocksTable(
 					add(this@BlocksTable.typeSelect)
 					add(this@BlocksTable.stateSelect)
 					add(this@BlocksTable.sortSelect)
+					add(this@BlocksTable.starredOnlyToggle)
 					add(this@BlocksTable.filterCountSpan)
 				}
 				add(this@BlocksTable.blockSizeElem)
@@ -156,6 +167,12 @@ class BlocksTable(
 		}
 		typeSelect.onEvent { change = { renderList() } }
 		stateSelect.onEvent { change = { renderList() } }
+		starredOnlyToggle.onChange = { starredOnly ->
+			Storage.showStarredBlocksOnly = starredOnly
+			Storage.noteStarredBlocksChanged()
+			lastSyncedStarredRevision = Storage.starredBlocksRevision
+			renderList()
+		}
 		sortSelect.onEvent {
 			change = {
 				val order = SortOrder[sortSelect.value] ?: SortOrder.Number
@@ -170,6 +187,7 @@ class BlocksTable(
 		}
 
 		renderList()
+		lastSyncedStarredRevision = Storage.starredBlocksRevision
 	}
 
 	private fun installColumnResize() {
@@ -217,19 +235,76 @@ class BlocksTable(
 
 	fun deselect() {
 		if (selectedJobId == null) return
+		rowElemsByJobId[selectedJobId]?.removeCssClass("selected")
 		selectedJobId = null
 		clearSelectionMeta()
-		renderList()
 		onSelectionChanged?.invoke(null)
+	}
+
+	/**
+	 * Re-read shared star Storage. No-ops when nothing changed so List↔Gallery switches stay cheap.
+	 * Rebuilds only when the Starred-only filter (or its membership) needs it.
+	 */
+	fun syncFromStorage() {
+		val revision = Storage.starredBlocksRevision
+		if (revision == lastSyncedStarredRevision) return
+		lastSyncedStarredRevision = revision
+
+		val starredOnly = Storage.showStarredBlocksOnly == true
+		val starredKeys = Storage.starredBlockKeys
+		val filterChanged = starredOnlyToggle.value != starredOnly
+		if (filterChanged) {
+			starredOnlyToggle.value = starredOnly
+			renderList()
+			return
+		}
+		if (starredOnly && starredFilterMembershipStale(starredKeys)) {
+			renderList()
+			return
+		}
+		syncStarIconsInPlace(starredKeys)
+	}
+
+	/** True when Starred-only is on and visible rows no longer match Storage. */
+	private fun starredFilterMembershipStale(stored: Set<String>): Boolean {
+		for (row in rows) {
+			val shouldShow = row.jobId in stored
+			val shown = row.jobId in starButtonsByJobId
+			if (shouldShow != shown) return true
+		}
+		return false
+	}
+
+	private fun syncStarIconsInPlace(stored: Set<String> = Storage.starredBlockKeys) {
+		for ((jobId, starButton) in starButtonsByJobId) {
+			applyStarVisual(starButton, jobId in stored)
+		}
+	}
+
+	private fun applyStarVisual(starButton: Span, starred: Boolean) {
+		if (starButton.hasCssClass("starred") == starred) return
+		if (starred) {
+			starButton.addCssClass("starred")
+			starButton.title = "Unstar block"
+			starButton.removeAll()
+			starButton.iconStyled("fas fa-star")
+		} else {
+			starButton.removeCssClass("starred")
+			starButton.title = "Star block"
+			starButton.removeAll()
+			starButton.iconStyled("far fa-star")
+		}
 	}
 
 	private fun filteredRows(): List<BlockRow> {
 		val typeVal = typeSelect.value ?: ""
 		val stateVal = stateSelect.value ?: ""
 		val nameQuery = (nameSearchInput.value ?: "").trim().lowercase()
+		val starredOnly = Storage.showStarredBlocksOnly == true
 		var filtered = rows.filter { r ->
 			(typeVal == "" || r.typeName == typeVal) &&
 				(stateVal == "" || statusFilterId(r.status) == stateVal) &&
+				(!starredOnly || isStarred(r.jobId)) &&
 				(nameQuery == "" ||
 					r.blockName.lowercase().contains(nameQuery) ||
 					r.numberedName.lowercase().contains(nameQuery) ||
@@ -250,14 +325,54 @@ class BlocksTable(
 		}
 	}
 
+	private fun isStarred(jobId: String): Boolean =
+		jobId in Storage.starredBlockKeys
+
+	private fun setStarred(jobId: String, starred: Boolean) {
+		val keys = Storage.starredBlockKeys.toMutableSet()
+		if (starred) {
+			keys.add(jobId)
+		} else {
+			keys.remove(jobId)
+		}
+		Storage.starredBlockKeys = keys
+		Storage.noteStarredBlocksChanged()
+		lastSyncedStarredRevision = Storage.starredBlocksRevision
+	}
+
+	private fun addStarButton(container: Div, jobId: String) {
+		val starred = isStarred(jobId)
+		val starClasses = mutableSetOf("block-star")
+		if (starred) {
+			starClasses.add("starred")
+		}
+		val starButton = container.span(classes = starClasses) {
+			title = if (starred) "Unstar block" else "Star block"
+			iconStyled(if (starred) "fas fa-star" else "far fa-star")
+		}
+		starButtonsByJobId[jobId] = starButton
+		starButton.onClick { event ->
+			event.stopPropagation()
+			val nowStarred = !isStarred(jobId)
+			setStarred(jobId, nowStarred)
+			if (Storage.showStarredBlocksOnly == true && !nowStarred) {
+				renderList()
+			} else {
+				applyStarVisual(starButton, nowStarred)
+			}
+		}
+	}
+
 	private fun renderList() {
 		val filtered = filteredRows()
 		filterCountSpan.content = "Showing ${filtered.size} of ${rows.size} blocks"
+		starButtonsByJobId.clear()
+		rowElemsByJobId.clear()
 		listElem.removeAll()
 
 		listElem.div(classes = setOf("blocks-list-header")) {
-			this@BlocksTable.addSortableHeader(this, "Name", SortOrder.Name, "col-name")
 			this@BlocksTable.addSortableHeader(this, "Number", SortOrder.Number, "col-number")
+			this@BlocksTable.addSortableHeader(this, "Name", SortOrder.Name, "col-name")
 			this@BlocksTable.addSortableHeader(this, "Type", SortOrder.Type, "col-type")
 			this@BlocksTable.addSortableHeader(this, "State", SortOrder.Status, "col-status")
 			this@BlocksTable.addSortableHeader(this, "Last run", SortOrder.LastRun, "col-lastrun")
@@ -267,7 +382,10 @@ class BlocksTable(
 		installColumnResize()
 
 		if (filtered.isEmpty()) {
-			listElem.div("No blocks match these filters.", classes = setOf("empty"))
+			listElem.div(
+				if (Storage.showStarredBlocksOnly == true) "No starred blocks." else "No blocks match these filters.",
+				classes = setOf("empty")
+			)
 			return
 		}
 
@@ -278,7 +396,11 @@ class BlocksTable(
 				setOf("blocks-list-row", "block-row")
 			}
 			listElem.div(classes = rowClasses) {
-				div(classes = setOf("col-name")) {
+				this@BlocksTable.rowElemsByJobId[row.jobId] = this
+				setAttribute("data-job-id", row.jobId)
+				setAttribute("title", "Click to select · Double-click to open")
+
+				div(classes = setOf("col-number")) {
 					div(classes = setOf("list-thumbs")) {
 						val imageSize = ImageSize.Small
 						val url = row.thumbnailUrls.firstOrNull()
@@ -291,11 +413,11 @@ class BlocksTable(
 							}
 						}
 					}
-					div(classes = setOf("list-name-stack")) {
-						div(row.numberedName, classes = setOf("block-name"))
-					}
+					span(row.blockNumber?.let { "B$it" } ?: "—", classes = setOf("list-number"))
 				}
-				span(row.blockNumber ?: "—", classes = setOf("col-number"))
+				div(classes = setOf("col-name")) {
+					div(row.blockName, classes = setOf("block-name"))
+				}
 				div(classes = setOf("col-type")) {
 					span(classes = setOf("icon")) {
 						iconStyled(row.typeIconClass)
@@ -313,6 +435,7 @@ class BlocksTable(
 					classes = setOf("col-lastrun")
 				)
 				div(classes = setOf("col-actions")) {
+					this@BlocksTable.addStarButton(this, row.jobId)
 					button("", icon = "fas fa-ellipsis-v", classes = setOf("row-actions-trigger")).apply {
 						title = "Actions"
 						onClick { e ->
@@ -330,6 +453,7 @@ class BlocksTable(
 				}
 				onEvent {
 					dblclick = { event ->
+						event.preventDefault()
 						event.stopPropagation()
 						this@BlocksTable.openBlock(row, BlockPageTab.View)
 					}
@@ -339,8 +463,10 @@ class BlocksTable(
 	}
 
 	private fun selectRow(row: BlockRow) {
+		if (selectedJobId == row.jobId) return
+		rowElemsByJobId[selectedJobId]?.removeCssClass("selected")
 		selectedJobId = row.jobId
-		renderList()
+		rowElemsByJobId[row.jobId]?.addCssClass("selected")
 		onSelectionChanged?.invoke(row)
 	}
 
@@ -434,8 +560,7 @@ class BlocksTable(
 	}
 
 	private fun openBlock(row: BlockRow, tab: BlockPageTab) {
-		val path = row.blockPath ?: return
-		BlockPaths.go(path, tab)
+		BlockPaths.go(project, row.jobId, tab)
 	}
 
 	private fun formatRelativeTime(timestampMs: Long): String {
