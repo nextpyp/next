@@ -953,43 +953,57 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun wipeNodes(nodes: List<Node>, deleteFilesAndData: Boolean) {
 			AppScope.launch e@{
-				if (deleteFilesAndData) {
-					val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
-					Toast.info(
-						"Deleting files and data. When complete, $blockLabel will become runnable again.",
-						options = bottomLeftToastOptions,
-					)
-				}
-
-				for (n in nodes) {
-					val newJob = try {
-						Services.projects.wipeJob(n.jobId, deleteFilesAndData)
-							.let { JobData.deserialize(it) }
+				val progress = if (deleteFilesAndData) {
+					try {
+						WipeFilesProgressDialog(nodes.size)
 					} catch (t: Throwable) {
-						Toast.error(
-							"Failed to wipe job: ${t.message ?: "(unknown error)"}",
-							options = if (deleteFilesAndData) bottomLeftToastOptions else null,
-						)
-						return@e
+						t.reportError()
+						null
 					}
-
-					if (deleteFilesAndData) {
-						n.refreshImagesOnNextJobUpdate = true
-					}
-					n.baseJob = newJob
-					if (deleteFilesAndData) {
-						n.status = Node.Status.Changed
-					}
-					n.renderButtons()
+				} else {
+					null
 				}
-				diagram.update()
-				refreshRunPanelIfActive()
-				if (deleteFilesAndData) {
-					val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
-					Toast.success(
-						"Files and data deleted. $blockLabel now runnable.",
-						options = bottomLeftToastOptions,
-					)
+
+				// Let the browser paint the progress card before the (possibly long) RPC.
+				if (progress != null) {
+					delay(50)
+				}
+
+				try {
+					for ((index, n) in nodes.withIndex()) {
+						progress?.showCurrent(index, n.baseJob.numberedName)
+						val newJob = try {
+							Services.projects.wipeJob(n.jobId, deleteFilesAndData)
+								.let { JobData.deserialize(it) }
+						} catch (t: Throwable) {
+							Toast.error(
+								"Failed to wipe job: ${t.message ?: "(unknown error)"}",
+								options = if (deleteFilesAndData) bottomLeftToastOptions else null,
+							)
+							return@e
+						}
+
+						if (deleteFilesAndData) {
+							n.refreshImagesOnNextJobUpdate = true
+						}
+						n.baseJob = newJob
+						if (deleteFilesAndData) {
+							n.status = Node.Status.Changed
+						}
+						n.renderButtons()
+						progress?.showCompleted(index + 1)
+					}
+					diagram.update()
+					refreshRunPanelIfActive()
+					if (deleteFilesAndData) {
+						val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
+						Toast.success(
+							"Files and data deleted. $blockLabel now runnable.",
+							options = bottomLeftToastOptions,
+						)
+					}
+				} finally {
+					progress?.close()
 				}
 			}
 		}
@@ -1900,7 +1914,7 @@ class ProjectView(val project: ProjectData) : View {
 			pillElems: MutableMap<String, Span>,
 			blockElems: MutableMap<String, Div>,
 			invalid: Boolean,
-			onChange: () -> Unit,
+			onToggle: (String) -> Unit,
 			onOnly: () -> Unit
 		) {
 			val selected = nodeFlags.getValue(node.jobId)
@@ -1923,8 +1937,7 @@ class ProjectView(val project: ProjectData) : View {
 						span(node.baseJob.numberedName)
 						onClick {
 							nodeFlags[node.jobId] = !nodeFlags.getValue(node.jobId)
-							syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
-							onChange()
+							onToggle(node.jobId)
 						}
 					}
 					pillElems[node.jobId] = pill
@@ -1942,6 +1955,9 @@ class ProjectView(val project: ProjectData) : View {
 			jobId: String
 		) {
 			val selected = nodeFlags.getValue(jobId)
+			// Always add/remove — do not gate on hasCssClass(). KVision keeps constructor
+			// classes in intClasses until the first mutation, so hasCssClass("active") is
+			// false for initially-selected pills and would skip the needed removeCssClass.
 			pillElems[jobId]?.apply {
 				if (selected) {
 					addCssClass("active")
@@ -1960,13 +1976,22 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		private fun syncRunBlockSelections(
+		/**
+		 * Apply [desired] selection flags, syncing DOM only for jobs that actually change.
+		 * Callers should wrap bulk calls in [batch] so Snabbdom patches once.
+		 */
+		private fun applyRunBlockFlags(
+			nodeFlags: MutableMap<String, Boolean>,
 			pillElems: Map<String, Span>,
 			blockElems: Map<String, Div>,
-			nodeFlags: Map<String, Boolean>
+			desired: (String) -> Boolean
 		) {
 			for (jobId in nodeFlags.keys) {
-				syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
+				val want = desired(jobId)
+				if (nodeFlags[jobId] != want) {
+					nodeFlags[jobId] = want
+					syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
+				}
 			}
 		}
 
@@ -1978,7 +2003,7 @@ class ProjectView(val project: ProjectData) : View {
 			blockElems: MutableMap<String, Div>,
 			nodeValid: Map<String, Boolean>,
 			emptyMessage: String,
-			onChange: () -> Unit,
+			onToggle: (String) -> Unit,
 			setAll: () -> Unit,
 			setNone: () -> Unit,
 			onOnly: (Node) -> Unit
@@ -2019,7 +2044,7 @@ class ProjectView(val project: ProjectData) : View {
 									pillElems = pillElems,
 									blockElems = blockElems,
 									invalid = !nodeValid.getValue(node.jobId),
-									onChange = onChange
+									onToggle = onToggle
 								) {
 									onOnly(node)
 								}
@@ -2087,11 +2112,14 @@ class ProjectView(val project: ProjectData) : View {
 					for ((jobId, block) in blockElems) {
 						val selected = nodeFlags[jobId] == true
 						val invalid = !nodeValid.getValue(jobId)
-						block.visible = when (runFilter) {
+						val wantVisible = when (runFilter) {
 							RunBlockFilter.All -> true
 							RunBlockFilter.Selected -> selected
 							RunBlockFilter.Unselected -> !selected
 							RunBlockFilter.Invalid -> invalid
+						}
+						if (block.visible != wantVisible) {
+							block.visible = wantVisible
 						}
 					}
 				}
@@ -2107,13 +2135,16 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				fun updateRunFilterCounts() {
-					runFilterCounts[RunBlockFilter.All]?.content = nodes.size.toString()
-					runFilterCounts[RunBlockFilter.Selected]?.content =
-						nodeFlags.count { it.value }.toString()
-					runFilterCounts[RunBlockFilter.Unselected]?.content =
-						nodeFlags.count { !it.value }.toString()
-					runFilterCounts[RunBlockFilter.Invalid]?.content =
-						nodes.count { !nodeValid.getValue(it.jobId) }.toString()
+					fun setCount(filter: RunBlockFilter, value: String) {
+						val span = runFilterCounts[filter] ?: return
+						if (span.content != value) {
+							span.content = value
+						}
+					}
+					setCount(RunBlockFilter.All, nodes.size.toString())
+					setCount(RunBlockFilter.Selected, nodeFlags.count { it.value }.toString())
+					setCount(RunBlockFilter.Unselected, nodeFlags.count { !it.value }.toString())
+					setCount(RunBlockFilter.Invalid, nodes.count { !nodeValid.getValue(it.jobId) }.toString())
 				}
 
 				fun buildRunFilterBar() {
@@ -2141,8 +2172,10 @@ class ProjectView(val project: ProjectData) : View {
 							onClick { e ->
 								e.stopPropagation()
 								runFilter = filter
-								updateRunFilterPills()
-								applyRunBlockFilter()
+								jobsMonitor.runPanelContainer().batch {
+									updateRunFilterPills()
+									applyRunBlockFilter()
+								}
 							}
 							iconStyled(icon, classes = setOf("badge-icon"))
 							runFilterCounts[filter] = span("0", classes = setOf("count"))
@@ -2161,7 +2194,6 @@ class ProjectView(val project: ProjectData) : View {
 
 				val jobIds = ArrayList<String>()
 				fun update() {
-
 					jobIds.clear()
 					jobIds.addAll(changedNodes
 						.filter { nodeFlags[it.jobId] == true }
@@ -2173,17 +2205,34 @@ class ProjectView(val project: ProjectData) : View {
 					)
 
 					val numInvalid = jobIds.count { !nodeValid.getValue(it) }
-					if (numInvalid > 0) {
-						validationMsg.content = "$numInvalid blocks have validation issues."
+					val validationText = if (numInvalid > 0) {
+						"$numInvalid blocks have validation issues."
 					} else {
-						validationMsg.content = null
+						null
+					}
+					if (validationMsg.content != validationText) {
+						validationMsg.content = validationText
 					}
 
-					startButton.enabled = jobIds.isNotEmpty() && numInvalid <= 0
-					startButton.text = "Start Run for ${jobIds.size} ${if (jobIds.size == 1) "block" else "blocks"}"
+					val wantEnabled = jobIds.isNotEmpty() && numInvalid <= 0
+					if (startButton.enabled != wantEnabled) {
+						startButton.enabled = wantEnabled
+					}
+					val startLabel = "Start Run for ${jobIds.size} ${if (jobIds.size == 1) "block" else "blocks"}"
+					if (startButton.text != startLabel) {
+						startButton.text = startLabel
+					}
 
 					updateRunFilterCounts()
 					applyRunBlockFilter()
+				}
+
+				/** Mutate selection + refresh chrome in a single Snabbdom pass. */
+				fun withRunSelectionUpdate(mutate: () -> Unit) {
+					jobsMonitor.runPanelContainer().batch {
+						mutate()
+						update()
+					}
 				}
 
 				buildRunFilterBar()
@@ -2198,23 +2247,35 @@ class ProjectView(val project: ProjectData) : View {
 						blockElems = blockElems,
 						nodeValid = nodeValid,
 						emptyMessage = "No blocks have been changed",
-						onChange = { update() },
+						onToggle = { jobId ->
+							withRunSelectionUpdate {
+								syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
+							}
+						},
 						setAll = {
-							changedNodes.forEach { nodeFlags[it.jobId] = true }
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
+							withRunSelectionUpdate {
+								for (node in changedNodes) {
+									if (nodeFlags[node.jobId] != true) {
+										nodeFlags[node.jobId] = true
+										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+									}
+								}
+							}
 						},
 						setNone = {
-							changedNodes.forEach { nodeFlags[it.jobId] = false }
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
+							withRunSelectionUpdate {
+								for (node in changedNodes) {
+									if (nodeFlags[node.jobId] != false) {
+										nodeFlags[node.jobId] = false
+										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+									}
+								}
+							}
 						},
 						onOnly = { node ->
-							for (jobId in nodeFlags.keys) {
-								nodeFlags[jobId] = jobId == node.jobId
+							withRunSelectionUpdate {
+								applyRunBlockFlags(nodeFlags, pillElems, blockElems) { it == node.jobId }
 							}
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
 						}
 					)
 					bodyContainer.showRunConfigGroup(
@@ -2225,23 +2286,35 @@ class ProjectView(val project: ProjectData) : View {
 						blockElems = blockElems,
 						nodeValid = nodeValid,
 						emptyMessage = "No blocks marked as runnable",
-						onChange = { update() },
+						onToggle = { jobId ->
+							withRunSelectionUpdate {
+								syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
+							}
+						},
 						setAll = {
-							markedRunnableNodes.forEach { nodeFlags[it.jobId] = true }
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
+							withRunSelectionUpdate {
+								for (node in markedRunnableNodes) {
+									if (nodeFlags[node.jobId] != true) {
+										nodeFlags[node.jobId] = true
+										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+									}
+								}
+							}
 						},
 						setNone = {
-							markedRunnableNodes.forEach { nodeFlags[it.jobId] = false }
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
+							withRunSelectionUpdate {
+								for (node in markedRunnableNodes) {
+									if (nodeFlags[node.jobId] != false) {
+										nodeFlags[node.jobId] = false
+										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+									}
+								}
+							}
 						},
 						onOnly = { node ->
-							for (jobId in nodeFlags.keys) {
-								nodeFlags[jobId] = jobId == node.jobId
+							withRunSelectionUpdate {
+								applyRunBlockFlags(nodeFlags, pillElems, blockElems) { it == node.jobId }
 							}
-							syncRunBlockSelections(pillElems, blockElems, nodeFlags)
-							update()
 						}
 					)
 

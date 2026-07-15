@@ -21,6 +21,7 @@ import io.kvision.modal.Modal
 import io.kvision.toast.Toast
 import js.values
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 
 /**
@@ -512,39 +513,54 @@ class ProjectBlockContext(
 
 	private fun wipeNodes(nodes: List<Node>, deleteFilesAndData: Boolean) {
 		AppScope.launch e@{
-			if (deleteFilesAndData) {
-				val blockLabel = if (nodes.size == 1) "the block" else "the blocks"
-				Toast.info(
-					"Deleting files and data. When complete, $blockLabel will become runnable again.",
-					options = bottomLeftToastOptions,
-				)
-			}
-			for (n in nodes) {
-				val newJob = try {
-					Services.projects.wipeJob(n.jobId, deleteFilesAndData)
-						.let { JobData.deserialize(it) }
+			val progress = if (deleteFilesAndData) {
+				try {
+					WipeFilesProgressDialog(nodes.size)
 				} catch (t: Throwable) {
-					Toast.error(
-						"Failed to wipe job: ${t.message ?: "(unknown error)"}",
-						options = if (deleteFilesAndData) bottomLeftToastOptions else null,
-					)
-					return@e
+					t.reportError()
+					null
 				}
-				n.baseJob = newJob
-				if (deleteFilesAndData) {
-					n.status = Node.Status.Changed
-					onFocusBlockDataWiped?.invoke(n)
-				}
-				n.renderButtons()
-				syncInlineFormActions(n)
+			} else {
+				null
 			}
-			requireDiagram().update()
-			if (deleteFilesAndData) {
-				val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
-				Toast.success(
-					"Files and data deleted. $blockLabel now runnable.",
-					options = bottomLeftToastOptions,
-				)
+
+			// Let the browser paint the progress card before the (possibly long) RPC.
+			if (progress != null) {
+				delay(50)
+			}
+
+			try {
+				for ((index, n) in nodes.withIndex()) {
+					progress?.showCurrent(index, n.baseJob.numberedName)
+					val newJob = try {
+						Services.projects.wipeJob(n.jobId, deleteFilesAndData)
+							.let { JobData.deserialize(it) }
+					} catch (t: Throwable) {
+						Toast.error(
+							"Failed to wipe job: ${t.message ?: "(unknown error)"}",
+							options = if (deleteFilesAndData) bottomLeftToastOptions else null,
+						)
+						return@e
+					}
+					n.baseJob = newJob
+					if (deleteFilesAndData) {
+						n.status = Node.Status.Changed
+						onFocusBlockDataWiped?.invoke(n)
+					}
+					n.renderButtons()
+					syncInlineFormActions(n)
+					progress?.showCompleted(index + 1)
+				}
+				requireDiagram().update()
+				if (deleteFilesAndData) {
+					val blockLabel = if (nodes.size == 1) "The block is" else "The blocks are"
+					Toast.success(
+						"Files and data deleted. $blockLabel now runnable.",
+						options = bottomLeftToastOptions,
+					)
+				}
+			} finally {
+				progress?.close()
 			}
 		}
 	}
