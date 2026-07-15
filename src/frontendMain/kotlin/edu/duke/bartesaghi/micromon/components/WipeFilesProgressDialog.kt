@@ -1,97 +1,84 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.reportError
+import edu.duke.bartesaghi.micromon.services.Services
+import io.kvision.toast.Toast
+import io.kvision.toast.ToastOptions
+import io.kvision.toast.ToastPosition
 import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.delay
 import org.w3c.dom.HTMLElement
 
 
 /**
- * Non-blocking progress feedback while deleting block files and data.
+ * Non-blocking wipe progress shown inside a sticky toastr toast (bottom-left).
  *
- * Renders a fixed card inside the app root (#mmapp) so it stays above the
- * full-screen fixed viewport. Critical layout styles are set inline so the
- * card remains visible even if micromon.css is stale or still loading.
+ * Uses HTML toast content (`escapeHtml = false`) so the status text and progress
+ * bar update in place while deletion runs.
  */
 class WipeFilesProgressDialog(
+	private val projectName: String,
 	private val totalBlocks: Int
 ) {
 
-	private val panel = el("div", "wipe-progress-toast")
-	private val statusElem = el("div", "wipe-progress-status")
-	private val fillElem = el("div", "wipe-progress-fill")
-	private val countElem = el("div", "wipe-progress-count")
+	private val toastId = "wipe-progress-${nextId()}"
+	private var bodyElem: HTMLElement? = null
+	private var statusElem: HTMLElement? = null
+	private var countElem: HTMLElement? = null
+	private var toastElem: HTMLElement? = null
+	private var closed = false
 
 	init {
-		panel.setAttribute("role", "status")
-		panel.setAttribute("aria-live", "polite")
-		applyPanelChrome(panel)
+		val countHtml =
+			if (totalBlocks <= 1) "" else """<div class="wipe-toast-count"></div>"""
 
-		val title = el("div", "wipe-progress-title")
-		title.textContent = "Deleting files and data"
-		title.style.apply {
-			fontSize = "0.9rem"
-			fontWeight = "600"
-			color = "#24303f"
-			lineHeight = "1.25"
-		}
-		panel.appendChild(title)
+		val html =
+			"""
+			<div id="$toastId" class="wipe-toast-body">
+				<div class="wipe-toast-status"></div>
+				<div class="wipe-toast-track"><div class="wipe-toast-fill indeterminate"></div></div>
+				$countHtml
+			</div>
+			""".trimIndent()
 
-		statusElem.style.apply {
-			color = "#405067"
-			fontSize = "0.85rem"
-			lineHeight = "1.35"
-		}
-		panel.appendChild(statusElem)
+		Toast.info(
+			message = html,
+			title = "Deleting files and data — $projectName",
+			options = ToastOptions(
+				positionClass = ToastPosition.BOTTOMLEFT,
+				escapeHtml = false,
+				timeOut = 0,
+				extendedTimeOut = 0,
+				closeButton = false,
+				progressBar = false,
+				onShown = {
+					bindElements()
+					if (!closed) {
+						showCurrent(0, null)
+					}
+				},
+			)
+		)
 
-		val track = el("div", "wipe-progress-track")
-		track.style.apply {
-			height = "8px"
-			borderRadius = "999px"
-			background = "#e8edf5"
-			asDynamic().overflow = "hidden"
-		}
-		fillElem.style.apply {
-			height = "100%"
-			width = if (totalBlocks <= 1) "35%" else "0%"
-			borderRadius = "inherit"
-			background = "var(--primary, #2563d4)"
-		}
-		if (totalBlocks <= 1) {
-			fillElem.classList.add("indeterminate")
-		}
-		track.appendChild(fillElem)
-		panel.appendChild(track)
-
-		countElem.style.apply {
-			fontSize = "0.8rem"
-			fontWeight = "600"
-			color = "#8a94a6"
-		}
-		if (totalBlocks <= 1) {
-			countElem.hidden = true
-		}
-		panel.appendChild(countElem)
-
-		showCurrent(0, null)
-
-		// Mount inside the fixed app root so the card shares that stacking context
-		// and is not stranded under #mmapp when appended to <body>.
-		val host = document.getElementById("mmapp") ?: document.body
-		host?.appendChild(panel)
+		// onShown can race; bind as soon as the toast is in the DOM.
+		window.setTimeout({
+			if (!closed) {
+				bindElements()
+				showCurrent(0, null)
+			}
+		}, 0)
 	}
 
 	/** Call before starting wipe of the block at [index] (0-based). */
 	fun showCurrent(index: Int, blockName: String?) {
-		val name = blockName ?: "block"
-		if (totalBlocks <= 1) {
-			statusElem.textContent =
-				"Deleting files and data for $name. This can take a while on large blocks."
-			return
+		bindElements()
+		val status = statusElem ?: return
+		status.textContent = "Clearing files and data for ${describe(blockName)}…"
+		if (totalBlocks > 1) {
+			val done = index.coerceIn(0, totalBlocks)
+			countElem?.textContent = "$done of $totalBlocks complete"
 		}
-		val done = index.coerceIn(0, totalBlocks)
-		statusElem.textContent = "Deleting files and data for $name…"
-		countElem.textContent = "$done of $totalBlocks complete"
-		val inFlight = ((done.toDouble() + 0.35) / totalBlocks.toDouble() * 100.0).coerceAtMost(99.0)
-		fillElem.style.width = "${inFlight}%"
 	}
 
 	/** Call after each block wipe finishes. [completed] is how many finished successfully. */
@@ -99,37 +86,104 @@ class WipeFilesProgressDialog(
 		if (totalBlocks <= 1) {
 			return
 		}
+		bindElements()
 		val done = completed.coerceIn(0, totalBlocks)
-		countElem.textContent = "$done of $totalBlocks complete"
-		fillElem.style.width = "${done.toDouble() / totalBlocks.toDouble() * 100.0}%"
+		countElem?.textContent = "$done of $totalBlocks complete"
+	}
+
+	/** Background NFS cleanup still running after the job folder was sidestepped. */
+	fun showCleanup(blockName: String?) {
+		bindElements()
+		statusElem?.textContent =
+			"Removing files for ${describe(blockName)} from disk… this can take a while."
+	}
+
+	private fun describe(blockName: String?): String {
+		val block = blockName ?: "block"
+		return "$block ($projectName)"
 	}
 
 	fun close() {
-		panel.parentNode?.removeChild(panel)
-	}
-
-	private fun applyPanelChrome(target: HTMLElement) {
-		target.style.apply {
-			position = "fixed"
-			left = "16px"
-			bottom = "16px"
-			zIndex = "20000"
-			display = "flex"
-			flexDirection = "column"
-			asDynamic().gap = "8px"
-			width = "min(360px, calc(100vw - 32px))"
-			padding = "14px 16px"
-			boxSizing = "border-box"
-			background = "#ffffff"
-			border = "1px solid #dfe3ec"
-			borderRadius = "10px"
-			boxShadow = "0 8px 24px rgba(36, 48, 63, 0.16)"
-			asDynamic().pointerEvents = "none"
+		closed = true
+		bindElements()
+		val toast = toastElem
+		if (toast != null) {
+			clearToast(toast)
+		} else {
+			(document.getElementById(toastId) as? HTMLElement)
+				?.let { findToastRoot(it) }
+				?.let { clearToast(it) }
 		}
 	}
 
-	private fun el(tag: String, className: String): HTMLElement =
-		document.createElement(tag).unsafeCast<HTMLElement>().also {
-			it.className = className
+	private fun bindElements() {
+		if (bodyElem != null && statusElem != null) {
+			return
 		}
+		val body = document.getElementById(toastId) as? HTMLElement ?: return
+		bodyElem = body
+		statusElem = body.querySelector(".wipe-toast-status") as? HTMLElement
+		countElem = body.querySelector(".wipe-toast-count") as? HTMLElement
+		toastElem = findToastRoot(body)
+		// Keep sticky toasts from dismissing if the user clicks them.
+		toastElem?.let { root ->
+			root.onclick = { event ->
+				event.stopPropagation()
+				event.preventDefault()
+			}
+		}
+	}
+
+	private fun findToastRoot(from: HTMLElement): HTMLElement? {
+		var node: HTMLElement? = from
+		while (node != null) {
+			if (node.classList.contains("toast")) {
+				return node
+			}
+			node = node.parentElement as? HTMLElement
+		}
+		return null
+	}
+
+	private fun clearToast(toast: HTMLElement) {
+		try {
+			val toastr = js("require('toastr/build/toastr.min.js')")
+			val jq = js("require('jquery')")
+			toastr.clear(jq(toast))
+		} catch (_: Throwable) {
+			toast.parentNode?.removeChild(toast)
+		}
+	}
+
+	companion object {
+		private var idSeq = 0
+		private fun nextId(): Int {
+			idSeq += 1
+			return idSeq
+		}
+	}
+}
+
+
+/**
+ * Poll until the sideline `.wipe-*` folder is gone (or a few poll errors accumulate).
+ * Keeps the wipe progress toast meaningful for large NFS deletes.
+ */
+suspend fun waitForWipeTrashGone(jobId: String, trashName: String) {
+	var failures = 0
+	while (true) {
+		try {
+			if (!Services.projects.wipeTrashExists(jobId, trashName)) {
+				return
+			}
+			failures = 0
+		} catch (t: Throwable) {
+			failures += 1
+			if (failures >= 5) {
+				t.reportError()
+				return
+			}
+		}
+		delay(2_000)
+	}
 }

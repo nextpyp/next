@@ -10,8 +10,11 @@ import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
+import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.jobs.jobInfo
 import edu.duke.bartesaghi.micromon.linux.DU
+import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
+import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.Workflow
@@ -341,18 +344,19 @@ actual class ProjectsService : IProjectsService {
 			.serialize()
 	}
 
-	override suspend fun wipeJob(jobId: String, deleteFilesAndData: Boolean): String = sanitizeExceptions {
+	override suspend fun wipeJob(jobId: String, deleteFilesAndData: Boolean): WipeJobResult = sanitizeExceptions {
 
 		// authenticate the user for this job
 		val user = call.authOrThrow()
 		val job = user.authJobOrThrow(ProjectPermission.Write, jobId)
 
+		var wipeTrashName: String? = null
 		if (deleteFilesAndData) {
 
 			job.wipeData()
 			job.afterWipeData()
-			job.deleteFiles()
-			job.createFolder()
+			// Avoid reverse-proxy timeouts on large NFS trees: rename aside + async delete.
+			wipeTrashName = job.wipeFilesNonBlocking()
 
 			// NOTE: wipeData() creates new args, which will put the block into a changed state
 			//       so there's no longer a need to explicitly set the job as stale
@@ -364,7 +368,29 @@ actual class ProjectsService : IProjectsService {
 			job.update()
 		}
 
-		job.data().serialize()
+		WipeJobResult(
+			job = job.data().serialize(),
+			wipeTrashName = wipeTrashName,
+		)
+	}
+
+	override suspend fun wipeTrashExists(jobId: String, trashName: String): Boolean = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val job = user.authJobOrThrow(ProjectPermission.Write, jobId)
+
+		// Only allow checking wipe sidecars for this job — blocks path traversal.
+		val expectedPrefix = ".wipe-$jobId-"
+		if (!WipeTrash.isWipeTrashName(trashName) || !trashName.startsWith(expectedPrefix)) {
+			throw ServiceException("Invalid wipe trash name")
+		}
+
+		val username = job.projectOrThrow().osUsername
+		val trashPath = job.dir.parent / trashName
+		when (trashPath.statAs(username)) {
+			Stat.NotFound -> false
+			else -> true
+		}
 	}
 
 	override suspend fun setJobUpToDate(jobId: String): String = sanitizeExceptions {

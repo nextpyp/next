@@ -515,7 +515,7 @@ class ProjectBlockContext(
 		AppScope.launch e@{
 			val progress = if (deleteFilesAndData) {
 				try {
-					WipeFilesProgressDialog(nodes.size)
+					WipeFilesProgressDialog(project.numberedName, nodes.size)
 				} catch (t: Throwable) {
 					t.reportError()
 					null
@@ -524,7 +524,7 @@ class ProjectBlockContext(
 				null
 			}
 
-			// Let the browser paint the progress card before the (possibly long) RPC.
+			// Let the browser paint the progress toast before the (possibly long) RPC.
 			if (progress != null) {
 				delay(50)
 			}
@@ -532,9 +532,8 @@ class ProjectBlockContext(
 			try {
 				for ((index, n) in nodes.withIndex()) {
 					progress?.showCurrent(index, n.baseJob.numberedName)
-					val newJob = try {
+					val wipeResult = try {
 						Services.projects.wipeJob(n.jobId, deleteFilesAndData)
-							.let { JobData.deserialize(it) }
 					} catch (t: Throwable) {
 						Toast.error(
 							"Failed to wipe job: ${t.message ?: "(unknown error)"}",
@@ -542,6 +541,7 @@ class ProjectBlockContext(
 						)
 						return@e
 					}
+					val newJob = JobData.deserialize(wipeResult.job)
 					n.baseJob = newJob
 					if (deleteFilesAndData) {
 						n.status = Node.Status.Changed
@@ -550,6 +550,12 @@ class ProjectBlockContext(
 					n.renderButtons()
 					syncInlineFormActions(n)
 					progress?.showCompleted(index + 1)
+
+					val trashName = wipeResult.wipeTrashName
+					if (deleteFilesAndData && trashName != null) {
+						progress?.showCleanup(n.baseJob.numberedName)
+						waitForWipeTrashGone(n.jobId, trashName)
+					}
 				}
 				requireDiagram().update()
 				if (deleteFilesAndData) {

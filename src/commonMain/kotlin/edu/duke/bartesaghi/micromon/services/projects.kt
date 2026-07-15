@@ -68,7 +68,10 @@ interface IProjectsService {
 	suspend fun renameJob(jobId: String, name: String): String /* JobData but serialized */
 
 	@KVBindingRoute("projects/wipeJob")
-	suspend fun wipeJob(jobId: String, deleteFilesAndData: Boolean): String /* JobData but serialized */
+	suspend fun wipeJob(jobId: String, deleteFilesAndData: Boolean): WipeJobResult
+
+	@KVBindingRoute("projects/wipeTrashExists")
+	suspend fun wipeTrashExists(jobId: String, trashName: String): Boolean
 
 	@KVBindingRoute("projects/setJobUpToDate")
 	suspend fun setJobUpToDate(jobId: String): String /* JobData but serialized */
@@ -154,6 +157,18 @@ data class MyJobInfo(
 			jobName
 		}
 }
+
+
+/**
+ * Result of wiping a job: updated job payload plus optional pending filesystem cleanup.
+ * [wipeTrashName] is the sidelined `.wipe-<jobId>-<timestamp>` folder still being deleted.
+ */
+@Serializable
+data class WipeJobResult(
+	/** JobData, serialized */
+	val job: String,
+	val wipeTrashName: String? = null
+)
 
 
 @Serializable

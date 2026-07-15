@@ -8086,61 +8086,44 @@ div.block-page-view > .import-data-image-content {
 
 /* PROJECT VIEW - DELETE JOBS POPUP */
 
-/* Wipe / delete-files progress toast (non-blocking, bottom-left) */
-.wipe-progress-toast {
-	position: fixed;
-	left: 16px;
-	bottom: 16px;
-	z-index: 20000;
+/* Wipe progress inside a sticky toastr toast */
+.toast .wipe-toast-body {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	width: min(360px, calc(100vw - 32px));
-	padding: 14px 16px;
-	box-sizing: border-box;
-	background: #ffffff;
-	border: 1px solid #dfe3ec;
-	border-radius: 10px;
-	box-shadow: 0 8px 24px rgba(36, 48, 63, 0.16);
-	pointer-events: none;
+	min-width: 240px;
+	margin-top: 4px;
 }
 
-.wipe-progress-toast .wipe-progress-title {
-	font-size: 0.9rem;
-	font-weight: 600;
-	color: #24303f;
-	line-height: 1.25;
-}
-
-.wipe-progress-toast .wipe-progress-status {
-	color: #405067;
+.toast .wipe-toast-status {
 	font-size: 0.85rem;
 	line-height: 1.35;
+	opacity: 0.95;
 }
 
-.wipe-progress-toast .wipe-progress-count {
+.toast .wipe-toast-count {
 	font-size: 0.8rem;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-	color: #8a94a6;
+	opacity: 0.85;
 }
 
-.wipe-progress-toast .wipe-progress-track {
+.toast .wipe-toast-track {
 	height: 8px;
 	border-radius: 999px;
-	background: #e8edf5;
+	background: rgba(255, 255, 255, 0.28);
 	overflow: hidden;
 }
 
-.wipe-progress-toast .wipe-progress-fill {
+.toast .wipe-toast-fill {
 	height: 100%;
 	width: 0%;
 	border-radius: inherit;
-	background: var(--primary);
+	background: #ffffff;
 	transition: width 0.25s ease;
 }
 
-.wipe-progress-toast .wipe-progress-fill.indeterminate {
+.toast .wipe-toast-fill.indeterminate {
 	width: 35%;
 	transition: none;
 	animation: wipe-progress-slide 1.25s ease-in-out infinite;

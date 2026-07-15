@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon
 import edu.duke.bartesaghi.micromon.auth.AppEndpoints
 import edu.duke.bartesaghi.micromon.auth.auth
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
+import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.PypService
 import edu.duke.bartesaghi.micromon.pyp.Workflows
@@ -260,6 +261,8 @@ fun Application.main(config: Config.Web) {
 	Workflows.init()
 	SessionExport.init()
 	AppEndpoints.init()
+	// Finish any `.wipe-*` folders left behind by a prior server restart.
+	WipeTrash.resumeAbandoned()
 
 	// install request metrics last, so it gets events after routing does
 	install(RequestMetrics)

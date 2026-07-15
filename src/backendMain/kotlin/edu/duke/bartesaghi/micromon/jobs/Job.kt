@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.slurm.toSbatchArgs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.*
+import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
@@ -231,6 +232,39 @@ abstract class Job(
 		if (baseConfig.hasFiles) {
 			dir.deleteDirRecursivelyAsyncAs(projectOrThrow().osUsername)
 		}
+	}
+
+	/**
+	 * Clear job files without waiting for a slow NFS recursive delete (which can exceed
+	 * reverse-proxy timeouts). Renames the job directory aside, recreates an empty folder,
+	 * then deletes the old tree in the background — same idea as [deleteFilesAsync].
+	 *
+	 * @return the sideline `.wipe-…` folder name when a background delete was started, else null
+	 */
+	suspend fun wipeFilesNonBlocking(): String? {
+		if (!baseConfig.hasFiles) {
+			return null
+		}
+		val project = projectOrThrow()
+		val username = project.osUsername
+		val jobDir = dir
+
+		val exists = when (jobDir.statAs(username)) {
+			Stat.NotFound -> false
+			else -> true
+		}
+		val trashName = if (exists) {
+			val name = ".wipe-${idOrThrow}-${System.currentTimeMillis()}"
+			jobDir.renameAs(username, name)
+			// Host-side delete when possible so cleanup survives website restarts.
+			WipeTrash.deleteAsync(jobDir.parent / name, username)
+			name
+		} else {
+			null
+		}
+
+		createFolder()
+		return trashName
 	}
 
 	/** delete any job-specific data from the database that is associated with this job */
