@@ -24,7 +24,9 @@ actual class TomographyRelionRefinementService : ITomographyRelionRefinementServ
 		job.args.next = args
 		val upstreamOutputType = Job.fromIdOrThrow(inMovieRefinement.jobId).baseConfig
 			.outputs.find { it.id == inMovieRefinement.dataId }?.type
-		if (upstreamOutputType == NodeConfig.Data.Type.MovieRefinements) {
+		if (upstreamOutputType == NodeConfig.Data.Type.RelionMovieRefinements
+			|| upstreamOutputType == NodeConfig.Data.Type.MovieRefinements
+		) {
 			job.inMovieRefinements = inMovieRefinement
 		} else {
 			job.inMovieRefinement = inMovieRefinement

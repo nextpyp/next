@@ -1820,10 +1820,12 @@ div.threeD-controls button {
 	margin-bottom: 8px;
 }
 
-/* RADIO SELECTION — chip toolbar for class pickers (RadioSelection / ClassesRadio) */
+/* RADIO SELECTION — segmented class picker (RadioSelection / ClassesRadio)
+   Visual peer to .big-list-nav-group so CLASS sits level with iteration controls. */
 
 div.radio-selection-nav {
 	--pc-accent: var(--primary);
+	--pc-track: #eef2f7;
 	--pc-chip: #e9f1fc;
 	--pc-chip-hover: #dce8f9;
 	--pc-border: #cccfd7;
@@ -1835,6 +1837,7 @@ div.radio-selection-nav {
 	align-items: center;
 	gap: 8px;
 	margin-top: 0;
+	min-height: var(--pc-control-height);
 }
 
 div.radio-selection-nav > div {
@@ -1845,6 +1848,7 @@ div.radio-selection-nav > div {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+	min-height: var(--pc-control-height);
 }
 
 div.radio-selection-nav label.radio-label {
@@ -1859,11 +1863,31 @@ div.radio-selection-nav label.radio-label {
 	letter-spacing: 0.02em;
 	text-transform: uppercase;
 	color: var(--pc-muted);
+	white-space: nowrap;
 }
 
-div.radio-selection-nav .radio-holder {
+div.radio-selection-nav .radio-none {
 	display: inline-flex;
-	margin-bottom: 0;
+	align-items: center;
+	height: var(--pc-control-height);
+	color: var(--pc-muted);
+	font-size: 0.9rem;
+	line-height: 1;
+}
+
+/* Shared pill track — same language as iteration back/forward groups. */
+div.radio-selection-nav .radio-segment {
+	display: inline-flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: stretch;
+	flex-shrink: 1;
+	min-height: var(--pc-control-height);
+	border: 1px solid var(--pc-border);
+	border-radius: 7px;
+	background: var(--pc-track);
+	overflow: hidden;
+	box-shadow: 0 1px 1px rgba(49, 52, 72, 0.06);
 }
 
 div.radio-selection-nav label.radio-selection {
@@ -1871,17 +1895,23 @@ div.radio-selection-nav label.radio-selection {
 	align-items: center;
 	justify-content: center;
 	position: relative;
-	min-width: 2.2rem;
+	flex: 0 0 auto;
+	min-width: 2.4rem;
 	min-height: var(--pc-control-height);
-	height: var(--pc-control-height);
+	height: auto;
 	padding: 0 0.75rem;
 	margin: 0;
 	box-sizing: border-box;
-	background: var(--pc-chip);
-	border: 1px solid transparent;
-	border-radius: 7px;
+	background: transparent;
+	border: none;
+	border-right: 1px solid var(--pc-border);
+	border-radius: 0;
 	cursor: pointer;
-	transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+div.radio-selection-nav label.radio-selection:last-child {
+	border-right: none;
 }
 
 div.radio-selection-nav label.radio-selection:hover {
@@ -1890,7 +1920,6 @@ div.radio-selection-nav label.radio-selection:hover {
 
 div.radio-selection-nav label.radio-selection:has(.radio-selection-check:checked) {
 	background: var(--primary);
-	border-color: var(--primary);
 }
 
 div.radio-selection-nav label.radio-selection .radio-selection-check {
@@ -1924,6 +1953,7 @@ div.radio-selection-nav label.radio-selection span {
 	-ms-user-select: none;
 	user-select: none;
 	pointer-events: none;
+	font-variant-numeric: tabular-nums;
 }
 
 div.radio-selection-nav label.radio-selection .radio-selection-check:checked {
@@ -1932,6 +1962,7 @@ div.radio-selection-nav label.radio-selection .radio-selection-check:checked {
 
 div.radio-selection-nav label.radio-selection .radio-selection-check:checked ~ span {
 	color: #ffffff;
+	font-weight: 600;
 }
 
 div.radio-selection-nav > button.btn-primary-chip,
@@ -2159,10 +2190,42 @@ div.radio-selection-nav > button:disabled {
 	align-self: stretch;
 }
 
+/* Shared refinement tab toolbar: keep Follow / Class as separate flex items. */
+.refinements-view .tabnav {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex-wrap: wrap;
+	column-gap: 1.5rem;
+	row-gap: 0.5rem;
+	flex-shrink: 0;
+}
+
+.refinements-view .tabnav > * {
+	flex: 0 0 auto;
+}
+
+/* Drop standalone pager top margin so CLASS label / segment sit on the same baseline. */
+.refinements-view .tabnav > .big-list-nav,
+.refinements-view .maps-tab .tabnav > .big-list-nav,
+.refinements-view .classes-tab .tabnav > .big-list-nav {
+	margin-top: 0;
+}
+
+.refinements-view .tabnav > .radio-selection-nav,
+.refinements-view .maps-tab .tabnav > .radio-selection-nav,
+.refinements-view .classes-tab .tabnav > .radio-selection-nav {
+	margin-top: 0;
+	align-self: center;
+}
+
 .refinements-view .maps-tab .tabnav {
 	display: flex;
 	flex-direction: row;
-	gap: 40px;
+	align-items: center;
+	flex-wrap: wrap;
+	column-gap: 1.5rem;
+	row-gap: 0.5rem;
 	flex-shrink: 0;
 }
 
@@ -2257,11 +2320,33 @@ div.radio-selection-nav > button:disabled {
 	min-height: 0;
 }
 
-.refinements-view .reconstruction-options select {
-    display: inline-block;
-    width: 406px;
-    margin-top: 20px;
-    margin-left: 10px;
+/* Cap the download control itself — Bootstrap .form-control is width:100%, so constrain
+   the wrapper or the select expands to the full reconstruction pane. */
+.reconstruction-options,
+.refinements-view .reconstruction-options {
+	display: block;
+	width: 406px;
+	max-width: calc(100% - 20px);
+	margin: 20px 0 0 10px;
+	box-sizing: border-box;
+}
+
+.reconstruction-options .form-group,
+.refinements-view .reconstruction-options .form-group {
+	width: 100%;
+	max-width: 100%;
+	margin-bottom: 0;
+	float: none;
+}
+
+.reconstruction-options select,
+.reconstruction-options .form-control,
+.refinements-view .reconstruction-options select,
+.refinements-view .reconstruction-options .form-control {
+	display: block;
+	width: 100% !important;
+	max-width: 100%;
+	box-sizing: border-box;
 }
 
 .refinements-view .reconstruction-odplots-detail {
@@ -2274,18 +2359,32 @@ div.radio-selection-nav > button:disabled {
 	flex-grow: 1;
 }
 
+/* Side-by-side heatmaps. Use grid (not flex) so Plotly children cannot collapse the
+   row into a vertical stack when first painted at a zero/unstable width. */
+.reconstruction-pr-hist,
 .refinements-view .reconstruction-pr-hist {
-	display: flex;
-	flex-direction: row;
+	display: grid !important;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	width: 100%;
 	max-width: 100%;
+	overflow: hidden;
+	align-items: start;
+	box-sizing: border-box;
+}
+
+.reconstruction-pr-hist > *,
+.refinements-view .reconstruction-pr-hist > * {
+	min-width: 0 !important;
+	max-width: 100% !important;
+	width: auto !important;
 	overflow: hidden;
 }
 
-.refinements-view .reconstruction-pr-hist > * {
-	width: 50%;
-	max-width: 50%;
-	min-width: 0;
-	overflow: hidden;
+.reconstruction-pr-hist .js-plotly-plot,
+.refinements-view .reconstruction-pr-hist .js-plotly-plot {
+	width: 100% !important;
+	max-width: 100% !important;
 }
 
 .refinements-view .reconstruction-class-resize {
@@ -2355,7 +2454,10 @@ div.radio-selection-nav > button:disabled {
 .refinements-view .classes-tab .tabnav {
 	display: flex;
 	flex-direction: row;
-	gap: 40px;
+	align-items: center;
+	flex-wrap: wrap;
+	column-gap: 1.5rem;
+	row-gap: 0.5rem;
 }
 
 .refinements-view .refinements-tab .header {
@@ -3348,17 +3450,14 @@ div.dashboard div.projects div.empty {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	padding: 3px 8px;
+	padding: 6px 8px 4px;
 	background: var(--diagram-node-header);
 	border-bottom: 1px solid var(--diagram-node-border);
 	gap: 4px;
-	min-height: 24px;
-	box-sizing: border-box;
 }
 
 .dashboard .projects .project .project-name {
 	font-weight: bold;
-	font-size: 90%;
 	flex-grow: 1;
 	color: var(--text-primary);
 	min-width: 0;
@@ -3445,13 +3544,13 @@ div.dashboard div.projects div.empty {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 1px;
-	padding: 4px 8px 5px;
+	gap: 2px;
+	padding: 6px 10px 8px;
 	border-top: 1px solid var(--diagram-node-border);
 	background: #f7f8fa;
 	color: var(--text-muted);
 	font-size: 82%;
-	line-height: 1.25;
+	line-height: 1.35;
 }
 
 .dashboard .projects .project .project-meta .project-meta-row {
@@ -3496,8 +3595,8 @@ div.dashboard div.projects div.empty {
 	display: grid;
 	grid-template-columns: var(--list-col-0, minmax(110px, 1fr)) var(--list-col-1, minmax(160px, 2.2fr)) var(--list-col-2, minmax(90px, 0.9fr)) var(--list-col-3, minmax(90px, 0.9fr)) var(--list-col-4, 70px) var(--list-col-5, minmax(90px, 0.9fr)) var(--list-col-6, 72px);
 	align-items: center;
-	gap: 6px;
-	padding: 4px 8px;
+	gap: 8px;
+	padding: 8px 10px;
 }
 
 .dashboard .projects-list-header {
@@ -3580,7 +3679,7 @@ div.dashboard div.projects div.empty {
 .blocks-table .blocks-list-row .col-number {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	min-width: 0;
 }
 
@@ -3628,10 +3727,10 @@ div.dashboard div.projects div.empty {
 }
 
 .dashboard .projects-list-row .list-thumb {
-	width: 32px;
-	height: 32px;
+	width: 40px;
+	height: 40px;
 	flex-shrink: 0;
-	border-radius: 5px;
+	border-radius: 6px;
 	overflow: hidden;
 	background: #eef0f3;
 }
@@ -5462,7 +5561,7 @@ div.project-view div.diagram div.node .selected::after {
 
 div.project-view div.diagram div.node div.title {
 	background: var(--diagram-node-header);
-	padding: 3px 8px;
+	padding: 6px 8px 4px;
 	border: none;
 	border-bottom: 1px solid var(--diagram-node-border);
 	border-top-left-radius: 6.5px;
@@ -5471,7 +5570,7 @@ div.project-view div.diagram div.node div.title {
 	flex-direction: row;
 	align-items: center;
 	gap: 4px;
-	min-height: 24px;
+	min-height: 30px;
 	box-sizing: border-box;
 	transition: background-color 0.15s ease;
 }
@@ -5506,7 +5605,6 @@ div.project-view div.diagram div.node div.title span.text {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-weight: bold;
-	font-size: 90%;
 	color: var(--text-primary);
 }
 
@@ -5520,8 +5618,8 @@ div.project-view div.diagram div.node div.title span.buttons {
 
 div.project-view div.diagram div.node div.title span.buttons button {
 	font-size: 12px;
-	width: 24px;
-	height: 24px;
+	width: 28px;
+	height: 28px;
 	padding: 0;
 	margin: 0 0 0 2px;
 	border: none;
@@ -5539,11 +5637,8 @@ div.project-view div.diagram div.node div.title span.buttons button:hover {
 }
 
 div.project-view div.diagram div.node div.content {
-	padding: 4px 8px 6px;
+	padding: 8px;
 	background: var(--diagram-node-body);
-	font-size: 82%;
-	line-height: 1.25;
-	color: #6c757d;
 
 	img.thumbnail {
 		width: 256px;
@@ -5553,26 +5648,15 @@ div.project-view div.diagram div.node div.content {
 		border-radius: 6px;
 		display: block;
 	}
-
-	/* Count / metadata lines under the thumbnail — match gallery card footers */
-	.count {
-		margin-top: 2px;
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-		font-size: 100%;
-		line-height: 1.25;
-		color: #6c757d;
-	}
 }
 
 .project-view .diagram .node .ports {
 	display: flex;
 	flex-direction: row;
-	font-size: 11px;
-	line-height: 14px;
-	margin-bottom: 2px;
-	padding: 0 0 2px;
+	font-size: 13px;
+	line-height: 18px;
+	margin-bottom: 4px;
+	padding: 0 0 4px;
 	background: transparent;
 	gap: 0;
 
@@ -5580,21 +5664,21 @@ div.project-view div.diagram div.node div.content {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 2px;
+		gap: 4px;
 
 		.left-port {
 			display: flex;
 			flex-direction: row;
 			align-items: stretch;
-			gap: 4px;
+			gap: 6px;
 			background-color: var(--diagram-node-port);
 			border: 1px solid var(--diagram-node-border);
 			border-left: none;
-			border-radius: 0 6px 6px 0;
-			padding: 0 6px 0 0;
+			border-radius: 0 8px 8px 0;
+			padding: 0 8px 0 0;
 			margin: 0;
 			box-sizing: border-box;
-			min-height: 18px;
+			min-height: 24px;
 		}
 	}
 
@@ -5606,38 +5690,38 @@ div.project-view div.diagram div.node div.content {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
-		gap: 2px;
+		gap: 4px;
 
 		.right-port {
 			display: flex;
 			flex-direction: row;
 			align-items: stretch;
-			gap: 4px;
+			gap: 6px;
 			background-color: var(--diagram-node-port);
 			border: 1px solid var(--diagram-node-border);
 			border-right: none;
-			border-radius: 6px 0 0 6px;
-			padding: 0 0 0 6px;
+			border-radius: 8px 0 0 8px;
+			padding: 0 0 0 8px;
 			margin: 0;
 			box-sizing: border-box;
 			cursor: pointer;
-			min-height: 18px;
+			min-height: 24px;
 		}
 	}
 
 	.name {
 		color: var(--text-secondary);
-		font-size: 11px;
+		font-size: 12px;
 		line-height: 1.2;
 		white-space: nowrap;
 		display: flex;
 		align-items: center;
-		padding: 1px 0;
+		padding: 4px 0;
 	}
 
 	/* Full-height end-cap markers — square against card edge; inner curve matches pill */
 	.port {
-		width: 14px;
+		width: 20px;
 		align-self: stretch;
 		border: none;
 		background: var(--diagram-port-dot);
@@ -5645,14 +5729,14 @@ div.project-view div.diagram div.node div.content {
 		flex-shrink: 0;
 
 		&.in-port {
-			border-radius: 0 6px 6px 0;
+			border-radius: 0 8px 8px 0;
 			border: none;
 			box-shadow: none;
 			margin: 0;
 		}
 
 		&.out-port {
-			border-radius: 6px 0 0 6px;
+			border-radius: 8px 0 0 8px;
 			border: none;
 			box-shadow: none;
 			margin: 0;
@@ -9267,13 +9351,30 @@ span.toggle-pill.disabled {
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
+	flex: 0 0 auto;
 	flex-shrink: 0;
+	width: max-content;
+	max-width: none;
+	box-sizing: border-box;
 	font-size: 0.875rem;
 	font-weight: normal;
 	line-height: 1.2;
 }
 
+.labeled-toggle-control {
+	display: inline-flex;
+	flex: 0 0 auto;
+	width: auto;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
 .labeled-toggle-label {
+	position: relative;
+	display: inline-block;
+	flex: 0 0 auto;
+	width: auto;
 	color: #5c6675;
 	cursor: pointer;
 	user-select: none;
@@ -10959,22 +11060,26 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			   setting scrollLeft on this element; overflow:visible ignores scrollLeft. */
 			overflow: hidden;
 
+			/* Keep Tabulator's default nowrap + inline-block column model. Flex on
+			   .tabulator-headers/.tabulator-col let header boxes grow independently
+			   of body cell widths (especially after custom header widgets inject). */
 			.tabulator-headers {
-				display: flex;
-				align-items: stretch;
+				white-space: nowrap;
 				min-height: 72px;
 			}
 
 			.tabulator-col {
-				display: flex;
-				flex-direction: column;
-				flex: 0 0 auto;
+				display: inline-block;
 				background: transparent;
 				border-right: 1px solid var(--ft-border-strong);
-				overflow: visible;
-				/* Override Tabulator inline-block + bottom align so dividers span full header height. */
-				height: auto !important;
+				/* Clip content to the width Tabulator assigned so headers cannot
+				   drift away from body cells. */
+				overflow: hidden;
+				/* Fixed height so right borders span the full tall header without
+				   needing flex stretch (which broke column-width sync). */
+				height: 72px !important;
 				vertical-align: top;
+				box-sizing: border-box;
 
 				&:last-child {
 					border-right: none;
@@ -10982,13 +11087,11 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			}
 
 			.tabulator-col-content {
-				flex: 1 1 auto;
 				display: flex;
 				flex-direction: column;
 				justify-content: flex-start;
-				height: auto !important;
-				min-height: 100%;
-				overflow: visible;
+				height: 100%;
+				overflow: hidden;
 				padding: 6px 8px;
 				box-sizing: border-box;
 			}
@@ -10996,10 +11099,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			.tabulator-col[tabulator-field="rownum"] .tabulator-col-content {
 				align-items: center;
 				text-align: center;
-			}
-
-			.tabulator-col[tabulator-field="id"] {
-				min-width: 200px !important;
 			}
 
 			.tabulator-col[tabulator-field="id"] .tabulator-col-content {
@@ -11020,7 +11119,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			   element, so !important is required to override them. */
 			.tabulator-col .tabulator-col-title {
 				white-space: normal !important;
-				overflow: visible !important;
+				overflow: hidden !important;
 				text-overflow: clip !important;
 				word-break: break-word;
 				overflow-wrap: anywhere;
@@ -11031,7 +11130,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 		.tabulator-row {
 			border-bottom: 1px solid var(--ft-border);
-			min-height: 0;
 
 			&:hover {
 				background-color: #f7f8fa !important;
@@ -11044,14 +11142,20 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 		.tabulator-cell {
 			border-right: none;
-			padding: 4px 6px !important;
-			line-height: 1.45;
+			/* Keep body cells on the same width box as header columns. */
+			overflow: hidden !important;
+			box-sizing: border-box;
 		}
 
 		.tabulator-cell[tabulator-field="rownum"] {
 			text-align: center;
 			color: var(--ft-muted, #9ca3af);
 			font-variant-numeric: tabular-nums;
+		}
+
+		.tabulator-cell[tabulator-field="id"] {
+			overflow: hidden !important;
+			text-overflow: ellipsis;
 		}
 
 		.tabulator-footer {
@@ -11181,7 +11285,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 		border: none;
 		font-size: 0.78rem;
 		font-weight: 600;
-		line-height: 1.45;
+		line-height: 1.5;
 		cursor: pointer;
 		user-select: none;
 		box-shadow: none !important;
@@ -11225,10 +11329,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			opacity: 0.45;
 			cursor: default;
 		}
-	}
-
-	.tabulator .tabulator-table .tabulator-cell {
-		overflow-x: clip !important;
 	}
 
 	.viewpane {
@@ -11554,8 +11654,8 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	display: grid;
 	grid-template-columns: var(--list-col-0, minmax(100px, 1fr)) var(--list-col-1, minmax(160px, 2.6fr)) var(--list-col-2, minmax(110px, 1.1fr)) var(--list-col-3, minmax(90px, 0.9fr)) var(--list-col-4, minmax(100px, 1fr)) var(--list-col-5, 48px);
 	align-items: center;
-	gap: 6px;
-	padding: 4px 8px;
+	gap: 8px;
+	padding: 8px 10px;
 }
 
 .blocks-table .blocks-list-header {
@@ -11636,10 +11736,10 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 }
 
 .blocks-table .blocks-list-row .list-thumb {
-	width: 32px;
-	height: 32px;
+	width: 40px;
+	height: 40px;
 	flex-shrink: 0;
-	border-radius: 5px;
+	border-radius: 6px;
 	overflow: hidden;
 	display: flex;
 	align-items: center;
@@ -11696,7 +11796,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--text-secondary);
-	font-size: 90%;
 }
 
 .blocks-table .blocks-list-row .col-actions {
@@ -11708,8 +11807,8 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 .blocks-table .blocks-list-row .col-actions .btn,
 .blocks-table .blocks-list-row .row-actions-trigger {
-	width: 24px;
-	height: 24px;
+	width: 28px;
+	height: 28px;
 	padding: 0;
 	margin: 0;
 	display: inline-flex;
@@ -12701,23 +12800,10 @@ div.sessions div.sessions-items div.empty {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	padding: 3px 8px;
+	padding: 6px 8px 4px;
 	background: var(--diagram-node-header);
 	border-bottom: 1px solid var(--diagram-node-border);
 	gap: 4px;
-	min-height: 24px;
-	box-sizing: border-box;
-}
-
-/* Tint the card top bar by session type, matching the existing SPA/tomo color scheme. */
-.sessions .sessions-items .session-card .session-title.type-spa {
-	background: rgba(37, 99, 235, 0.08);
-	border-bottom-color: rgba(37, 99, 235, 0.2);
-}
-
-.sessions .sessions-items .session-card .session-title.type-tomo {
-	background: rgba(124, 58, 237, 0.08);
-	border-bottom-color: rgba(124, 58, 237, 0.2);
 }
 
 /* Star toggle on session cards / list rows (mirrors the dashboard project star). */
@@ -12793,7 +12879,6 @@ div.sessions div.sessions-items div.empty {
 
 .sessions .sessions-items .session-card .session-name {
 	font-weight: bold;
-	font-size: 90%;
 	flex-grow: 1;
 	color: var(--text-primary);
 	min-width: 0;
@@ -12909,13 +12994,13 @@ div.sessions div.sessions-items div.empty {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 1px;
-	padding: 4px 8px 5px;
+	gap: 2px;
+	padding: 6px 10px 8px;
 	border-top: 1px solid var(--diagram-node-border);
 	background: #f7f8fa;
 	color: var(--text-muted);
 	font-size: 82%;
-	line-height: 1.25;
+	line-height: 1.35;
 }
 
 .sessions .sessions-items .session-card .session-meta .session-meta-row {
@@ -12956,8 +13041,8 @@ div.sessions div.sessions-items div.empty {
 	display: grid;
 	grid-template-columns: var(--list-col-0, minmax(110px, 1fr)) var(--list-col-1, minmax(140px, 2fr)) var(--list-col-2, minmax(90px, 0.9fr)) var(--list-col-3, minmax(90px, 0.9fr)) var(--list-col-4, minmax(80px, 0.8fr)) var(--list-col-5, 70px) var(--list-col-6, 90px) var(--list-col-7, minmax(90px, 0.9fr)) var(--list-col-8, 48px);
 	align-items: center;
-	gap: 6px;
-	padding: 4px 8px;
+	gap: 8px;
+	padding: 8px 10px;
 }
 
 .sessions .sessions-list-header {
@@ -13035,10 +13120,10 @@ div.sessions div.sessions-items div.empty {
 }
 
 .sessions .sessions-list-row .list-thumb {
-	width: 32px;
-	height: 32px;
+	width: 40px;
+	height: 40px;
 	flex-shrink: 0;
-	border-radius: 5px;
+	border-radius: 6px;
 	overflow: hidden;
 	display: flex;
 	align-items: center;
@@ -14244,10 +14329,40 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 /* Follow toggle: set apart from the pager with a subtle divider. */
 .big-list-nav > .labeled-toggle {
 	margin-left: 4px;
+	margin-right: 1.5rem;
 	padding-left: 12px;
 	border-left: 1px solid #dfe3ec;
 	min-height: 2.6rem;
+	gap: 8px;
+	width: max-content;
 }
+
+/* Keep the switch + "Follow" label from collapsing, and leave room before Class. */
+.big-list-nav > .labeled-toggle > .labeled-toggle-control,
+.big-list-nav > .labeled-toggle > div {
+	flex: 0 0 auto;
+	width: auto;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
+.big-list-nav > .labeled-toggle > .labeled-toggle-label {
+	position: relative;
+	flex: 0 0 auto;
+	width: auto;
+}
+
+/* Iteration/Follow pager then Class picker share a row in refinement tabs.
+   Prefer margin over flex gap so spacing still works if gap is ignored. */
+.big-list-nav + .radio-selection-nav,
+.tabnav > .radio-selection-nav,
+.reconstruction-tab .nav > .radio-selection-nav {
+	margin-left: 1.5rem;
+	margin-top: 0;
+	align-self: center;
+}
+
 
 
 .big-list-nav-search {
@@ -15554,14 +15669,14 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	padding: 3px 8px;
+	padding: 6px 8px 4px;
 	background: var(--diagram-node-header);
 	border: none;
 	border-bottom: 1px solid var(--diagram-node-border);
 	border-radius: 0;
 	gap: 4px;
 	cursor: pointer;
-	min-height: 24px;
+	min-height: 30px;
 	box-sizing: border-box;
 }
 .blocks-card-view .block-card-header .block-type-icon {
@@ -15579,7 +15694,6 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-weight: bold;
-	font-size: 90%;
 	color: var(--text-primary);
 }
 .blocks-card-view .block-card-header .block-card-status {
@@ -15591,8 +15705,8 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	color: #2563d4;
 }
 .blocks-card-view .block-card-header .block-card-actions-trigger {
-	width: 24px;
-	height: 24px;
+	width: 28px;
+	height: 28px;
 	padding: 0;
 	margin: 0 0 0 2px;
 	flex-shrink: 0;
@@ -15659,12 +15773,12 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 
 .blocks-card-view .block-card-footer.project-meta,
 .blocks-card-view .block-card .project-meta {
-	padding: 4px 8px 5px;
+	padding: 6px 10px 10px;
 	background: #f7f8fa;
 	border-top: 1px solid var(--diagram-node-border);
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
+	gap: 2px;
 }
 .blocks-card-view .block-card .project-meta .project-meta-row {
 	display: flex;
@@ -15672,9 +15786,9 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	align-items: baseline;
 	gap: 6px;
 	min-width: 0;
-	font-size: 82%;
+	font-size: 85%;
 	color: #6c757d;
-	line-height: 1.25;
+	line-height: 1.4;
 }
 .blocks-card-view .block-card .project-meta .project-meta-item {
 	overflow: hidden;

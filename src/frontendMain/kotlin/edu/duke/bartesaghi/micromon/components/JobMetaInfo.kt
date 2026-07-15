@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
+import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
 import io.kvision.html.div
 
@@ -64,15 +66,20 @@ internal fun JobData.metaInfoLines(): List<String> {
 
 	val infoString = d.jobInfoString as? String
 	if (!infoString.isNullOrBlank()) {
-		// Detect the refinement format: "Iteration N: X from Y projections"
-		val colonIdx = infoString.indexOf(':')
-		if (colonIdx > 0 && infoString.startsWith("Iteration ")) {
-			val iterationNumber = infoString.substring("Iteration ".length, colonIdx).trim()
-			val projectionPart = infoString.substring(colonIdx + 1).trim()
-			lines.add("Map(s): $projectionPart")
+		val displayInfo = when (this) {
+			is TomographyRelionRefinementData,
+			is TomographyInitialRefineRelionData -> infoString.replace("projections", "particles")
+			else -> infoString
+		}
+		// Detect the refinement format: "Iteration N: X from Y projections|particles"
+		val colonIdx = displayInfo.indexOf(':')
+		if (colonIdx > 0 && displayInfo.startsWith("Iteration ")) {
+			val iterationNumber = displayInfo.substring("Iteration ".length, colonIdx).trim()
+			val countPart = displayInfo.substring(colonIdx + 1).trim()
+			lines.add("Map(s): $countPart")
 			lines.add("Iteration(s): $iterationNumber")
 		} else {
-			for (part in infoString.split(":").reversed()) {
+			for (part in displayInfo.split(":").reversed()) {
 				val trimmed = part.trim()
 				if (trimmed.isNotEmpty()) {
 					lines.add(trimmed)

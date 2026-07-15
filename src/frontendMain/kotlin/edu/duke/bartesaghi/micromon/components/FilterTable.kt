@@ -228,8 +228,7 @@ class FilterTable<T:PreprocessingData>(
 			}
 		}
 		window.setTimeout({
-			injectStatusColumnMenu()
-			injectIdColumnSearch()
+			reinjectHeaderWidgets(refitColumns = true)
 		}, 0)
 	}
 
@@ -1184,8 +1183,12 @@ class FilterTable<T:PreprocessingData>(
 					// so Tabulator wipes them on every rebuild. Re-inject them here so they
 					// always come back. injectIdColumnSearch() is idempotent (it no-ops when
 					// the input is already mounted), so this is cheap on repeated renders.
-					injectStatusColumnMenu()
-					injectIdColumnSearch()
+					// Only refit when the ID header was wiped — constant refits on setData/sort
+					// are expensive and can chase layout. Missing search widget is a reliable
+					// signal that Tabulator rebuilt the header DOM.
+					val missingIdHeader = elems?.table?.getHTMLElement()
+						?.querySelector(".ft-id-header") == null
+					reinjectHeaderWidgets(refitColumns = missingIdHeader)
 					scheduleOrphanScrub()
 				}
 			)
@@ -1289,8 +1292,7 @@ class FilterTable<T:PreprocessingData>(
 				tab.asDynamic().redraw(true)
 			}
 			window.setTimeout({
-				injectStatusColumnMenu()
-				injectIdColumnSearch()
+				reinjectHeaderWidgets(refitColumns = true)
 				HyperGallery.scrubOrphanedDom()
 				scheduleOrphanScrub()
 			}, 0)
@@ -1326,14 +1328,12 @@ class FilterTable<T:PreprocessingData>(
 				// sync. A forced redraw now that we have real dimensions recomputes the
 				// widths. redraw() wipes our custom header DOM, so re-inject afterwards.
 				elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
-				injectStatusColumnMenu()
-				injectIdColumnSearch()
+				reinjectHeaderWidgets(refitColumns = true)
 				scheduleOrphanScrub()
 				// Formatters/header rebuild often land a tick after the tab becomes visible.
 				window.setTimeout({
 					elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
-					injectStatusColumnMenu()
-					injectIdColumnSearch()
+					reinjectHeaderWidgets(refitColumns = true)
 					scheduleOrphanScrub()
 				}, 50)
 			}
@@ -1436,6 +1436,51 @@ class FilterTable<T:PreprocessingData>(
 		notifyExcludedChanged()
 		refreshDirtyState()
 		update()
+	}
+
+	/**
+	 * Custom header widgets are not part of Tabulator's column model, so every
+	 * redraw wipes them. Re-inject, then optionally re-fit column widths so the
+	 * header boxes (now containing search / menus) stay locked to body cells.
+	 */
+	private fun reinjectHeaderWidgets(refitColumns: Boolean = false) {
+		injectStatusColumnMenu()
+		injectIdColumnSearch()
+		if (refitColumns) scheduleColumnRefit()
+	}
+
+	private var columnRefitScheduled = false
+	private var columnRefitRunning = false
+
+	private fun scheduleColumnRefit() {
+		if (columnRefitScheduled || columnRefitRunning) return
+		columnRefitScheduled = true
+		window.requestAnimationFrame {
+			columnRefitScheduled = false
+			refitColumnWidths()
+		}
+	}
+
+	/**
+	 * Recompute column widths from the current header + cell content without a
+	 * full redraw (which would wipe custom header widgets again).
+	 */
+	private fun refitColumnWidths() {
+		if (columnRefitRunning) return
+		val tab = elems?.table?.jsTabulator ?: return
+		val cols = tab.asDynamic().columnManager?.columnsByIndex ?: return
+		val length = cols.length as? Int ?: return
+		columnRefitRunning = true
+		try {
+			for (i in 0 until length) {
+				val col = cols[i] ?: continue
+				// Skip hidden columns — reinitializeWidth on them is wasted work.
+				if (col.visible == false) continue
+				col.reinitializeWidth()
+			}
+		} finally {
+			columnRefitRunning = false
+		}
 	}
 
 	private fun injectStatusColumnMenu() {
@@ -1644,8 +1689,7 @@ class FilterTable<T:PreprocessingData>(
 		refreshChipsBar()
 		elems.prop.top = (elems.table.getHTMLElement()?.clientHeight ?: 100).px
 		window.setTimeout({
-			injectStatusColumnMenu()
-			injectIdColumnSearch()
+			reinjectHeaderWidgets(refitColumns = true)
 			HyperGallery.scrubOrphanedDom()
 			scheduleOrphanScrub()
 			publishDisplayOrder(lastMatchedIds)

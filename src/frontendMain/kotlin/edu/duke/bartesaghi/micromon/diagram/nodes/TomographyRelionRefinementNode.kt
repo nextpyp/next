@@ -145,10 +145,10 @@ class TomographyRelionRefinementNode(
 			}
 			if (job.jobInfoString.split(":").size > 1) {
 				div {
-					text(job.jobInfoString.split(":")[1])
+					text(job.jobInfoString.split(":")[1].replace("projections", "particles").trim())
 				}
 				div {
-					text(job.jobInfoString.split(":")[0])
+					text(job.jobInfoString.split(":")[0].trim())
 				}
 			}
 		}

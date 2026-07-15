@@ -135,7 +135,15 @@ class BlockPage(
 		appliedParametersEditKey = null
 		BlockArgsForm.closeCurrent()
 		parametersContent.removeAll()
-		loadParametersFormIfNeeded()
+
+		// Only materialize the parameters form while that tab is open. Rebinding on run
+		// start/stop while View is active must not reopen Parameters (or the project overlay).
+		if (activeTab == BlockPageTab.Parameters) {
+			loadParametersFormIfNeeded()
+		} else {
+			BlockArgsForm.currentNode = node
+			refreshInlineBlockFormActions()
+		}
 	}
 
 	fun showTab(tab: BlockPageTab) {
@@ -264,6 +272,10 @@ class BlockPage(
 		parametersLoaded = true
 		appliedParametersEditKey = editKey
 		BlockArgsForm.closeCurrent()
+		// Never fall through to the project-area parameters overlay after the block page was closed.
+		if (BlockArgsForm.inlineContainer == null) {
+			return
+		}
 		showParametersLoading()
 		BlockArgsForm.currentNode = node
 		// Waiting/Running → ReadOnly (enabled=false); Ended/Changed with write access → Full

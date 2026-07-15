@@ -451,6 +451,8 @@ class ProjectView(val project: ProjectData) : View {
 		private var importWorkflows: List<Workflow>? = null
 		private var importWorkflowsError: Throwable? = null
 		private var runPanelGeneration = 0
+		/** Content fingerprint of the last successfully built Run panel; skip rebuild when unchanged. */
+		private var runPanelBuiltKey: String? = null
 
 		init {
 			jobsMonitor.setRunTabEnabled(BlockArgsForm.currentHost == null)
@@ -578,6 +580,8 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun refreshRunPanelIfActive() {
+			// Invalidate cache so the next activation (or this one, if visible) rebuilds.
+			runPanelBuiltKey = null
 			if (jobsMonitor.isRunTabActive()) {
 				activateRunTab()
 			}
@@ -1027,19 +1031,43 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun closeRunPanel() {
 			runPanelGeneration++
+			runPanelBuiltKey = null
 			jobsMonitor.closeRunPanel()
 		}
 
+		/** Stable key for the runnable set so tab switches can reuse an already-built panel. */
+		private fun runPanelContentKey(nodes: List<Node>): String =
+			nodes.asSequence()
+				.sortedBy { it.jobId }
+				.joinToString("\u0001") { node ->
+					buildString {
+						append(node.jobId)
+						append('\u0002')
+						append(node.status.name)
+						append('\u0002')
+						append(node.baseJob.common.stale)
+						append('\u0002')
+						append(node.baseJob.isChanged())
+						append('\u0002')
+						append(node.newestArgValues() ?: "")
+					}
+				}
+
 		private fun activateRunTab() {
 			val nodes = diagram.nodes().filter { BlockRunState.isRunnableForRunPanel(it) }
-			if (nodes.isEmpty()) {
-				showRunPanelEmpty()
+			val key = runPanelContentKey(nodes)
+			if (key == runPanelBuiltKey) {
 				return
 			}
-			showRunPanel(nodes)
+			if (nodes.isEmpty()) {
+				showRunPanelEmpty(key)
+				return
+			}
+			showRunPanel(nodes, key)
 		}
 
-		private fun showRunPanelEmpty() {
+		private fun showRunPanelEmpty(contentKey: String) {
+			runPanelGeneration++
 			jobsMonitor.runFilterContainer().removeAll()
 			jobsMonitor.runFooterContainer().removeAll()
 			val body = jobsMonitor.runBodyContainer()
@@ -1054,6 +1082,7 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				)
 			}
+			runPanelBuiltKey = contentKey
 		}
 
 		fun showImportDataMenu(anchor: Widget) {
@@ -2004,17 +2033,15 @@ class ProjectView(val project: ProjectData) : View {
 			group.open = true
 		}
 
-		private fun showRunPanel(nodes: List<Node>) {
+		private fun showRunPanel(nodes: List<Node>, contentKey: String) {
 			dismissImportDataMenu()
 			dismissImportWorkflowMenu()
 
-			val generation = runPanelGeneration
+			// Cancel any in-flight build; keep the previous panel visible until this one is ready.
+			val generation = ++runPanelGeneration
 			val filterContainer = jobsMonitor.runFilterContainer()
 			val bodyContainer = jobsMonitor.runBodyContainer()
 			val footerContainer = jobsMonitor.runFooterContainer()
-			filterContainer.removeAll()
-			bodyContainer.removeAll()
-			footerContainer.removeAll()
 
 			val (changedNodes, markedRunnableNodes) = nodes.partition { it.baseJob.isChanged() }
 			val validationMsg = Div(classes = setOf("validation-message"))
@@ -2025,10 +2052,18 @@ class ProjectView(val project: ProjectData) : View {
 			AppScope.launch {
 
 				val nodeValid = try {
-					nodes.associate { it.jobId to it.validate() }
+					coroutineScope {
+						nodes.map { node ->
+							async { node.jobId to node.validate() }
+						}.awaitAll().toMap()
+					}
 				} catch (t: Throwable) {
 					if (jobsMonitor.isRunTabActive() && generation == runPanelGeneration) {
+						filterContainer.removeAll()
+						bodyContainer.removeAll()
+						footerContainer.removeAll()
 						bodyContainer.errorMessage(t)
+						runPanelBuiltKey = null
 					}
 					return@launch
 				}
@@ -2036,6 +2071,10 @@ class ProjectView(val project: ProjectData) : View {
 				if (!jobsMonitor.isRunTabActive() || generation != runPanelGeneration) {
 					return@launch
 				}
+
+				filterContainer.removeAll()
+				bodyContainer.removeAll()
+				footerContainer.removeAll()
 
 				val nodeFlags = nodes.associate { it.jobId to true }.toMutableMap()
 				val pillElems = HashMap<String, Span>()
@@ -2232,6 +2271,8 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					}
 				}
+
+				runPanelBuiltKey = contentKey
 			}
 		}
 

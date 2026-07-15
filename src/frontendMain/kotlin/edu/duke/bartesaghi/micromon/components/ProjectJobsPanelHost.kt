@@ -197,6 +197,8 @@ class ProjectJobsPanelHost(
 	private var currentContent: Div? = null
 	private var focusJobIdForStatus: String? = null
 	private var blockPage: BlockPage? = null
+	/** False while the project diagram view is showing; host may stay connected for the shared jobs panel. */
+	private var blockPageActive = false
 	private var currentLayout: ProjectJobsLayout? = null
 	private var pendingOpenLogs = false
 	private var viewport: Viewport? = null
@@ -226,7 +228,13 @@ class ProjectJobsPanelHost(
 	 */
 	fun prepareForProjectView() {
 		hideJobsPanel()
+		blockPageActive = false
+		focusJobIdForStatus = null
+		pendingOpenLogs = false
 		blockPage?.close()
+		blockPage = null
+		currentLayout = null
+		BlockArgsForm.currentNode = null
 		BlockArgsForm.onBlockActionsVisibilityChange = null
 		BlockArgsForm.onSaveAndRun = null
 		BlockArgsForm.onStopRunningBlock = null
@@ -263,6 +271,7 @@ class ProjectJobsPanelHost(
 		blockActionsVisible = BlockArgsForm.currentHost == null
 		currentContent = layout.content
 		blockPage = layout.blockPage!!.also { it.prepareForFocus(focusJobId) }
+		blockPageActive = true
 		currentLayout = layout
 		prepareLogsDockForLayoutRebuild(panelBottom)
 
@@ -373,6 +382,9 @@ class ProjectJobsPanelHost(
 	}
 
 	private fun bindBlockPage(node: Node) {
+		if (!blockPageActive) {
+			return
+		}
 		val page = blockPage ?: return
 		page.bind(
 			job = node.baseJob,
@@ -382,6 +394,9 @@ class ProjectJobsPanelHost(
 
 	/** Reloads the focused block's View tab after files and data are deleted. */
 	fun refreshFocusBlockView(node: Node) {
+		if (!blockPageActive) {
+			return
+		}
 		val focusJobId = focusJobIdForStatus ?: return
 		if (node.jobId != focusJobId) {
 			return
@@ -472,6 +487,9 @@ class ProjectJobsPanelHost(
 	}
 
 	private fun refreshFocusBlockStatus(syncFinishedBaseline: Boolean = false) {
+		if (!blockPageActive) {
+			return
+		}
 		val jobId = focusJobIdForStatus ?: return
 		val node = blockContext?.findNode(jobId) ?: return
 		// JobsMonitor is authoritative once a job finishes mid-run; keep node.status in sync.
@@ -629,6 +647,7 @@ class ProjectJobsPanelHost(
 		blockActionsBuildJob?.cancel()
 		blockActionsElem = null
 		blockActionsVisible = true
+		blockPageActive = false
 		focusJobIdForStatus = null
 		currentContent = null
 		blockContext?.close()

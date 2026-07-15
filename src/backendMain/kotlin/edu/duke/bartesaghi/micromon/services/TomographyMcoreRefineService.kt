@@ -5,7 +5,10 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
 import io.ktor.application.*
+import io.ktor.features.BadRequestException
 
 
 actual class TomographyMcoreRefineService : ITomographyMcoreRefineService, Service {
@@ -17,6 +20,15 @@ actual class TomographyMcoreRefineService : ITomographyMcoreRefineService, Servi
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		val upstreamConfigId = Job.fromIdOrThrow(inMovieRefinements.jobId).baseConfig.id
+		if (upstreamConfigId != TomographyRelionRefinementNodeConfig.ID
+			&& upstreamConfigId != TomographyInitialRefineRelionNodeConfig.ID
+		) {
+			throw BadRequestException(
+				"M-core refinement can only follow Relion refinement or Relion initial refinement"
+			)
+		}
 
 		val job = TomographyMcoreRefineJob(userId, projectId)
 		job.args.next = args

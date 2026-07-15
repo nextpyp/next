@@ -8,6 +8,7 @@ import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
 import io.kvision.toast.Toast
+import io.kvision.utils.px
 import kotlin.js.Date
 
 
@@ -55,7 +56,10 @@ class MapsTab(
 	override var isActiveTab = false
 
 	private val iterationNav = state.iterationNav.clone()
-	private val classRadio = ClassesRadio("Class", false)
+	private val classRadio = ClassesRadio("Classes", false).apply {
+		// Space the class picker away from Follow/iteration nav (inline style survives CSS cache).
+		marginLeft = 16.px
+	}
 	private val contentElem = Div()
 
 
@@ -181,16 +185,15 @@ class MapsTab(
 
 	private fun showReconstruction(reconstruction: ReconstructionData) {
 
-		val logTabTitle =
-			"Log for Iteration ${reconstruction.iteration}, Class ${reconstruction.classNum} " +
-			"processed on ${Date(reconstruction.timestamp).toLocaleString()}"
+		val selectionTitle =
+			"Iteration ${reconstruction.iteration}, Class ${reconstruction.classNum}"
 
 		contentElem.flatLazyTabPanel {
 			persistence = Storage::mapsTabReconstructionSubTabIndex
-			addTab("Iterations") { lazyTab ->
+			addTab(selectionTitle) { lazyTab ->
 				this@MapsTab.addReconstructionContent(lazyTab.elem, reconstruction)
 			}
-			addLogTab(logTabTitle) {
+			addLogTab("Processed on ${Date(reconstruction.timestamp).toLocaleString()}") {
 				Services.integratedRefinement.getLog(this@MapsTab.job.jobId, reconstruction.id)
 			}
 		}.reapplyTabLinkClasses()

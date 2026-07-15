@@ -19,6 +19,9 @@ import io.kvision.navbar.navLink
 import io.kvision.toast.Toast
 import io.kvision.utils.perc
 import kotlinext.js.jsObject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.w3c.dom.HTMLElement
 import kotlin.js.Date
 
@@ -521,67 +524,57 @@ class DashboardView : View {
 		AppScope.launch {
 
 			val loadingElem = projectsElem.loading("Fetching projects ...")
-			val projects = try {
-				delayAtLeast(200) { Services.projects.list(session.id) }
-			} catch (t: Throwable) {
-				projectsElem.errorMessage(t)
-				return@launch
+			try {
+				val projects = try {
+					delayAtLeast(200) { Services.projects.list(session.id) }
+				} catch (t: Throwable) {
+					projectsElem.errorMessage(t)
+					return@launch
+				}
+
+				this@DashboardView.projects.apply {
+					clear()
+					addAll(projects)
+				}
+				sharingSelect.options = sharingOptions()
+				val currentValue = sharingSelect.value
+				val validIds = sharingOptions().map { it.first }.toSet()
+				if (currentValue != null && currentValue !in validIds) {
+					sharingSelect.value = SharingOption.All.id
+					Storage.projectSharingFilter = SharingOption.All.id
+				}
+
+				// Resolve Blocks/Last-run stats (and fill card meta) before the first paint so
+				// cards are not shown in a placeholder order and then reshuffled as stats arrive.
+				if (projects.isNotEmpty()) {
+					loadingElem.removeAll()
+					loadingElem.spinnerIcon()
+					loadingElem.span("Loading project details …")
+					awaitProjectStats(projects)
+				}
+
+				updateSearchResults()
+				block()
 			} finally {
 				projectsElem.remove(loadingElem)
 			}
-
-			this@DashboardView.projects.apply {
-				clear()
-				addAll(projects)
-			}
-			sharingSelect.options = sharingOptions()
-			val currentValue = sharingSelect.value
-			val validIds = sharingOptions().map { it.first }.toSet()
-			if (currentValue != null && currentValue !in validIds) {
-				sharingSelect.value = SharingOption.All.id
-				Storage.projectSharingFilter = SharingOption.All.id
-			}
-			updateSearchResults()
-			prefetchProjectStats(projects)
-
-			block()
 		}
 	}
 
-	private fun prefetchProjectStats(projects: List<ProjectData>) {
-		AppScope.launch {
-			var loadedAny = false
-			for (project in projects) {
-				if (project.projectId in projectStats) continue
-				try {
-					val stats = Services.projects.getProjectStats(project.owner.id, project.projectId)
-					projectStats[project.projectId] = stats
-					updateStatsInDom(project, stats)
-					loadedAny = true
-				} catch (t: Throwable) {
-					t.reportError()
+	/** Fetch missing project stats in parallel. Safe to call repeatedly. */
+	private suspend fun awaitProjectStats(projects: List<ProjectData>) {
+		coroutineScope {
+			projects.map { project ->
+				async {
+					if (project.projectId in projectStats) return@async
+					try {
+						projectStats[project.projectId] =
+							Services.projects.getProjectStats(project.owner.id, project.projectId)
+					} catch (t: Throwable) {
+						t.reportError()
+					}
 				}
-			}
-			val sort = SortOrder[sortSelect.value]
-			if (loadedAny && (sort == SortOrder.Blocks || sort == SortOrder.LastRun)) {
-				updateSearchResults()
-			}
-		}
-	}
-
-	private fun updateStatsInDom(project: ProjectData, stats: ProjectStats) {
-		val root = projectElems[project] ?: return
-		val el = root.getElement() as? HTMLElement ?: return
-		when (viewMode) {
-			ViewMode.Grid -> {
-				el.querySelector(".project-stat-blocks")?.textContent = formatBlockCount(stats.blockCount)
-				el.querySelector(".project-stat-lastrun")?.textContent = formatLastRun(stats.lastRunTimestampMs)
-			}
-			ViewMode.List -> {
-				el.querySelector(".project-stat-blocks")?.textContent = stats.blockCount.toString()
-				el.querySelector(".project-stat-lastrun")?.textContent =
-					stats.lastRunTimestampMs?.let { formatRelativeTime(it) } ?: "Never"
-			}
+			}.awaitAll()
 		}
 	}
 

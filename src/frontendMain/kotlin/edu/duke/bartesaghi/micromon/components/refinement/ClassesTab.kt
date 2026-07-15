@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.services.ReconstructionData
 import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.views.*
 import io.kvision.html.*
+import io.kvision.utils.px
 
 
 class ClassesTab(
@@ -55,7 +56,9 @@ class ClassesTab(
 
 	private val iterationNav = state.iterationNav.clone()
 
-	private val classRadio = ClassesRadio("Classes", true)
+	private val classRadio = ClassesRadio("Classes", true).apply {
+		marginLeft = 16.px
+	}
 
 	private val thumbsPanel = ContentSizedPanel(
 		"Projections/Slices",

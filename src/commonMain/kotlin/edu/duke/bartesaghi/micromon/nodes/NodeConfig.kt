@@ -40,6 +40,12 @@ interface NodeConfig {
 			/** Multiple movie refinements */
 			MovieRefinements("Particles"),
 
+			/**
+			 * Relion Refine3D / InitialModel particle refinements.
+			 * Used so M-core refinement can only attach downstream of Relion blocks.
+			 */
+			RelionMovieRefinements("Particles"),
+
 			/** A single movie refinement classes */
 			MovieRefinementsClasses("Particle classes"),
 

@@ -359,9 +359,13 @@ class JobsMonitor(
 				Services.projects.cancelRun(project.owner.id, project.projectId, runId)
 			}
 
-			BlockArgsForm.currentNode?.jobId?.let { jobId ->
-				if (jobId in jobEntries) {
-					refreshInlineBlockFormActions()
+			// Only refresh the inline Run/Stop chip when Parameters is actually open for
+			// one of this run's blocks — never force a parameters form onto the project page.
+			if (BlockArgsForm.inlineContainer != null) {
+				BlockArgsForm.currentNode?.jobId?.let { jobId ->
+					if (jobId in jobEntries) {
+						refreshInlineBlockFormActions()
+					}
 				}
 			}
 		}
@@ -1024,10 +1028,9 @@ class JobsMonitor(
 			return
 		}
 
+		// Already on this tab: keep existing content. Rebuilds are driven by
+		// ProjectView when the runnable set actually changes.
 		if (activeTabIndex == index) {
-			if (index == 1) {
-				onRunTabActivated?.invoke()
-			}
 			return
 		}
 

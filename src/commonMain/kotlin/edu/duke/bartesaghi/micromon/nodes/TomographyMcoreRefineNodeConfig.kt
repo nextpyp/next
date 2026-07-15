@@ -11,7 +11,7 @@ object TomographyMcoreRefineNodeConfig : NodeConfig {
 	override val hasFiles = true
 	override val status = NodeConfig.NodeStatus.Preview
 
-	val movieRefinementsIn = NodeConfig.Data("movie-refinements-in", NodeConfig.Data.Type.MovieRefinements)
+	val movieRefinementsIn = NodeConfig.Data("movie-refinements-in", NodeConfig.Data.Type.RelionMovieRefinements)
 	val movieRefinements = NodeConfig.Data("movie-refinements", NodeConfig.Data.Type.MovieRefinements)
 
 	override val inputs = listOf(movieRefinementsIn)

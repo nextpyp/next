@@ -61,9 +61,9 @@ open class RadioSelection(
 
 			if (me.count > 0) {
 
-				// make the checkboxes
-				for (index in 0 until me.count) {
-					div(classes = setOf("radio-holder")) {
+				// Segmented control: one shared pill containing all class options.
+				div(classes = setOf("radio-segment")) {
+					for (index in 0 until me.count) {
 						label(classes = setOf("radio-selection")) {
 
 							// make the actual checkbox element
@@ -89,7 +89,7 @@ open class RadioSelection(
 					}
 				}
 			} else {
-				span("(None)")
+				span("(None)", classes = setOf("radio-none"))
 			}
         }
 

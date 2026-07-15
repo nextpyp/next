@@ -12,7 +12,7 @@ object TomographyInitialRefineRelionNodeConfig : NodeConfig {
 	override val status = NodeConfig.NodeStatus.Preview
 
 	val movieRefinementsIn = NodeConfig.Data("movie-refinements-in", NodeConfig.Data.Type.MovieRefinements)
-	val movieRefinements = NodeConfig.Data("movie-refinements", NodeConfig.Data.Type.MovieRefinements)
+	val movieRefinements = NodeConfig.Data("movie-refinements", NodeConfig.Data.Type.RelionMovieRefinements)
 
 	override val inputs = listOf(movieRefinementsIn)
 	override val outputs = listOf(movieRefinements)

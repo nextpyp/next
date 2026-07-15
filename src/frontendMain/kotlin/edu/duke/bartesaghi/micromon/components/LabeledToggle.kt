@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.Container
+import io.kvision.core.Display
 import io.kvision.core.Widget
 import io.kvision.core.onEvent
 import io.kvision.form.*
@@ -54,7 +55,7 @@ open class LabeledToggle(
 
 	override val invalidFeedback: InvalidFeedback = InvalidFeedback().apply { visible = false }
 
-	private inner class Input : Div(), FormInput {
+	private inner class Input : Div(classes = setOf("labeled-toggle-control")), FormInput {
 
 		override var disabled: Boolean
 			get() = !this@LabeledToggle.switch.enabled
@@ -98,6 +99,8 @@ open class LabeledToggle(
 		}
 
 	init {
+		// Keep switch + label in one non-collapsing horizontal unit for layout siblings.
+		display = Display.INLINEFLEX
 		labelElem.visible = label.isNotEmpty()
 		add(input)
 		add(labelElem)

@@ -387,10 +387,13 @@ object PypService {
 				val particlesUsed = formatter.format(metadata.particlesUsed.toInt())
 				val particlesTotal = formatter.format(metadata.particlesTotal.toInt())
 				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
-				val jobInfoString = if (job is TomographyMcoreRefineJob && metadata.sigma > 0) {
-					"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
-				} else {
-					"Iteration $iteration: $particlesUsed from $particlesTotal projections"
+				val jobInfoString = when {
+					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
+						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
+					job is TomographyRelionRefinementJob || job is TomographyInitialRefineRelionJob ->
+						"Iteration $iteration: $particlesUsed from $particlesTotal particles"
+					else ->
+						"Iteration $iteration: $particlesUsed from $particlesTotal projections"
 				}
 				Database.instance.jobs.update(owner.id,
 					set("latestReconstructionId", reconstructionId),

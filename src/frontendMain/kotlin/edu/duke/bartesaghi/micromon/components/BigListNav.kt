@@ -12,6 +12,7 @@ import io.kvision.html.*
 import io.kvision.modal.Modal
 import js.getHTMLElement
 import io.kvision.utils.ch
+import io.kvision.utils.px
 
 
 /**
@@ -333,6 +334,8 @@ class BigListNav private constructor(
 		value = true,
 		label = "Follow",
 	).apply {
+		// Keep Class (and any following sibling in a tabnav) from sitting flush against Follow.
+		marginRight = 24.px
 		onEvent {
 			change = {
 				this@BigListNav.core.setLive(value)
