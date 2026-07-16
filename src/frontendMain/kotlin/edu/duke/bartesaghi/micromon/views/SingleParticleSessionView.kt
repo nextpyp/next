@@ -111,8 +111,6 @@ class SingleParticleSessionView(
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
-				navLink("Dashboard", icon = "fas fa-tachometer-alt")
-					.onGoToDashboard()
 				navLink("Sessions", icon = "fas fa-server")
 					.onGoToSessions()
 			}

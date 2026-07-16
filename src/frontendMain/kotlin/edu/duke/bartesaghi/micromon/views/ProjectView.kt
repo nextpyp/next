@@ -36,6 +36,7 @@ import io.kvision.toast.Toast
 import io.kvision.utils.px
 import io.kvision.window.Window
 import io.kvision.window.window
+import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import js.micromondiagrams.allSized
 import js.values
@@ -99,7 +100,7 @@ class ProjectView(val project: ProjectData) : View {
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
-				navLink("Dashboard", icon = "fas fa-tachometer-alt")
+				navLink("Projects", icon = "fas fa-folder-open")
 					.onGoToDashboard()
 				navLink(project.numberedName, icon = "fas fa-project-diagram")
 					.onGoToProject(project)
@@ -1135,8 +1136,12 @@ class ProjectView(val project: ProjectData) : View {
 				)
 			}
 
-			val anchorElem = anchor.getHTMLElementOrThrow()
-			val menuElem = menu.getHTMLElementOrThrow()
+			val anchorElem = anchor.getHTMLElement()
+			val menuElem = menu.getHTMLElement()
+			if (anchorElem == null || menuElem == null) {
+				elem.remove(menu)
+				return
+			}
 			positionMenuBelow(menuElem, anchorElem)
 
 			importDataMenu = menu
@@ -1198,8 +1203,12 @@ class ProjectView(val project: ProjectData) : View {
 			val menu = Div(classes = setOf("import-workflow-menu", "import-data-menu", "use-data-popup-tabs"))
 			elem.add(menu)
 
-			val anchorElem = anchor.getHTMLElementOrThrow()
-			val menuElem = menu.getHTMLElementOrThrow()
+			val anchorElem = anchor.getHTMLElement()
+			val menuElem = menu.getHTMLElement()
+			if (anchorElem == null || menuElem == null) {
+				elem.remove(menu)
+				return
+			}
 			positionMenuBelow(menuElem, anchorElem)
 
 			importWorkflowMenu = menu

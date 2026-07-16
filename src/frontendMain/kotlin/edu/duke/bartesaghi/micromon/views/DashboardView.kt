@@ -209,7 +209,7 @@ class DashboardView : View {
 
 		viewport.navbarElem.apply {
 			navex {
-				navLink("Dashboard", icon = "fas fa-tachometer-alt")
+				navLink("Projects", icon = "fas fa-folder-open")
 					.onGoToDashboard()
 			}
 		}

@@ -77,7 +77,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 		// update the navbar
 		viewport.navbarElem.apply {
 			navex {
-				navLink("Dashboard", icon = "fas fa-tachometer-alt")
+				navLink("Projects", icon = "fas fa-folder-open")
 					.onGoToDashboard()
 				navLink(project.numberedName, icon = "fas fa-project-diagram")
 					.onGoToProject(project)
