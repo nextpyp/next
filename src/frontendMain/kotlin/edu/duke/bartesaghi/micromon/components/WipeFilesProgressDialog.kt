@@ -16,9 +16,11 @@ import org.w3c.dom.HTMLElement
  *
  * Uses HTML toast content (`escapeHtml = false`) so the status text and progress
  * bar update in place while deletion runs.
+ *
+ * [projectLabel] / [blockLabel] are short ids like `P12` and `B3` (not full names).
  */
 class WipeFilesProgressDialog(
-	private val projectName: String,
+	private val projectLabel: String,
 	private val totalBlocks: Int
 ) {
 
@@ -27,6 +29,7 @@ class WipeFilesProgressDialog(
 	private var statusElem: HTMLElement? = null
 	private var countElem: HTMLElement? = null
 	private var toastElem: HTMLElement? = null
+	private var titleElem: HTMLElement? = null
 	private var closed = false
 
 	init {
@@ -44,7 +47,7 @@ class WipeFilesProgressDialog(
 
 		Toast.info(
 			message = html,
-			title = "Deleting files and data — $projectName",
+			title = "Deleting files and data — $projectLabel",
 			options = ToastOptions(
 				positionClass = ToastPosition.BOTTOMLEFT,
 				escapeHtml = false,
@@ -71,10 +74,11 @@ class WipeFilesProgressDialog(
 	}
 
 	/** Call before starting wipe of the block at [index] (0-based). */
-	fun showCurrent(index: Int, blockName: String?) {
+	fun showCurrent(index: Int, blockLabel: String?) {
 		bindElements()
-		val status = statusElem ?: return
-		status.textContent = "Clearing files and data for ${describe(blockName)}…"
+		val label = describe(blockLabel)
+		titleElem?.textContent = "Deleting files and data — $label"
+		statusElem?.textContent = "Clearing files and data for $label…"
 		if (totalBlocks > 1) {
 			val done = index.coerceIn(0, totalBlocks)
 			countElem?.textContent = "$done of $totalBlocks complete"
@@ -92,15 +96,17 @@ class WipeFilesProgressDialog(
 	}
 
 	/** Background NFS cleanup still running after the job folder was sidestepped. */
-	fun showCleanup(blockName: String?) {
+	fun showCleanup(blockLabel: String?) {
 		bindElements()
+		val label = describe(blockLabel)
+		titleElem?.textContent = "Deleting files and data — $label"
 		statusElem?.textContent =
-			"Removing files for ${describe(blockName)} from disk… this can take a while."
+			"Removing files for $label from disk… this can take a while."
 	}
 
-	private fun describe(blockName: String?): String {
-		val block = blockName ?: "block"
-		return "$block ($projectName)"
+	private fun describe(blockLabel: String?): String {
+		val block = blockLabel ?: "B??"
+		return "$projectLabel · $block"
 	}
 
 	fun close() {
@@ -125,6 +131,7 @@ class WipeFilesProgressDialog(
 		statusElem = body.querySelector(".wipe-toast-status") as? HTMLElement
 		countElem = body.querySelector(".wipe-toast-count") as? HTMLElement
 		toastElem = findToastRoot(body)
+		titleElem = toastElem?.querySelector(".toast-title") as? HTMLElement
 		// Keep sticky toasts from dismissing if the user clicks them.
 		toastElem?.let { root ->
 			root.onclick = { event ->

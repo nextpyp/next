@@ -515,7 +515,8 @@ class ProjectBlockContext(
 		AppScope.launch e@{
 			val progress = if (deleteFilesAndData) {
 				try {
-					WipeFilesProgressDialog(project.numberedName, nodes.size)
+					val projectLabel = project.projectNumber?.let { "P$it" } ?: "P??"
+					WipeFilesProgressDialog(projectLabel, nodes.size)
 				} catch (t: Throwable) {
 					t.reportError()
 					null
@@ -531,7 +532,7 @@ class ProjectBlockContext(
 
 			try {
 				for ((index, n) in nodes.withIndex()) {
-					progress?.showCurrent(index, n.baseJob.numberedName)
+					progress?.showCurrent(index, n.baseJob.shortNumberedName)
 					val wipeResult = try {
 						Services.projects.wipeJob(n.jobId, deleteFilesAndData)
 					} catch (t: Throwable) {
@@ -553,7 +554,7 @@ class ProjectBlockContext(
 
 					val trashName = wipeResult.wipeTrashName
 					if (deleteFilesAndData && trashName != null) {
-						progress?.showCleanup(n.baseJob.numberedName)
+						progress?.showCleanup(n.baseJob.shortNumberedName)
 						waitForWipeTrashGone(n.jobId, trashName)
 					}
 				}

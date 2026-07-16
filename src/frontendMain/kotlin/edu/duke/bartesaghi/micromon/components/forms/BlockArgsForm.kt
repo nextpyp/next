@@ -2,7 +2,6 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.BlockPaths
-import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.components.ClusterJobLogViewer
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
@@ -91,7 +90,7 @@ object BlockArgsForm {
 	/** Refreshes the loading Run placeholder before the inline parameters form is ready. */
 	var refreshRunButtonHost: (() -> Unit)? = null
 
-	/** Default handler for [onSaveAndRun]: leave Parameters, show Jobs, or open the copied block's Logs. */
+	/** Default handler for [onSaveAndRun]: show Jobs, or open the copied block's Logs. */
 	fun handleSaveAndRun(project: ProjectData, jobsMonitor: JobsMonitor) {
 		pendingSaveAndRun = false
 		if (collapseJobsTreeOnNextRun) {
@@ -106,8 +105,11 @@ object BlockArgsForm {
 		editingCopiedBlockOnBlockPage = false
 		saveAndRunJobId = null
 
-		// After starting a run, leave the Parameters tab so the user sees View (and Jobs/Logs).
-		if (jobId != null) {
+		// Stay on the current block-page tab when starting a run for this same block.
+		// Only navigate when leaving the page (e.g. Save and Run a copy → open that block's Logs).
+		val alreadyOnThisBlock =
+			inlineContainer != null && jobId != null && currentNode?.jobId == jobId
+		if (jobId != null && (!alreadyOnThisBlock || navigateToLogs)) {
 			BlockPaths.go(project, jobId, openLogs = navigateToLogs)
 		}
 		if (!navigateToLogs) {
@@ -131,14 +133,7 @@ object BlockArgsForm {
 		clearInlineFormActionState(currentInlineForm)
 		currentInlineForm = null
 		refreshRunButtonHost = null
-		val node = currentNode
-		if (node != null && BlockRunState.isRunningOrWaiting(node)) {
-			syncBlockPageRunButtonWhenRunning()
-			refreshBlockRunnableBarButtons?.invoke()
-			return
-		}
-		runButtonHost?.removeAll()
-		runButtonHost?.visible = false
+		syncBlockPageRunButton()
 		refreshBlockRunnableBarButtons?.invoke()
 	}
 

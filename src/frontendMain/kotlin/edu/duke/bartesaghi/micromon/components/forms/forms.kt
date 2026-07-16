@@ -356,21 +356,13 @@ private fun refreshFormActions(form: FormPanel<*>) {
 fun refreshInlineBlockFormActions() {
 	val form = BlockArgsForm.currentInlineForm
 	if (form != null) {
-		refreshFormActions(form)
+		refreshFormStatuses(form)
 	} else {
-		BlockArgsForm.refreshRunButtonHost?.invoke()
-		val node = BlockArgsForm.currentNode
-		if (node != null && BlockRunState.isRunningOrWaiting(node)) {
-			syncBlockPageRunButtonWhenRunning()
-		} else if (BlockArgsForm.refreshRunButtonHost == null) {
-			BlockArgsForm.runButtonHost?.let { host ->
-				host.removeAll()
-				host.visible = false
-			}
-		}
+		syncBlockPageRunButton()
 		BlockArgsForm.refreshBlockRunnableBarButtons?.invoke()
 	}
 }
+
 
 /** After the block is up to date, treat current parameter values as matching the last run. */
 fun syncInlineFinishedBaselineFromCurrentForm() {
@@ -425,19 +417,21 @@ internal fun isInlineRunnable(
 
 private const val BLOCK_PAGE_RUN_BTN_STOP_CLASS = "block-page-run-btn-stop"
 
-/** Show Stop on the block page status bar when the focused block is running without an inline form. */
-internal fun syncBlockPageRunButtonWhenRunning() {
-	val node = BlockArgsForm.currentNode ?: return
-	if (!BlockRunState.isRunningOrWaiting(node)) {
-		return
-	}
+/**
+ * Keep the block-page Run/Stop chip visible and up to date when Parameters is not owning it.
+ * (When an inline form is registered, that form's Run button stays mounted instead.)
+ */
+internal fun syncBlockPageRunButton() {
+	val host = BlockArgsForm.runButtonHost ?: return
 	if (BlockArgsForm.currentInlineForm != null) {
 		return
 	}
-	if (BlockArgsForm.refreshRunButtonHost != null) {
+	val refresh = BlockArgsForm.refreshRunButtonHost
+	if (refresh != null) {
+		refresh()
+		host.visible = true
 		return
 	}
-	val host = BlockArgsForm.runButtonHost ?: return
 	var button = host.getChildren().firstOrNull() as? Button
 	if (button == null) {
 		button = createStandaloneBlockPageRunButton()
@@ -485,11 +479,12 @@ internal fun updateBlockPageRunButton(
 		}
 	} else {
 		val blocked = isInlineRunBlocked(node, form = null)
+		val loading = BlockArgsForm.refreshRunButtonHost != null
 		button.enabled = false
-		button.title = if (blocked) {
-			"Block is already up to date"
-		} else {
-			"Loading parameters..."
+		button.title = when {
+			loading -> "Loading parameters..."
+			blocked -> "Block is already up to date"
+			else -> "Open the Parameters tab to run this block"
 		}
 	}
 }
