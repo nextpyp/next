@@ -5,6 +5,7 @@ import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.Div
 import io.kvision.panel.TabPanel
+import js.awaitHTMLElement
 import js.getHTMLElement
 import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
@@ -138,9 +139,11 @@ class LazyTabPanel(
 		if (sync) {
 			activate()
 		} else {
-			// do it at the end of the event queue otherwise tabChange events can get lost
-			// in certain cases (probably a snabbdom bug)
+			// Wait until this panel is in the real DOM. Opening a block on Parameters first
+			// leaves View hidden (display:none); activating Plots there used to throw from
+			// PreprocessingPlots.load() because child widgets had no DOM nodes yet.
 			AppScope.launch {
+				awaitHTMLElement()
 				activate()
 			}
 		}

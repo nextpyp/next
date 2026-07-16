@@ -7,7 +7,7 @@ import edu.duke.bartesaghi.micromon.toFixed
 import io.kvision.core.Container
 import io.kvision.html.Div
 import io.kvision.html.div
-import js.getHTMLElementOrThrow
+import js.awaitHTMLElement
 import js.plotly.*
 import kotlinext.js.jsObject
 import kotlinx.coroutines.delay
@@ -54,6 +54,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 	private var plotParticles = null as Plot?
 
 	private var closed = false
+	private var loadGeneration = 0
 
 	// Plotly's built-in responsive handler debounces window resizes by 100ms, so while the jobs
 	// panel is being dragged the charts only settle once the drag pauses. React to the (synthetic)
@@ -96,14 +97,24 @@ class PreprocessingPlots<T:PreprocessingData>(
 	}
 
 	/**
-	 * Call once to initialize the hyper gallery.
-	 * This component must be in the real DOM or an error will be thrown.
+	 * Initialize plot widgets once this component is in the real DOM.
+	 *
+	 * When the block page opens on Parameters first (e.g. Import Data → From nextPYP),
+	 * View content is still mounted in a hidden pane and may not have DOM nodes yet.
+	 * Wait for insertion instead of throwing — load proceeds when View becomes visible.
 	 */
 	fun load() {
+		val generation = ++loadGeneration
+		AppScope.launch {
+			awaitHTMLElement()
+			if (generation != loadGeneration) {
+				return@launch
+			}
+			loadWhenMounted()
+		}
+	}
 
-		// if we're not in the real DOM yet, the plots won't be sized correctly
-		// so throw an error now to make the problem obvious
-		getHTMLElementOrThrow()
+	private fun loadWhenMounted() {
 
 		// if we're being reloaded after a close(), restore the live state
 		// (the resize listener is removed on close, so re-register it)
@@ -117,8 +128,12 @@ class PreprocessingPlots<T:PreprocessingData>(
 		fun launchSpaced(block: () -> Unit) {
 			delayMs += 100
 			val myDelayMs = delayMs
+			val generation = loadGeneration
 			AppScope.launch {
 				delay(myDelayMs)
+				if (generation != loadGeneration || closed) {
+					return@launch
+				}
 				block()
 			}
 		}
@@ -223,6 +238,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 
 	fun close() {
 
+		loadGeneration++
 		closed = true
 		window.removeEventListener("resize", onWindowResize)
 

@@ -19,6 +19,7 @@ import io.kvision.form.formPanel
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import js.destroyTouchSpins
+import kotlinx.browser.window
 
 
 /**
@@ -236,7 +237,9 @@ class BlockArgsFormHost internal constructor(
 				BlockArgsForm.area?.add(panel)
 			}
 		}
-		body.refreshArgsFormResourcesTabAlignment()
+		window.requestAnimationFrame {
+			body.refreshArgsFormResourcesTabAlignment()
+		}
 	}
 }
 

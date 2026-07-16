@@ -356,7 +356,7 @@ private fun refreshFormActions(form: FormPanel<*>) {
 fun refreshInlineBlockFormActions() {
 	val form = BlockArgsForm.currentInlineForm
 	if (form != null) {
-		refreshFormStatuses(form)
+		refreshFormActions(form)
 	} else {
 		syncBlockPageRunButton()
 		BlockArgsForm.refreshBlockRunnableBarButtons?.invoke()
