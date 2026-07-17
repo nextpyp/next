@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowType
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.admin.Admin
@@ -155,9 +156,7 @@ class ProjectView(val project: ProjectData) : View {
 		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope").apply {
 			addCssClass("import-data-menu-anchor")
 		}
-		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward").apply {
-			addCssClass("import-workflow-menu-anchor")
-		}
+		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward")
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
 
 		// View toggle: right-aligned icon-only buttons (match Dashboard/Sessions)
@@ -240,7 +239,7 @@ class ProjectView(val project: ProjectData) : View {
 			driver.toggleImportDataMenu(importDataButton)
 		}
 		importWorkflowButton.enableClickIf(project.canWrite()) {
-			driver.toggleImportWorkflowMenu(importWorkflowButton)
+			driver.showImportWorkflowModal()
 		}
 		diagram.onSelectionChanged = { selectedNodes ->
 
@@ -447,8 +446,7 @@ class ProjectView(val project: ProjectData) : View {
 		private var useDataPopupSource: UseDataPopupSource? = null
 		private var importDataMenu: Div? = null
 		private var closeImportDataMenu: (() -> Unit)? = null
-		private var importWorkflowMenu: Div? = null
-		private var closeImportWorkflowMenu: (() -> Unit)? = null
+		private var importWorkflowModal: Modal? = null
 		private var importWorkflows: List<Workflow>? = null
 		private var importWorkflowsError: Throwable? = null
 		private var runPanelGeneration = 0
@@ -1028,9 +1026,7 @@ class ProjectView(val project: ProjectData) : View {
 			var elem = event.target as? org.w3c.dom.Element ?: return false
 			while (true) {
 				if (elem.classList.contains("import-data-menu")
-					|| elem.classList.contains("import-workflow-menu")
 					|| elem.classList.contains("import-data-menu-anchor")
-					|| elem.classList.contains("import-workflow-menu-anchor")
 					|| elem.classList.contains("import-data-options")
 					|| elem.classList.contains("import-data-option")
 					|| elem.classList.contains("nav-tabs")
@@ -1047,8 +1043,10 @@ class ProjectView(val project: ProjectData) : View {
 			closeImportDataMenu?.invoke()
 		}
 
-		private fun dismissImportWorkflowMenu() {
-			closeImportWorkflowMenu?.invoke()
+		private fun dismissImportWorkflowModal() {
+			val win = importWorkflowModal ?: return
+			importWorkflowModal = null
+			win.hide()
 		}
 
 		private fun closeRunPanel() {
@@ -1109,7 +1107,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		fun showImportDataMenu(anchor: Widget) {
 			dismissImportDataMenu()
-			dismissImportWorkflowMenu()
+			dismissImportWorkflowModal()
 
 			val importableNodes = NodeConfigs.nodes
 				.filter { it.inputs.isEmpty() }
@@ -1117,24 +1115,12 @@ class ProjectView(val project: ProjectData) : View {
 			val menu = Div(classes = setOf("import-data-menu", "use-data-popup-tabs"))
 			elem.add(menu)
 
-			menu.tabPanel(classes = setOf("tabs")) {
-				addTab(
-					"Single Particle",
-					importDataOptionsElem(
-						{ closeImportDataMenu?.invoke() },
-						importableNodes.filter { it.type == NodeConfig.NodeType.SingleParticleRawData }
-					),
-					"fas fa-layer-group"
-				)
-				addTab(
-					"Tomography",
-					importDataOptionsElem(
-						{ closeImportDataMenu?.invoke() },
-						importableNodes.filter { it.type == NodeConfig.NodeType.TomographyRawData }
-					),
-					"fas fa-cubes"
-				)
-			}
+			// Both panes stay mounted; inactive pane is display:none so height follows active content
+			// (including legacy expand/collapse).
+			menu.importDataStableTabs(
+				closePopup = { closeImportDataMenu?.invoke() },
+				importableNodes = importableNodes
+			)
 
 			val anchorElem = anchor.getHTMLElement()
 			val menuElem = menu.getHTMLElement()
@@ -1155,96 +1141,232 @@ class ProjectView(val project: ProjectData) : View {
 			)
 		}
 
-		fun toggleImportWorkflowMenu(anchor: Widget) {
-			if (importWorkflowMenu != null) {
-				closeImportWorkflowMenu?.invoke()
-				return
+		/** Tab chrome matching [tabPanel]; both panes stay mounted, inactive uses display:none. */
+		private fun Container.importDataStableTabs(
+			closePopup: () -> Unit,
+			importableNodes: List<NodeConfig>
+		) {
+			val spPane = importDataOptionsElem(
+				closePopup,
+				importableNodes.filter { it.type == NodeConfig.NodeType.SingleParticleRawData }
+			)
+			val tomoPane = importDataOptionsElem(
+				closePopup,
+				importableNodes.filter { it.type == NodeConfig.NodeType.TomographyRawData }
+			).apply {
+				addCssClass("import-data-tab-hidden")
 			}
-			showImportWorkflowMenu(anchor)
-		}
 
-		private fun importWorkflowOptionsElem(workflows: List<Workflow>): Div {
-			return Div(classes = setOf("import-data-options")).apply {
-				if (workflows.isNotEmpty()) {
-					workflows.forEachIndexed { i, workflow ->
-						workflowImportOptionCard(workflow, i + 1) {
-							closeImportWorkflowMenu?.invoke()
-							WorkflowImportDialog(workflow).show(::addWorkflow)
+			div(classes = setOf("tabs")) {
+				div {
+					lateinit var spLink: Link
+					lateinit var tomoLink: Link
+
+					fun showSp() {
+						spLink.addCssClass("active")
+						tomoLink.removeCssClass("active")
+						spPane.removeCssClass("import-data-tab-hidden")
+						tomoPane.addCssClass("import-data-tab-hidden")
+					}
+
+					fun showTomo() {
+						tomoLink.addCssClass("active")
+						spLink.removeCssClass("active")
+						tomoPane.removeCssClass("import-data-tab-hidden")
+						spPane.addCssClass("import-data-tab-hidden")
+					}
+
+					unorderedList(classes = setOf("nav", "nav-tabs")) {
+						element(classes = setOf("nav-item")) {
+							spLink = link(
+								"Single Particle",
+								url = "#",
+								icon = "fas fa-layer-group",
+								classes = setOf("nav-link", "active")
+							).onClick { e ->
+								e.preventDefault()
+								showSp()
+							}
+						}
+						element(classes = setOf("nav-item")) {
+							tomoLink = link(
+								"Tomography",
+								url = "#",
+								icon = "fas fa-cubes",
+								classes = setOf("nav-link")
+							).onClick { e ->
+								e.preventDefault()
+								showTomo()
+							}
 						}
 					}
-				} else {
-					div("No workflows available.", classes = setOf("import-data-empty"))
+					div(classes = setOf("import-data-tab-panes")) {
+						add(spPane)
+						add(tomoPane)
+					}
 				}
 			}
 		}
 
-		private fun Div.importWorkflowTabs(workflows: List<Workflow>) {
-			val regularWorkflows = workflows.filter { !it.tile.contains("Testing", ignoreCase = true) }
-			val testingWorkflows = workflows.filter { it.tile.contains("Testing", ignoreCase = true) }
-
-			tabPanel(classes = setOf("tabs")) {
-				addTab(
-					"Workflows",
-					importWorkflowOptionsElem(regularWorkflows),
-					"fas fa-forward"
-				)
-				addTab(
-					"Testing",
-					importWorkflowOptionsElem(testingWorkflows),
-					"fas fa-flask"
-				)
+		private fun importWorkflowOptionsElem(
+			workflows: List<Workflow>,
+			onClose: () -> Unit,
+			emptyMessage: String = "No workflows available."
+		): Div {
+			return Div(classes = setOf("import-data-options")).apply {
+				if (workflows.isNotEmpty()) {
+					workflows.forEachIndexed { i, workflow ->
+						workflowImportOptionCard(workflow, i + 1) {
+							onClose()
+							if (workflow.blocks.all { it.askArgs.isEmpty() }) {
+								addWorkflow(workflow, "")
+							} else {
+								WorkflowImportDialog(workflow).show(::addWorkflow)
+							}
+						}
+					}
+				} else {
+					div(emptyMessage, classes = setOf("import-data-empty"))
+				}
 			}
 		}
 
-		fun showImportWorkflowMenu(anchor: Widget) {
-			dismissImportWorkflowMenu()
-			dismissImportDataMenu()
+		private fun matchesWorkflowSearch(workflow: Workflow, query: String): Boolean {
+			if (workflow.name.contains(query, ignoreCase = true)) return true
+			if (workflow.tile.contains(query, ignoreCase = true)) return true
+			val description = workflow.description?.trim().orEmpty()
+			return description.isNotEmpty() && description.contains(query, ignoreCase = true)
+		}
 
-			val menu = Div(classes = setOf("import-workflow-menu", "import-data-menu", "use-data-popup-tabs"))
-			elem.add(menu)
+		private fun Container.importWorkflowTabs(workflows: List<Workflow>, onClose: () -> Unit) {
+			val tabsHost = Div(classes = setOf("import-workflows-tabs-host"))
+			var activeTabIndex = 0
 
-			val anchorElem = anchor.getHTMLElement()
-			val menuElem = menu.getHTMLElement()
-			if (anchorElem == null || menuElem == null) {
-				elem.remove(menu)
+			fun rebuildTabs(query: String?) {
+				tabsHost.removeAll()
+				val trimmed = query?.trim().orEmpty()
+				// Search across the full workflow list, then split hits into tabs.
+				val filtered = if (trimmed.isEmpty()) {
+					workflows
+				} else {
+					workflows.filter { matchesWorkflowSearch(it, trimmed) }
+				}
+				val emptyMessage = if (trimmed.isEmpty()) {
+					"No workflows available."
+				} else {
+					"No workflows match your search."
+				}
+
+				val sprWorkflows = filtered.filter { it.type == WorkflowType.SingleParticle }
+				val tomoWorkflows = filtered.filter { it.type == WorkflowType.Tomography }
+				val testWorkflows = filtered.filter { it.type == WorkflowType.Tests }
+				val tabCounts = listOf(
+					sprWorkflows.size,
+					tomoWorkflows.size,
+					testWorkflows.size
+				)
+
+				val panel = tabsHost.tabPanel(classes = setOf("tabs")) {
+					addTab(
+						"${WorkflowType.SingleParticle.displayName} (${sprWorkflows.size})",
+						importWorkflowOptionsElem(sprWorkflows, onClose, emptyMessage),
+						"fas fa-layer-group"
+					)
+					addTab(
+						"${WorkflowType.Tomography.displayName} (${tomoWorkflows.size})",
+						importWorkflowOptionsElem(tomoWorkflows, onClose, emptyMessage),
+						"fas fa-cubes"
+					)
+					addTab(
+						"${WorkflowType.Tests.displayName} (${testWorkflows.size})",
+						importWorkflowOptionsElem(testWorkflows, onClose, emptyMessage),
+						"fas fa-flask"
+					)
+				}
+
+				// Keep the current tab when it still has hits; otherwise jump to the first tab with results.
+				val preferredIndex = when {
+					tabCounts.getOrElse(activeTabIndex) { 0 } > 0 -> activeTabIndex
+					else -> tabCounts.indexOfFirst { it > 0 }.takeIf { it >= 0 } ?: 0
+				}
+				panel.activeIndex = preferredIndex
+				activeTabIndex = preferredIndex
+				panel.onEvent {
+					tabChange = {
+						activeTabIndex = panel.activeIndex
+					}
+				}
+			}
+
+			div(classes = setOf("import-workflows-search", "search-box-container")) {
+				val searchBox = TextInput(classes = setOf("search-box")).apply {
+					placeholder = "Search all workflows…"
+				}
+				add(searchBox)
+				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+				searchBox.onEvent {
+					input = {
+						rebuildTabs(searchBox.value)
+					}
+				}
+			}
+			add(tabsHost)
+			rebuildTabs(null)
+		}
+
+		fun showImportWorkflowModal() {
+			if (importWorkflowModal != null) {
+				dismissImportWorkflowModal()
 				return
 			}
-			positionMenuBelow(menuElem, anchorElem)
+			dismissImportDataMenu()
 
-			importWorkflowMenu = menu
-			closeImportWorkflowMenu = menuElem.closeOnClickOutside(
-				onDismiss = {
-					elem.remove(menu)
-					importWorkflowMenu = null
-					closeImportWorkflowMenu = null
-				},
-				ignoreClick = ::shouldIgnoreToolbarMenuOutsideDismiss
+			val win = Modal(
+				caption = "Import Workflow",
+				escape = true,
+				closeButton = true,
+				classes = setOf("dashboard-popup", "import-workflows-popup", "use-data-popup-tabs")
 			)
+			importWorkflowModal = win
+
+			val closeModal: () -> Unit = {
+				win.hide()
+			}
+
+			win.onEvent {
+				hideBsModal = {
+					if (importWorkflowModal === win) {
+						importWorkflowModal = null
+					}
+				}
+			}
 
 			when {
-				importWorkflowsError != null -> menu.errorMessage(importWorkflowsError!!)
-				importWorkflows != null -> menu.importWorkflowTabs(importWorkflows!!)
+				importWorkflowsError != null -> win.errorMessage(importWorkflowsError!!)
+				importWorkflows != null -> win.importWorkflowTabs(importWorkflows!!, closeModal)
 				else -> {
-					menu.loading("Loading workflows ...")
+					val loading = win.loading("Loading workflows ...")
 					AppScope.launch {
 						val workflows = try {
 							Services.projects.workflows().also { importWorkflows = it }
 						} catch (t: Throwable) {
 							importWorkflowsError = t
-							if (importWorkflowMenu === menu) {
-								menu.removeAll()
-								menu.errorMessage(t)
+							if (importWorkflowModal === win) {
+								win.remove(loading)
+								win.errorMessage(t)
 							}
 							return@launch
 						}
 
-						if (importWorkflowMenu === menu) {
-							menu.removeAll()
-							menu.importWorkflowTabs(workflows)
+						if (importWorkflowModal === win) {
+							win.remove(loading)
+							win.importWorkflowTabs(workflows, closeModal)
 						}
 					}
 				}
 			}
+
+			win.show()
 		}
 
 		private fun importDataOptionsElem(closePopup: () -> Unit, nodeConfigs: List<NodeConfig>): Div {
@@ -1368,6 +1490,11 @@ class ProjectView(val project: ProjectData) : View {
 				// automatically position the node somewhere useful (hopefully)
 				diagram.place(inNode)
 			}
+
+			// select all newly created workflow blocks (same as copy-selected)
+			diagram.nodes().forEach { it.selected = false }
+			nodes.values.forEach { it.selected = true }
+			diagram.onSelectionChanged(nodes.values.toList())
 
 			diagram.update()
 
@@ -2076,7 +2203,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun showRunPanel(nodes: List<Node>, contentKey: String) {
 			dismissImportDataMenu()
-			dismissImportWorkflowMenu()
+			dismissImportWorkflowModal()
 
 			// Cancel any in-flight build; keep the previous panel visible until this one is ready.
 			val generation = ++runPanelGeneration

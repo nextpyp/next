@@ -154,8 +154,9 @@ fun Container.useDataOptionCard(
 }
 
 
-/** Same card layout as [importDataOptionCard], for the Import workflow menu. [number] is shown in place of an icon (1-based). */
+/** Same card layout as [importDataOptionCard], for the Import Workflow dialog. [number] is shown in place of an icon (1-based). */
 fun Container.workflowImportOptionCard(workflow: Workflow, number: Int, onSelect: () -> Unit) {
+	val blockCount = workflow.blocks.size
 	div(classes = setOf("import-data-option")) {
 		div(classes = setOf("import-data-option-graphic")) {
 			span(number.toString(), classes = setOf("import-data-option-index"))
@@ -168,6 +169,10 @@ fun Container.workflowImportOptionCard(workflow: Workflow, number: Int, onSelect
 				classes = setOf("import-data-option-description")
 			)
 		}
+		span(
+			if (blockCount == 1) "1 block" else "$blockCount blocks",
+			classes = setOf("import-data-option-block-count")
+		)
 		onClick { onSelect() }
 	}
 }

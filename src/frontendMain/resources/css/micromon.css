@@ -6169,6 +6169,11 @@ div.import-data-popup {
 	width: min(94vw, 800px);
 }
 
+.import-workflows-popup .modal-dialog {
+	max-width: min(96vw, 1100px);
+	width: min(96vw, 1100px);
+}
+
 .import-data-popup .import-data-options,
 .import-workflows-popup .import-data-options {
 	display: flex;
@@ -6177,6 +6182,112 @@ div.import-data-popup {
 	padding: 12px 8px;
 	min-width: 560px;
 	max-width: min(94vw, 800px);
+}
+
+.import-workflows-popup .import-data-options {
+	width: 100%;
+	min-width: 0;
+	max-width: none;
+	box-sizing: border-box;
+	max-height: min(72vh, 720px);
+	overflow-y: auto;
+}
+
+.import-workflows-popup .import-workflows-tabs-host,
+.import-workflows-popup .import-workflows-tabs-host .tabs,
+.import-workflows-popup .import-workflows-tabs-host .tab-content,
+.import-workflows-popup .import-workflows-tabs-host .tab-pane {
+	width: 100%;
+	max-width: none;
+	box-sizing: border-box;
+}
+
+.import-workflows-popup .import-data-option {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+/* Import Workflow modal: equal-width segmented tabs (same language as use-data/import menus) */
+.import-workflows-popup.use-data-popup-tabs ul.nav-tabs {
+	flex-wrap: nowrap;
+	padding: 7px;
+	margin: 4px 8px 0;
+}
+
+.import-workflows-popup.use-data-popup-tabs ul.nav-tabs .nav-item {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.import-workflows-popup.use-data-popup-tabs ul.nav-tabs .nav-link {
+	justify-content: center;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.import-workflows-popup.use-data-popup-tabs ul.nav-tabs .nav-link .icon,
+.import-workflows-popup.use-data-popup-tabs ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+}
+
+.import-workflows-popup.use-data-popup-tabs .tab-content .import-data-options {
+	padding: 10px 8px 12px;
+	gap: 12px;
+}
+
+.import-workflows-popup .loading,
+.import-workflows-popup .error-message {
+	padding: 16px 12px;
+	margin: 0;
+}
+
+.import-workflows-popup .import-workflows-search.search-box-container {
+	position: relative;
+	display: flex;
+	align-items: center;
+	width: 100%;
+	margin: 4px 8px 0;
+	padding: 0;
+	box-sizing: border-box;
+	max-width: calc(100% - 16px);
+}
+
+.import-workflows-popup .import-workflows-search .search-box {
+	padding-left: 36px;
+	width: 100%;
+	margin: 0;
+}
+
+.import-workflows-popup .import-workflows-search .search-box .form-control {
+	width: 100%;
+	height: 36px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-shadow: none;
+	padding: 0 12px 0 36px;
+	line-height: 36px;
+	display: block;
+}
+
+.import-workflows-popup .import-workflows-search .search-box .form-control:focus {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
+}
+
+.import-workflows-popup .import-workflows-search .search-box-icon {
+	position: absolute;
+	top: 50%;
+	left: 12px;
+	transform: translateY(-50%);
+	color: #98a2b3;
+	pointer-events: none;
+	z-index: 1;
+}
+
+.import-workflows-popup .import-workflows-tabs-host {
+	min-width: 0;
 }
 
 .import-data-options .import-data-option {
@@ -6283,8 +6394,7 @@ div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-link i {
 }
 
 div.project-view div.use-data-popup-tabs .tab-content .import-data-options,
-div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options,
-div.project-view div.import-workflow-menu.use-data-popup-tabs .import-data-options {
+div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options {
 	padding: 10px;
 	gap: 10px;
 }
@@ -6350,7 +6460,8 @@ div.project-view .import-data-options .import-legacy-disclosure .import-legacy-c
 	border-radius: 999px;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .disclosure-disclosed {
+/* Only force flex when open — otherwise KVision's display:none cannot shrink the menu */
+div.project-view .import-data-options .import-legacy-disclosure.open .disclosure-disclosed {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
@@ -6410,6 +6521,26 @@ span.import-data-option-title {
 	line-height: 1.2;
 }
 
+div.import-workflows-popup .import-data-option-text {
+	flex: 1 1 auto;
+}
+
+div.import-workflows-popup .import-data-option-block-count {
+	flex-shrink: 0;
+	align-self: center;
+	min-width: 4.75rem;
+	text-align: center;
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: #5c6675;
+	background: #eef2f7;
+	padding: 2px 8px;
+	border-radius: 999px;
+	line-height: 1.4;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
 span.import-data-option-description {
 	font-size: 90%;
 	opacity: 0.85;
@@ -6424,8 +6555,7 @@ div.import-workflows-popup .import-data-empty {
 
 /* IMPORT DATA MENU - toolbar dropdown (non-blocking) */
 
-div.project-view div.import-data-menu,
-div.project-view div.import-workflow-menu {
+div.project-view div.import-data-menu {
 	z-index: 1050;
 	pointer-events: auto;
 	background: #fff;
@@ -6434,58 +6564,56 @@ div.project-view div.import-workflow-menu {
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
 }
 
-div.project-view div.import-data-menu .import-data-options,
-div.project-view div.import-workflow-menu .import-data-options {
+/* Fixed width so SP/Tomo content differences cannot resize the menu */
+div.project-view div.import-data-menu.use-data-popup-tabs {
+	width: min(70vw, 420px);
+	box-sizing: border-box;
+}
+
+/* Active tab sizes the menu; hidden pane is out of flow so height can shrink */
+div.project-view div.import-data-menu .import-data-tab-panes {
+	display: block;
+}
+
+div.project-view div.import-data-menu .import-data-tab-panes > * {
+	min-width: 0;
+}
+
+div.project-view div.import-data-menu .import-data-tab-panes > .import-data-tab-hidden {
+	display: none;
+}
+
+div.project-view div.import-data-menu .import-data-options {
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
 	padding: 12px 8px;
 	min-width: 320px;
 	max-width: min(70vw, 420px);
+	box-sizing: border-box;
 }
 
-div.project-view div.import-workflow-menu .import-data-options,
-div.project-view div.import-workflow-menu.use-data-popup-tabs .tab-content .import-data-options {
-	max-height: 70vh;
-	overflow-y: auto;
+div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options {
+	width: 100%;
+	min-width: 0;
+	max-width: none;
 }
 
-div.project-view div.import-workflow-menu.use-data-popup-tabs .loading,
-div.project-view div.import-workflow-menu.use-data-popup-tabs .error-message {
-	padding: 10px;
-	margin: 0;
-}
-
-div.project-view div.import-data-menu .import-data-option,
-div.project-view div.import-workflow-menu .import-data-option {
+div.project-view div.import-data-menu .import-data-option {
 	align-items: center;
 	gap: 10px;
 	padding: 7px 10px;
 	border-radius: 6px;
 }
 
-div.project-view div.import-data-menu .import-data-option-graphic,
-div.project-view div.import-workflow-menu .import-data-option-graphic {
+div.project-view div.import-data-menu .import-data-option-graphic {
 	width: 32px;
 	height: 32px;
 	border-radius: 6px;
 	font-size: 14px;
 }
 
-div.project-view div.import-workflow-menu .import-data-option-graphic {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-div.project-view div.import-workflow-menu span.import-data-option-index {
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-	line-height: 1;
-}
-
-div.project-view div.import-data-menu .import-data-option-text,
-div.project-view div.import-workflow-menu .import-data-option-text {
+div.project-view div.import-data-menu .import-data-option-text {
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
@@ -6493,15 +6621,13 @@ div.project-view div.import-workflow-menu .import-data-option-text {
 	min-width: 0;
 }
 
-div.project-view div.import-data-menu .import-data-option-title,
-div.project-view div.import-workflow-menu .import-data-option-title {
+div.project-view div.import-data-menu .import-data-option-title {
 	font-size: 100%;
 	font-weight: 600;
 	line-height: 1.2;
 }
 
-div.project-view div.import-data-menu .import-data-option-description,
-div.project-view div.import-workflow-menu .import-data-option-description {
+div.project-view div.import-data-menu .import-data-option-description {
 	font-size: 78%;
 	opacity: 0.8;
 	line-height: 1.25;

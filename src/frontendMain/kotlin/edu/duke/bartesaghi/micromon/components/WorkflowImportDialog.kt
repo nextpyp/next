@@ -42,6 +42,13 @@ class WorkflowImportDialog(
 				win.remove(loading)
 			}
 
+			// No user-facing parameters: create the workflow immediately without a form.
+			if (pypArgs.args.isEmpty()) {
+				win.hide()
+				callback(workflow, "")
+				return@launch
+			}
+
 			val form = win.formPanel<FormContent>(type = FormType.HORIZONTAL) {
 				add(FormContent::values, ArgsForm(pypArgs, emptyList()))
 			}

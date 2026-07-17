@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleSessionDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySessionDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowType
 import org.tomlj.Toml
 import org.tomlj.TomlTable
 import kotlin.io.path.extension
@@ -41,6 +42,9 @@ object Workflows {
 		val workflowName = doc.getStringOrThrow("name")
 		val workflowTile = doc.getString("tile") ?: workflowName
 		val workflowDescription = doc.getString("description")
+		val workflowType = doc.getString("type")
+			?.let { WorkflowType[it] }
+			?: WorkflowType.Tests
 
 		// read the blocks
 		val blocks = ArrayList<Workflow.BlockInstance>()
@@ -111,6 +115,7 @@ object Workflows {
 				name = workflowName,
 				tile = workflowTile,
 				description = workflowDescription,
+				type = workflowType,
 				blocks = blocks
 			)
 			_workflows[workflow.id] = workflow
@@ -166,6 +171,18 @@ fun main() {
 	assertEq(workflow.id, 1)
 	assertEq(workflow.name, "The main tutorial")
 	assertEq(workflow.description != null && workflow.description.startsWith("Learn "), true)
+	assertEq(workflow.type, WorkflowType.Tests)
+
+	val sprWorkflow = Workflows.readToml("""
+		|
+		|name = "SPR example"
+		|type = "spr"
+		|
+		|[blocks.rawdata]
+		|blockId = "sp-rawdata"
+		|
+	""".trimMargin())
+	assertEq(sprWorkflow.type, WorkflowType.SingleParticle)
 
 	workflow.blocks[0].apply {
 		assertEq(instanceId, "rawdata")

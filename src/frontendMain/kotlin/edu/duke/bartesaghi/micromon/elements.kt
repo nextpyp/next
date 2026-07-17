@@ -275,6 +275,12 @@ class Disclosure(
 				false -> "fas fa-chevron-right"
 			}
 			disclosedElem.visible = value
+			// Class for CSS that needs display:flex when open without overriding KVision's display:none when closed.
+			if (value) {
+				addCssClass("open")
+			} else {
+				removeCssClass("open")
+			}
 		}
 
 	var iconVisible: Boolean
