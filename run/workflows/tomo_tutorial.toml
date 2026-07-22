@@ -3,6 +3,7 @@ name = "Tomography tutorial (EMPIAR-10164)"
 description = """\
     This tutorial shows the end-to-end process to convert raw movies from EMPIAR-10164 (HIV-1 Gag) into a ~3A resolution structure.\
     """
+type = "tomo"
 
 # comments here are useful to share info with other workflow authors looking at this file
 [blocks.rawdata]

@@ -3,6 +3,7 @@ name = "Single-particle tutorial (EMPIAR-10025)"
 description = """\
     This tutorial shows the end-to-end process to convert raw movies from EMPIAR-10025 (T20S proteasome) into a ~3A resolution structure.\
     """
+type = "spr"
 
 # comments here are useful to share info with other workflow authors looking at this file
 [blocks.rawdata]
@@ -24,7 +25,7 @@ parent = "rawdata"
 [blocks.preprocessing.args]
 detect_rad = 80
 detect_method = "all"
-detect_dist = 40
+detect_dist = 10
 slurm_tasks = { ask = true }            # e.g.: 7 (32 for movie refinement)
 slurm_merge_tasks = { ask = true }      # e.g.: 7
 

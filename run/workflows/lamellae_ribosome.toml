@@ -3,6 +3,7 @@ name = "Cellular lamellae (EMPIAR-11306)"
 description = """\
     This workflow converts tilt-series from EMPIAR-11306 (ribosome) into a 5.0 A resolution structure.\
     """
+type = "tomo"
 
 # comments here are useful to share info with other workflow authors looking at this file
 [blocks.rawdata]
