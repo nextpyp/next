@@ -11621,7 +11621,17 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 }
 
 .prismpyp-filters-section .filters-load-save {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 	margin-bottom: 1.25rem;
+}
+
+.prismpyp-filters-section .filters-load-save input.name {
+	width: 200px;
+	flex: 0 0 auto;
+	margin: 0;
 }
 
 .prismpyp-filters-section .prismpyp-class-buttons {
