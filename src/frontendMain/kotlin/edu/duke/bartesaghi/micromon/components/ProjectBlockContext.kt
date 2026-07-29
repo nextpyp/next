@@ -137,13 +137,7 @@ class ProjectBlockContext(
 					loadDiagram()
 					loaded = true
 				}
-				var node = findNode(focusJobId)
-				if (node == null) {
-					node = registerPendingBlockIfAny(focusJobId) ?: fetchAndAddJob(focusJobId)
-				} else {
-					// Drop a stale pending entry when the diagram already has this block.
-					BlockPaths.consumePendingCreatedBlock(focusJobId)
-				}
+				val node = findNode(focusJobId) ?: fetchAndAddJob(focusJobId)
 				if (node != null) {
 					ensureInputLinks(node)
 				}
@@ -153,16 +147,6 @@ class ProjectBlockContext(
 				onReady(null)
 			}
 		}
-	}
-
-	/**
-	 * Registers a block just created on the project page so the parameters tab can bind.
-	 * Must run only after the diagram is loaded so upstream blocks are available for linking.
-	 */
-	private fun registerPendingBlockIfAny(jobId: String): Node? {
-		findNode(jobId)?.let { return it }
-		val pending = BlockPaths.consumePendingCreatedBlock(jobId) ?: return null
-		return addJobToDiagram(pending.job, pending.status)
 	}
 
 	private suspend fun fetchAndAddJob(jobId: String): Node? {
@@ -588,7 +572,7 @@ class ProjectBlockContext(
 		viewport.setView(ProjectView(project))
 	}
 
-	fun createBlockAndOpenParameters(
+	fun createBlock(
 		inConfig: NodeConfig,
 		outNode: Node? = null,
 		outData: NodeConfig.Data? = null,
@@ -607,7 +591,7 @@ class ProjectBlockContext(
 				} else {
 					inConfig.clientInfo.createImportBlock(viewport, diagram, project)
 				}
-				openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+				addCreatedBlockAndGoToProject(inNode, outNode, outData, inData)
 			} catch (t: Throwable) {
 				if (outNode != null && outData != null && inData != null) {
 					showUseDataFormForCreate(outNode, outData, inData, inConfig)
@@ -618,7 +602,8 @@ class ProjectBlockContext(
 		}
 	}
 
-	private fun openBlockParametersAfterCreate(
+	/** Places a newly created block on the diagram, then shows it on the project page. */
+	private fun addCreatedBlockAndGoToProject(
 		inNode: Node,
 		outNode: Node? = null,
 		outData: NodeConfig.Data? = null,
@@ -640,13 +625,7 @@ class ProjectBlockContext(
 
 		diagram.update()
 		diagram.place(inNode)
-		// Save and Run already starts the job — open View instead of Parameters.
-		val tab = if (BlockArgsForm.pendingSaveAndRun) {
-			BlockPageTab.View
-		} else {
-			BlockPageTab.Parameters
-		}
-		BlockPaths.go(project, inNode.jobId, tab)
+		goToProject()
 	}
 
 	private fun showUseDataFormForCreate(
@@ -658,7 +637,7 @@ class ProjectBlockContext(
 		AppScope.launch {
 			val output = CommonJobData.DataId(outNode.jobId, outData.id)
 			inConfig.clientInfo.showUseDataForm(viewport, requireDiagram(), project, outNode, output, null) { inNode ->
-				openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+				addCreatedBlockAndGoToProject(inNode, outNode, outData, inData)
 			}
 		}
 	}

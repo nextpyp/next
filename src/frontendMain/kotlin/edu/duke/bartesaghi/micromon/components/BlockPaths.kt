@@ -1,6 +1,5 @@
 package edu.duke.bartesaghi.micromon.components
 
-import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.routing
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
@@ -11,21 +10,6 @@ object BlockPaths {
 
 	private var pendingTab: BlockPageTab? = null
 	private var pendingOpenLogs = false
-	private var pendingCreatedBlock: PendingCreatedBlock? = null
-
-	/** Block created on the project page, not yet registered in the block-page diagram. */
-	data class PendingCreatedBlock(
-		val job: JobData,
-		val status: Node.Status,
-	)
-
-	/** Stash a just-created block so the block page can open parameters without reloading the diagram. */
-	fun setPendingCreatedBlock(job: JobData, status: Node.Status) {
-		pendingCreatedBlock = PendingCreatedBlock(job, status)
-	}
-
-	fun consumePendingCreatedBlock(jobId: String): PendingCreatedBlock? =
-		pendingCreatedBlock?.takeIf { it.job.jobId == jobId }?.also { pendingCreatedBlock = null }
 
 	fun path(project: ProjectData, jobId: String): String =
 		"/project/${project.owner.id}/${project.projectId}/block/$jobId"

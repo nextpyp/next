@@ -43,7 +43,6 @@ import js.micromondiagrams.allSized
 import js.values
 import kotlin.js.Date
 import kotlinx.browser.document
-import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -153,9 +152,7 @@ class ProjectView(val project: ProjectData) : View {
 		val panelBottom = Div(classes = setOf("panel-project-bottom")).also { panelLeft.add(it) }
 
 		// layout the toolbar
-		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope").apply {
-			addCssClass("import-data-menu-anchor")
-		}
+		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope")
 		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward")
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
 
@@ -236,7 +233,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		// wire up toolbar events
 		importDataButton.enableClickIf(project.canWrite()) {
-			driver.toggleImportDataMenu(importDataButton)
+			driver.showImportDataModal()
 		}
 		importWorkflowButton.enableClickIf(project.canWrite()) {
 			driver.showImportWorkflowModal()
@@ -444,8 +441,7 @@ class ProjectView(val project: ProjectData) : View {
 		private var useDataPopup: Window? = null
 		private var closeUseDataPopup: (() -> Unit)? = null
 		private var useDataPopupSource: UseDataPopupSource? = null
-		private var importDataMenu: Div? = null
-		private var closeImportDataMenu: (() -> Unit)? = null
+		private var importDataModal: Modal? = null
 		private var importWorkflowModal: Modal? = null
 		private var importWorkflows: List<Workflow>? = null
 		private var importWorkflowsError: Throwable? = null
@@ -667,7 +663,7 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				},
 				onAddBlock = { inConfig, outNode, outData, inData ->
-					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+					createBlock(inConfig, outNode, outData, inData)
 				},
 				onSelectionChanged = { row ->
 					loadBlockSelectionMeta(
@@ -739,7 +735,7 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				},
 				onAddBlock = { inConfig, outNode, outData, inData ->
-					createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+					createBlock(inConfig, outNode, outData, inData)
 				}
 			)
 			cardView.setNodes(diagram.nodes().toList())
@@ -1014,33 +1010,10 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		fun toggleImportDataMenu(anchor: Widget) {
-			if (importDataMenu != null) {
-				closeImportDataMenu?.invoke()
-				return
-			}
-			showImportDataMenu(anchor)
-		}
-
-		private fun shouldIgnoreToolbarMenuOutsideDismiss(event: Event): Boolean {
-			var elem = event.target as? org.w3c.dom.Element ?: return false
-			while (true) {
-				if (elem.classList.contains("import-data-menu")
-					|| elem.classList.contains("import-data-menu-anchor")
-					|| elem.classList.contains("import-data-options")
-					|| elem.classList.contains("import-data-option")
-					|| elem.classList.contains("nav-tabs")
-					|| elem.classList.contains("nav-link")
-					|| elem.classList.contains("tab-pane")
-				) {
-					return true
-				}
-				elem = elem.parentElement ?: return false
-			}
-		}
-
-		private fun dismissImportDataMenu() {
-			closeImportDataMenu?.invoke()
+		private fun dismissImportDataModal() {
+			val win = importDataModal ?: return
+			importDataModal = null
+			win.hide()
 		}
 
 		private fun dismissImportWorkflowModal() {
@@ -1105,40 +1078,40 @@ class ProjectView(val project: ProjectData) : View {
 			runPanelBuiltKey = contentKey
 		}
 
-		fun showImportDataMenu(anchor: Widget) {
-			dismissImportDataMenu()
+		fun showImportDataModal() {
+			if (importDataModal != null) {
+				dismissImportDataModal()
+				return
+			}
 			dismissImportWorkflowModal()
 
 			val importableNodes = NodeConfigs.nodes
 				.filter { it.inputs.isEmpty() }
 
-			val menu = Div(classes = setOf("import-data-menu", "use-data-popup-tabs"))
-			elem.add(menu)
+			val win = Modal(
+				caption = "Import Data",
+				escape = true,
+				closeButton = true,
+				classes = setOf("dashboard-popup", "import-data-popup", "use-data-popup-tabs")
+			)
+			importDataModal = win
+
+			win.onEvent {
+				hideBsModal = {
+					if (importDataModal === win) {
+						importDataModal = null
+					}
+				}
+			}
 
 			// Both panes stay mounted; inactive pane is display:none so height follows active content
 			// (including legacy expand/collapse).
-			menu.importDataStableTabs(
-				closePopup = { closeImportDataMenu?.invoke() },
+			win.importDataStableTabs(
+				closePopup = { win.hide() },
 				importableNodes = importableNodes
 			)
 
-			val anchorElem = anchor.getHTMLElement()
-			val menuElem = menu.getHTMLElement()
-			if (anchorElem == null || menuElem == null) {
-				elem.remove(menu)
-				return
-			}
-			positionMenuBelow(menuElem, anchorElem)
-
-			importDataMenu = menu
-			closeImportDataMenu = menuElem.closeOnClickOutside(
-				onDismiss = {
-					elem.remove(menu)
-					importDataMenu = null
-					closeImportDataMenu = null
-				},
-				ignoreClick = ::shouldIgnoreToolbarMenuOutsideDismiss
-			)
+			win.show()
 		}
 
 		/** Tab chrome matching [tabPanel]; both panes stay mounted, inactive uses display:none. */
@@ -1319,7 +1292,7 @@ class ProjectView(val project: ProjectData) : View {
 				dismissImportWorkflowModal()
 				return
 			}
-			dismissImportDataMenu()
+			dismissImportDataModal()
 
 			val win = Modal(
 				caption = "Import Workflow",
@@ -1381,7 +1354,7 @@ class ProjectView(val project: ProjectData) : View {
 						for (node in nodes) {
 							container.importDataOptionCard(node, node.enabled) {
 								closePopup()
-								createBlockAndOpenParameters(node)
+								createBlock(node)
 							}
 						}
 					}
@@ -1409,7 +1382,7 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun addSourceNode(node: Node) {
-			openBlockParametersAfterCreate(node)
+			addCreatedBlockToDiagram(node)
 		}
 
 		private fun addWorkflow(workflow: Workflow, askArgValues: ArgValuesToml) = AppScope.launch {
@@ -1517,7 +1490,7 @@ class ProjectView(val project: ProjectData) : View {
 						enabled = usingNode.enabled
 					) {
 						closePopup()
-						createBlockAndOpenParameters(usingNode, sourceNode, sourceData, input)
+						createBlock(usingNode, sourceNode, sourceData, input)
 					}
 				}
 			}
@@ -1704,7 +1677,8 @@ class ProjectView(val project: ProjectData) : View {
 			win.show()
 		}
 
-		private fun openBlockParametersAfterCreate(
+		/** Places a newly created block on the diagram; the user stays on the project page. */
+		private fun addCreatedBlockToDiagram(
 			inNode: Node,
 			outNode: Node? = null,
 			outData: NodeConfig.Data? = null,
@@ -1723,20 +1697,12 @@ class ProjectView(val project: ProjectData) : View {
 				diagram.addLink(outPort.link(inPort))
 			}
 
-		diagram.update()
-		diagram.place(inNode)
-		refreshAllViews()
-		BlockPaths.setPendingCreatedBlock(inNode.baseJob, inNode.status)
-		// Save and Run already starts the job — open View instead of Parameters.
-		val tab = if (BlockArgsForm.pendingSaveAndRun) {
-			BlockPageTab.View
-		} else {
-			BlockPageTab.Parameters
+			diagram.update()
+			diagram.place(inNode)
+			refreshAllViews()
 		}
-		BlockPaths.go(project, inNode.jobId, tab)
-	}
 
-		private fun createBlockAndOpenParameters(
+		private fun createBlock(
 			inConfig: NodeConfig,
 			outNode: Node? = null,
 			outData: NodeConfig.Data? = null,
@@ -1750,7 +1716,7 @@ class ProjectView(val project: ProjectData) : View {
 					} else {
 						inConfig.clientInfo.createImportBlock(viewport, diagram, project)
 					}
-					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
 				} catch (t: Throwable) {
 					if (outNode != null && outData != null && inData != null) {
 						showUseDataForm(outNode, outData, inData, inConfig)
@@ -1761,7 +1727,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		/** Copy a block onto the project diagram without navigating to the new block. */
 		private fun copyBlockOnProject(
 			inConfig: NodeConfig,
 			copyFrom: Node,
@@ -1784,23 +1749,7 @@ class ProjectView(val project: ProjectData) : View {
 						input,
 						copyFrom,
 					)
-					// Stay on the project page: add the copy to the diagram without navigating away.
-					wireEvents(inNode)
-					inNode.status = when (inNode.baseJob.isChanged()) {
-						true -> Node.Status.Changed
-						false -> Node.Status.Ended
-					}
-					diagram.addNode(inNode)
-
-					if (outNode != null && outData != null && inData != null) {
-						val outPort = outNode.getOutPortOrThrow(outData)
-						val inPort = inNode.getInPortOrThrow(inData)
-						diagram.addLink(outPort.link(inPort))
-					}
-
-					diagram.update()
-					diagram.place(inNode)
-					refreshAllViews()
+					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
 				} catch (t: Throwable) {
 					Toast.error(t.message ?: "(Unknown error)")
 				}
@@ -1816,7 +1765,7 @@ class ProjectView(val project: ProjectData) : View {
 			AppScope.launch {
 				val output = CommonJobData.DataId(outNode.jobId, outData.id)
 				inConfig.clientInfo.showUseDataForm(viewport, diagram, project, outNode, output, null) { inNode ->
-					openBlockParametersAfterCreate(inNode, outNode, outData, inData)
+					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
 				}
 			}
 		}
@@ -2202,7 +2151,7 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun showRunPanel(nodes: List<Node>, contentKey: String) {
-			dismissImportDataMenu()
+			dismissImportDataModal()
 			dismissImportWorkflowModal()
 
 			// Cancel any in-flight build; keep the previous panel visible until this one is ready.

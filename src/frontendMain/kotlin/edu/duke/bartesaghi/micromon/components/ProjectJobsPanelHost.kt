@@ -372,7 +372,7 @@ class ProjectJobsPanelHost(
 					project = project,
 					node = node,
 				) { inConfig, outNode, outData, inData ->
-					context.createBlockAndOpenParameters(inConfig, outNode, outData, inData)
+					context.createBlock(inConfig, outNode, outData, inData)
 				}
 				BlockArgsForm.currentNode = node
 				refreshInlineBlockFormActions()

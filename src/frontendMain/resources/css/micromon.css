@@ -6184,13 +6184,61 @@ div.import-data-popup {
 	max-width: min(94vw, 800px);
 }
 
-.import-workflows-popup .import-data-options {
+.import-workflows-popup .import-data-options,
+.import-data-popup .import-data-options {
 	width: 100%;
 	min-width: 0;
 	max-width: none;
 	box-sizing: border-box;
 	max-height: min(72vh, 720px);
 	overflow-y: auto;
+}
+
+/* Active tab sizes the dialog; hidden pane is out of flow so height can shrink */
+.import-data-popup .import-data-tab-panes {
+	display: block;
+}
+
+.import-data-popup .import-data-tab-panes > * {
+	min-width: 0;
+}
+
+.import-data-popup .import-data-tab-panes > .import-data-tab-hidden {
+	display: none;
+}
+
+.import-data-popup .import-data-option {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+/* Import Data modal: equal-width segmented tabs, matching the Import Workflow modal */
+.import-data-popup.use-data-popup-tabs ul.nav-tabs {
+	flex-wrap: nowrap;
+	padding: 7px;
+	margin: 4px 8px 0;
+}
+
+.import-data-popup.use-data-popup-tabs ul.nav-tabs .nav-item {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.import-data-popup.use-data-popup-tabs ul.nav-tabs .nav-link {
+	justify-content: center;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.import-data-popup.use-data-popup-tabs ul.nav-tabs .nav-link .icon,
+.import-data-popup.use-data-popup-tabs ul.nav-tabs .nav-link i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+}
+
+.import-data-popup.use-data-popup-tabs .import-data-options {
+	padding: 10px 8px 12px;
+	gap: 12px;
 }
 
 .import-workflows-popup .import-workflows-tabs-host,
@@ -6393,14 +6441,13 @@ div.project-view div.use-data-popup-tabs ul.nav-tabs .nav-link i {
 	flex-shrink: 0;
 }
 
-div.project-view div.use-data-popup-tabs .tab-content .import-data-options,
-div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options {
+div.project-view div.use-data-popup-tabs .tab-content .import-data-options {
 	padding: 10px;
 	gap: 10px;
 }
 
-/* Import Data menu — legacy options expandable section */
-div.project-view .import-data-options .import-legacy-disclosure {
+/* Import Data dialog — legacy options expandable section */
+.import-data-options .import-legacy-disclosure {
 	border: 1px solid var(--bs-border-color, #dee2e6);
 	border-radius: 8px;
 	background: #f8f9fb;
@@ -6408,12 +6455,12 @@ div.project-view .import-data-options .import-legacy-disclosure {
 	transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure:hover {
+.import-data-options .import-legacy-disclosure:hover {
 	border-color: #bdc1da;
 	background: #f3f5f9;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure > .disclosure-icon {
+.import-data-options .import-legacy-disclosure > .disclosure-icon {
 	display: flex;
 	align-items: flex-start;
 	justify-content: center;
@@ -6424,11 +6471,11 @@ div.project-view .import-data-options .import-legacy-disclosure > .disclosure-ic
 	font-size: 11px;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .disclosure-label {
+.import-data-options .import-legacy-disclosure .disclosure-label {
 	padding: 10px 12px 10px 0;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label-row {
+.import-data-options .import-legacy-disclosure .import-legacy-label-row {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
@@ -6436,13 +6483,13 @@ div.project-view .import-data-options .import-legacy-disclosure .import-legacy-l
 	min-width: 0;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label-icon {
+.import-data-options .import-legacy-disclosure .import-legacy-label-icon {
 	color: var(--primary);
 	opacity: 0.9;
 	flex-shrink: 0;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .import-legacy-label {
+.import-data-options .import-legacy-disclosure .import-legacy-label {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-size: 0.875rem;
@@ -6450,7 +6497,7 @@ div.project-view .import-data-options .import-legacy-disclosure .import-legacy-l
 	color: #444;
 }
 
-div.project-view .import-data-options .import-legacy-disclosure .import-legacy-count {
+.import-data-options .import-legacy-disclosure .import-legacy-count {
 	flex-shrink: 0;
 	font-size: 0.75rem;
 	font-weight: 600;
@@ -6461,7 +6508,7 @@ div.project-view .import-data-options .import-legacy-disclosure .import-legacy-c
 }
 
 /* Only force flex when open — otherwise KVision's display:none cannot shrink the menu */
-div.project-view .import-data-options .import-legacy-disclosure.open .disclosure-disclosed {
+.import-data-options .import-legacy-disclosure.open .disclosure-disclosed {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
@@ -6551,90 +6598,6 @@ div.import-data-popup .import-data-empty,
 div.import-workflows-popup .import-data-empty {
 	padding: 8px 4px;
 	opacity: 0.8;
-}
-
-/* IMPORT DATA MENU - toolbar dropdown (non-blocking) */
-
-div.project-view div.import-data-menu {
-	z-index: 1050;
-	pointer-events: auto;
-	background: #fff;
-	border: 1px solid var(--bs-border-color, #dee2e6);
-	border-radius: 8px;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
-}
-
-/* Fixed width so SP/Tomo content differences cannot resize the menu */
-div.project-view div.import-data-menu.use-data-popup-tabs {
-	width: min(70vw, 420px);
-	box-sizing: border-box;
-}
-
-/* Active tab sizes the menu; hidden pane is out of flow so height can shrink */
-div.project-view div.import-data-menu .import-data-tab-panes {
-	display: block;
-}
-
-div.project-view div.import-data-menu .import-data-tab-panes > * {
-	min-width: 0;
-}
-
-div.project-view div.import-data-menu .import-data-tab-panes > .import-data-tab-hidden {
-	display: none;
-}
-
-div.project-view div.import-data-menu .import-data-options {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	padding: 12px 8px;
-	min-width: 320px;
-	max-width: min(70vw, 420px);
-	box-sizing: border-box;
-}
-
-div.project-view div.import-data-menu.use-data-popup-tabs .import-data-options {
-	width: 100%;
-	min-width: 0;
-	max-width: none;
-}
-
-div.project-view div.import-data-menu .import-data-option {
-	align-items: center;
-	gap: 10px;
-	padding: 7px 10px;
-	border-radius: 6px;
-}
-
-div.project-view div.import-data-menu .import-data-option-graphic {
-	width: 32px;
-	height: 32px;
-	border-radius: 6px;
-	font-size: 14px;
-}
-
-div.project-view div.import-data-menu .import-data-option-text {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	gap: 1px;
-	min-width: 0;
-}
-
-div.project-view div.import-data-menu .import-data-option-title {
-	font-size: 100%;
-	font-weight: 600;
-	line-height: 1.2;
-}
-
-div.project-view div.import-data-menu .import-data-option-description {
-	font-size: 78%;
-	opacity: 0.8;
-	line-height: 1.25;
-	display: -webkit-box;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
 }
 
 .import-workflows-popup {
@@ -16116,5 +16079,19 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 
 .my-jobs-table .my-jobs-project-cell .project-owner-chip .icon {
 	font-size: 0.85em;
+}
+
+/* Type and State columns: icon followed by its label (matches .blocks-table). */
+.my-jobs-table .block-type-cell,
+.my-jobs-table .block-state-cell {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5em;
+	min-width: 0;
+}
+
+.my-jobs-table .block-type-cell .icon,
+.my-jobs-table .block-state-cell .icon {
+	flex-shrink: 0;
 }
 
