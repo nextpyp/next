@@ -1,0 +1,128 @@
+
+name = "EMPIAR-10491 integrated (apoferritin)"
+description = """\
+    Integrated Relion + Warp/M workflow on EMPIAR-10491 (apoferritin).\
+    Native preprocess/picking → calculate reconstruction → Relion InitialModel →\
+    Relion Refine3D (§5.3 outputs) → M-core refinement.\
+    See docs/MASTER_PLAN.md and precalc baseline at /nfs/bartesaghilab/ab690/scratch/warptools_10491.\
+    """
+type = "tests"
+
+# Warp/M quick-start parameters: pixel 0.7894 Å, diameter 130 Å, symmetry O
+# Relion Refine3D requires an odd MPI process count (gold-standard separation).
+
+[blocks.rawdata]
+blockId = "tomo-rawdata"
+name = "Raw Data (10491)"
+
+[blocks.rawdata.args]
+data_path = "/nfs/bartesaghilab/ab690/scratch/warptools/frames/*.tif"
+gain_reference = "/nfs/bartesaghilab/nextpyp/compsci562/10491/gain_ref.mrc"
+gain_flipv = true
+scope_pixel = 0.7894
+scope_voltage = 300
+scope_cs = 2.7
+
+[blocks.preprocessing]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing (10491)"
+parent = "rawdata"
+
+[blocks.preprocessing.args]
+movie_pattern = "*.tif"
+ctf_max_res = 7.0
+tomo_rec_binning = 4
+tomo_rec_thickness = 1000
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+[blocks.particlepicking]
+blockId = "tomo-picking"
+name = "Particle picking (10491)"
+parent = "preprocessing"
+
+[blocks.particlepicking.args]
+tomo_pick_method = "auto"
+tomo_pick_rad = 65
+tomo_pick_stdtimes_cont_3d = 2.0
+tomo_pick_min_size_3d = 40
+tomo_pick_dilation_3d = 80
+tomo_pick_radiustimes_3d = 2.0
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+[blocks.calc_reconstruct]
+blockId = "tomo-initial-reconstruct"
+name = "Calculate reconstruction (10491)"
+parent = "particlepicking"
+
+[blocks.calc_reconstruct.args]
+particle_mw = 480
+particle_rad = 65
+particle_sym = "O"
+extract_box = 64
+extract_bin = 4
+extract_stacks = true
+metric_rhref = "12.0"
+metric_fboost = true
+metric_UseImagesForRefinementMin = 10
+metric_UseImagesForRefinementMax = 25
+reconstruct_mintilt = -60
+reconstruct_maxtilt = 60
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+[blocks.relion_initial_refine]
+blockId = "tomo-initial-refine-relion"
+name = "Relion initial refinement (10491)"
+parent = "calc_reconstruct"
+
+[blocks.relion_initial_refine.args]
+particle_rad = 65
+particle_sym = "O"
+relion_refine_general_iter = 100
+relion_refine_general_k = 1
+relion_refine_general_tau2_fudge = 4
+relion_refine_orientations_healpix_order = 2
+relion_refine_orientations_offset_range = 6
+relion_refine_orientations_offset_step = 2
+relion_refine_computation_pool = 10
+relion_refine_computation_j = 31
+slurm_tasks = 31
+
+[blocks.relion_refine]
+blockId = "tomo-relion-refinement"
+name = "Relion Refine3D (10491)"
+parent = "relion_initial_refine"
+
+[blocks.relion_refine.args]
+particle_rad = 65
+particle_sym = "O"
+relion_refine_init_ini_high = 40
+relion_refine_general_low_resol_join_halves = 40
+relion_refine_orientations_healpix_order = 2
+relion_refine_orientations_auto_local_healpix_order = 4
+relion_refine_orientations_offset_step = 2
+relion_refine_computation_pool = 10
+relion_refine_computation_j = 4
+slurm_tasks = 31
+
+[blocks.mcore_refine]
+blockId = "tomo-mcore-refine"
+name = "M-core refinement (10491)"
+parent = "relion_refine"
+
+[blocks.mcore_refine.args]
+particle_rad = 65
+particle_sym = "O"
+mcore_species_name = "apoferritin"
+mcore_species_diameter = 130
+mcore_species_angpix_resample = 0.7894
+mcore_species_lowpass = 12
+mcore_refine_iter = 3
+mcore_refine_imagewarp = "6x4"
+mcore_refine_particles = true
+mcore_ctf_defocus = true
+slurm_tasks = 48
+slurm_gres = "gpu:4"
+slurm_memory_per_task = 10

@@ -1,0 +1,159 @@
+
+name = "2025 NYSBC course: end-to-end processing (EMPIAR-10164)"
+description = """\
+    Convert raw movies from EMPIAR-10164 (HIV-1 Gag) into a ~4A resolution structure.\
+    """
+type = "tomo"
+
+# comments here are useful to share info with other workflow authors looking at this file
+[blocks.rawdata]
+blockId = "tomo-rawdata"
+name = "Raw Data"
+
+[blocks.rawdata.args]
+data_path = "/nfs/bartesaghilab/nextpyp/workshop/10164/*.tif"
+scope_pixel = 1.35
+scope_voltage = 300
+scope_tilt_axis = 85.3
+
+[blocks.preprocessing]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing"
+parent = "rawdata"
+
+[blocks.preprocessing.args]
+movie_pattern = "TILTSERIES_SCANORD_ANGLE.tif"
+ctf_max_res = 5.0
+tomo_rec_binning = 8
+tomo_rec_thickness = 2048
+slurm_tasks = 31
+slurm_walltime = { ask = true }
+slurm_merge_tasks = 6
+slurm_merge_walltime = { ask = true }
+
+[blocks.particlepicking]
+blockId = "tomo-picking"
+name = "Particle picking"
+parent = "preprocessing"
+
+[blocks.particlepicking.args]
+tomo_pick_method = "import"
+tomo_pick_files = "/nfs/bartesaghilab/nextpyp/workshop/10164/particles"
+tomo_pick_rad = 50
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+[blocks.reference_refinement]
+blockId = "tomo-coarse-refinement"
+name = "Reference-based refinement"
+parent = "particlepicking"
+
+[blocks.reference_refinement.args]
+refine_parfile = "/nfs/bartesaghilab/nextpyp/workshop/10164/particles/tomo-coarse-refinement-fg2v2MJLSY4Ui908_r01_02.bz2"
+refine_model = "/nfs/bartesaghilab/nextpyp/workshop/10164/EMPIAR-10164_init_ref.mrc"
+particle_mw = 300
+particle_rad = 150
+particle_sym = "C6"
+extract_box = 128
+# extract_gold = false
+extract_bin = 2
+refine_rhref = "8.0"
+# refine_fboost = true
+# reconstruct_mintilt = -50
+# reconstruct_maxtilt = 50
+# csp_refine_particles = true
+# csp_UseImagesForRefinementMax = 10
+# csp_ToleranceParticlesPsi = 10.0
+# csp_ToleranceParticlesTheta = 10.0
+# csp_ToleranceParticlesShifts = 50.0
+dose_weighting_enable = true
+slurm_tasks = 124
+slurm_merge_tasks = 6
+
+[blocks.particle_filtering]
+blockId = "tomo-fine-refinement"
+name = "Particle filtering"
+parent = "reference_refinement"
+
+[blocks.particle_filtering.args]
+clean_threshold = 3.5
+clean_dist = 54.0
+clean_min_num_projections = 1
+clean_check_reconstruction = false
+clean_discard = true
+clean_parfile = 'auto'
+refine_model = 'auto'
+slurm_tasks = 124
+slurm_merge_tasks = 6
+
+[blocks.constrained_refinement]
+blockId = "tomo-coarse-refinement"
+name = "Fully constrained refinement"
+parent = "particle_filtering"
+
+[blocks.constrained_refinement.args]
+refine_parfile = "auto"
+refine_model = "auto"
+refine_maskth = "/nfs/bartesaghilab/nextpyp/workshop/10164/EMPIAR-10164_shape_mask.mrc"
+particle_mw = 300
+particle_rad = 100
+particle_sym = "C6"
+extract_box = 256
+extract_bin = 1
+refine_maxiter = 3
+refine_rhref = "4:3.5"
+refine_fboost = true
+csp_refine_particles = true
+csp_refine_micrographs = true
+# csp_OptimizerStepLength = 100.0
+csp_UseImagesForRefinementMax = 8
+csp_NumberOfRandomIterations = 0
+# csp_ToleranceParticlesPsi = 20.0
+# csp_ToleranceParticlesPhi = 20.0
+# csp_ToleranceParticlesTheta = 20.0
+# csp_ToleranceParticlesShifts = 100.0
+csp_Grid = "8,8,2"
+dose_weighting_enable = true
+slurm_tasks = 124
+slurm_merge_tasks = 6
+
+[blocks.movie_refinement]
+blockId = "tomo-flexible-refinement"
+name = "Movie refinement"
+parent = "constrained_refinement"
+
+[blocks.movie_refinement.args]
+refine_parfile = "auto"
+refine_model = "auto"
+refine_maskth = "/nfs/bartesaghilab/nextpyp/workshop/10164/EMPIAR-10164_shape_mask.mrc"
+particle_mw = 300
+particle_rad = 80
+particle_sym = "C6"
+extract_box = 256
+extract_bin = 1
+refine_maxiter = 2
+refine_rhref = "3.5"
+refine_fboost = true
+csp_transreg = true
+csp_spatial_sigma = 400
+csp_time_sigma = 16
+dose_weighting_enable = true
+dose_weighting_fraction = 4
+csp_frame_refinement = true
+csp_refine_ctf = false
+csp_UseImagesForRefinementMax = 4
+slurm_tasks = 124
+slurm_merge_tasks = 6
+
+[blocks.sharpening]
+blockId = "sp-postprocessing"
+name = "Map-sharpening"
+parent = "movie_refinement"
+
+[blocks.sharpening.args]
+sharpen_input_map = 'auto'
+sharpen_masking_method = 'external'
+sharpen_mask = "/nfs/bartesaghilab/nextpyp/workshop/10164/EMPIAR-10164_shape_mask.mrc"
+sharpen_bfactor_method = "adhoc"
+sharpen_adhoc_bfac = -25
+slurm_tasks = 11

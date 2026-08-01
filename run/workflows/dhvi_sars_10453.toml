@@ -1,0 +1,98 @@
+
+name = "SARS-CoV-2 (DHVI workshop day 3)"
+description = """\
+    This workflow contains all the SARS-CoV-2 blocks created during day 1 of the DHVI workshop.\
+    """
+type = "tomo"
+
+# comments here are useful to share info with other workflow authors looking at this file
+[blocks.rawdata]
+blockId = "tomo-rawdata"
+name = "Raw Data"
+
+[blocks.rawdata.args]
+data_path = "/nfs/bartesaghilab/nextpyp/workshop_dhvi/10453/*.mrc"
+scope_pixel = 1.329
+scope_voltage = 300
+scope_tilt_axis = 84.8
+
+[blocks.preprocessing]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing"
+parent = "rawdata"
+
+[blocks.preprocessing.args]
+movie_no_frames = true
+tomo_ali_square = false
+ctf_max_res = 5.0
+tomo_rec_thickness = 1536
+tomo_rec_binning = 8
+tomo_rec_2d_filtering_method = "none"
+tomo_rec_erase_fiducials = true
+tomo_rec_generate_halves = true
+slurm_tasks = 11
+
+# segmentation programs - membrain-seg
+
+[blocks.segmentation_open]
+blockId = "tomo-segmentation-open"
+name = "Segmentation (membrain-seg)"
+parent = "preprocessing"
+
+[blocks.segmentation_open.args]
+tomo_mem_method = "membrain"
+tomo_mem_preprocessing = true
+tomo_mem_augmentation = false
+tomo_mem_pixel = 11
+tomo_mem_sliding_wd = 96
+tomo_mem_deconvolve = true
+tomo_mem_model = "/nfs/bartesaghilab/membrain-seg-models/MemBrain_seg_v10_alpha.ckpt"
+tomo_mem_connected_map = "number"
+tomo_mem_connected_max_number = 16
+tomo_mem_connected_map_z_thickness = 1228
+slurm_bundle_size = 10
+slurm_tasks = 11
+
+# denoising programs
+
+# isonet2
+
+[blocks.denoising_isonet2_eval_only]
+blockId = "tomo-denoising-eval"
+name = "Isonet2 denosing (eval)"
+parent = "preprocessing"
+
+[blocks.denoising_isonet2_eval_only.args]
+tomo_denoise_method = "isonet2"
+tomo_denoise_isonet2_predict_model = "/nfs/bartesaghilab/nextpyp/workshop_dhvi/10453/isonet_network_isonet2-n2n_unet-medium_96_full.pt"
+slurm_bundle_size = 10
+slurm_tasks = 11
+
+[blocks.denoising_isonet2_train]
+blockId = "tomo-denoising-train"
+name = "Isonet2 denosing (train)"
+parent = "preprocessing"
+
+[blocks.denoising_isonet2_train.args]
+tomo_denoise_method_train = "isonet2"
+tomo_denoise_isonet2_refine_loss_func = "Huber"
+tomo_denoise_isonet2_denoise_loss_func = "Huber"
+tomo_denoise_isonet2_mask = true
+tomo_denoise_isonet2_denoise_bfactor = 200
+tomo_denoise_isonet2_refine_bfactor = 200
+tomo_denoise_isonet2_denoise_epochs = 30
+tomo_denoise_isonet2_refine_epochs = 30
+tomo_denoise_isonet2_refine_mw_weight = 100
+tomo_denoise_isonet2_denoise_CTF_mode = "none"
+slurm_tasks = 11
+
+[blocks.denoising_isonet2_eval]
+blockId = "tomo-denoising-eval"
+name = "Isonet2 denosing (eval)"
+parent = "denoising_isonet2_train"
+
+[blocks.denoising_isonet2_eval.args]
+tomo_denoise_method = "isonet2"
+tomo_denoise_isonet2_predict_model = "auto"
+slurm_bundle_size = 10
+slurm_tasks = 11

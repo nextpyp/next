@@ -1,0 +1,139 @@
+
+name = "Testing TOMO (aretomo/heterogeneity/DRGN)"
+description = """\
+    This workflow is for testing external programs for heterogeneity analysis in nextPYP.\
+    """
+type = "tests"
+
+# comments here are useful to share info with other workflow authors looking at this file
+[blocks.rawdata_drgn]
+blockId = "tomo-rawdata"
+name = "Raw Data"
+
+[blocks.rawdata_drgn.args]
+data_path = "/nfs/bartesaghilab/nextpyp/class/tilt1?.mrc"
+scope_pixel = 2.1
+scope_voltage = 300
+scope_tilt_axis = 0.0
+
+[blocks.preprocessing_drgn]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing"
+parent = "rawdata_drgn"
+
+[blocks.preprocessing_drgn.args]
+movie_no_frames = true
+ctf_max_res = 5.0
+tomo_ali_square = false
+tomo_ali_method = "aretomo"
+tomo_ali_patches_size_x = 1
+tomo_ali_patches_size_y = 1
+tomo_rec_method = "aretomo"
+tomo_rec_binning = 12
+tomo_rec_thickness = 3072
+tomo_rec_erase_fiducials = true
+slurm_tasks = 11
+
+[blocks.preprocessing_aretomo3]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing"
+parent = "rawdata_drgn"
+
+[blocks.preprocessing_aretomo3.args]
+movie_no_frames = true
+ctf_max_res = 5.0
+tomo_ali_square = false
+tomo_ali_method = "aretomo3"
+tomo_ali_patches_size_x = 1
+tomo_ali_patches_size_y = 1
+tomo_rec_method = "aretomo3"
+tomo_rec_binning = 12
+tomo_rec_thickness = 3072
+tomo_rec_aretomo_sart = true
+tomo_rec_erase_fiducials = true
+slurm_tasks = 11
+slurm_memory = 10
+
+[blocks.particlepicking]
+blockId = "tomo-picking"
+name = "Particle picking"
+parent = "preprocessing_drgn"
+
+[blocks.particlepicking.args]
+tomo_pick_method = "auto"
+tomo_pick_rad = 80
+tomo_pick_stdtimes_cont_3d = 2.0
+tomo_pick_min_size_3d = 60
+tomo_pick_dilation_3d = 100
+tomo_pick_radiustimes_3d = 2.0
+tomo_pick_inhibit_3d = true
+tomo_pick_stdtimes_filt_3d = 2.0
+tomo_pick_detection_width_3d = 40.0
+
+[blocks.reference_refinement]
+blockId = "tomo-initial-reconstruct"
+name = "Reference-based refinement"
+parent = "particlepicking"
+
+[blocks.reference_refinement.args]
+particle_mw = 2000
+particle_rad = 150
+extract_box = 64
+extract_bin = 4
+extract_gold = false
+extract_stacks = true
+extract_ctf_handedness = true
+refine_skip = true
+metric_rhref = "22.0"
+metric_fboost = true
+metric_UseImagesForRefinementMin = 15
+metric_UseImagesForRefinementMax = 25
+reconstruct_mintilt = -50
+reconstruct_maxtilt = 50
+
+[blocks.tomodrgn_train]
+blockId = "tomo-drgn-train"
+name = "Heterogeneity analsyis (tomodrgn train-vae)"
+parent = "reference_refinement"
+
+[blocks.tomodrgn_train.args]
+tomodrgn_vae_train_input_star = "auto"
+tomodrgn_vae_train_epochs = 2
+slurm_tasks = 11
+
+[blocks.tomodrgn_eval]
+blockId = "tomo-drgn-eval"
+name = "Heterogeneity analsyis (tomodrgn analyze)"
+parent = "tomodrgn_train"
+
+[blocks.tomodrgn_eval.args]
+tomodrgn_analyze_ksample = 10
+slurm_tasks = 11
+
+[blocks.tomodrgn_eval_filter_star]
+blockId = "tomo-drgn-filter"
+name = "Heterogeneity analsyis (tomodrgn filter-star)"
+parent = "tomodrgn_eval"
+
+[blocks.tomodrgn_eval_filter_star.args]
+tomodrgn_filter_star_classes = "1,3,4"
+slurm_tasks = 11
+
+[blocks.tomodrgn_eval_vols]
+blockId = "tomo-drgn-eval-vols"
+name = "Heterogeneity analsyis (tomodrgn eval-vols, analyze-vols)"
+parent = "tomodrgn_train"
+
+[blocks.tomodrgn_eval_vols.args]
+tomodrgn_eval_vol_downsample = 32
+tomodrgn_analyze_volumes_ksample = 10
+slurm_tasks = 11
+
+[blocks.tomodrgn_eval_vols_filter_star]
+blockId = "tomo-drgn-filter"
+name = "Heterogeneity analsyis (tomodrgn filter-star)"
+parent = "tomodrgn_eval_vols"
+
+[blocks.tomodrgn_eval_vols_filter_star.args]
+tomodrgn_filter_star_classes = "1,3,4"
+slurm_tasks = 11

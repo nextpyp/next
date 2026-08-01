@@ -1,0 +1,47 @@
+name = "2025 NYSBC course: Pre-procesing (EMPIAR-10987)"
+description = """\
+    Import and pre-process tilt-series from EMPIAR-10987.\
+    """
+type = "tomo"
+
+# comments here are useful to share info with other workflow authors looking at this file
+
+[blocks.rawdata_10987]
+blockId = "tomo-rawdata"
+name = "Raw Data (10987)"
+
+[blocks.rawdata_10987.args]
+data_path = "/nfs/bartesaghilab/nextpyp/workshop/10987/*.mrc"
+gain_flipv = true
+scope_pixel = 1.64
+scope_voltage = 300
+
+[blocks.preprocessing_10987]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing (10987)"
+parent = "rawdata_10987"
+
+[blocks.preprocessing_10987.args]
+movie_pattern = "TILTSERIES_SCANORD_ANGLE.mrc"
+ctf_max_res = 12.0
+tomo_ali_method = "imod_patch"
+tomo_ali_patches_x = 10
+tomo_ali_patches_y = 10
+tomo_ali_square = false
+tomo_rec_binning = 12
+tomo_rec_thickness = 2560
+slurm_tasks = 31
+slurm_merge_tasks = { ask = true }
+
+[blocks.particlepicking_10987]
+blockId = "tomo-particles-eval"
+name = "Particle picking (10987)"
+parent = "preprocessing_10987"
+
+[blocks.particlepicking_10987.args]
+# detect_nn3d_ref = "/nfs/bartesaghilab/nextpyp/workshop/10987/model_last_contrastive.pth"
+# tomo_pick_method = "auto"
+# detect_nn3d_rad = 100
+# detect_nn3d_thresh = 0.5
+# detect_nn3d_max_objects = 700
+slurm_tasks = 11

@@ -1,0 +1,247 @@
+
+name = "Testing TOMO (denoising/segmentation/milopyp)"
+description = """\
+    This workflow is for testing external programs in nextPYP.\
+    """
+type = "tests"
+
+# comments here are useful to share info with other workflow authors looking at this file
+[blocks.rawdata]
+blockId = "tomo-rawdata"
+name = "Raw Data"
+
+[blocks.rawdata.args]
+data_path = "/nfs/bartesaghilab/nextpyp/tomo/TS_0*.tif"
+scope_pixel = 1.35
+scope_voltage = 300
+scope_tilt_axis = 85.3
+
+[blocks.preprocessing]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing"
+parent = "rawdata"
+
+[blocks.preprocessing.args]
+movie_pattern = "TILTSERIES_SCANORD_ANGLE.tif"
+movie_ali = "motioncor"
+ctf_max_res = 5.0
+tomo_rec_binning = 8
+tomo_rec_thickness = 2048
+tomo_rec_generate_halves = true
+slurm_tasks = 11
+
+# denoising programs
+
+# topaz
+[blocks.denoising_topaz]
+blockId = "tomo-denoising-eval"
+name = "Topaz denoising"
+parent = "preprocessing"
+
+[blocks.denoising_topaz.args]
+tomo_denoise_method = "topaz"
+tomo_denoise_topaz_use_gpu = true
+slurm_tasks = 11
+
+# isonet
+[blocks.denoising_isonet_train]
+blockId = "tomo-denoising-train"
+name = "Isonet denosing (train)"
+parent = "preprocessing"
+
+[blocks.denoising_isonet_train.args]
+tomo_denoise_method_train = "isonet"
+tomo_denoise_isonet_iters = 1
+tomo_denoise_isonet_epochs = 1
+slurm_tasks = 11
+
+[blocks.denoising_isonet_eval]
+blockId = "tomo-denoising-eval"
+name = "Isonet denosing (eval)"
+parent = "denoising_isonet_train"
+
+[blocks.denoising_isonet_eval.args]
+tomo_denoise_method = "isonet"
+tomo_denoise_isonet_model = "auto"
+tomo_denoise_isonet_predict_batchsize = 2
+slurm_tasks = 11
+
+# isonet2
+[blocks.denoising_isonet2_train]
+blockId = "tomo-denoising-train"
+name = "Isonet2 denosing (train)"
+parent = "preprocessing"
+
+[blocks.denoising_isonet2_train.args]
+tomo_denoise_method_train = "isonet2"
+tomo_denoise_isonet2_refine_epochs = 1
+tomo_denoise_isonet2_refine_save_interval = 1
+slurm_tasks = 11
+
+[blocks.denoising_isonet2_eval]
+blockId = "tomo-denoising-eval"
+name = "Isonet2 denosing (eval)"
+parent = "denoising_isonet2_train"
+
+[blocks.denoising_isonet2_eval.args]
+tomo_denoise_method = "isonet2"
+tomo_denoise_isonet2_predict_model = "auto"
+slurm_tasks = 11
+
+# noise2map
+[blocks.denoising_noise2map]
+blockId = "tomo-denoising-eval"
+name = "noise2map denosing"
+parent = "preprocessing"
+
+[blocks.denoising_noise2map.args]
+tomo_denoise_method = "noise2map"
+tomo_denoise_iterations = 1
+slurm_tasks = 11
+
+# cryocare
+[blocks.denoising_cryocare_train]
+blockId = "tomo-denoising-train"
+name = "Cryocare denosing (train)"
+parent = "preprocessing"
+
+[blocks.denoising_cryocare_train.args]
+tomo_denoise_method_train = "cryocare"
+tomo_denoise_cryocare_epochs = 1
+tomo_denoise_cryocare_steps = 1
+slurm_tasks = 11
+
+[blocks.denoising_cryocare_eval]
+blockId = "tomo-denoising-eval"
+name = "Cryocare denosing (eval)"
+parent = "denoising_cryocare_train"
+
+[blocks.denoising_cryocare_eval.args]
+tomo_denoise_method = "cryocare"
+tomo_denoise_cryocare_model = "auto"
+tomo_denoise_cryocare_tiles = 2
+slurm_tasks = 11
+
+# segmentation programs - membrain-seg
+
+[blocks.segmentation_open]
+blockId = "tomo-segmentation-open"
+name = "Segmentation (membrain-seg)"
+parent = "preprocessing"
+
+[blocks.segmentation_open.args]
+tomo_mem_method = "membrain"
+tomo_mem_augmentation = false
+tomo_mem_model = "/nfs/bartesaghilab/membrain-seg-models/MemBrain_seg_v10_alpha.ckpt"
+tomo_mem_connected_map = "number"
+slurm_tasks = 11
+
+[blocks.picking_open_uniform]
+blockId = "tomo-picking-open"
+name = "Picking uniform (membrain-seg)"
+parent = "segmentation_open"
+
+[blocks.picking_open_uniform.args]
+tomo_srf_detect_method = "mesh"
+tomo_srf_detect_rad = 25
+tomo_srf_detect_dist = 10
+
+[blocks.picking_open_template]
+blockId = "tomo-picking-open"
+name = "Picking tempalte (membrain-seg)"
+parent = "segmentation_open"
+
+[blocks.picking_open_template.args]
+tomo_srf_detect_method = "template"
+tomo_srf_detect_ref = "/nfs/bartesaghilab2/ajw111/InitialReferences/P1_adhesion/10259_cropped_6.8.mrc"
+tomo_srf_detect_thre = 0.01
+tomo_srf_detect_rad = 25
+tomo_srf_detect_band = 5
+tomo_srf_detect_dist = 5
+
+# segmentation programs - tardis-mem
+
+[blocks.segmentation_open_tardis_mem]
+blockId = "tomo-segmentation-open"
+name = "Segmentation (tardis-mem)"
+parent = "preprocessing"
+
+[blocks.segmentation_open_tardis_mem.args]
+tomo_mem_method = "tardis_mem"
+tomo_mem_tardis_mem_patch_size = 96
+tomo_mem_connected_map = "number"
+slurm_tasks = 11
+
+# segmentation programs - tardis-mt
+
+[blocks.segmentation_open_tardis_mt]
+blockId = "tomo-segmentation-open"
+name = "Segmentation (tardis-mt)"
+parent = "preprocessing"
+
+[blocks.segmentation_open_tardis_mt.args]
+tomo_mem_method = "tardis_mt"
+tomo_mem_tardis_mem_patch_size = 96
+tomo_mem_connected_map = "number"
+tomo_mem_tardis_mem_cnn_threshold = 0.1
+slurm_tasks = 11
+
+# segmentation programs - tardis-actin
+
+[blocks.segmentation_open_tardis_actin]
+blockId = "tomo-segmentation-open"
+name = "Segmentation (tardis-actin)"
+parent = "preprocessing"
+
+[blocks.segmentation_open_tardis_actin.args]
+tomo_mem_method = "tardis_actin"
+tomo_mem_tardis_mem_patch_size = 96
+tomo_mem_connected_map = "number"
+slurm_tasks = 11
+
+# MiLoPYP workflow
+
+[blocks.milopyp_train]
+blockId = "tomo-milo-train"
+name = "MiLoPYP (train)"
+parent = "preprocessing"
+
+[blocks.milopyp_train.args]
+detect_milo_num_epochs = 1
+detect_milo_val_interval = 1
+slurm_tasks = 11
+
+[blocks.milopyp_eval]
+blockId = "tomo-milo"
+name = "MiLoPYP (eval)"
+parent = "milopyp_train"
+
+[blocks.milopyp_eval.args]
+detect_milo_model = "auto"
+slurm_tasks = 11
+
+[blocks.picking_train]
+blockId = "tomo-particles-train"
+name = "Picking (train)"
+parent = "milopyp_eval"
+
+[blocks.picking_train.args]
+detect_nn3d_num_epochs = 1
+detect_nn3d_val_interval = 1
+detect_nn3d_val_debug_interval = 1
+detect_nn3d_milo_import = "classes"
+detect_nn3d_milo_classes = "1,2,3,4,5,6,7,8,9,10"
+slurm_tasks = 11
+
+[blocks.picking_eval]
+blockId = "tomo-particles-eval"
+name = "Picking (eval)"
+parent = "picking_train"
+
+[blocks.picking_eval.args]
+detect_nn3d_ref = "auto"
+detect_nn3d_thresh = 0.25
+detect_nn3d_fiber_mode = true
+detect_nn3d_rad = 70
+detect_nn3d_curvature_cutoff = 0.03
+slurm_tasks = 11

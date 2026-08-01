@@ -1,0 +1,48 @@
+
+name = "2025 NYSBC course: Pre-procesing (EMPIAR-10499)"
+description = """\
+    Import and pre-process tilt-series from EMPIAR-10499.\
+    """
+type = "tomo"
+
+# comments here are useful to share info with other workflow authors looking at this file
+[blocks.rawdata_10499]
+blockId = "tomo-rawdata"
+name = "Raw Data (10499)"
+
+[blocks.rawdata_10499.args]
+data_path = "/nfs/bartesaghilab/nextpyp/workshop/10499/*.tif"
+gain_reference = "/nfs/bartesaghilab/nextpyp/workshop/10499/CountRef_TS_01_001_-0.0.dm4"
+gain_flipv = true
+scope_pixel = 1.7
+scope_voltage = 300
+
+[blocks.preprocessing_10499]
+blockId = "tomo-pure-preprocessing"
+name = "Pre-processing (10499)"
+parent = "rawdata_10499"
+
+[blocks.preprocessing_10499.args]
+movie_pattern = "TILTSERIES_SCANORD_ANGLE.tif"
+ctf_max_res = 8.0
+tomo_ali_square = false
+tomo_rec_erase_fiducials = true
+slurm_tasks = 31
+slurm_merge_tasks = { ask = true }
+
+[blocks.particlepicking_10499]
+blockId = "tomo-picking"
+name = "Particle picking (10499)"
+parent = "preprocessing_10499"
+
+[blocks.particlepicking_10499.args]
+# tomo_pick_method = "auto"
+# tomo_pick_rad = 80
+tomo_pick_radiustimes_3d = 2.0
+tomo_pick_inhibit_3d = true
+tomo_pick_detection_width_3d = 80
+tomo_pick_dilation_3d = 20
+tomo_pick_stdtimes_filt_3d = 1.5
+tomo_pick_remove_edge_3d = true
+tomo_pick_rand = true
+slurm_tasks = 4

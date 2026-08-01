@@ -1,0 +1,178 @@
+
+name = "Testing (Import/export SPR & TOMO, Relion 4 & 5)"
+description = """\
+    This workflow is for testing external programs for heterogeneity analysis in nextPYP.\
+    """
+type = "tests"
+
+# Import single-particle project from Relion 4/5
+
+[blocks.spr_import]
+blockId = "sp-reliondata"
+name = "Import SPR"
+
+[blocks.spr_import.args]
+import_relion_path = "/nfs/bartesaghilab/ab690/scratch/relion40_tutorial_precalculated_results"
+import_refine_star = "/nfs/bartesaghilab/ab690/scratch/relion40_tutorial_precalculated_results/Refine3D/job029/run_it013_data.star"
+import_motion_star = "/nfs/bartesaghilab/ab690/scratch/relion40_tutorial_precalculated_results/MotionCorr/job002/corrected_micrographs.star"
+data_path = "/nfs/bartesaghilab/ab690/scratch/relion30_tutorial/Movies/*.tiff"
+scope_pixel = 0.885
+scope_voltage = 200
+slurm_tasks = 7
+
+[blocks.spr_refinement]
+blockId = "sp-coarse-refinement"
+name = "Refinement"
+parent = "spr_import"
+
+[blocks.spr_refinement.args]
+refine_model = "/nfs/bartesaghilab/ab690/scratch/relion40_tutorial_precalculated_results/Refine3D/job029/run_class001.mrc"
+refine_parfile = "auto"
+particle_mw = 450
+particle_rad = 150
+particle_sym = "D2"
+extract_box = 192
+extract_bin = 2
+extract_stacks = true
+
+[blocks.spr_heterogeneity_analysis]
+blockId = "sp-drgn"
+name = "cryoDRGN"
+parent = "spr_refinement"
+
+[blocks.spr_heterogeneity_analysis.args]
+cryodrgn_input_star = "auto"
+cryodrgn_train_epochs = 1
+cryodrgn_analysis_ksample = 5
+
+[blocks.spr_movie_refinement]
+blockId = "sp-flexible-refinement"
+name = "Movie refinement"
+parent = "spr_refinement"
+
+[blocks.spr_movie_refinement.args]
+refine_parfile = "auto"
+refine_model = "auto"
+particle_mw = 200
+particle_rad = 150
+particle_sym = "D2"
+extract_box = 384
+extract_bin = 1
+refine_maxiter = 2
+refine_rhref = "3.2"
+refine_fboost = true
+csp_transreg = true
+csp_spatial_sigma = 200.0
+dose_weighting_enable = true
+dose_weighting_fraction = 4
+csp_frame_refinement = true
+csp_refine_ctf = false
+csp_UseImagesForRefinementMax = 4
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+# Import tomography project from Relion 5
+
+[blocks.tomo_import_5]
+blockId = "tomo-reliondata"
+name = "Import TOMO (Relion 5)"
+
+[blocks.tomo_import_5.args]
+import_relion_path = "/nfs/bartesaghilab/ab690/scratch/Relion-5.0"
+import_tomo_star = "/nfs/bartesaghilab/ab690/scratch/Relion-5.0/Tomograms/job006/tomograms.star"
+import_refine_star = "/nfs/bartesaghilab/ab690/scratch/Relion-5.0/Refine3D/job074/run_it012_data.star"
+import_tomo_star_version = "version5"
+# import_tomo_motion_star = "/nfs/bartesaghilab/ab690/scratch/Relion-5.0/MotionCorr/job002/corrected_tilt_series.star"
+import_tilt_series_star = "/nfs/bartesaghilab/ab690/scratch/Relion-5.0/AlignTiltSeries/job005/aligned_tilt_series.star"
+data_path = "/nfs/bartesaghilab/data/EMPIAR/10164/*.mrc"
+scope_pixel = 1.35
+scope_voltage = 300
+slurm_tasks = 7
+
+[blocks.tomo_refinement_5]
+blockId = "tomo-initial-reconstruct"
+name = "Reference-based refinement"
+parent = "tomo_import_5"
+
+[blocks.tomo_refinement_5.args]
+particle_mw = 450
+particle_rad = 150
+particle_sym = "C6"
+extract_box = 192
+extract_bin = 2
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+# disable since we don't have frames for this dataset
+# [blocks.tomo_movie_refinement_5]
+# blockId = "tomo-flexible-refinement"
+# name = "Movie refinement"
+# parent = "tomo_refinement_5"
+
+# [blocks.tomo_movie_refinement_5.args]
+# particle_mw = 450
+# particle_rad = 150
+# particle_sym = "C6"
+# extract_box = 384
+# extract_bin = 1
+# metric_rhref = "3.2"
+# metric_fboost = true
+# metric_UseImagesForRefinementMax = 4
+# csp_tomo_movie_parfile = "auto"
+# csp_tomo_movie_maxiter = 2
+# csp_tomo_movie_transreg = true
+# csp_tomo_movie_spatial_sigma = 200.0
+# reconstruct_dose_weighting_enable = true
+# reconstruct_dose_weighting_fraction = 4
+# slurm_tasks = 31
+# slurm_merge_tasks = 6
+
+# Import tomography project from Relion 4
+
+[blocks.tomo_import_4]
+blockId = "tomo-reliondata"
+name = "Import TOMO (Relion 5)"
+
+[blocks.tomo_import_4.args]
+import_relion_path = "/nfs/bartesaghilab/ab690/scratch/relion4_import"
+import_tomo_star = "/nfs/bartesaghilab/ab690/scratch/relion4_import/tomograms.star"
+import_refine_star = "/nfs/bartesaghilab/ab690/scratch/relion4_import/run_it011_data.star"
+import_tomo_star_version = "version4"
+data_path = "/nfs/bartesaghilab/data/EMPIAR/10164/*.mrc"
+scope_pixel = 1.35
+scope_voltage = 300
+slurm_tasks = 7
+
+[blocks.tomo_refinement_4]
+blockId = "tomo-initial-reconstruct"
+name = "Reference-based refinement"
+parent = "tomo_import_4"
+
+[blocks.tomo_refinement_4.args]
+particle_mw = 450
+particle_rad = 150
+particle_sym = "C6"
+extract_box = 192
+extract_bin = 2
+slurm_tasks = 31
+slurm_merge_tasks = 6
+
+# import pyp project
+[blocks.spr_import_pyp]
+blockId = "sp-import"
+name = "Import SPR (pyp)"
+
+[blocks.spr_import_pyp.args]
+data_parent = "/nfs/bartesaghilab/ab690/scratch/T20S_CLI"
+data_import = true
+slurm_tasks = 7
+
+# import pyp project
+[blocks.tomo_import_pyp]
+blockId = "tomo-import"
+name = "Import TOMO (pyp)"
+
+[blocks.tomo_import_pyp.args]
+data_parent = "/nfs/bartesaghilab/ab690/scratch/EMPIAR-10164_CLI"
+data_import = true
+slurm_tasks = 7
