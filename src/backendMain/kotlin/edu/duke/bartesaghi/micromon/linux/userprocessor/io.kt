@@ -282,7 +282,8 @@ private suspend fun globCountRecursiveInDir(dir: Path, pattern: String, username
 		}
 		for (file in listing) {
 			when (file.type) {
-				Filesystem.File.Type.Reg -> {
+				Filesystem.File.Type.Reg,
+				Filesystem.File.Type.Lnk -> {
 					total++
 					if (matcher.matches(Paths.get(file.name))) {
 						matched++
