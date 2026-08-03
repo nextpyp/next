@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon
 
+import edu.duke.bartesaghi.micromon.components.BlocksTable
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.MicrographProp
 import edu.duke.bartesaghi.micromon.services.TiltSeriesProp
@@ -341,4 +342,8 @@ object Storage {
 	var sessionsListColumnWidths by StringStorageItem("sessionsListColumnWidthsV2")
 	/** Comma-separated pixel widths for project blocks list columns. */
 	var blocksListColumnWidths by StringStorageItem("blocksListColumnWidthsV2")
+	/** Column sort for the project blocks list view. */
+	var blocksSortOrder by EnumStorageItem("blocksSortOrder", BlocksTable.SortOrder.values())
+	/** Ascending/descending for the project blocks list sort. Null means use the column default. */
+	var blocksSortAscending by BoolStorageItem("blocksSortAscending")
 }

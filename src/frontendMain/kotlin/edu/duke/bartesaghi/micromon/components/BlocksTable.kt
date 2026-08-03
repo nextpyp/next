@@ -61,7 +61,10 @@ class BlocksTable(
 	var onSelectionChanged: ((BlockRow?) -> Unit)? = null,
 ) : Div(classes = setOf("filter-table", "blocks-table")) {
 
-	private enum class SortOrder(val id: String, val label: String) {
+	enum class SortOrder(
+		override val id: String,
+		val label: String
+	) : Identified {
 		Number("number", "Number"),
 		Name("name", "Name"),
 		Type("type", "Type"),
@@ -79,8 +82,9 @@ class BlocksTable(
 			}
 	}
 
-	private var currentSort: SortOrder = SortOrder.Number
-	private var sortAscending: Boolean = SortOrder.Number.defaultAscending
+	private var currentSort: SortOrder = Storage.blocksSortOrder ?: SortOrder.Number
+	private var sortAscending: Boolean = Storage.blocksSortAscending
+		?: currentSort.defaultAscending
 	private var selectedJobId: String? = null
 
 	private val listColumns = listOf(
@@ -134,7 +138,7 @@ class BlocksTable(
 				"status" to "By Status",
 				"lastrun" to "By Last run"
 			),
-			value = "number",
+			value = currentSort.id,
 			classes = setOf("sort-order", "form-control")
 		)
 		nameSearchInput = TextInput(classes = setOf("search-box")).apply {
@@ -178,6 +182,7 @@ class BlocksTable(
 				val order = SortOrder[sortSelect.value] ?: SortOrder.Number
 				currentSort = order
 				sortAscending = order.defaultAscending
+				persistSort()
 				renderList()
 			}
 		}
@@ -197,6 +202,11 @@ class BlocksTable(
 			loadWidths = { ResizableListColumns.parseStored(Storage.blocksListColumnWidths) },
 			saveWidths = { Storage.blocksListColumnWidths = ResizableListColumns.formatStored(it) },
 		)
+	}
+
+	private fun persistSort() {
+		Storage.blocksSortOrder = currentSort
+		Storage.blocksSortAscending = sortAscending
 	}
 
 	fun clearSelectionMeta() {
@@ -502,6 +512,7 @@ class BlocksTable(
 					this@BlocksTable.sortSelect.value = order.id
 					this@BlocksTable.sortAscending = order.defaultAscending
 				}
+				this@BlocksTable.persistSort()
 				this@BlocksTable.renderList()
 			}
 		}
