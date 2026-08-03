@@ -169,10 +169,12 @@ class DiagramZoomNav(
 	private fun centerOnMapPoint(me: MouseEvent) {
 		syncMapSize()
 		val rect = mapElem.getBoundingClientRect()
-		val width = rect.width.toDouble().takeIf { it > 0 } ?: mapWidth
-		val height = rect.height.toDouble().takeIf { it > 0 } ?: mapHeight
-		val mx = ((me.clientX.toDouble() - rect.left.toDouble()) / width).coerceIn(0.0, 1.0)
-		val my = ((me.clientY.toDouble() - rect.top.toDouble()) / height).coerceIn(0.0, 1.0)
+		// clientLeft/Top skip the map border so hit-testing matches the
+		// content box used by absolutely positioned children.
+		val mx = ((me.clientX.toDouble() - rect.left.toDouble() - mapElem.clientLeft) / mapWidth)
+			.coerceIn(0.0, 1.0)
+		val my = ((me.clientY.toDouble() - rect.top.toDouble() - mapElem.clientTop) / mapHeight)
+			.coerceIn(0.0, 1.0)
 		val worldX = worldLeft + mx * worldWidth
 		val worldY = worldTop + my * worldHeight
 		diagram.centerOnWorld(worldX, worldY)
@@ -183,9 +185,11 @@ class DiagramZoomNav(
 	}
 
 	private fun syncMapSize() {
-		val mapRect = mapElem.getBoundingClientRect()
-		mapWidth = mapRect.width.toDouble().takeIf { w -> w > 0 } ?: 168.0
-		mapHeight = mapRect.height.toDouble().takeIf { h -> h > 0 } ?: 110.0
+		// clientWidth/Height exclude the map border; getBoundingClientRect does
+		// not. Using the border box made the viewport a few px taller than the
+		// positioning area, so overflow:hidden clipped its bottom edge.
+		mapWidth = mapElem.clientWidth.toDouble().takeIf { w -> w > 0 } ?: 168.0
+		mapHeight = mapElem.clientHeight.toDouble().takeIf { h -> h > 0 } ?: 110.0
 	}
 
 	fun refreshNav() {
@@ -198,7 +202,18 @@ class DiagramZoomNav(
 		syncMapSize()
 
 		val nodeList = diagram.nodes().toList()
-		val bounds = worldBounds(nodeList, canvasW, canvasH)
+		val zoom = diagram.zoomFactor.coerceAtLeast(0.01)
+		val viewLeft = -diagram.offsetX / zoom
+		val viewTop = -diagram.offsetY / zoom
+		val viewW = canvasW / zoom
+		val viewH = canvasH / zoom
+
+		// Bounds are anchored to content (and min-sized to the viewport
+		// dimensions), never to the viewport's pan position — otherwise dragging
+		// the blue box changes world scale and the box appears to resize.
+		val bounds = worldBounds(nodeList, viewLeft, viewTop, viewW, viewH)
+			.expandToMin(viewW, viewH)
+			.fitToMapAspect(mapWidth, mapHeight)
 		worldLeft = bounds.left
 		worldTop = bounds.top
 		worldWidth = bounds.width
@@ -222,12 +237,6 @@ class DiagramZoomNav(
 			nodesLayer.appendChild(nodeEl)
 		}
 
-		val zoom = diagram.zoomFactor.coerceAtLeast(0.01)
-		val viewLeft = -diagram.offsetX / zoom
-		val viewTop = -diagram.offsetY / zoom
-		val viewW = canvasW / zoom
-		val viewH = canvasH / zoom
-
 		val vpLeft = ((viewLeft - worldLeft) / worldWidth) * mapWidth
 		val vpTop = ((viewTop - worldTop) / worldHeight) * mapHeight
 		val vpW = (viewW / worldWidth) * mapWidth
@@ -239,14 +248,42 @@ class DiagramZoomNav(
 		viewportElem.style.height = "${max(vpH, 8.0)}px"
 	}
 
-	private data class WorldRect(val left: Double, val top: Double, val width: Double, val height: Double)
+	private data class WorldRect(val left: Double, val top: Double, val width: Double, val height: Double) {
+		/**
+		 * Grow width/height so the rect is at least minW x minH, keeping the
+		 * top-left fixed (expand right/down only). Centering would invent empty
+		 * space above the blocks and leave a gap above the blue viewport when
+		 * the canvas shows content at the top.
+		 */
+		fun expandToMin(minW: Double, minH: Double): WorldRect {
+			return copy(width = max(width, minW), height = max(height, minH))
+		}
 
-	private fun worldBounds(nodes: List<Node>, canvasW: Double, canvasH: Double): WorldRect {
+		/**
+		 * Expand the shorter axis so world aspect matches the map, padding only
+		 * right/down so content stays top-left anchored.
+		 */
+		fun fitToMapAspect(mapW: Double, mapH: Double): WorldRect {
+			val mapAspect = mapW / mapH.coerceAtLeast(1.0)
+			val worldAspect = width / height
+			return when {
+				worldAspect > mapAspect -> copy(height = width / mapAspect)
+				worldAspect < mapAspect -> copy(width = height * mapAspect)
+				else -> this
+			}
+		}
+	}
+
+	private fun worldBounds(
+		nodes: List<Node>,
+		viewLeft: Double,
+		viewTop: Double,
+		viewW: Double,
+		viewH: Double
+	): WorldRect {
 		if (nodes.isEmpty()) {
-			val zoom = diagram.zoomFactor.coerceAtLeast(0.01)
-			val left = -diagram.offsetX / zoom
-			val top = -diagram.offsetY / zoom
-			return WorldRect(left, top, canvasW / zoom, canvasH / zoom)
+			// No content to anchor; pin the map to the current view.
+			return WorldRect(viewLeft, viewTop, max(viewW, 1.0), max(viewH, 1.0))
 		}
 
 		var minX = Double.POSITIVE_INFINITY
@@ -263,9 +300,12 @@ class DiagramZoomNav(
 		}
 
 		val pad = 40.0
-		val width = max(maxX - minX + pad * 2, 1.0)
-		val height = max(maxY - minY + pad * 2, 1.0)
-		return WorldRect(minX - pad, minY - pad, width, height)
+		return WorldRect(
+			minX - pad,
+			minY - pad,
+			max(maxX - minX + pad * 2, 1.0),
+			max(maxY - minY + pad * 2, 1.0)
+		)
 	}
 
 	companion object {
