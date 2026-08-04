@@ -12,6 +12,7 @@ import io.kvision.core.Container
 import io.kvision.core.onEvent
 import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import edu.duke.bartesaghi.micromon.components.labeledToggle
+import io.kvision.form.select.SelectInput
 import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
 import io.kvision.form.text.textInput
@@ -368,7 +369,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 		proxy.tabulator = Tabulator.create(
 			classes = setOf("table"),
 			options = TabulatorOptions(
-				layout = Layout.FITDATA,
+				layout = Layout.FITDATAFILL,
 				columns = listOf(
 					ColumnDefinition(
 						"",
@@ -453,24 +454,44 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 		// make a text box to search for users
 		val textbox = TextInput(classes = setOf("useridSearch")).apply {
 			placeholder = "Search by user ID"
-			onEvent {
-				input = {
+		}
 
-					val query = value
-					if (query != null) {
+		val permissionSelect = SelectInput(
+			options = listOf("" to "All permissions") +
+				User.Permission.values().map { it.id to it.name },
+			value = "",
+			classes = setOf("useridPermissionFilter")
+		)
 
-						// set a filter so the userid starts with the search query
-						proxy.filter = { user ->
-							user.id.startsWith(query)
-						}
+		val groupSelect = SelectInput(
+			options = listOf("" to "All groups"),
+			value = "",
+			classes = setOf("useridGroupFilter")
+		)
 
-					} else {
+		fun applyFilters() {
+			val query = textbox.value
+			val permission = permissionSelect.value
+				?.takeIf { it.isNotBlank() }
+				?.let { User.Permission[it] }
+			val groupId = groupSelect.value
+				?.takeIf { it.isNotBlank() }
 
-						// remove the filter
-						proxy.filter = { true }
-					}
-				}
+			proxy.filter = { user ->
+				(query == null || user.id.startsWith(query))
+					&& (permission == null || user.hasPermission(permission))
+					&& (groupId == null || user.hasGroup(groupId))
 			}
+		}
+
+		textbox.onEvent {
+			input = { applyFilters() }
+		}
+		permissionSelect.onEvent {
+			change = { applyFilters() }
+		}
+		groupSelect.onEvent {
+			change = { applyFilters() }
 		}
 
 		// make a button to add a new user
@@ -495,17 +516,24 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 		// layout elements
 		elem.addCssClass("tab")
 		elem.div {
-			add(textbox)
+			div(classes = setOf("admin-users-filters")) {
+				add(textbox)
+				add(permissionSelect)
+				add(groupSelect)
+			}
 			add(proxy.tabulatorOrThrow)
 			add(showAddUserButton)
 		}
 
 		AppScope.launch {
 
-			// finally, get the users
+			// finally, get the users and groups
 			val loadingElem = elem.loading("Fetching users ...")
 			try {
 				delayAtLeast(200) {
+					val groups = Services.admin.getGroups()
+					groupSelect.options = listOf("" to "All groups") +
+						groups.map { it.idOrThrow to it.name }
 					proxy.items = Services.admin.getUsers()
 						.sortedBy { it.id }
 				}
