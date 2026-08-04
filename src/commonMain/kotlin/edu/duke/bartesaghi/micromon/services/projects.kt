@@ -2,9 +2,11 @@ package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportRequest
 import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
+import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateRequest
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
@@ -121,6 +123,12 @@ interface IProjectsService {
 
 	@KVBindingRoute("projects/workflow/updateMeta")
 	suspend fun updateWorkflowMeta(request: WorkflowUpdateMetaRequest): WorkflowData
+
+	@KVBindingRoute("projects/workflow/editPreview")
+	suspend fun editWorkflowPreview(ownerUserId: String, workflowId: String): WorkflowEditPreview
+
+	@KVBindingRoute("projects/workflow/update")
+	suspend fun updateWorkflow(request: WorkflowUpdateRequest): WorkflowData
 
 	@KVBindingRoute("projects/workflow/sharedUsers/get")
 	suspend fun getWorkflowSharedUsers(ownerUserId: String, workflowId: String): List<UserData>

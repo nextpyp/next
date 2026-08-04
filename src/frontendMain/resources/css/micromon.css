@@ -6733,6 +6733,204 @@ span.import-data-option-source {
 	max-width: min(96vw, 960px);
 }
 
+.workflow-editor-popup.workflow-form-popup .modal-dialog {
+	width: min(96vw, 1100px);
+	max-width: min(96vw, 1100px);
+}
+
+/* Keep the editor within the viewport; scroll list/detail, not the whole page. */
+.workflow-editor-popup.max-height-dialog div.modal-dialog div.modal-content {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	max-height: 100%;
+	overflow: hidden;
+}
+
+.workflow-editor-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-header,
+.workflow-editor-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-footer {
+	flex-shrink: 0;
+}
+
+.workflow-editor-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Name / description / type stay compact; block pane fills remaining height. */
+.workflow-editor-popup .modal-body > .form-group,
+.workflow-editor-popup .modal-body > p {
+	flex-shrink: 0;
+}
+
+.workflow-editor-popup .workflow-editor-body {
+	display: flex;
+	flex-direction: row;
+	align-items: stretch;
+	gap: 16px;
+	flex: 1 1 0;
+	min-height: 0;
+	margin: 0.5rem 0 0;
+	overflow: hidden;
+}
+
+.workflow-editor-popup .workflow-editor-block-list {
+	flex: 0 0 220px;
+	min-width: 180px;
+	max-width: 260px;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	border-right: 1px solid var(--border-edge);
+	padding-right: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.workflow-editor-popup .workflow-editor-list-title {
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-secondary);
+	margin-bottom: 4px;
+}
+
+.workflow-editor-popup .workflow-editor-block-btn {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 8px 10px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--text-primary);
+	font-size: 0.9rem;
+	line-height: 1.25;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.workflow-editor-popup .workflow-editor-block-btn:hover {
+	background: #f1f3f7;
+}
+
+.workflow-editor-popup .workflow-editor-block-btn.active {
+	background: var(--accent-soft);
+	border-color: #b8cff5;
+	color: var(--primary);
+	font-weight: 600;
+}
+
+.workflow-editor-popup .workflow-editor-block-detail {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	padding-right: 4px;
+}
+
+.workflow-editor-popup .workflow-editor-block-detail > h1 {
+	font-size: 1.1rem;
+	margin: 0 0 0.25rem;
+}
+
+.workflow-editor-popup .workflow-editor-block-meta {
+	display: block;
+	font-size: 0.85em;
+	color: var(--text-secondary);
+	margin-bottom: 0.75rem;
+}
+
+.workflow-editor-popup .workflow-editor-block-name-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 1rem;
+}
+
+.workflow-editor-popup .workflow-editor-field-label {
+	flex: 0 0 auto;
+	font-size: 0.85em;
+	color: var(--text-secondary);
+	white-space: nowrap;
+}
+
+.workflow-editor-popup .workflow-editor-block-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+}
+
+.workflow-editor-popup .workflow-editor-block-name .form-control {
+	height: 32px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+}
+
+.workflow-editor-popup .workflow-editor-args {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.workflow-editor-popup .workflow-editor-arg-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 150px minmax(120px, 1fr);
+	gap: 8px;
+	align-items: center;
+}
+
+.workflow-editor-popup .workflow-editor-arg-label {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.workflow-editor-popup .workflow-editor-arg-name {
+	font-size: 0.9em;
+	font-weight: 500;
+	line-height: 1.25;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workflow-editor-popup .workflow-editor-arg-id {
+	font-size: 0.75em;
+	color: var(--text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workflow-editor-popup .workflow-editor-arg-mode,
+.workflow-editor-popup .workflow-editor-arg-value {
+	margin: 0;
+	width: 100% !important;
+}
+
+.workflow-editor-popup .workflow-editor-arg-mode .form-control,
+.workflow-editor-popup .workflow-editor-arg-value .form-control {
+	height: 32px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-sizing: border-box;
+}
+
+.workflow-editor-popup .workflow-editor-arg-value .form-control:disabled {
+	background: #f3f4f6;
+	color: #6c757d;
+}
+
 .workflow-form-popup .modal-body h1 {
 	font-size: 120%;
 	margin-top: 0.75rem;

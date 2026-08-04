@@ -211,3 +211,65 @@ data class WorkflowUpdateMetaRequest(
 	val description: String?,
 	val type: String?
 )
+
+
+/** Preview payload for the My Workflows template editor. */
+@Serializable
+data class WorkflowEditArgPreview(
+	val argFullId: String,
+	val displayName: String,
+	val valueDisplay: String?,
+	/** ask | auto | keep */
+	val mode: String,
+	val supportsAuto: Boolean
+)
+
+
+@Serializable
+data class WorkflowEditBlockPreview(
+	val instanceId: String,
+	val blockId: String,
+	val name: String?,
+	val parentInstanceId: String?,
+	val args: List<WorkflowEditArgPreview>
+)
+
+
+@Serializable
+data class WorkflowEditPreview(
+	val ownerUserId: String,
+	val workflowId: String,
+	val name: String,
+	val description: String?,
+	val type: WorkflowType,
+	val blocks: List<WorkflowEditBlockPreview>
+)
+
+
+@Serializable
+data class WorkflowEditArgChoice(
+	val argFullId: String,
+	/** ask | auto | keep */
+	val mode: String,
+	/** Used when mode is keep (or as fallback text). */
+	val value: String? = null
+)
+
+
+@Serializable
+data class WorkflowEditBlockUpdate(
+	val instanceId: String,
+	val name: String?,
+	val args: List<WorkflowEditArgChoice>
+)
+
+
+@Serializable
+data class WorkflowUpdateRequest(
+	val ownerUserId: String,
+	val workflowId: String,
+	val name: String,
+	val description: String?,
+	val type: String,
+	val blocks: List<WorkflowEditBlockUpdate>
+)

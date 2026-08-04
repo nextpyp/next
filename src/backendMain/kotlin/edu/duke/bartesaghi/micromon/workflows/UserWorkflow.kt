@@ -12,6 +12,11 @@ import edu.duke.bartesaghi.micromon.nodes.TomographySessionDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.Workflow
 import edu.duke.bartesaghi.micromon.nodes.WorkflowAskArgRef
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditArgChoice
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditArgPreview
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditBlockPreview
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditBlockUpdate
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportArgPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportBlockPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportPreview
@@ -22,6 +27,7 @@ import edu.duke.bartesaghi.micromon.pyp.ArgInput
 import edu.duke.bartesaghi.micromon.pyp.ArgType
 import edu.duke.bartesaghi.micromon.pyp.ArgValues
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
+import edu.duke.bartesaghi.micromon.Backend
 import edu.duke.bartesaghi.micromon.services.ProjectPermission
 import edu.duke.bartesaghi.micromon.services.UserData
 import io.kvision.remote.ServiceException
@@ -31,7 +37,7 @@ import java.time.Instant
 
 
 /** File args that commonly bake `"auto"` in system TOML workflows. */
-private fun Arg.supportsWorkflowAuto(): Boolean =
+fun Arg.supportsWorkflowAuto(): Boolean =
 	when (input) {
 		is ArgInput.InitialModel,
 		is ArgInput.ParFile,
@@ -40,6 +46,37 @@ private fun Arg.supportsWorkflowAuto(): Boolean =
 		else -> false
 	}
 
+
+private fun parseKeepValue(arg: Arg, raw: String): Any {
+	val trimmed = raw.trim().removeSurrounding("\"")
+	return when (arg.type) {
+		is ArgType.TBool -> when (trimmed.lowercase()) {
+			"true" -> true
+			"false" -> false
+			else -> throw ServiceException("Expected true/false for `${arg.fullId}`")
+		}
+		is ArgType.TInt -> trimmed.toLongOrNull()
+			?: throw ServiceException("Expected an integer for `${arg.fullId}`")
+		is ArgType.TFloat -> trimmed.toDoubleOrNull()
+			?: throw ServiceException("Expected a number for `${arg.fullId}`")
+		is ArgType.TFloat2 -> {
+			val cleaned = trimmed
+				.removePrefix("(").removeSuffix(")")
+				.removePrefix("[").removeSuffix("]")
+			val parts = cleaned.split(',').map { it.trim() }
+			if (parts.size != 2) {
+				throw ServiceException("Expected [x, y] for `${arg.fullId}`")
+			}
+			val x = parts[0].toDoubleOrNull()
+				?: throw ServiceException("Expected [x, y] for `${arg.fullId}`")
+			val y = parts[1].toDoubleOrNull()
+				?: throw ServiceException("Expected [x, y] for `${arg.fullId}`")
+			x to y
+		}
+		is ArgType.TStr, is ArgType.TEnum, is ArgType.TPath -> trimmed
+	}
+}
+
 class UserWorkflow(
 	val userId: String,
 	val workflowId: String,
@@ -47,7 +84,7 @@ class UserWorkflow(
 	var tile: String,
 	var description: String?,
 	var type: WorkflowType,
-	val blocks: List<Workflow.BlockInstance>,
+	var blocks: List<Workflow.BlockInstance>,
 	val created: Instant,
 	val readerUserIds: Set<String> = emptySet()
 ) {
@@ -391,6 +428,144 @@ class UserWorkflow(
 			set("tile", tile),
 			set("description", description),
 			set("type", type.id)
+		)
+	}
+
+	/**
+	 * Update metadata and per-block arg policies/values. Topology (instance ids, block types,
+	 * parents, order) is fixed — only names and args change.
+	 */
+	fun updateContent(
+		newName: String,
+		newDescription: String?,
+		newType: WorkflowType,
+		blockUpdates: List<WorkflowEditBlockUpdate>
+	) {
+		val trimmedName = newName.trim()
+		if (trimmedName.isEmpty()) {
+			throw ServiceException("Workflow name is required")
+		}
+		if (blockUpdates.size != blocks.size) {
+			throw ServiceException("Block list does not match this workflow")
+		}
+
+		val pypArgs = Backend.instance.pypArgsWithMicromon
+		val byId = blockUpdates.associateBy { it.instanceId }
+		val expectedIds = blocks.map { it.instanceId }.toSet()
+		if (byId.keys != expectedIds) {
+			throw ServiceException("Block list does not match this workflow")
+		}
+		val rebuilt = ArrayList<Workflow.BlockInstance>(blocks.size)
+		for (existing in blocks) {
+			val update = byId[existing.instanceId]
+				?: throw ServiceException("Missing update for block `${existing.instanceId}`")
+			val askList = ArrayList<String>()
+			val kept = ArgValues(pypArgs)
+			for (choice in update.args) {
+				val arg = pypArgs.arg(choice.argFullId)
+					?: throw ServiceException("Unknown argument `${choice.argFullId}` on block `${existing.instanceId}`")
+				when (choice.mode.lowercase()) {
+					"ask" -> askList.add(arg.fullId)
+					"auto" -> {
+						if (!arg.supportsWorkflowAuto()) {
+							throw ServiceException("Argument `${arg.fullId}` does not support auto")
+						}
+						kept[arg] = "auto"
+					}
+					"keep" -> {
+						val raw = choice.value?.trim().orEmpty()
+						if (raw.isEmpty()) {
+							throw ServiceException("Kept argument `${arg.fullId}` needs a value")
+						}
+						try {
+							kept[arg] = parseKeepValue(arg, raw)
+						} catch (t: ServiceException) {
+							throw t
+						} catch (t: Throwable) {
+							throw ServiceException("Invalid value for `${arg.fullId}`: ${t.message ?: "bad value"}")
+						}
+					}
+					else -> throw ServiceException("Invalid arg mode `${choice.mode}` for `${choice.argFullId}`")
+				}
+			}
+			rebuilt.add(
+				Workflow.BlockInstance(
+					instanceId = existing.instanceId,
+					blockId = existing.blockId,
+					name = update.name?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name,
+					parentInstanceId = existing.parentInstanceId,
+					askArgs = askList,
+					argValues = kept.toToml()
+				)
+			)
+		}
+
+		name = trimmedName
+		tile = trimmedName
+		description = newDescription?.trim()?.takeIf { it.isNotEmpty() }
+		type = newType
+		blocks = rebuilt
+
+		Database.instance.userWorkflows.update(userId, workflowId,
+			set("name", name),
+			set("tile", tile),
+			set("description", description),
+			set("type", type.id),
+			set("blocks", blocks.map { it.toDoc() })
+		)
+	}
+
+	fun toEditPreview(): WorkflowEditPreview {
+		val pypArgs = Backend.instance.pypArgsWithMicromon
+		val blockPreviews = blocks.map { block ->
+			val values = try {
+				block.argValues.toArgValues(pypArgs)
+			} catch (t: Throwable) {
+				ArgValues(pypArgs)
+			}
+			val askSet = block.askArgs.toSet()
+			val argIds = LinkedHashSet<String>()
+			argIds.addAll(block.askArgs)
+			for ((arg, _) in values.entries) {
+				argIds.add(arg.fullId)
+			}
+
+			val argPreviews = argIds.mapNotNull { fullId ->
+				val arg = pypArgs.arg(fullId) ?: return@mapNotNull null
+				val value = values[arg]
+				val valueStr = when (value) {
+					is Pair<*, *> -> "[${value.first}, ${value.second}]"
+					else -> value?.toString()
+				}
+				val supportsAuto = arg.supportsWorkflowAuto()
+				val mode = when {
+					fullId in askSet -> "ask"
+					supportsAuto && valueStr == "auto" -> "auto"
+					else -> "keep"
+				}
+				WorkflowEditArgPreview(
+					argFullId = fullId,
+					displayName = arg.name,
+					valueDisplay = valueStr,
+					mode = mode,
+					supportsAuto = supportsAuto
+				)
+			}
+			WorkflowEditBlockPreview(
+				instanceId = block.instanceId,
+				blockId = block.blockId,
+				name = block.name,
+				parentInstanceId = block.parentInstanceId,
+				args = argPreviews
+			)
+		}
+		return WorkflowEditPreview(
+			ownerUserId = userId,
+			workflowId = workflowId,
+			name = name,
+			description = description,
+			type = type,
+			blocks = blockPreviews
 		)
 	}
 

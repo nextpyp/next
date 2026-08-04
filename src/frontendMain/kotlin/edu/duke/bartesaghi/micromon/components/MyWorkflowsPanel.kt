@@ -5,7 +5,6 @@ import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
-import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
 import edu.duke.bartesaghi.micromon.nodes.toTomlFile
 import edu.duke.bartesaghi.micromon.services.FormServiceManager
 import edu.duke.bartesaghi.micromon.services.IFormService
@@ -15,10 +14,7 @@ import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.form.select.SelectInput
 import io.kvision.form.select.SelectRemoteInput
-import io.kvision.form.select.simpleSelect
 import io.kvision.form.text.TextInput
-import io.kvision.form.text.text
-import io.kvision.form.text.textArea
 import io.kvision.html.*
 import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
@@ -186,8 +182,8 @@ class MyWorkflowsPanel : Div(classes = setOf("my-workflows-panel")) {
 							onClick { this@MyWorkflowsPanel.showSharingPopup(workflow) }
 						}
 						button("", icon = "fas fa-edit").apply {
-							title = "Edit name / description"
-							onClick { this@MyWorkflowsPanel.showEditPopup(workflow) }
+							title = "Edit template"
+							onClick { this@MyWorkflowsPanel.showEditor(workflow) }
 						}
 						button("", icon = "fas fa-trash").apply {
 							title = "Delete"
@@ -258,54 +254,10 @@ class MyWorkflowsPanel : Div(classes = setOf("my-workflows-panel")) {
 		}
 	}
 
-	private fun showEditPopup(workflow: WorkflowData) {
+	private fun showEditor(workflow: WorkflowData) {
 		val ids = parseOwnerAndId(workflow) ?: return
-		Modal(
-			caption = "Edit workflow",
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "workflow-form-popup")
-		).apply modal@{
-			val nameText = text(label = "Name", value = workflow.name)
-			val descriptionText = textArea(label = "Description", value = workflow.description.orEmpty()) {
-				rows = 3
-			}
-			val typeSelect = simpleSelect(
-				label = "Type",
-				options = WorkflowType.values().map { it.id to it.displayName },
-				value = workflow.type.id
-			)
-
-			val save = Button("Save")
-			save.onClick {
-				val name = nameText.value?.trim().orEmpty()
-				if (name.isEmpty()) {
-					Toast.error("Name is required")
-					return@onClick
-				}
-				save.disabled = true
-				AppScope.launch {
-					try {
-						Services.projects.updateWorkflowMeta(
-							WorkflowUpdateMetaRequest(
-								ownerUserId = ids.first,
-								workflowId = ids.second,
-								name = name,
-								description = descriptionText.value,
-								type = typeSelect.value
-							)
-						)
-						hide()
-						Toast.success("Updated workflow")
-						reload()
-					} catch (t: Throwable) {
-						Toast.error("Update failed:", t.message ?: "(unknown reason)")
-						save.disabled = false
-					}
-				}
-			}
-			addButton(save)
-			show()
+		WorkflowEditorDialog(ids.first, ids.second).show {
+			reload()
 		}
 	}
 

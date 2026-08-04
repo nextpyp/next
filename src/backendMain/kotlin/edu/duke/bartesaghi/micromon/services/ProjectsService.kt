@@ -18,11 +18,13 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowEditPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportPreview
 import edu.duke.bartesaghi.micromon.nodes.WorkflowExportRequest
 import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
 import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
+import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateRequest
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Workflows
 import edu.duke.bartesaghi.micromon.workflows.UserWorkflow
@@ -630,6 +632,36 @@ actual class ProjectsService : IProjectsService {
 			}
 		}
 		workflow.updateMeta(request.name, request.description, workflowType)
+		workflow.toData(user)
+	}
+
+	override suspend fun editWorkflowPreview(
+		ownerUserId: String,
+		workflowId: String
+	): WorkflowEditPreview = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Write, ownerUserId, workflowId)
+		workflow.toEditPreview()
+	}
+
+	override suspend fun updateWorkflow(
+		request: WorkflowUpdateRequest
+	): WorkflowData = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Write, request.ownerUserId, request.workflowId)
+		val workflowType = try {
+			WorkflowType[request.type]
+		} catch (t: Throwable) {
+			throw ServiceException("Invalid workflow type: ${request.type}")
+		}
+		workflow.updateContent(
+			newName = request.name,
+			newDescription = request.description,
+			newType = workflowType,
+			blockUpdates = request.blocks
+		)
 		workflow.toData(user)
 	}
 
