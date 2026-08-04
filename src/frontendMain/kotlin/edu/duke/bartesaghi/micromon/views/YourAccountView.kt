@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.MyJobsCache
 import edu.duke.bartesaghi.micromon.components.MyJobsTable
+import edu.duke.bartesaghi.micromon.components.MyWorkflowsPanel
 import edu.duke.bartesaghi.micromon.components.flatLazyTabPanel
 import edu.duke.bartesaghi.micromon.components.lazyTabPanel
 import edu.duke.bartesaghi.micromon.services.AdminInfo
@@ -70,6 +71,11 @@ class YourAccountView : View {
 			}
 			addTab("My Jobs", "fas fa-tasks") { lazyTab ->
 				lazyTab.elem.myJobsTab()
+			}
+			addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
+				lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
+					add(MyWorkflowsPanel())
+				}
 			}
 			addTab("Administration", "fas fa-cogs") { lazyTab ->
 				lazyTab.elem.adminTab()

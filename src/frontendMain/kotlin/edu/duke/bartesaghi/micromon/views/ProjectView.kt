@@ -11,7 +11,8 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.lazyLoadsDisplayCounts
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
-import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
@@ -62,6 +63,12 @@ private data class UseDataPopupSource(
 
 private enum class RunBlockFilter {
 	All, Selected, Unselected, Invalid
+}
+
+private enum class WorkflowSourceFilter {
+	System,
+	Mine,
+	Shared
 }
 
 class ProjectView(val project: ProjectData) : View {
@@ -278,6 +285,13 @@ class ProjectView(val project: ProjectData) : View {
 						driver.copySelectedNodes(selectedNodes)
 					}
 				}
+				selectionDropdown.ddLink("Export as workflow …").enableClickIf(project.canWrite()) {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+					BlockArgsForm.closeCurrent()
+					WorkflowExportDialog(project, selectedNodes.map { it.jobId }).show {
+						driver.invalidateImportWorkflowsCache()
+					}
+				}
 				selectionDropdown.ddLink("Delete selected ...").enableClickIf(project.canWrite()) {
 					ClusterJobLogViewer.closeCurrentAreaViewer()
 				BlockArgsForm.closeCurrent()
@@ -443,8 +457,13 @@ class ProjectView(val project: ProjectData) : View {
 		private var useDataPopupSource: UseDataPopupSource? = null
 		private var importDataModal: Modal? = null
 		private var importWorkflowModal: Modal? = null
-		private var importWorkflows: List<Workflow>? = null
+		private var importWorkflows: List<WorkflowData>? = null
 		private var importWorkflowsError: Throwable? = null
+
+		fun invalidateImportWorkflowsCache() {
+			importWorkflows = null
+			importWorkflowsError = null
+		}
 		private var runPanelGeneration = 0
 		/** Content fingerprint of the last successfully built Run panel; skip rebuild when unchanged. */
 		private var runPanelBuiltKey: String? = null
@@ -1182,7 +1201,7 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun importWorkflowOptionsElem(
-			workflows: List<Workflow>,
+			workflows: List<WorkflowData>,
 			onClose: () -> Unit,
 			emptyMessage: String = "No workflows available."
 		): Div {
@@ -1204,30 +1223,69 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
-		private fun matchesWorkflowSearch(workflow: Workflow, query: String): Boolean {
+		private fun workflowSourceFilter(workflow: WorkflowData): WorkflowSourceFilter =
+			when (workflow.source) {
+				WorkflowSource.System -> WorkflowSourceFilter.System
+				WorkflowSource.User ->
+					if (workflow.owner?.id == Session.get()?.id) {
+						WorkflowSourceFilter.Mine
+					} else {
+						WorkflowSourceFilter.Shared
+					}
+			}
+
+		private fun matchesWorkflowSearch(workflow: WorkflowData, query: String): Boolean {
 			if (workflow.name.contains(query, ignoreCase = true)) return true
 			if (workflow.tile.contains(query, ignoreCase = true)) return true
 			val description = workflow.description?.trim().orEmpty()
 			return description.isNotEmpty() && description.contains(query, ignoreCase = true)
 		}
 
-		private fun Container.importWorkflowTabs(workflows: List<Workflow>, onClose: () -> Unit) {
+		private fun Container.importWorkflowTabs(workflows: List<WorkflowData>, onClose: () -> Unit) {
 			val tabsHost = Div(classes = setOf("import-workflows-tabs-host"))
 			var activeTabIndex = 0
+			var searchQuery: String? = null
 
-			fun rebuildTabs(query: String?) {
+			val systemCount = workflows.count { workflowSourceFilter(it) == WorkflowSourceFilter.System }
+			val mineCount = workflows.count { workflowSourceFilter(it) == WorkflowSourceFilter.Mine }
+			val sharedCount = workflows.count { workflowSourceFilter(it) == WorkflowSourceFilter.Shared }
+
+			val systemPill = TogglePill(
+				value = true,
+				label = "System ($systemCount)",
+				title = "Show system workflows",
+				classes = setOf("toggle-pill", "import-workflow-source-pill")
+			)
+			val minePill = TogglePill(
+				value = true,
+				label = "Mine ($mineCount)",
+				title = "Show workflows you own",
+				classes = setOf("toggle-pill", "import-workflow-source-pill")
+			)
+			val sharedPill = TogglePill(
+				value = true,
+				label = "Shared ($sharedCount)",
+				title = "Show workflows shared with you",
+				classes = setOf("toggle-pill", "import-workflow-source-pill")
+			)
+
+			fun rebuildTabs() {
 				tabsHost.removeAll()
-				val trimmed = query?.trim().orEmpty()
-				// Search across the full workflow list, then split hits into tabs.
-				val filtered = if (trimmed.isEmpty()) {
-					workflows
-				} else {
-					workflows.filter { matchesWorkflowSearch(it, trimmed) }
+				val trimmed = searchQuery?.trim().orEmpty()
+				val allowedSources = buildSet {
+					if (systemPill.value) add(WorkflowSourceFilter.System)
+					if (minePill.value) add(WorkflowSourceFilter.Mine)
+					if (sharedPill.value) add(WorkflowSourceFilter.Shared)
 				}
-				val emptyMessage = if (trimmed.isEmpty()) {
-					"No workflows available."
-				} else {
-					"No workflows match your search."
+				// Source pills first, then search across that subset.
+				val filtered = workflows.filter { workflow ->
+					workflowSourceFilter(workflow) in allowedSources
+						&& (trimmed.isEmpty() || matchesWorkflowSearch(workflow, trimmed))
+				}
+				val emptyMessage = when {
+					allowedSources.isEmpty() -> "Select System, Mine, or Shared to see workflows."
+					trimmed.isNotEmpty() -> "No workflows match your search."
+					else -> "No workflows available."
 				}
 
 				val sprWorkflows = filtered.filter { it.type == WorkflowType.SingleParticle }
@@ -1271,20 +1329,33 @@ class ProjectView(val project: ProjectData) : View {
 				}
 			}
 
-			div(classes = setOf("import-workflows-search", "search-box-container")) {
-				val searchBox = TextInput(classes = setOf("search-box")).apply {
-					placeholder = "Search all workflows…"
-				}
-				add(searchBox)
-				iconStyled("fas fa-search", classes = setOf("search-box-icon"))
-				searchBox.onEvent {
-					input = {
-						rebuildTabs(searchBox.value)
+			div(classes = setOf("import-workflows-toolbar")) {
+				div(classes = setOf("import-workflows-search", "search-box-container")) {
+					val searchBox = TextInput(classes = setOf("search-box")).apply {
+						placeholder = "Search all workflows…"
+					}
+					add(searchBox)
+					iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+					searchBox.onEvent {
+						input = {
+							searchQuery = searchBox.value
+							rebuildTabs()
+						}
 					}
 				}
+				div(classes = setOf("import-workflows-source-filters")) {
+					add(systemPill)
+					add(minePill)
+					add(sharedPill)
+				}
 			}
+
+			systemPill.onChange = { rebuildTabs() }
+			minePill.onChange = { rebuildTabs() }
+			sharedPill.onChange = { rebuildTabs() }
+
 			add(tabsHost)
-			rebuildTabs(null)
+			rebuildTabs()
 		}
 
 		fun showImportWorkflowModal() {
@@ -1385,7 +1456,7 @@ class ProjectView(val project: ProjectData) : View {
 			addCreatedBlockToDiagram(node)
 		}
 
-		private fun addWorkflow(workflow: Workflow, askArgValues: ArgValuesToml) = AppScope.launch {
+		private fun addWorkflow(workflow: WorkflowData, askArgValues: ArgValuesToml) = AppScope.launch {
 
 			val nodes = HashMap<String,Node>()
 

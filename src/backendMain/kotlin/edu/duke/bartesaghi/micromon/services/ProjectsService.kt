@@ -17,9 +17,15 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
-import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowExportPreview
+import edu.duke.bartesaghi.micromon.nodes.WorkflowExportRequest
+import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
+import edu.duke.bartesaghi.micromon.nodes.WorkflowType
+import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Workflows
+import edu.duke.bartesaghi.micromon.workflows.UserWorkflow
 import io.ktor.application.ApplicationCall
 import io.kvision.remote.ServiceException
 import kotlinx.coroutines.launch
@@ -515,27 +521,143 @@ actual class ProjectsService : IProjectsService {
 		Project.unsetReader(userId, projectId, sharedUserId)
 	}
 
-	override suspend fun workflows(): List<Workflow> = sanitizeExceptions {
+	override suspend fun workflows(): List<WorkflowData> = sanitizeExceptions {
 
-		// authenticate the user
-		call.authOrThrow()
+		val user = call.authOrThrow()
 
-		Workflows.workflows.values
-			.toList()
-			.sortedBy { it.name }
+		val system = Workflows.workflows.values.map { wf ->
+			WorkflowData(
+				id = UserWorkflow.systemId(wf.id),
+				source = WorkflowSource.System,
+				owner = null,
+				permissions = setOf(ProjectPermission.Read),
+				name = wf.name,
+				tile = wf.tile,
+				description = wf.description,
+				type = wf.type,
+				blocks = wf.blocks,
+				created = null
+			)
+		}
+
+		val owned = Database.instance.userWorkflows.getAllOwnedBy(user.id) { docs ->
+			docs.map { UserWorkflow(it).toData(user) }.toList()
+		}
+		val shared = Database.instance.userWorkflows.getAllReadableBy(user.id) { docs ->
+			docs.map { UserWorkflow(it).toData(user) }.toList()
+		}
+
+		(system + owned + shared).sortedBy { it.name }
 	}
 
-	override suspend fun workflowArgs(workflowId: Int): String = sanitizeExceptions {
+	override suspend fun workflowArgs(workflowId: String): String = sanitizeExceptions {
 
-		// authenticate the user
-		call.authOrThrow()
+		val user = call.authOrThrow()
 
-		val workflow = Workflows.workflows[workflowId]
-			?: throw ServiceException("Workflow not found with id=$workflowId")
+		val blocks = when (val parsed = UserWorkflow.parseId(workflowId)) {
+			is UserWorkflow.Companion.ParsedId.System -> {
+				val workflow = Workflows.workflows[parsed.intId]
+					?: throw ServiceException("Workflow not found with id=$workflowId")
+				workflow.blocks
+			}
+			is UserWorkflow.Companion.ParsedId.User -> {
+				val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Read, parsed.userId, parsed.workflowId)
+				workflow.blocks
+			}
+		}
 
 		Backend.instance.pypArgsWithMicromon
-			.filterArgs(workflow.blocks.flatMap { it.askArgs })
+			.filterArgs(blocks.flatMap { it.askArgs })
 			.toJson()
+	}
+
+	override suspend fun previewExportWorkflow(
+		userId: String,
+		projectId: String,
+		jobIds: List<String>
+	): WorkflowExportPreview = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		UserWorkflow.previewExport(userId, projectId, jobIds)
+	}
+
+	override suspend fun exportWorkflow(
+		request: WorkflowExportRequest
+	): WorkflowData = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authProjectOrThrow(ProjectPermission.Write, request.userId, request.projectId)
+
+		val workflowType = try {
+			WorkflowType[request.type]
+		} catch (t: Throwable) {
+			throw ServiceException("Invalid workflow type: ${request.type}")
+		}
+
+		UserWorkflow.exportFromJobs(
+			ownerUserId = user.id,
+			projectUserId = request.userId,
+			projectId = request.projectId,
+			jobIds = request.jobIds,
+			name = request.name,
+			description = request.description,
+			type = workflowType,
+			askArgs = request.askArgs,
+			autoArgs = request.autoArgs
+		).toData(user)
+	}
+
+	override suspend fun deleteWorkflow(ownerUserId: String, workflowId: String) = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Write, ownerUserId, workflowId)
+		workflow.delete()
+	}
+
+	override suspend fun updateWorkflowMeta(
+		request: WorkflowUpdateMetaRequest
+	): WorkflowData = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Write, request.ownerUserId, request.workflowId)
+		val workflowType = request.type?.let {
+			try {
+				WorkflowType[it]
+			} catch (t: Throwable) {
+				throw ServiceException("Invalid workflow type: $it")
+			}
+		}
+		workflow.updateMeta(request.name, request.description, workflowType)
+		workflow.toData(user)
+	}
+
+	override suspend fun getWorkflowSharedUsers(ownerUserId: String, workflowId: String): List<UserData> = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val workflow = user.authUserWorkflowOrThrow(ProjectPermission.Read, ownerUserId, workflowId)
+
+		workflow.readerUserIds
+			.map { readerId ->
+				Database.instance.users.getUser(readerId)
+					?.toData()
+					?: UserData(readerId, null)
+			}
+	}
+
+	override suspend fun setWorkflowSharedUser(ownerUserId: String, workflowId: String, sharedUserId: String) = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authUserWorkflowOrThrow(ProjectPermission.Write, ownerUserId, workflowId)
+		UserWorkflow.setReader(ownerUserId, workflowId, sharedUserId)
+	}
+
+	override suspend fun unsetWorkflowSharedUser(ownerUserId: String, workflowId: String, sharedUserId: String) = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authUserWorkflowOrThrow(ProjectPermission.Write, ownerUserId, workflowId)
+		UserWorkflow.unsetReader(ownerUserId, workflowId, sharedUserId)
 	}
 
 	override suspend fun listMyJobs(): List<MyJobInfo> = sanitizeExceptions {

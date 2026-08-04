@@ -762,4 +762,30 @@ var Td.rowspan by HtmlIntAttribute("rowspan")
 var Link.download by HtmlStringAttribute("download")
 
 
+/** Trigger a browser download of a UTF-8 text file. */
+fun downloadTextFile(filename: String, content: String, mimeType: String = "text/plain;charset=utf-8") {
+	val blob = org.w3c.files.Blob(arrayOf(content), org.w3c.files.BlobPropertyBag(type = mimeType))
+	val url = org.w3c.dom.url.URL.createObjectURL(blob)
+	val anchor = document.createElement("a") as HTMLAnchorElement
+	anchor.href = url
+	anchor.download = filename
+	anchor.style.display = "none"
+	document.body?.appendChild(anchor)
+	anchor.click()
+	document.body?.removeChild(anchor)
+	org.w3c.dom.url.URL.revokeObjectURL(url)
+}
+
+
+/** Safe `.toml` filename derived from a workflow display name. */
+fun workflowTomlFilename(name: String): String {
+	val base = name.trim()
+		.lowercase()
+		.replace(Regex("[^a-z0-9]+"), "_")
+		.trim('_')
+		.ifEmpty { "workflow" }
+	return "$base.toml"
+}
+
+
 fun Double.normalizedToPercent() = (this*100).perc

@@ -1,7 +1,10 @@
 package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
-import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowExportPreview
+import edu.duke.bartesaghi.micromon.nodes.WorkflowExportRequest
+import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
@@ -100,11 +103,33 @@ interface IProjectsService {
 	@KVBindingRoute("projects/sharedUsers/unset")
 	suspend fun unsetSharedUser(userId: String, projectId: String, sharedUserId: String)
 
+	/** System + owned + shared-with-me workflow templates. */
 	@KVBindingRoute("projects/workflows")
-	suspend fun workflows(): List<Workflow>
+	suspend fun workflows(): List<WorkflowData>
 
 	@KVBindingRoute("projects/workflow/args")
-	suspend fun workflowArgs(workflowId: Int): String /* Args but serialized */
+	suspend fun workflowArgs(workflowId: String): String /* Args but serialized */
+
+	@KVBindingRoute("projects/workflow/previewExport")
+	suspend fun previewExportWorkflow(userId: String, projectId: String, jobIds: List<String>): WorkflowExportPreview
+
+	@KVBindingRoute("projects/workflow/export")
+	suspend fun exportWorkflow(request: WorkflowExportRequest): WorkflowData
+
+	@KVBindingRoute("projects/workflow/delete")
+	suspend fun deleteWorkflow(ownerUserId: String, workflowId: String)
+
+	@KVBindingRoute("projects/workflow/updateMeta")
+	suspend fun updateWorkflowMeta(request: WorkflowUpdateMetaRequest): WorkflowData
+
+	@KVBindingRoute("projects/workflow/sharedUsers/get")
+	suspend fun getWorkflowSharedUsers(ownerUserId: String, workflowId: String): List<UserData>
+
+	@KVBindingRoute("projects/workflow/sharedUsers/set")
+	suspend fun setWorkflowSharedUser(ownerUserId: String, workflowId: String, sharedUserId: String)
+
+	@KVBindingRoute("projects/workflow/sharedUsers/unset")
+	suspend fun unsetWorkflowSharedUser(ownerUserId: String, workflowId: String, sharedUserId: String)
 
 	@KVBindingRoute("projects/listMyJobs")
 	suspend fun listMyJobs(): List<MyJobInfo>

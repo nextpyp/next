@@ -586,8 +586,16 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	order: 0;
 }
 
+/* Off-screen but still laid out: display:none makes node width/height 0 and
+   placement then overlaps blocks when positions are saved to the real diagram. */
 .project-block-context-diagram {
-	display: none;
+	position: fixed;
+	left: -10000px;
+	top: 0;
+	width: 4000px;
+	height: 4000px;
+	overflow: hidden;
+	pointer-events: none;
 }
 
 /* Unified block page inside the content panel */
@@ -2947,17 +2955,83 @@ div.sized-panel > :not(.buttons) .js-plotly-plot .svg-container {
 
 /* ADMIN VIEW */
 
+/* Admin / Account / Apps status bars: flat white chrome like the project toolbar
+   (not the older floating card .block-view-bar used as a fallback elsewhere). */
+div.admin > .block-view-bar,
+div.your-account > .block-view-bar,
+div.apps-view > .block-view-bar {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	/* Match tab content left inset (div.tab padding: 20px). */
+	padding: 4px 20px;
+	box-sizing: border-box;
+	min-height: var(--chrome-bar-min-height);
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 0;
+	background-color: var(--surface-panel);
+	border: none;
+	border-bottom: solid 1px var(--border-edge);
+	border-radius: 0;
+	box-shadow: none;
+	font-size: 0.85em;
+}
+
+div.admin > .block-view-bar h1,
+div.apps-view > .block-view-bar h1 {
+	font-size: 1.1em;
+	font-weight: 600;
+	margin: 0;
+	color: var(--text-primary);
+	line-height: 1.25;
+}
+
+div.admin > .block-view-bar .job-meta-info,
+div.your-account > .block-view-bar .job-meta-info,
+div.apps-view > .block-view-bar .job-meta-info {
+	color: var(--text-secondary);
+	line-height: 1.25;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+}
+
+div.admin > .block-view-content,
+div.your-account > .block-view-content,
+div.apps-view > .block-view-content {
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	/* Keep the left inset aligned with the status bar padding */
+	padding: 10px 10px 10px 8px;
+}
+
 div.admin h3.welcome {
 	text-align: right;
 }
 
-div.admin input.useridSearch {
-	width: 200px;
+/* Users / Groups admin tables (also under Your Account → Administration). */
+div.admin input.useridSearch,
+div.your-account input.useridSearch {
+	width: 220px;
+	max-width: 100%;
 	margin-bottom: 20px;
 }
 
-div.admin .table {
-	width: 600px;
+div.admin .table,
+div.your-account .table {
+	width: 760px;
+	max-width: 100%;
 }
 
 div.admin .table .actionsColumn button,
@@ -6290,15 +6364,55 @@ div.import-data-popup {
 	margin: 0;
 }
 
-.import-workflows-popup .import-workflows-search.search-box-container {
-	position: relative;
+.import-workflows-popup .import-workflows-toolbar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	width: 100%;
+	gap: 10px 14px;
 	margin: 4px 8px 0;
 	padding: 0;
 	box-sizing: border-box;
 	max-width: calc(100% - 16px);
+}
+
+.import-workflows-popup .import-workflows-source-filters {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	flex: 0 0 auto;
+	margin-left: auto;
+}
+
+/* Match type-tab / workflow-list label typography (not the denser args-form pills). */
+.import-workflows-popup .import-workflow-source-pill.toggle-pill {
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.2;
+	color: #5c6675;
+	padding: var(--tab-compact-padding);
+	border-radius: 7px;
+}
+
+.import-workflows-popup .import-workflow-source-pill.toggle-pill:hover:not(.disabled) {
+	color: #3d4654;
+}
+
+.import-workflows-popup .import-workflow-source-pill.toggle-pill.active {
+	color: var(--primary);
+	font-weight: 400;
+}
+
+.import-workflows-popup .import-workflows-search.search-box-container {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex: 0 1 260px;
+	min-width: 180px;
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+	max-width: 100%;
 }
 
 .import-workflows-popup .import-workflows-search .search-box {
@@ -6592,6 +6706,306 @@ span.import-data-option-description {
 	font-size: 90%;
 	opacity: 0.85;
 	line-height: 1.35;
+}
+
+span.import-data-option-source {
+	display: inline-block;
+	margin-top: 4px;
+	font-size: 0.7rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: #5c6675;
+	background: #eef2f7;
+	padding: 1px 7px;
+	border-radius: 999px;
+	width: fit-content;
+}
+
+/* Shared by Export as workflow and Edit workflow dialogs. */
+.workflow-form-popup .modal-dialog {
+	width: min(94vw, 560px);
+	max-width: min(94vw, 560px);
+}
+
+.workflow-export-popup.workflow-form-popup .modal-dialog {
+	width: min(96vw, 960px);
+	max-width: min(96vw, 960px);
+}
+
+.workflow-form-popup .modal-body h1 {
+	font-size: 120%;
+	margin-top: 0.75rem;
+}
+
+.workflow-export-popup .workflow-export-hint {
+	color: var(--text-secondary);
+	font-size: 90%;
+	margin: 0 0 0.75rem;
+}
+
+.workflow-export-popup .workflow-export-args {
+	max-height: 40vh;
+	overflow: auto;
+	margin-bottom: 0.5rem;
+}
+
+.workflow-export-popup .workflow-export-block {
+	margin-bottom: 0.75rem;
+	padding-bottom: 0.5rem;
+	border-bottom: 1px solid #e5e8ec;
+}
+
+.workflow-export-popup .workflow-export-block:last-child {
+	border-bottom: none;
+	margin-bottom: 0;
+	padding-bottom: 0;
+}
+
+.workflow-export-popup .workflow-export-block-title {
+	display: block;
+	font-size: 90%;
+	font-weight: 600;
+	color: var(--text-secondary);
+	margin-bottom: 0.4rem;
+}
+
+.workflow-export-popup .workflow-export-arg-toggle {
+	display: flex;
+	width: 100%;
+	max-width: 100%;
+	margin: 0 0 0.4rem;
+	align-items: flex-start;
+}
+
+.workflow-export-popup .workflow-export-arg-toggle .labeled-toggle-label {
+	white-space: normal;
+	line-height: 1.35;
+	flex: 1 1 auto;
+	min-width: 0;
+	word-break: break-word;
+}
+
+.workflow-export-popup .workflow-export-arg-toggle .labeled-toggle-control {
+	margin-top: 2px;
+}
+
+.workflow-export-popup .workflow-export-arg-mode {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	width: 100%;
+	margin: 0 0 0.5rem;
+}
+
+.workflow-export-popup .workflow-export-arg-mode-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 0.9em;
+	line-height: 1.35;
+	word-break: break-word;
+	padding-top: 6px;
+}
+
+.workflow-export-popup .workflow-export-arg-mode-select {
+	flex: 0 0 160px;
+	width: 160px !important;
+	margin: 0;
+}
+
+.workflow-export-popup .workflow-export-arg-mode-select .form-control {
+	height: 32px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-sizing: border-box;
+}
+
+/* Refresh bar above the list — match My Jobs. */
+.my-workflows-tab .my-workflows-refresh-bar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+	font-size: 0.85em;
+	color: #495057;
+}
+
+.my-workflows-tab .my-workflows-refresh-bar .last-refreshed {
+	color: #6c757d;
+}
+
+.my-workflows-tab .my-workflows-refresh-bar .refresh-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: #6c757d;
+	font-style: italic;
+}
+
+.my-workflows-tab .my-workflows-refresh-bar .refresh-status .icon {
+	color: #6c757d;
+}
+
+.my-workflows-tab .my-workflows-refresh-bar .btn {
+	margin-left: auto;
+}
+
+/* Search + ownership/type filters — same pattern as My Jobs / BlocksTable. */
+.my-workflows-tab .my-workflows-filters.selection {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 12px;
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+}
+
+.my-workflows-tab .my-workflows-filters .search-box-container {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	width: 260px;
+	margin: 0;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+.my-workflows-tab .my-workflows-filters .search-box-container .search-box {
+	padding-left: 36px;
+	width: 100%;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+.my-workflows-tab .my-workflows-filters .search-box-container .search-box .form-control {
+	width: 100%;
+	height: 36px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-shadow: none;
+	padding: 0 12px 0 36px;
+	line-height: 36px;
+	display: block;
+	box-sizing: border-box;
+}
+
+.my-workflows-tab .my-workflows-filters .search-box-container .search-box .form-control:focus {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
+}
+
+.my-workflows-tab .my-workflows-filters .search-box-container .search-box-icon {
+	position: absolute;
+	top: 50%;
+	left: 12px;
+	transform: translateY(-50%);
+	color: #98a2b3;
+	pointer-events: none;
+	z-index: 1;
+}
+
+.my-workflows-tab .my-workflows-filters .search-second-container {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.my-workflows-tab .my-workflows-filters .sharing,
+.my-workflows-tab .my-workflows-filters .type-filter {
+	width: auto !important;
+	min-width: 120px;
+	max-width: 200px;
+	flex: 0 1 160px;
+	margin: 0;
+}
+
+.my-workflows-tab .my-workflows-filters .sharing .form-control,
+.my-workflows-tab .my-workflows-filters .type-filter .form-control {
+	width: 100%;
+	height: 36px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-sizing: border-box;
+}
+
+.my-workflows-tab .my-workflows-filters .search-results {
+	font-size: 0.85em;
+	color: #6c757d;
+	white-space: nowrap;
+	margin-left: 4px;
+}
+
+div.my-workflows-tab .my-workflow-row {
+	display: flex;
+	gap: 0.75rem;
+	align-items: flex-start;
+	justify-content: flex-start;
+	padding: 0.75rem 0;
+	border-bottom: 1px solid #e5e8ec;
+}
+
+div.my-workflows-tab .my-workflow-main {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+div.my-workflows-tab .my-workflow-name {
+	display: block;
+	font-weight: 600;
+	font-size: 110%;
+}
+
+div.my-workflows-tab .my-workflow-meta {
+	display: block;
+	font-size: 90%;
+	opacity: 0.8;
+	margin-top: 0.15rem;
+}
+
+div.my-workflows-tab .my-workflow-description {
+	margin: 0.35rem 0 0;
+	opacity: 0.85;
+	font-size: 90%;
+}
+
+div.my-workflows-tab .my-workflow-actions {
+	display: flex;
+	gap: 0.35rem;
+	flex-shrink: 0;
+	/* Reserve space for up to four action buttons (export / share / edit / delete). */
+	min-width: calc(4 * 28px + 3 * 0.35rem);
+}
+
+/* Match admin / account table action buttons (28×28). */
+div.my-workflows-tab .my-workflow-actions .btn {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+	box-sizing: border-box;
+}
+
+div.my-workflows-tab .my-workflow-actions .btn .icon,
+div.my-workflows-tab .my-workflow-actions .btn i {
+	font-size: 0.85rem;
+	line-height: 1;
 }
 
 div.import-data-popup .import-data-empty,
@@ -16034,20 +16448,65 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	padding-bottom: 12px;
 }
 
-/* Project filter dropdown layout (matches sibling .sharing / .sort-order). */
-.my-jobs-table .selection .project-filter,
-.my-jobs-table .selection .type-filter {
-	flex: 1 1 140px;
-	min-width: 0;
-	max-width: 220px;
+/* Ownership stays compact; project / type / state get more room. */
+.my-jobs-table .selection .sharing {
+	flex: 0 0 140px;
+	min-width: 120px;
+	max-width: 150px;
 	width: auto !important;
-	vertical-align: inherit;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
 }
 
+.my-jobs-table .selection .project-filter,
+.my-jobs-table .selection .type-filter {
+	flex: 1 1 200px;
+	min-width: 160px;
+	max-width: 300px;
+	width: auto !important;
+	vertical-align: inherit;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+}
+
+/* State labels are short — keep this dropdown compact. */
+.my-jobs-table .selection .sort-order {
+	flex: 0 0 130px;
+	min-width: 110px;
+	max-width: 140px;
+	width: auto !important;
+	vertical-align: inherit;
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	box-sizing: border-box;
+}
+
+.my-jobs-table .selection .sharing .form-control,
 .my-jobs-table .selection .project-filter .form-control,
-.my-jobs-table .selection .type-filter .form-control {
+.my-jobs-table .selection .type-filter .form-control,
+.my-jobs-table .selection .sort-order .form-control {
 	width: 100%;
 	box-sizing: border-box;
+}
+
+/* My Jobs has no header search widgets — don't use the tall filter-table header. */
+.my-jobs-table.filter-table .tabulator .tabulator-header,
+.my-jobs-table.filter-table .tabulator .tabulator-header .tabulator-headers {
+	min-height: 36px;
+}
+
+.my-jobs-table.filter-table .tabulator .tabulator-header .tabulator-col {
+	height: 36px !important;
+}
+
+.my-jobs-table.filter-table .tabulator .tabulator-header .tabulator-col-content {
+	padding: 4px 8px;
+	justify-content: center;
 }
 
 /* Cross-project Project column: project label + optional owner chip. */
@@ -16093,5 +16552,24 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 .my-jobs-table .block-type-cell .icon,
 .my-jobs-table .block-state-cell .icon {
 	flex-shrink: 0;
+}
+
+/* Location control: keep primary blue, match admin action-button size. */
+.my-jobs-table .blocks-table-actions .btn {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+	box-sizing: border-box;
+}
+
+.my-jobs-table .blocks-table-actions .btn .icon,
+.my-jobs-table .blocks-table-actions .btn i {
+	font-size: 0.85rem;
+	line-height: 1;
 }
 

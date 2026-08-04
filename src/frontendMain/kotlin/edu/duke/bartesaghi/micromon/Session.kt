@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.ProjectPermission
 import edu.duke.bartesaghi.micromon.services.SessionData
 import edu.duke.bartesaghi.micromon.services.SessionPermission
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import js.cookie.Cookies
 import js.decodeURIComponent
 
@@ -94,4 +95,7 @@ fun ProjectData.isOwner(): Boolean =
 	owner.id == Session.get()?.id
 
 fun ProjectData.canWrite(): Boolean =
+	ProjectPermission.Write in permissions
+
+fun WorkflowData.canWrite(): Boolean =
 	ProjectPermission.Write in permissions

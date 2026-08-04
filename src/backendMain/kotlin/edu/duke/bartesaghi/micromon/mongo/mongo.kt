@@ -151,6 +151,8 @@ class DatabaseConnection(val client: MongoClient) : AutoCloseable {
 	val groups = Groups(db)
 	val projects = Projects(db)
 	val projectReaders = ProjectReaders(db)
+	val userWorkflows = UserWorkflows(db)
+	val workflowReaders = WorkflowReaders(db)
 	val jobs = Jobs(db)
 	val parameters = Parameters(db)
 	val micrographs = Micrographs(db)

@@ -1,9 +1,11 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.Session
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
-import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.Container
 import io.kvision.core.onEvent
@@ -155,8 +157,15 @@ fun Container.useDataOptionCard(
 
 
 /** Same card layout as [importDataOptionCard], for the Import Workflow dialog. [number] is shown in place of an icon (1-based). */
-fun Container.workflowImportOptionCard(workflow: Workflow, number: Int, onSelect: () -> Unit) {
+fun Container.workflowImportOptionCard(workflow: WorkflowData, number: Int, onSelect: () -> Unit) {
 	val blockCount = workflow.blocks.size
+	val sourceLabel = when (workflow.source) {
+		WorkflowSource.System -> "System"
+		WorkflowSource.User -> when {
+			workflow.owner?.id == Session.get()?.id -> "Mine"
+			else -> "Shared"
+		}
+	}
 	div(classes = setOf("import-data-option")) {
 		div(classes = setOf("import-data-option-graphic")) {
 			span(number.toString(), classes = setOf("import-data-option-index"))
@@ -168,6 +177,7 @@ fun Container.workflowImportOptionCard(workflow: Workflow, number: Int, onSelect
 					?: "Configure options and add this workflow to the diagram.",
 				classes = setOf("import-data-option-description")
 			)
+			span(sourceLabel, classes = setOf("import-data-option-source"))
 		}
 		span(
 			if (blockCount == 1) "1 block" else "$blockCount blocks",

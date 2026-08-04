@@ -6,7 +6,7 @@ import edu.duke.bartesaghi.micromon.components.forms.addSaveButton
 import edu.duke.bartesaghi.micromon.components.forms.formPanel
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.loading
-import edu.duke.bartesaghi.micromon.nodes.Workflow
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.services.Services
@@ -16,10 +16,10 @@ import kotlinx.serialization.Serializable
 
 
 class WorkflowImportDialog(
-	val workflow: Workflow
+	val workflow: WorkflowData
 ) {
 
-	fun show(callback: (Workflow, ArgValuesToml) -> Unit) {
+	fun show(callback: (WorkflowData, ArgValuesToml) -> Unit) {
 
 		val win = Modal(
 			caption = "Import workflow: ${workflow.name}",
