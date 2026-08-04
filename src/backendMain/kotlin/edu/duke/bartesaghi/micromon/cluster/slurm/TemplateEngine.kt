@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.linux.Posix
 import edu.duke.bartesaghi.micromon.services.TemplateData
+import edu.duke.bartesaghi.micromon.services.ClusterTemplateEdit
 import io.pebbletemplates.pebble.PebbleEngine
 import io.pebbletemplates.pebble.error.PebbleException
 import io.pebbletemplates.pebble.extension.AbstractExtension
@@ -270,6 +271,99 @@ class Template(val relPath: Path, val absPath: Path) {
 			title = doc.getStringOrThrow("title"),
 			description = doc.getString("description")
 		)
+	}
+
+	/**
+	 * Read the template for admin editing (front matter fields + body without line-number padding).
+	 */
+	fun readEdit(): ClusterTemplateEdit {
+
+		val boundary = "#---"
+		val lines = absPath.readString().lineSequence().toList()
+
+		var i = 0
+		while (i < lines.size && lines[i] != boundary) {
+			i++
+		}
+		if (i >= lines.size) {
+			throw TomlParseException("Cluster template missing opening front-matter boundary: $absPath")
+		}
+		i++ // past first boundary
+
+		val frontMatterLines = ArrayList<String>()
+		while (i < lines.size && lines[i] != boundary) {
+			frontMatterLines.add(lines[i])
+			i++
+		}
+		if (i >= lines.size) {
+			throw TomlParseException("Cluster template missing closing front-matter boundary: $absPath")
+		}
+		i++ // past second boundary
+
+		val toml = frontMatterLines.joinToString("\n")
+		val doc = Toml.parse(toml)
+		if (doc.hasErrors()) {
+			throw TomlParseException("""
+				|Failed to parse cluster template front matter: $absPath:
+				|${doc.errors().joinToString("\n")}
+			""".trimMargin())
+		}
+
+		return ClusterTemplateEdit(
+			path = relPath.toString(),
+			title = doc.getStringOrThrow("title"),
+			description = doc.getString("description"),
+			comment = doc.getString("comment"),
+			body = lines.drop(i).joinToString("\n")
+		)
+	}
+
+	fun writeEdit(edit: ClusterTemplateEdit) {
+
+		// ensure parent directories exist (for nested relative paths)
+		absPath.parent
+			?.takeIf { !it.exists() }
+			?.let { Files.createDirectories(it) }
+
+		absPath.writeString(formatEdit(edit))
+	}
+
+	companion object {
+
+		fun formatEdit(edit: ClusterTemplateEdit): String =
+			buildString {
+				append("#---\n")
+				append("title = ").append(tomlQuoted(edit.title.trim())).append('\n')
+				edit.description?.trim()?.takeIf { it.isNotEmpty() }?.let { desc ->
+					append("description = ").append(tomlQuoted(desc)).append('\n')
+				}
+				edit.comment?.trim()?.takeIf { it.isNotEmpty() }?.let { comment ->
+					append("comment = ").append(tomlQuoted(comment)).append('\n')
+				}
+				append("#---\n")
+				val body = edit.body.trimEnd()
+				if (body.isNotEmpty()) {
+					append('\n')
+					append(body)
+					append('\n')
+				}
+			}
+
+		private fun tomlQuoted(value: String): String =
+			buildString {
+				append('"')
+				for (ch in value) {
+					when (ch) {
+						'\\' -> append("\\\\")
+						'"' -> append("\\\"")
+						'\n' -> append("\\n")
+						'\r' -> append("\\r")
+						'\t' -> append("\\t")
+						else -> append(ch)
+					}
+				}
+				append('"')
+			}
 	}
 }
 

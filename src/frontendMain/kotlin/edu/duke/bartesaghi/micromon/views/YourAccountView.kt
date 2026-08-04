@@ -224,6 +224,12 @@ class YourAccountView : View {
 
 			when (info.clusterMode) {
 
+				ClusterMode.SLURM -> {
+					addTab("Cluster templates", "fas fa-file-code") { lazyTab ->
+						AdminClusterTemplatesTab(lazyTab.elem)
+					}
+				}
+
 				ClusterMode.Standalone -> {
 					addTab("Standalone Jobs", "fas fa-microchip") { lazyTab ->
 						AdminStandaloneTab(lazyTab.elem)

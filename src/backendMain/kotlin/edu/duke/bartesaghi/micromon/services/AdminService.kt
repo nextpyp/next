@@ -9,7 +9,11 @@ import edu.duke.bartesaghi.micromon.auth.generateLoginToken
 import edu.duke.bartesaghi.micromon.auth.lookupName
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
+import edu.duke.bartesaghi.micromon.cluster.slurm.Template
+import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.cluster.standalone.PseudoCluster
+import edu.duke.bartesaghi.micromon.delete
+import edu.duke.bartesaghi.micromon.exists
 import edu.duke.bartesaghi.micromon.linux.userprocessor.UserProcessor
 import edu.duke.bartesaghi.micromon.linux.userprocessor.UserProcessorException
 import edu.duke.bartesaghi.micromon.mongo.Database
@@ -420,6 +424,139 @@ actual class AdminService : IAdminService {
 		call.authOrThrow().adminOrThrow()
 
 		Database.instance.users.setProperties(userId, properties.props)
+	}
+
+	override suspend fun getClusterTemplates(): List<TemplateData> = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+
+		val config = Config.instance.slurm
+			?: return emptyList()
+
+		return TemplateEngine.findTemplates(config)
+			.mapNotNull { template ->
+				try {
+					template.readData()
+				} catch (t: Throwable) {
+					Backend.log.error("Failed to read template front matter from: ${template.absPath}", t)
+					null
+				}
+			}
+			.sortedBy { it.path }
+	}
+
+	override suspend fun getClusterTemplate(path: String): ClusterTemplateEdit = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+
+		val template = resolveTemplateOrThrow(path, mustExist = true)
+		try {
+			template.readEdit()
+		} catch (t: ServiceException) {
+			throw t
+		} catch (t: Throwable) {
+			throw ServiceException("Failed to read template: ${t.message ?: t}")
+		}
+	}
+
+	override suspend fun createClusterTemplate(edit: ClusterTemplateEdit): TemplateData = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+
+		val normalized = normalizeClusterTemplateEdit(edit)
+		val template = resolveTemplateOrThrow(normalized.path, mustExist = false)
+		if (template.absPath.exists()) {
+			throw ServiceException("Template already exists: ${normalized.path}")
+		}
+
+		try {
+			template.writeEdit(normalized)
+			template.readData()
+		} catch (t: ServiceException) {
+			throw t
+		} catch (t: Throwable) {
+			// clean up a partially written file
+			template.absPath.delete()
+			throw ServiceException("Failed to create template: ${t.message ?: t}")
+		}
+	}
+
+	override suspend fun editClusterTemplate(edit: ClusterTemplateEdit): TemplateData = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+
+		val normalized = normalizeClusterTemplateEdit(edit)
+		val template = resolveTemplateOrThrow(normalized.path, mustExist = true)
+
+		try {
+			template.writeEdit(normalized)
+			template.readData()
+		} catch (t: ServiceException) {
+			throw t
+		} catch (t: Throwable) {
+			throw ServiceException("Failed to save template: ${t.message ?: t}")
+		}
+	}
+
+	override suspend fun deleteClusterTemplate(path: String) = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+
+		val normalizedPath = normalizeClusterTemplatePath(path)
+		if (normalizedPath == Template.Key.DEFAULT) {
+			throw ServiceException("Cannot delete the default template (${Template.Key.DEFAULT})")
+		}
+
+		val template = resolveTemplateOrThrow(normalizedPath, mustExist = true)
+		template.absPath.delete()
+	}
+
+	private fun slurmConfigOrThrow(): Config.Slurm =
+		Config.instance.slurm
+			?: throw ServiceException("SLURM is not configured")
+
+	private fun resolveTemplateOrThrow(path: String, mustExist: Boolean): Template {
+		val config = slurmConfigOrThrow()
+		val key = Template.Key(config, path)
+		val absPath = key.absPath
+			?: throw ServiceException("Invalid template path: $path")
+		if (mustExist && !absPath.exists()) {
+			throw ServiceException("Template not found: $path")
+		}
+		return Template(key.path, absPath)
+	}
+
+	private fun normalizeClusterTemplatePath(path: String): String {
+		var p = path.trim().trimStart('/')
+		if (p.isBlank()) {
+			throw ServiceException("Template path is required")
+		}
+		if (!p.endsWith(".peb", ignoreCase = true)) {
+			p = "$p.peb"
+		}
+		// reject unsafe path segments early (Template.Key also enforces this)
+		if (p.startsWith("/") || p.contains("..") || p.contains('\\')) {
+			throw ServiceException("Invalid template path: $path")
+		}
+		return p
+	}
+
+	private fun normalizeClusterTemplateEdit(edit: ClusterTemplateEdit): ClusterTemplateEdit {
+		val path = normalizeClusterTemplatePath(edit.path)
+		val title = edit.title.trim()
+		if (title.isBlank()) {
+			throw ServiceException("Title is required")
+		}
+		if (edit.body.isBlank()) {
+			throw ServiceException("Template body is required")
+		}
+		return edit.copy(
+			path = path,
+			title = title,
+			description = edit.description?.trim()?.takeIf { it.isNotEmpty() },
+			comment = edit.comment?.trim()?.takeIf { it.isNotEmpty() },
+			body = edit.body.trimEnd() + "\n"
+		)
 	}
 
 

@@ -199,6 +199,12 @@ class AdminView : View {
 
 			when (info.clusterMode) {
 
+				ClusterMode.SLURM -> {
+					addTab("Templates", "fas fa-file-code") { lazyTab ->
+						AdminClusterTemplatesTab(lazyTab.elem)
+					}
+				}
+
 				ClusterMode.Standalone -> {
 					addTab("Standalone Jobs", "fas fa-microchip") { lazyTab ->
 						AdminStandaloneTab(lazyTab.elem)

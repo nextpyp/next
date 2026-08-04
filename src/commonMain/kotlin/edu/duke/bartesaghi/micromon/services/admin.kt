@@ -66,6 +66,21 @@ interface IAdminService {
 
 	@KVBindingRoute("admin/userProperties/set")
 	suspend fun setUserProperties(userId: String, properties: UserProperties)
+
+	@KVBindingRoute("admin/clusterTemplates")
+	suspend fun getClusterTemplates(): List<TemplateData>
+
+	@KVBindingRoute("admin/clusterTemplate/get")
+	suspend fun getClusterTemplate(path: String): ClusterTemplateEdit
+
+	@KVBindingRoute("admin/clusterTemplate/create")
+	suspend fun createClusterTemplate(edit: ClusterTemplateEdit): TemplateData
+
+	@KVBindingRoute("admin/clusterTemplate/edit")
+	suspend fun editClusterTemplate(edit: ClusterTemplateEdit): TemplateData
+
+	@KVBindingRoute("admin/clusterTemplate/delete")
+	suspend fun deleteClusterTemplate(path: String)
 }
 
 
@@ -288,4 +303,19 @@ data class UserProcessorCheck(
 @Serializable
 class UserProperties(
 	val props: Map<String,String> = HashMap()
+)
+
+
+/**
+ * Editable SLURM cluster template (`.peb` file under templatesDir).
+ */
+@Serializable
+data class ClusterTemplateEdit(
+	/** Relative path under templatesDir, e.g. `gpu-a6000.peb` */
+	val path: String,
+	val title: String,
+	val description: String? = null,
+	val comment: String? = null,
+	/** Pebble/shell body after the TOML front matter */
+	val body: String
 )

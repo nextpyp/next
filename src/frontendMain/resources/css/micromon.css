@@ -3021,16 +3021,42 @@ div.admin h3.welcome {
 }
 
 /* Users / Groups admin tables (also under Your Account → Administration). */
+div.admin .admin-users-filters,
+div.your-account .admin-users-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 20px;
+}
+
 div.admin input.useridSearch,
 div.your-account input.useridSearch {
 	width: 220px;
 	max-width: 100%;
-	margin-bottom: 20px;
+	margin-bottom: 0;
+}
+
+div.admin .useridPermissionFilter,
+div.admin .useridGroupFilter,
+div.your-account .useridPermissionFilter,
+div.your-account .useridGroupFilter {
+	width: 180px;
+	max-width: 100%;
+	margin-bottom: 0;
+}
+
+div.admin .useridPermissionFilter .form-group,
+div.admin .useridGroupFilter .form-group,
+div.your-account .useridPermissionFilter .form-group,
+div.your-account .useridGroupFilter .form-group {
+	margin: 0;
+	width: 100%;
 }
 
 div.admin .table,
 div.your-account .table {
-	width: 760px;
+	width: 100%;
 	max-width: 100%;
 }
 
@@ -3065,6 +3091,83 @@ div.admin-popup h1 {
 div.admin-popup div.block {
 	margin-top: 20px;
 	margin-bottom: 20px;
+}
+
+.admin-cluster-template-popup.max-height-dialog {
+	padding-top: 12px;
+	padding-bottom: 12px;
+}
+
+.admin-cluster-template-popup .modal-dialog {
+	width: min(96vw, 1100px);
+	max-width: min(96vw, 1100px);
+	height: 100%;
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
+.admin-cluster-template-popup.max-height-dialog div.modal-dialog div.modal-content {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	max-height: 100%;
+	overflow: hidden;
+}
+
+.admin-cluster-template-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-header,
+.admin-cluster-template-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-footer {
+	flex-shrink: 0;
+}
+
+.admin-cluster-template-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.admin-cluster-template-popup .modal-body > .form-group:not(.cluster-template-editor),
+.admin-cluster-template-popup .modal-body > p {
+	flex-shrink: 0;
+}
+
+.admin-cluster-template-popup .cluster-template-editor {
+	flex: 1 1 auto;
+	min-height: 0;
+	margin-bottom: 0.75rem;
+	display: flex;
+	flex-direction: column;
+}
+
+.admin-cluster-template-popup .cluster-template-editor > label {
+	flex-shrink: 0;
+}
+
+.admin-cluster-template-popup .cluster-template-codemirror {
+	flex: 1 1 auto;
+	min-height: 0;
+	border: 1px solid var(--border-default, #ced4da);
+	border-radius: var(--radius-md, 4px);
+	overflow: hidden;
+}
+
+.admin-cluster-template-popup .cluster-template-codemirror .CodeMirror {
+	height: 100% !important;
+	font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+	font-size: 13px;
+	border: none;
+}
+
+.admin-cluster-template-popup .cluster-template-body-fallback {
+	flex: 1 1 auto;
+	min-height: 0;
+	width: 100%;
+	height: 100%;
+	font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+	font-size: 13px;
+	white-space: pre;
+	resize: none;
 }
 
 .admin-user-popup .form-group label {
@@ -15516,6 +15619,20 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .admin-jobs .indent {
 	padding-left: 20px;
+}
+
+/* Admin Jobs embeds LogView inline (no dock/modal height chain), so the default
+   flex: 1 1 0 scroller collapses. Size to content, scroll when tall. */
+.admin-jobs .log-view {
+	margin-top: 4px;
+	margin-bottom: 16px;
+	overflow: visible;
+}
+
+.admin-jobs .log-view .log-scroller {
+	flex: 0 1 auto;
+	min-height: auto;
+	max-height: min(40vh, 320px);
 }
 
 

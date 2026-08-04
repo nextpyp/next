@@ -120,7 +120,7 @@ class AdminGroupsTab(val elem: Container) {
 		proxy.tabulator = Tabulator.create(
 			classes = setOf("table"),
 			options = TabulatorOptions(
-				layout = Layout.FITDATA,
+				layout = Layout.FITDATAFILL,
 				columns = listOf(
 					ColumnDefinition(
 						"",

@@ -111,6 +111,8 @@ class App : Application() {
 		require("nouislider/distribute/nouislider.css")
 		require("photoswipe/dist/photoswipe.css")
 		require("photoswipe/dist/default-skin/default-skin.css")
+		require("codemirror/lib/codemirror.css")
+		require("codemirror/theme/idea.css")
 
 		// build the viewport
 		val viewport = Viewport(root)
