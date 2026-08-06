@@ -41,8 +41,14 @@ interface NodeConfig {
 			MovieRefinements("Particles"),
 
 			/**
-			 * Relion Refine3D / InitialModel particle refinements.
-			 * Used so M-core refinement can only attach downstream of Relion blocks.
+			 * Relion Refine3D / InitialModel / M-core particle refinements.
+			 *
+			 * Shared port type so Relion refine and M-core can chain on matching ports.
+			 * Forbidden pairs are enforced in NodeConfigs.isCompatibleConnection and the
+			 * corresponding addNode services:
+			 * - Relion initial refinement → M-core (not allowed)
+			 * - M-core → Relion refinement (not allowed)
+			 * Allowed: Relion refinement → M-core, and M-core → M-core.
 			 */
 			RelionMovieRefinements("Particles"),
 

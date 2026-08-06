@@ -10,7 +10,6 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.diagram.nodes.lazyLoadsDisplayCounts
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
-import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
@@ -1484,16 +1483,13 @@ class ProjectView(val project: ProjectData) : View {
 					val outNode = nodes[parentInstanceId]
 						?: throw Error("no block instance found with instanceId=$parentInstanceId")
 
-					// Pick a parent output / child input pair with matching data types; first match if several.
-					// MiLoPYP (eval) has a single port typed as MiloCoordinates but also feeds MovieRefinement consumers.
-					fun inMatchesOut(outData: NodeConfig.Data, inData: NodeConfig.Data): Boolean =
-						inData.type == outData.type
-							|| (outNode.config.id == TomographyMiloEvalNodeConfig.ID
-								&& outData.id == TomographyMiloEvalNodeConfig.coordinates.id
-								&& inData.type == NodeConfig.Data.Type.MovieRefinement)
+					// Pick a parent output / child input pair via NodeConfigs.isCompatibleConnection
+					// (type match, MiLoPYP bridge, and Relion/M-core forbidden pairs).
 					val candidates = outNode.config.outputs.flatMap { outData ->
 						inNodeConfig.inputs
-							.filter { inMatchesOut(outData, it) }
+							.filter { inData ->
+								NodeConfigs.isCompatibleConnection(outNode.config, outData, inNodeConfig, inData)
+							}
 							.map { inData -> outData to inData }
 					}
 					val (outData, inData) = when (candidates.size) {
@@ -1653,27 +1649,10 @@ class ProjectView(val project: ProjectData) : View {
 			useDataPopup = null
 			useDataPopupSource = null
 
-			// What blocks can use this port? MiLoPYP (eval) exposes one connector (MiloCoordinates)
-			// but also lists blocks that only import MovieRefinement (e.g. Particle picking eval).
-			// Train blocks accept both types; list them once via the MiloCoordinates input.
-			val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> = run {
-				val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, inputs) ->
-					inputs.map { inp -> cfg to inp }
-				}
-				if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
-					val primaryConfigIds = primary.map { it.first.id }.toSet()
-					val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
-						if (cfg.id in primaryConfigIds) {
-							emptyList()
-						} else {
-							cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { inp -> cfg to inp }
-						}
-					}
-					(primary + movieRefinementOnly).distinctBy { it.first.id }
-				} else {
-					primary.distinctBy { "${it.first.id}:${it.second.id}" }
-				}
-			}
+			val consumerRows: List<Pair<NodeConfig, NodeConfig.Data>> =
+				// Same compatibility rules as BlockActionsMenu / workflow import.
+				NodeConfigs.findCompatibleConsumers(node.config, data)
+					.distinctBy { "${it.first.id}:${it.second.id}" }
 
 			val (legacyNodes, regularNodes, previewNodes) = consumerRows
 				.groupBy { (cfg, _) -> cfg.status }

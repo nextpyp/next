@@ -8,7 +8,6 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
-import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
@@ -171,7 +170,7 @@ object BlockActionsMenu {
 
 	/**
 	 * Downstream blocks that can consume [node]'s outputs — same set as the gallery / status-bar
-	 * "Add Block" dropdown (all statuses, plus the MiLoPYP special case).
+	 * "Add Block" dropdown (via [NodeConfigs.findCompatibleConsumers]).
 	 */
 	fun listAddBlockEntries(node: Node): List<AddBlockEntry> {
 		val outputDatas = node.config.outputs
@@ -181,25 +180,10 @@ object BlockActionsMenu {
 
 		val entries = mutableListOf<AddBlockEntry>()
 		for (data in outputDatas) {
-			val primary = NodeConfigs.findNodesUsing(data).flatMap { (cfg, usingInputs) ->
-				usingInputs.map { input -> AddBlockEntry(data, input, cfg) }
-			}
-			// MiLoPYP (eval) exposes one connector (MiloCoordinates) but also feeds blocks that only
-			// import MovieRefinement (e.g. Particle picking eval).
-			val rows = if (node.config.id == TomographyMiloEvalNodeConfig.ID && data.id == TomographyMiloEvalNodeConfig.coordinates.id) {
-				val primaryConfigIds = primary.map { it.inConfig.id }.toSet()
-				val movieRefinementOnly = NodeConfigs.nodes.flatMap { cfg ->
-					if (cfg.id in primaryConfigIds) {
-						emptyList()
-					} else {
-						cfg.findInputs(NodeConfig.Data.Type.MovieRefinement).map { input -> AddBlockEntry(data, input, cfg) }
-					}
-				}
-				(primary + movieRefinementOnly).distinctBy { it.inConfig.id }
-			} else {
-				primary
-			}
-			entries.addAll(rows)
+			entries.addAll(
+				NodeConfigs.findCompatibleConsumers(node.config, data)
+					.map { (cfg, input) -> AddBlockEntry(data, input, cfg) }
+			)
 		}
 		return entries.distinctBy { it.inConfig.configId }
 	}

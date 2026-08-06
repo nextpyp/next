@@ -82,6 +82,11 @@ object NodeConfigs {
 	operator fun get(id: String): NodeConfig? =
 		nodesLookup[id]
 
+	/**
+	 * Type-only lookup of nodes whose inputs match [data]'s type.
+	 * Does **not** apply cross-type bridges or forbidden pairs — prefer
+	 * [findCompatibleConsumers] / [isCompatibleConnection] for wiring UI and workflows.
+	 */
 	fun findNodesUsing(data: NodeConfig.Data): List<Pair<NodeConfig,List<NodeConfig.Data>>> =
 		nodes.mapNotNull { nodeConfig ->
 			val matchingInputs = nodeConfig.findInputs(data)
@@ -90,6 +95,56 @@ object NodeConfigs {
 			} else {
 				null
 			}
+		}
+
+	/**
+	 * Whether [outData] from [outNodeConfig] can feed [inData] on [inNodeConfig].
+	 *
+	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
+	 * - Allowed: Relion refinement → M-core, M-core → M-core
+	 * - Forbidden: Relion initial refinement → M-core, M-core → Relion refinement
+	 * (Mirrored by the M-core and Relion refinement addNode services.)
+	 */
+	fun isCompatibleConnection(
+		outNodeConfig: NodeConfig,
+		outData: NodeConfig.Data,
+		inNodeConfig: NodeConfig,
+		inData: NodeConfig.Data
+	): Boolean {
+		// Forbidden: M-core → Relion refinement
+		if (outNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
+			&& inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+		) {
+			return false
+		}
+		// Forbidden: Relion initial refinement → M-core
+		if (outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+			&& inNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
+		) {
+			return false
+		}
+		if (inData.type == outData.type) {
+			return true
+		}
+		// MiLoPYP (eval) has a single port typed as MiloCoordinates but also feeds MovieRefinement consumers.
+		if (outNodeConfig.id == TomographyMiloEvalNodeConfig.ID
+			&& outData.id == TomographyMiloEvalNodeConfig.coordinates.id
+			&& inData.type == NodeConfig.Data.Type.MovieRefinement
+		) {
+			return true
+		}
+		return false
+	}
+
+	/** Downstream (config, input) pairs that can consume [outData] from [outNodeConfig]. */
+	fun findCompatibleConsumers(
+		outNodeConfig: NodeConfig,
+		outData: NodeConfig.Data
+	): List<Pair<NodeConfig, NodeConfig.Data>> =
+		nodes.flatMap { inNodeConfig ->
+			inNodeConfig.inputs
+				.filter { inData -> isCompatibleConnection(outNodeConfig, outData, inNodeConfig, inData) }
+				.map { inData -> inNodeConfig to inData }
 		}
 
 	fun findByConfigId(configId: String): NodeConfig? =

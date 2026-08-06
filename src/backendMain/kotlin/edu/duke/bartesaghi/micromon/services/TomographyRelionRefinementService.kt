@@ -6,7 +6,9 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyMcoreRefineNodeConfig
 import io.ktor.application.*
+import io.ktor.features.BadRequestException
 
 
 actual class TomographyRelionRefinementService : ITomographyRelionRefinementService, Service {
@@ -19,10 +21,15 @@ actual class TomographyRelionRefinementService : ITomographyRelionRefinementServ
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
 
+		val upstreamJob = Job.fromIdOrThrow(inMovieRefinement.jobId)
+		if (upstreamJob.baseConfig.id == TomographyMcoreRefineNodeConfig.ID) {
+			throw BadRequestException("Relion refinement cannot follow M-core refinement")
+		}
+
 		// make the job
 		val job = TomographyRelionRefinementJob(userId, projectId)
 		job.args.next = args
-		val upstreamOutputType = Job.fromIdOrThrow(inMovieRefinement.jobId).baseConfig
+		val upstreamOutputType = upstreamJob.baseConfig
 			.outputs.find { it.id == inMovieRefinement.dataId }?.type
 		if (upstreamOutputType == NodeConfig.Data.Type.RelionMovieRefinements
 			|| upstreamOutputType == NodeConfig.Data.Type.MovieRefinements
