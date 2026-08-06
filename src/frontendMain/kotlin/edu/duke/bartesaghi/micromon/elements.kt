@@ -98,6 +98,25 @@ fun Container.emptyMessage(msg: String) {
 	div(msg, classes = setOf("empty", "spaced"))
 }
 
+/**
+ * Centered empty/gate state used on logged-out and access-denied pages,
+ * matching the flat chrome empty states elsewhere in the app.
+ */
+fun Container.gateMessage(
+	icon: String,
+	title: String,
+	message: String? = null,
+	init: (Div.() -> Unit)? = null
+): Div =
+	div(classes = setOf("gate-message")) {
+		iconStyled(icon)
+		div(title, classes = setOf("gate-title"))
+		if (message != null) {
+			p(message)
+		}
+		init?.invoke(this)
+	}
+
 fun Throwable.alert() {
 	Alert.show("Error", message ?: "Unknown error")
 }

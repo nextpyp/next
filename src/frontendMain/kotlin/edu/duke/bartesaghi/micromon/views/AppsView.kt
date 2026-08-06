@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.CopyText
 import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.core.Container
 import io.kvision.core.Widget
 import io.kvision.html.*
@@ -51,7 +52,24 @@ class AppsView : View {
 		if (session != null) {
 			content.add(AppsPanel(session))
 		} else {
-			content.h1("Not logged in")
+			AppScope.launch {
+				val info = try {
+					Admin.info.get()
+				} catch (t: Throwable) {
+					content.errorMessage(t)
+					return@launch
+				}
+				content.gateMessage(
+					icon = "fas fa-puzzle-piece",
+					title = "Not signed in",
+					message = "Sign in to manage app tokens and access requests."
+				) {
+					if (info.authType == AuthType.Login) {
+						button("Login", "fas fa-sign-in-alt")
+							.onGoToLogin()
+					}
+				}
+			}
 		}
 	}
 }

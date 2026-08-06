@@ -2955,11 +2955,15 @@ div.sized-panel > :not(.buttons) .js-plotly-plot .svg-container {
 
 /* ADMIN VIEW */
 
-/* Admin / Account / Apps status bars: flat white chrome like the project toolbar
-   (not the older floating card .block-view-bar used as a fallback elsewhere). */
+/* Admin / Account / Apps / Login / Password / Error status bars: flat white chrome
+   like the project toolbar (not the older floating card .block-view-bar used as a
+   fallback elsewhere). */
 div.admin > .block-view-bar,
 div.your-account > .block-view-bar,
-div.apps-view > .block-view-bar {
+div.apps-view > .block-view-bar,
+div.login > .block-view-bar,
+div.pw > .block-view-bar,
+div.error-page > .block-view-bar {
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
@@ -2983,7 +2987,10 @@ div.apps-view > .block-view-bar {
 }
 
 div.admin > .block-view-bar h1,
-div.apps-view > .block-view-bar h1 {
+div.apps-view > .block-view-bar h1,
+div.login > .block-view-bar h1,
+div.pw > .block-view-bar h1,
+div.error-page > .block-view-bar h1 {
 	font-size: 1.1em;
 	font-weight: 600;
 	margin: 0;
@@ -3005,7 +3012,10 @@ div.apps-view > .block-view-bar .job-meta-info {
 
 div.admin > .block-view-content,
 div.your-account > .block-view-content,
-div.apps-view > .block-view-content {
+div.apps-view > .block-view-content,
+div.login > .block-view-content,
+div.pw > .block-view-content,
+div.error-page > .block-view-content {
 	margin: 0;
 	width: 100%;
 	max-width: 100%;
@@ -3014,6 +3024,89 @@ div.apps-view > .block-view-content {
 	box-shadow: none;
 	/* Keep the left inset aligned with the status bar padding */
 	padding: 10px 10px 10px 8px;
+}
+
+/* Narrow auth / setup forms (login, set password, first-time bootstrap) */
+div.auth-panel {
+	max-width: 420px;
+	padding: 12px 12px 24px 12px;
+}
+
+div.auth-panel > p.auth-lead {
+	color: var(--text-secondary);
+	margin: 0 0 18px;
+	line-height: 1.45;
+}
+
+div.auth-panel > h2 {
+	font-size: 1.05em;
+	font-weight: 600;
+	color: var(--text-primary);
+	margin: 0 0 10px;
+}
+
+div.auth-panel .form-group {
+	margin-bottom: 14px;
+}
+
+div.auth-panel .form-group > label {
+	color: var(--text-secondary);
+	font-weight: 500;
+	font-size: 0.9em;
+	margin-bottom: 4px;
+}
+
+div.auth-panel .form-control {
+	border-color: var(--border-edge-strong);
+	border-radius: var(--radius-md);
+	color: var(--text-primary);
+}
+
+div.auth-panel .form-control:focus {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 0.15rem var(--accent-soft);
+}
+
+div.auth-panel > .btn {
+	margin-top: 6px;
+}
+
+/* Centered gate / empty auth states (logged-out dashboard, account, apps) */
+div.gate-message {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	text-align: center;
+	padding: 80px 24px;
+	color: var(--text-secondary);
+}
+
+div.gate-message > span.icon {
+	font-size: 2.5rem;
+	color: var(--text-muted);
+	opacity: 0.7;
+	margin: 0;
+}
+
+div.gate-message > .gate-title {
+	font-size: 1.15em;
+	font-weight: 600;
+	color: var(--text-primary);
+	margin: 0;
+	line-height: 1.3;
+}
+
+div.gate-message > p {
+	margin: 0;
+	max-width: 420px;
+	line-height: 1.45;
+	color: var(--text-secondary);
+}
+
+div.gate-message > .btn {
+	margin-top: 8px;
 }
 
 div.admin h3.welcome {
@@ -3086,6 +3179,40 @@ div.admin input.sessionSearch {
 
 div.admin-popup h1 {
 	font-size: 140%;
+}
+
+/* One-time login link: space Generate above the copy-text row */
+.admin-login-link-popup .login-link-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 12px;
+	margin-top: 8px;
+}
+
+.admin-login-link-popup .login-link-actions > .btn {
+	align-self: flex-start;
+}
+
+.admin-login-link-popup .login-link-actions .copy-text {
+	gap: 8px;
+	align-items: center;
+}
+
+.admin-login-link-popup .login-link-actions .copy-text .form-group {
+	margin-bottom: 0;
+}
+
+/* Add / Edit Group: space Name field above Save */
+.admin-group-popup .group-form-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 12px;
+}
+
+.admin-group-popup .group-form-actions > .btn {
+	align-self: flex-start;
 }
 
 div.admin-popup div.block {
@@ -3993,13 +4120,7 @@ div.project-view div.jobs-monitor div.job-stats {
 	flex-shrink: 0;
 }
 
-div.dashboard .not-logged-in {
-	text-align: center;
-	margin-top: 60px;
-	margin-bottom: 60px;
-}
-
-/* Logged-out message still uses a dock-window; keep it flush with the stage */
+/* Logged-out dashboard gate uses .gate-message; keep the dock-window flush */
 div.dashboard > div.dock-window {
 	margin: 0;
 	padding: 0;
@@ -4007,6 +4128,7 @@ div.dashboard > div.dock-window {
 	border-radius: 0;
 	box-shadow: none;
 	background-color: var(--surface-panel);
+	min-height: 100%;
 }
 
 
@@ -10255,9 +10377,19 @@ div.sized-panel > .particles-toggle {
 	margin-top: 6px;
 }
 
-.admin-user-popup .labeled-toggle {
+.admin-user-popup .toggle-list {
 	display: flex;
-	margin-bottom: 10px;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 20px;
+}
+
+.admin-user-popup .labeled-toggle {
+	/* Keep switch + label as one unit; gap spaces the switch from its label */
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0;
 }
 
 .big-list-nav > .labeled-toggle {
@@ -15878,12 +16010,17 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .copy-text {
 	display: flex;
 	flex-direction: row;
-	gap: 4px;
-	align-items: flex-start;
+	gap: 8px;
+	align-items: center;
 }
 
 .copy-text .form-group {
 	flex-grow: 1;
+	margin-bottom: 0;
+}
+
+.copy-text .btn {
+	flex-shrink: 0;
 }
 
 

@@ -68,7 +68,11 @@ class AdminView : View {
 			when {
 				info.needsBootstrap -> content.bootstrap(info.authType)
 				info.adminLoggedIn -> content.adminTabs(info)
-				else -> content.errorMessage("You're not an administrator")
+				else -> content.gateMessage(
+					icon = "fas fa-user-shield",
+					title = "Administrator access required",
+					message = "You're not an administrator."
+				)
 			}
 		}
 	}
@@ -78,101 +82,106 @@ class AdminView : View {
 		// first-time use of the system
 		// so we need to create the initial administrator
 
-		h1("First-Time Setup")
+		div(classes = setOf("auth-panel")) {
 
-		p("Looks like this is your first time using nextPYP. Let's set up your administrator user account.")
+			h2("First-Time Setup")
+			p(
+				"Looks like this is your first time using nextPYP. Let's set up your administrator user account.",
+				classes = setOf("auth-lead")
+			)
 
-		var useridText: Text? = null
-		var pw1Text: Text? = null
-		var pw2Text: Text? = null
-		if (authType == AuthType.Login) {
-			useridText = text {
-				label = "User ID"
+			var useridText: Text? = null
+			var pw1Text: Text? = null
+			var pw2Text: Text? = null
+			if (authType == AuthType.Login) {
+				useridText = text {
+					label = "User ID"
+				}
+				pw1Text = password {
+					label = "Password"
+				}
+				pw2Text = password {
+					label = "Password again"
+				}
 			}
-			pw1Text = password {
-				label = "Password"
+
+			val usernameText: Text = text {
+				label = "Display Name"
 			}
-			pw2Text = password {
-				label = "Password again"
-			}
-		}
 
-		val usernameText: Text = text {
-			label = "Display Name"
-		}
+			button("Create Administrator", "fas fa-user-shield").onClick click@{
 
-		button("Create Administrator").onClick click@{
+				// Upload the password as a "file" so the JVM backend can
+				// read the password into a byte/char buffer instead of a String object.
+				// Putting passwords into String objects has known security flaws due to the
+				// immutability and caching of JVM strings.
+				jQuery.ajax(jsObject<JQueryAjaxSettings> {
+					url = "/auth/bootstrap"
+					method = "POST"
+					contentType = "multipart/form-data; boundary=AaB03x"
+					processData = false
+					// make a multipart encoding for forms with uploaded files, see HTTP spec:
+					// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
+					data = when (authType) {
 
-			// Upload the password as a "file" so the JVM backend can
-			// read the password into a byte/char buffer instead of a String object.
-			// Putting passwords into String objects has known security flaws due to the
-			// immutability and caching of JVM strings.
-			jQuery.ajax(jsObject<JQueryAjaxSettings> {
-				url = "/auth/bootstrap"
-				method = "POST"
-				contentType = "multipart/form-data; boundary=AaB03x"
-				processData = false
-				// make a multipart encoding for forms with uploaded files, see HTTP spec:
-				// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
-				data = when (authType) {
-
-					AuthType.ReverseProxy -> """
-						|--AaB03x
-						|Content-Disposition: form-data; name="username"
-						|
-						|${usernameText.value}
-						|--AaB03x--
-					""".trimMargin()
-
-					AuthType.Login -> {
-
-						val pw1 = pw1Text!!.value
-						val pw2 = pw2Text!!.value
-
-						// make sure the new passwords match
-						if (pw1 != pw2) {
-							// TODO: show inline error
-							Alert.show(
-								caption = "Form Error",
-								text = "Passwords don't match"
-							)
-							return@click
-						}
-
-						"""
-							|--AaB03x
-							|Content-Disposition: form-data; name="userid"
-							|
-							|${useridText!!.value}
+						AuthType.ReverseProxy -> """
 							|--AaB03x
 							|Content-Disposition: form-data; name="username"
 							|
 							|${usernameText.value}
-							|--AaB03x
-							|Content-Disposition: form-data; name="password"; filename="password.txt"
-							|Content-Type: text/plain
-							|
-							|$pw1
 							|--AaB03x--
 						""".trimMargin()
-					}
 
-					else -> throw Error()
-				}
-				// HTTP requires CR LF line endings
-				.replace("\n", "\r\n")
-			}).then(
-				doneCallback = { _, _, _ ->
-					// navigate back to admin to reload the page
-					routing.go(path())
-				},
-				failCallback = { _, _, error ->
-					Alert.show(
-						caption = "User creation Failed",
-						text = "$error"
-					)
-				}
-			)
+						AuthType.Login -> {
+
+							val pw1 = pw1Text!!.value
+							val pw2 = pw2Text!!.value
+
+							// make sure the new passwords match
+							if (pw1 != pw2) {
+								// TODO: show inline error
+								Alert.show(
+									caption = "Form Error",
+									text = "Passwords don't match"
+								)
+								return@click
+							}
+
+							"""
+								|--AaB03x
+								|Content-Disposition: form-data; name="userid"
+								|
+								|${useridText!!.value}
+								|--AaB03x
+								|Content-Disposition: form-data; name="username"
+								|
+								|${usernameText.value}
+								|--AaB03x
+								|Content-Disposition: form-data; name="password"; filename="password.txt"
+								|Content-Type: text/plain
+								|
+								|$pw1
+								|--AaB03x--
+							""".trimMargin()
+						}
+
+						else -> throw Error()
+					}
+					// HTTP requires CR LF line endings
+					.replace("\n", "\r\n")
+				}).then(
+					doneCallback = { _, _, _ ->
+						// navigate back to admin to reload the page
+						routing.go(path())
+					},
+					failCallback = { _, _, error ->
+						Alert.show(
+							caption = "User creation Failed",
+							text = "$error"
+						)
+					}
+				)
+			}
 		}
 	}
 

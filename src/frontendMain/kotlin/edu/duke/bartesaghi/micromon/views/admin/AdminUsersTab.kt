@@ -1,8 +1,8 @@
 package edu.duke.bartesaghi.micromon.views.admin
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.CopyText
 import edu.duke.bartesaghi.micromon.components.TabulatorProxy
-import edu.duke.bartesaghi.micromon.components.forms.copyToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.services.AdminInfo
 import edu.duke.bartesaghi.micromon.services.Services
@@ -15,7 +15,6 @@ import edu.duke.bartesaghi.micromon.components.labeledToggle
 import io.kvision.form.select.SelectInput
 import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
-import io.kvision.form.text.textInput
 import io.kvision.html.*
 import io.kvision.modal.Alert
 import io.kvision.modal.Confirm
@@ -73,33 +72,35 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			// show the permissions
 			val permissionChecks = div(classes = setOf("block")).run {
 				h1("Permissions")
-				User.Permission.values()
-					.toList()
-					.associateWith { perm ->
-						labeledToggle(
-							value = user != null && perm in user.permissions,
-							label = perm.name,
-						) {
+				div(classes = setOf("toggle-list")).run {
+					User.Permission.values()
+						.toList()
+						.associateWith { perm ->
+							labeledToggle(
+								value = user != null && perm in user.permissions,
+								label = perm.name,
+							) {
 
-							// HACKHACK: don't let administrators remove their own administrative permission
-							// this could lead to an unrecoverable state where no one is an administrator anywhere!
-							if (perm == User.Permission.Admin) {
-								if (myUserId == user?.id) {
-									enabled = false
-									switch.title = "Can't remove own administrative permissions"
+								// HACKHACK: don't let administrators remove their own administrative permission
+								// this could lead to an unrecoverable state where no one is an administrator anywhere!
+								if (perm == User.Permission.Admin) {
+									if (myUserId == user?.id) {
+										enabled = false
+										switch.title = "Can't remove own administrative permissions"
+									} else {
+										switch.title = perm.description
+									}
 								} else {
-									switch.title = perm.description
-								}
-							} else {
-								if (user?.isAdmin == true) {
-									enabled = false
-									switch.title = "Administrators have all permissions"
-								} else {
-									switch.title = perm.description
+									if (user?.isAdmin == true) {
+										enabled = false
+										switch.title = "Administrators have all permissions"
+									} else {
+										switch.title = perm.description
+									}
 								}
 							}
 						}
-					}
+				}
 			}
 
 			var groupChecks: Map<Group, LabeledToggle>? = null
@@ -178,11 +179,13 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						remove(loading)
 					}
 
-					groupChecks = groups.associateWith { group ->
-						labeledToggle(
-							value = user?.hasGroup(group) ?: false,
-							label = group.name,
-						)
+					groupChecks = div(classes = setOf("toggle-list")).run {
+						groups.associateWith { group ->
+							labeledToggle(
+								value = user?.hasGroup(group) ?: false,
+								label = group.name,
+							)
+						}
 					}
 
 					updateSaveButton()
@@ -324,7 +327,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			caption = "One-time login link",
 			escape = true,
 			closeButton = true,
-			classes = setOf("admin-popup")
+			classes = setOf("admin-popup", "admin-login-link-popup")
 		).apply {
 
 			p("Create a one-time link anyone can use to log into this user's account.")
@@ -332,14 +335,12 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			p("After the link is used once, it can't be used again.")
 			p("Generating a new link will replace any old link.")
 
-			val generate = button("Generate")
-			val linkText = textInput {
-				value = ""
-			}
-			button("", icon = "fas fa-copy").apply {
-				title = "Copy link to clipboard"
-			}.onClick {
-				linkText.copyToClipboard()
+			lateinit var generate: Button
+			lateinit var copyText: CopyText
+			div(classes = setOf("login-link-actions")) {
+				generate = button("Generate")
+				copyText = CopyText(toast = "Copied login link to the clipboard")
+					.also { add(it) }
 			}
 			show()
 
@@ -351,7 +352,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						val link = Services.admin.generateLoginLink(user.id)
 
 						// add the link prefix for this HTTP server
-						linkText.value = "${window.location.origin}$link"
+						copyText.valueText.value = "${window.location.origin}$link"
 
 					} catch (ex: ServiceException) {
 						Alert.show(

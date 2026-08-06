@@ -216,27 +216,37 @@ class DashboardView : View {
 
 		if (Session.get() == null) {
 			elem.div(classes = setOf("dock-window")) {
-				div(classes = setOf("not-logged-in")) {
 
-					AppScope.launch {
+				AppScope.launch {
 
-						val info = Admin.info.get()
-						when (info.authType) {
+					val info = Admin.info.get()
+					when (info.authType) {
 
-							AuthType.Login -> {
-								p("Please login before using this application.")
-								p("If you do not have an account, contact your administrator to get one.")
+						AuthType.Login -> {
+							gateMessage(
+								icon = "fas fa-sign-in-alt",
+								title = "Sign in required",
+								message = "Please sign in before using this application. If you do not have an account, contact your administrator to get one."
+							) {
 								button("Login", "fas fa-sign-in-alt")
 									.onGoToLogin()
 							}
+						}
 
-							AuthType.ReverseProxy -> {
-								p("You have not been granted access to this application. Contact your administrator to request access.")
-							}
+						AuthType.ReverseProxy -> {
+							gateMessage(
+								icon = "fas fa-user-lock",
+								title = "Access not granted",
+								message = "You have not been granted access to this application. Contact your administrator to request access."
+							)
+						}
 
-							AuthType.None -> {
-								p("This should be imposible to see... but you're seeing it anyway, so, uhh... congrats?")
-								p("Here's a prize I guess:")
+						AuthType.None -> {
+							gateMessage(
+								icon = "fas fa-award",
+								title = "Unexpected state",
+								message = "This should be impossible to see... but you're seeing it anyway, so, uhh... congrats? Here's a prize I guess:"
+							) {
 								div {
 									style {
 										fontSize = 500.perc

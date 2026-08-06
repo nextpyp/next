@@ -189,8 +189,9 @@ object AuthService {
 
 				// if there's no password auth, return a 404
 				if (Config.instance.web.auth != AuthType.Login) {
-					call.respondText("Link logins disabled",
-						contentType = ContentType.Text.Plain,
+					call.respondAuthPage(
+						title = "Link logins disabled",
+						message = "One-time login links are not enabled on this server.",
 						status = HttpStatusCode.NotFound
 					)
 					return@handler
@@ -221,9 +222,10 @@ object AuthService {
 
 					Backend.log.info("Unsuccessful login token attempt for user $userId")
 
-					// respond with HTTP 4o1 unauthorized
-					call.respondText("Login was unsuccessful",
-						contentType = ContentType.Text.Plain,
+					// respond with HTTP 401 unauthorized
+					call.respondAuthPage(
+						title = "Login unsuccessful",
+						message = "This login link is invalid or has already been used. Ask an administrator for a new link.",
 						status = HttpStatusCode.Unauthorized
 					)
 				}
@@ -304,4 +306,72 @@ object AuthService {
 			}
 		}
 	}
+}
+
+/** Simple HTML page matching the app's flat chrome, for rare non-SPA auth responses. */
+private suspend fun ApplicationCall.respondAuthPage(
+	title: String,
+	message: String,
+	status: HttpStatusCode
+) {
+	val html = """
+		|<!DOCTYPE html>
+		|<html lang="en">
+		|<head>
+		|<meta charset="utf-8">
+		|<meta name="viewport" content="width=device-width, initial-scale=1">
+		|<title>nextPYP — $title</title>
+		|<style>
+		|  :root {
+		|    --surface-page: #ffffff;
+		|    --surface-chrome: #f7f8fa;
+		|    --border-edge: #e2e5eb;
+		|    --text-primary: #1b1f2a;
+		|    --text-secondary: #5a6478;
+		|    --accent: #007bff;
+		|  }
+		|  * { box-sizing: border-box; }
+		|  body {
+		|    margin: 0;
+		|    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+		|    color: var(--text-primary);
+		|    background: var(--surface-page);
+		|    min-height: 100vh;
+		|    display: flex;
+		|    flex-direction: column;
+		|  }
+		|  header {
+		|    padding: 12px 20px;
+		|    border-bottom: 1px solid var(--border-edge);
+		|    background: var(--surface-chrome);
+		|    font-weight: 600;
+		|    font-size: 0.95rem;
+		|  }
+		|  main {
+		|    flex: 1;
+		|    display: flex;
+		|    flex-direction: column;
+		|    align-items: center;
+		|    justify-content: center;
+		|    gap: 10px;
+		|    text-align: center;
+		|    padding: 80px 24px;
+		|  }
+		|  .title { font-size: 1.15em; font-weight: 600; margin: 0; }
+		|  .message { margin: 0; max-width: 420px; line-height: 1.45; color: var(--text-secondary); }
+		|  a { color: var(--accent); margin-top: 8px; }
+		|</style>
+		|</head>
+		|<body>
+		|  <header>nextPYP</header>
+		|  <main>
+		|    <p class="title">$title</p>
+		|    <p class="message">$message</p>
+		|    <a href="/">Back to nextPYP</a>
+		|  </main>
+		|</body>
+		|</html>
+	""".trimMargin()
+
+	respondText(html, contentType = ContentType.Text.Html, status = status)
 }

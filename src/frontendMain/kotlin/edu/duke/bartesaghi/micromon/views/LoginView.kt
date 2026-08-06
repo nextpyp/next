@@ -12,7 +12,9 @@ import io.kvision.form.text.password
 import io.kvision.form.text.text
 import io.kvision.html.Div
 import io.kvision.html.button
+import io.kvision.html.div
 import io.kvision.html.h1
+import io.kvision.html.p
 import io.kvision.modal.Alert
 import io.kvision.navbar.navLink
 
@@ -59,42 +61,52 @@ class LoginView : View {
 		val session = Session.get()
 
 		elem.removeAll()
+		val bar = elem.div(classes = setOf("block-view-bar"))
+		val content = elem.div(classes = setOf("block-view-content"))
+
 		if (session == null) {
-			elem.loginForm()
+			bar.h1("Login")
+			content.loginForm()
 		} else {
-			elem.logoutForm(viewport, session)
+			bar.h1("Signed in")
+			content.logoutForm(viewport, session)
 		}
 	}
 
 	private fun Container.loginForm() {
 
-		h1("Login")
+		div(classes = setOf("auth-panel")) {
 
-		val usernameText = text {
-			label = "Username"
-		}
-		val passwordText = password {
-			label = "Password"
-		}
-		val loginButton = button("Login")
+			p(
+				"Sign in with your nextPYP account to continue.",
+				classes = setOf("auth-lead")
+			)
 
-		fun login() {
+			val usernameText = text {
+				label = "Username"
+			}
+			val passwordText = password {
+				label = "Password"
+			}
+			val loginButton = button("Login", "fas fa-sign-in-alt")
 
-			// clear any caches containing any login info
-			Admin.info.clear()
+			fun login() {
 
-			// Upload the password as a "file" so the JVM backend can
-			// read the password into a byte/char buffer instead of a String object.
-			// Putting passwords into String objects has known security flaws due to the
-			// immutability and caching of JVM strings.
-			jQuery.ajax(jsObject<JQueryAjaxSettings> {
-				url = "/auth/login"
-				method = "POST"
-				contentType = "multipart/form-data; boundary=AaB03x"
-				processData = false
-				// make a multipart encoding for forms with uploaded files, see HTTP spec:
-				// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
-				data = """
+				// clear any caches containing any login info
+				Admin.info.clear()
+
+				// Upload the password as a "file" so the JVM backend can
+				// read the password into a byte/char buffer instead of a String object.
+				// Putting passwords into String objects has known security flaws due to the
+				// immutability and caching of JVM strings.
+				jQuery.ajax(jsObject<JQueryAjaxSettings> {
+					url = "/auth/login"
+					method = "POST"
+					contentType = "multipart/form-data; boundary=AaB03x"
+					processData = false
+					// make a multipart encoding for forms with uploaded files, see HTTP spec:
+					// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
+					data = """
 						|--AaB03x
 						|Content-Disposition: form-data; name="username"
 						|
@@ -106,29 +118,30 @@ class LoginView : View {
 						|${passwordText.value}
 						|--AaB03x--
 					""".trimMargin()
-					// HTTP requires CR LF line endings
-					.replace("\n", "\r\n")
-			}).then(
-				doneCallback = { response, status, xhr ->
-					DashboardView.go()
-				},
-				failCallback = { xhr, status, error ->
-					Alert.show(
-						caption = "Login Failed",
-						text = "$error"
-					)
-				}
-			)
-		}
+						// HTTP requires CR LF line endings
+						.replace("\n", "\r\n")
+				}).then(
+					doneCallback = { response, status, xhr ->
+						DashboardView.go()
+					},
+					failCallback = { xhr, status, error ->
+						Alert.show(
+							caption = "Login Failed",
+							text = "$error"
+						)
+					}
+				)
+			}
 
-		// wire up events
-		loginButton.onClick {
-			login()
-		}
-		passwordText.onEvent {
-			keypress = { event ->
-				if (event.keyCode == 13) { // enter/return
-					login()
+			// wire up events
+			loginButton.onClick {
+				login()
+			}
+			passwordText.onEvent {
+				keypress = { event ->
+					if (event.keyCode == 13) { // enter/return
+						login()
+					}
 				}
 			}
 		}
@@ -136,28 +149,31 @@ class LoginView : View {
 
 	private fun Container.logoutForm(viewport: Viewport, session: User.Session) {
 
-		h1("Hi, ${session.name}")
+		div(classes = setOf("auth-panel")) {
 
-		button("Logout").onClick {
+			p("Hi, ${session.name}. You are currently signed in.", classes = setOf("auth-lead"))
 
-			// clear any caches containing any login info
-			Admin.info.clear()
+			button("Logout", "fas fa-sign-out-alt").onClick {
 
-			jQuery.ajax(jsObject<JQueryAjaxSettings> {
-				url = "/auth/logout"
-				method = "GET"
-			}).then(
-				doneCallback = { response, status, xhr ->
-					// reset the form
-					update(viewport)
-				},
-				failCallback = { xhr, status, error ->
-					Alert.show(
-						caption = "Logout Failed",
-						text = "$error"
-					)
-				}
-			)
+				// clear any caches containing any login info
+				Admin.info.clear()
+
+				jQuery.ajax(jsObject<JQueryAjaxSettings> {
+					url = "/auth/logout"
+					method = "GET"
+				}).then(
+					doneCallback = { response, status, xhr ->
+						// reset the form
+						update(viewport)
+					},
+					failCallback = { xhr, status, error ->
+						Alert.show(
+							caption = "Logout Failed",
+							text = "$error"
+						)
+					}
+				)
+			}
 		}
 	}
 }

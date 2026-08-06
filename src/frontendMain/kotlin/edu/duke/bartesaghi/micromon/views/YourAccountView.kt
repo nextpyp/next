@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.components.MyWorkflowsPanel
 import edu.duke.bartesaghi.micromon.components.flatLazyTabPanel
 import edu.duke.bartesaghi.micromon.components.lazyTabPanel
 import edu.duke.bartesaghi.micromon.services.AdminInfo
+import edu.duke.bartesaghi.micromon.services.AuthType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
 import edu.duke.bartesaghi.micromon.services.MyJobInfo
 import edu.duke.bartesaghi.micromon.views.admin.*
@@ -52,7 +53,25 @@ class YourAccountView : View {
 
 		val session = Session.get()
 		if (session == null) {
-			content.h1("Not logged in")
+			bar.h1("Your Account")
+			AppScope.launch {
+				val info = try {
+					Admin.info.get()
+				} catch (t: Throwable) {
+					content.errorMessage(t)
+					return@launch
+				}
+				content.gateMessage(
+					icon = "fas fa-user-lock",
+					title = "Not signed in",
+					message = "Sign in to view your account, jobs, and workflows."
+				) {
+					if (info.authType == AuthType.Login) {
+						button("Login", "fas fa-sign-in-alt")
+							.onGoToLogin()
+					}
+				}
+			}
 			return
 		}
 

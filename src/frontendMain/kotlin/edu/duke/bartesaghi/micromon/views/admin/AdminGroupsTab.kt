@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.TabulatorProxy
 import edu.duke.bartesaghi.micromon.services.Services
 import io.kvision.core.Container
+import io.kvision.form.text.TextInput
 import io.kvision.form.text.textInput
 import io.kvision.html.*
 import io.kvision.modal.Confirm
@@ -24,23 +25,25 @@ class AdminGroupsTab(val elem: Container) {
 			},
 			escape = true,
 			closeButton = true,
-			classes = setOf("admin-popup")
+			classes = setOf("admin-popup", "admin-group-popup")
 		).apply modal@{
 			AppScope.launch {
 
-				val nameText = textInput {
-					placeholder = "Name"
-					value = group?.name ?: ""
-				}
+				lateinit var nameText: TextInput
+				div(classes = setOf("group-form-actions")) {
+					nameText = textInput {
+						placeholder = "Name"
+						value = group?.name ?: ""
+					}
+					button("Save").onClick addGroup@{
 
-				button("Save").onClick addGroup@{
+						// get form data
+						val name = nameText.value
+							?: return@addGroup
 
-					// get form data
-					val name = nameText.value
-						?: return@addGroup
-
-					onSave(Group(name, group?.id))
-					this@modal.hide()
+						onSave(Group(name, group?.id))
+						this@modal.hide()
+					}
 				}
 
 				show()
