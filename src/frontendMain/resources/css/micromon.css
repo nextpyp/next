@@ -2044,38 +2044,48 @@ div.radio-selection-nav > button:disabled {
 .tomo-virion-thresholds .virion .radios label.radio-selection {
 	display: block;
 	position: relative;
+	width: 34px;
+	height: 34px;
 	padding: 0;
 	margin: 0;
 	background: transparent;
 	border: none;
 	border-radius: 0;
-	min-width: 0;
-	min-height: 0;
+	min-width: 34px;
+	min-height: 34px;
+	box-sizing: border-box;
 }
 
 .tomo-virion-thresholds .virion .radios label.radio-selection .radio-selection-check {
-	position: static;
+	position: absolute;
+	top: 2px;
+	left: 2px;
 	opacity: 1;
 	width: 30px;
 	height: 30px;
 	border-radius: 15px;
 	border: 2px solid var(--primary);
 	background-color: white;
-	margin: 2px;
-	margin-bottom: -32px;
+	margin: 0;
+	box-sizing: border-box;
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	appearance: none;
 	cursor: pointer;
 }
 
 .tomo-virion-thresholds .virion .radios label.radio-selection span {
-	position: relative;
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	font-size: 15px;
+	line-height: 1;
 	color: var(--primary);
-	display: block;
-	text-align: center;
 	font-weight: bold;
-	left: -0.05ex;
 	cursor: pointer;
-	pointer-events: auto;
+	pointer-events: none;
 	-webkit-touch-callout: none;
 	-webkit-user-select: none;
 	-khtml-user-select: none;
@@ -15804,9 +15814,11 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .tomo-virion-thresholds .virion .radios {
 	display: flex;
 	flex-direction: row;
+	align-items: center;
 	/* NOTE: columns are 120 px wide, but the radios are 34 px wide */
 	gap: 86px; /* 120 - 34 */
 	padding-left: 44px; /* 120/2 - 34/2 */
+	margin-bottom: 8px;
 }
 
 .tomo-virion-thresholds .virion map area {
