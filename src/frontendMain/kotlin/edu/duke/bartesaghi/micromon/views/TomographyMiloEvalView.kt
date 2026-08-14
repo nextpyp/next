@@ -276,7 +276,7 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 			}
 
 			tiltSeriesesElem.flatLazyTabPanel {
-				addTab("Tomogram") { lazyTab ->
+				addTab(tiltSeries.id) { lazyTab ->
 					val particlesImage = TomoParticlesImage.forProject(
 						project,
 						job,
