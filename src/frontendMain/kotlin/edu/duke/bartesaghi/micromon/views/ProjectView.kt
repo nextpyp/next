@@ -196,9 +196,8 @@ class ProjectView(val project: ProjectData) : View {
 			galleryViewButton.removeCssClass("active")
 			selectionDropdown.enabled = false
 			Storage.projectViewTabIndex = 1
-			// After the CSS toggle paints — star sync is usually a no-op.
 			kotlinx.browser.window.requestAnimationFrame {
-				blocksTable?.syncFromStorage()
+				diagramDriver?.ensureBlocksTable()
 			}
 		}
 
@@ -212,7 +211,7 @@ class ProjectView(val project: ProjectData) : View {
 			selectionDropdown.enabled = false
 			Storage.projectViewTabIndex = 2
 			kotlinx.browser.window.requestAnimationFrame {
-				blocksCardView?.syncFromStorage()
+				diagramDriver?.ensureBlocksCardView()
 			}
 		}
 
@@ -345,31 +344,31 @@ class ProjectView(val project: ProjectData) : View {
 			val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
 				.map { JobData.deserialize(it) }
 
-			// make nodes for the jobs
-			val nodesByJobId = jobs.associate { job ->
-				val node = job.clientInfo.makeNode(viewport, diagram, project, job)
-				driver.wireEvents(node)
-				diagram.addNode(node)
-				job.jobId to node
-			}
+			// make nodes and links in one paint — each node constructor otherwise
+			// triggers a full canvas + minimap refresh
+			diagram.batch {
+				val nodesByJobId = jobs.associate { job ->
+					val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+					driver.wireEvents(node)
+					diagram.addNode(node)
+					job.jobId to node
+				}
 
-			// add links
-			for (job in jobs) {
-				val inNode = nodesByJobId[job.jobId] ?: continue
+				for (job in jobs) {
+					val inNode = nodesByJobId[job.jobId] ?: continue
 
-				for (inputData in job.clientInfo.config.inputs) {
-					val inPort = inNode.getInPortOrThrow(inputData)
-					val inputId = job.common.inputs[inputData.id] ?: continue
+					for (inputData in job.clientInfo.config.inputs) {
+						val inPort = inNode.getInPortOrThrow(inputData)
+						val inputId = job.common.inputs[inputData.id] ?: continue
 
-					val outNode = nodesByJobId[inputId.jobId] ?: continue
-					val outData = outNode.config.getOutputOrThrow(inputId.dataId)
-					val outPort = outNode.getOutPortOrThrow(outData)
+						val outNode = nodesByJobId[inputId.jobId] ?: continue
+						val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+						val outPort = outNode.getOutPortOrThrow(outData)
 
-					diagram.addLink(outPort.link(inPort))
+						diagram.addLink(outPort.link(inPort))
+					}
 				}
 			}
-
-			diagram.update()
 
 			if (project.canWrite()) {
 				// save the node positions after drag'n'drop operations
@@ -402,7 +401,8 @@ class ProjectView(val project: ProjectData) : View {
 				.map { it.model }
 				.allSized { diagram.zoomOutToFitNodes() }
 
-			driver.refreshBlocksCardView()
+			driver.markJobsReady()
+			driver.showActiveSecondaryView()
 
 			connector.connect()
 
@@ -466,6 +466,9 @@ class ProjectView(val project: ProjectData) : View {
 		private var runPanelGeneration = 0
 		/** Content fingerprint of the last successfully built Run panel; skip rebuild when unchanged. */
 		private var runPanelBuiltKey: String? = null
+		private var projectJobsReady = false
+		private var tableViewDirty = true
+		private var galleryViewDirty = true
 
 		init {
 			jobsMonitor.setRunTabEnabled(BlockArgsForm.currentHost == null)
@@ -513,80 +516,141 @@ class ProjectView(val project: ProjectData) : View {
 				blocksByConfigId[block.blockId] = block
 			}
 
-			// by default, set all the nodes to ended/changed status
-			for (node in diagram.nodes()) {
-				node.status = if (node.baseJob.isChanged()) {
-					Node.Status.Changed
-				} else {
-					Node.Status.Ended
-				}
-			}
-
-			// init the nodes and track run timestamps
-			for (run in msg.recentRuns) {
-				for (job in run.jobs) {
-					val node = diagram.findNode(job.jobId) ?: continue
-
-					// Track the most recent run timestamp for this job
-					val existingTimestamp = lastRunTimestampByJobId[job.jobId]
-					if (existingTimestamp == null || run.timestamp > existingTimestamp) {
-						lastRunTimestampByJobId[job.jobId] = run.timestamp
+			diagram.batch {
+				// by default, set all the nodes to ended/changed status
+				for (node in diagram.nodes()) {
+					node.status = if (node.baseJob.isChanged()) {
+						Node.Status.Changed
+					} else {
+						Node.Status.Ended
 					}
+				}
 
-					// it's possible to set the status for the same node multiple times if,
-					// eg, there are multiple runs that reference this node
-					// so make sure we make the most important status the current one, like running
-					node.status = when (node.status) {
+				// init the nodes and track run timestamps
+				for (run in msg.recentRuns) {
+					for (job in run.jobs) {
+						val node = diagram.findNode(job.jobId) ?: continue
 
-						Node.Status.Unknown -> {
-							// shouldn't be possible, we explicitly set all the node statuses
-							console.warn("node has unknown status")
-							node.status
+						// Track the most recent run timestamp for this job
+						val existingTimestamp = lastRunTimestampByJobId[job.jobId]
+						if (existingTimestamp == null || run.timestamp > existingTimestamp) {
+							lastRunTimestampByJobId[job.jobId] = run.timestamp
 						}
 
-						// upgrade to running,waiting if needed
-						Node.Status.Ended,
-						Node.Status.Changed -> {
-							when (job.status) {
-								RunStatus.Waiting -> Node.Status.Waiting
-								RunStatus.Running -> Node.Status.Running
-								else -> node.status
+						// it's possible to set the status for the same node multiple times if,
+						// eg, there are multiple runs that reference this node
+						// so make sure we make the most important status the current one, like running
+						node.status = when (node.status) {
+
+							Node.Status.Unknown -> {
+								// shouldn't be possible, we explicitly set all the node statuses
+								console.warn("node has unknown status")
+								node.status
 							}
-						}
 
-						// upgrade to running or downgrade to changed,finished if needed
-						Node.Status.Waiting -> {
-							when (job.status) {
-								RunStatus.Running -> Node.Status.Running
-								RunStatus.Canceled,
-								RunStatus.Succeeded,
-								RunStatus.Failed -> {
-									if (node.baseJob.isChanged()) {
-										Node.Status.Changed
-									} else {
-										Node.Status.Ended
-									}
+							// upgrade to running,waiting if needed
+							Node.Status.Ended,
+							Node.Status.Changed -> {
+								when (job.status) {
+									RunStatus.Waiting -> Node.Status.Waiting
+									RunStatus.Running -> Node.Status.Running
+									else -> node.status
 								}
-								else -> node.status
 							}
-						}
 
-						// running is the most important status, always keep it
-						Node.Status.Running -> Node.Status.Running
+							// upgrade to running or downgrade to changed,finished if needed
+							Node.Status.Waiting -> {
+								when (job.status) {
+									RunStatus.Running -> Node.Status.Running
+									RunStatus.Canceled,
+									RunStatus.Succeeded,
+									RunStatus.Failed -> {
+										if (node.baseJob.isChanged()) {
+											Node.Status.Changed
+										} else {
+											Node.Status.Ended
+										}
+									}
+									else -> node.status
+								}
+							}
+
+							// running is the most important status, always keep it
+							Node.Status.Running -> Node.Status.Running
+						}
 					}
 				}
 			}
-			diagram.update()
 
 			jobsMonitor.init(msg)
 
-			// Update all views with current data
+			// Update the visible list/gallery, if any
 			refreshAllViews()
 		}
 
+		private fun projectViewTab(): Int =
+			Storage.projectViewTabIndex ?: 0
+
+		fun markJobsReady() {
+			projectJobsReady = true
+		}
+
+		fun showActiveSecondaryView() {
+			when (projectViewTab()) {
+				1 -> ensureBlocksTable()
+				2 -> ensureBlocksCardView()
+			}
+		}
+
+		fun ensureBlocksTable() {
+			if (!projectJobsReady) {
+				return
+			}
+			if (blocksTable == null || tableViewDirty) {
+				refreshBlocksTable()
+				tableViewDirty = false
+			} else {
+				blocksTable?.syncFromStorage()
+			}
+		}
+
+		fun ensureBlocksCardView() {
+			if (!projectJobsReady) {
+				return
+			}
+			if (blocksCardView == null || galleryViewDirty) {
+				refreshBlocksCardView()
+				galleryViewDirty = false
+			} else {
+				blocksCardView?.syncFromStorage()
+			}
+		}
+
 		fun refreshAllViews(includeRunPanel: Boolean = false) {
-			refreshBlocksTable()
-			blocksCardView?.setNodes(diagram.nodes().toList())
+			when (projectViewTab()) {
+				1 -> {
+					if (projectJobsReady) {
+						refreshBlocksTable()
+						tableViewDirty = false
+					}
+					galleryViewDirty = true
+				}
+				2 -> {
+					if (projectJobsReady) {
+						if (blocksCardView == null) {
+							refreshBlocksCardView()
+						} else {
+							blocksCardView?.setNodes(diagram.nodes().toList())
+						}
+						galleryViewDirty = false
+					}
+					tableViewDirty = true
+				}
+				else -> {
+					tableViewDirty = true
+					galleryViewDirty = true
+				}
+			}
 			if (includeRunPanel) {
 				refreshRunPanelIfActive()
 			}
@@ -649,8 +713,7 @@ class ProjectView(val project: ProjectData) : View {
 						AppScope.launch {
 							node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
 							diagram.update()
-							refreshBlocksTable()
-							blocksCardView?.refreshCards()
+							refreshAllViews()
 						}
 					}
 					renameButton.onClick { submit() }
@@ -721,8 +784,7 @@ class ProjectView(val project: ProjectData) : View {
 						AppScope.launch {
 							node.baseJob = JobData.deserialize(Services.projects.renameJob(node.jobId, name))
 							diagram.update()
-							refreshBlocksTable()
-							blocksCardView?.refreshCards()
+							refreshAllViews()
 						}
 					}
 					renameButton.onClick { submit() }
@@ -822,15 +884,11 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			node.onEdited = {
-
-
-				// poke the downstream nodes to update their status indicators
-				for (n in node.getDownstreamNodesIteratively()) {
-					n.renderButtons()
+				diagram.batch {
+					for (n in node.getDownstreamNodesIteratively()) {
+						n.renderButtons()
+					}
 				}
-
-				// update the diagram to render any node changes
-				diagram.update()
 			}
 
 			node.onShowLatestLogClick = e@{
@@ -1459,6 +1517,8 @@ class ProjectView(val project: ProjectData) : View {
 
 			val nodes = HashMap<String,Node>()
 
+			diagram.beginUpdate()
+			try {
 			// add all the nodes in the workflow
 			for (block in workflow.blocks) {
 
@@ -1535,8 +1595,9 @@ class ProjectView(val project: ProjectData) : View {
 			diagram.nodes().forEach { it.selected = false }
 			nodes.values.forEach { it.selected = true }
 			diagram.onSelectionChanged(nodes.values.toList())
-
-			diagram.update()
+			} finally {
+				diagram.endUpdate()
+			}
 
 			refreshAllViews(includeRunPanel = true)
 		}
@@ -1970,6 +2031,8 @@ class ProjectView(val project: ProjectData) : View {
 			val copiedNodes = HashMap<String,Node>()
 			val nodesToCopy = selectedNodes
 				.toMutableList()
+			diagram.beginUpdate()
+			try {
 			while (nodesToCopy.isNotEmpty()) {
 
 				// find all the nodes we can copy this round
@@ -2044,8 +2107,9 @@ class ProjectView(val project: ProjectData) : View {
 			selectedNodes.forEach { it.selected = false }
 			copiedNodes.values.forEach { it.selected = true }
 			diagram.onSelectionChanged(copiedNodes.values.toList())
-
-			diagram.update()
+			} finally {
+				diagram.endUpdate()
+			}
 
 			refreshAllViews(includeRunPanel = true)
 		}
@@ -2517,14 +2581,15 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			// set node statuses to waiting, if not already doing something
-			for (jobId in msg.jobIds) {
-				val node = diagram.findNode(jobId) ?: continue
-				node.onRunInit()
-				if (node.status != Node.Status.Running) {
-					node.status = Node.Status.Waiting
+			diagram.batch {
+				for (jobId in msg.jobIds) {
+					val node = diagram.findNode(jobId) ?: continue
+					node.onRunInit()
+					if (node.status != Node.Status.Running) {
+						node.status = Node.Status.Waiting
+					}
 				}
 			}
-			diagram.update()
 
 
 			jobsMonitor.initRun(msg)
@@ -2540,14 +2605,15 @@ class ProjectView(val project: ProjectData) : View {
 
 			// update node status
 			val node = diagram.findNode(msg.jobId) ?: return
-			node.status = Node.Status.Running
+			diagram.batch {
+				node.status = Node.Status.Running
 
-			// update downstream node statuses
-			for (n in node.getDownstreamNodesIteratively()) {
-				n.baseJob.common.stale = true
-				n.renderButtons()
+				// update downstream node statuses
+				for (n in node.getDownstreamNodesIteratively()) {
+					n.baseJob.common.stale = true
+					n.renderButtons()
+				}
 			}
-			diagram.update()
 
 
 			jobsMonitor.startJob(msg)
@@ -2619,17 +2685,22 @@ private suspend fun loadDisplayCounts(diagram: Diagram) {
 		return
 	}
 
-	coroutineScope {
+	val updates = coroutineScope {
 		nodes.map { node ->
 			async {
 				try {
-					node.baseJob = node.config.clientInfo.getJob(node.jobId)
+					node to node.config.clientInfo.getJob(node.jobId)
 				} catch (_: Throwable) {
 					// leave "??" counts in place if the lazy load fails
+					null
 				}
 			}
 		}.awaitAll()
 	}
 
-	diagram.update()
+	diagram.batch {
+		for ((node, job) in updates.filterNotNull()) {
+			node.baseJob = job
+		}
+	}
 }

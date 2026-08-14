@@ -80,10 +80,11 @@ class ProjectBlockContext(
 
 	private fun applyLatestRunStatuses(latestByJob: Map<String, RunStatus>) {
 		val diagram = requireDiagram()
-		for (node in diagram.nodes()) {
-			node.status = BlockRunState.nodeStatusFromRunStatus(latestByJob[node.jobId], node.baseJob)
+		diagram.batch {
+			for (node in diagram.nodes()) {
+				node.status = BlockRunState.nodeStatusFromRunStatus(latestByJob[node.jobId], node.baseJob)
+			}
 		}
-		diagram.update()
 	}
 
 	/** Update one node's status from the jobs monitor before rebinding Parameters. */
@@ -98,13 +99,15 @@ class ProjectBlockContext(
 		if (!loaded) {
 			return
 		}
-		for (jobId in jobIds) {
-			val node = requireDiagram().findNode(jobId) ?: continue
-			if (node.status != Node.Status.Running) {
-				node.status = Node.Status.Waiting
+		val diagram = requireDiagram()
+		diagram.batch {
+			for (jobId in jobIds) {
+				val node = diagram.findNode(jobId) ?: continue
+				if (node.status != Node.Status.Running) {
+					node.status = Node.Status.Waiting
+				}
 			}
 		}
-		requireDiagram().update()
 	}
 
 	fun onJobStart(jobId: String) {
@@ -226,34 +229,34 @@ class ProjectBlockContext(
 		val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
 			.map { JobData.deserialize(it) }
 
-		val nodesByJobId = jobs.associate { job ->
-			val node = job.clientInfo.makeNode(viewport, diagram, project, job)
-			wireEvents(node)
-			diagram.addNode(node)
-			job.jobId to node
-		}
+		diagram.batch {
+			val nodesByJobId = jobs.associate { job ->
+				val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+				wireEvents(node)
+				diagram.addNode(node)
+				job.jobId to node
+			}
 
-		for (job in jobs) {
-			val inNode = nodesByJobId[job.jobId] ?: continue
-			for (inputData in job.clientInfo.config.inputs) {
-				val inPort = inNode.getInPortOrThrow(inputData)
-				val inputId = job.common.inputs[inputData.id] ?: continue
-				val outNode = nodesByJobId[inputId.jobId] ?: continue
-				val outData = outNode.config.getOutputOrThrow(inputId.dataId)
-				val outPort = outNode.getOutPortOrThrow(outData)
-				diagram.addLink(outPort.link(inPort))
+			for (job in jobs) {
+				val inNode = nodesByJobId[job.jobId] ?: continue
+				for (inputData in job.clientInfo.config.inputs) {
+					val inPort = inNode.getInPortOrThrow(inputData)
+					val inputId = job.common.inputs[inputData.id] ?: continue
+					val outNode = nodesByJobId[inputId.jobId] ?: continue
+					val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+					val outPort = outNode.getOutPortOrThrow(outData)
+					diagram.addLink(outPort.link(inPort))
+				}
+			}
+
+			for (node in diagram.nodes()) {
+				node.status = if (node.baseJob.isChanged()) {
+					Node.Status.Changed
+				} else {
+					Node.Status.Ended
+				}
 			}
 		}
-
-		for (node in diagram.nodes()) {
-			node.status = if (node.baseJob.isChanged()) {
-				Node.Status.Changed
-			} else {
-				Node.Status.Ended
-			}
-		}
-
-		diagram.update()
 	}
 
 	private fun wireEvents(node: Node) {
@@ -264,10 +267,11 @@ class ProjectBlockContext(
 		}
 
 		node.onEdited = {
-			for (n in node.getDownstreamNodesIteratively()) {
-				n.renderButtons()
+			requireDiagram().batch {
+				for (n in node.getDownstreamNodesIteratively()) {
+					n.renderButtons()
+				}
 			}
-			requireDiagram().update()
 		}
 
 		node.onShowLatestLogClick = e@{

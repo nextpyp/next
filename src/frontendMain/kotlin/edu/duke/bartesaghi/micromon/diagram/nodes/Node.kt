@@ -275,6 +275,9 @@ abstract class Node(
 
 	var status = Status.Unknown
 		set(value) {
+			if (field == value) {
+				return
+			}
 			field = value
 			renderButtons()
 		}

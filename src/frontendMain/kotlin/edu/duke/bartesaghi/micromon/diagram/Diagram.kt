@@ -149,17 +149,23 @@ class Diagram(
 	/** indexed by node model id */
 	private val nodes = HashMap<String,Node>()
 
+	/** indexed by job id */
+	private val nodesByJobId = HashMap<String,Node>()
+
 	/** Nodes waiting for [place] / [placeNear]; excluded from overlap checks so (0,0) defaults do not block batch layout. */
 	private val awaitingPlacement = HashSet<Node>()
+
+	private var updateSuspendCount = 0
+	private var updatePending = false
+	private var zoomNavRaf: Int? = null
 
 	fun nodes(): Iterable<Node> = nodes.values
 
 	fun findNode(jobId: String): Node? =
-		nodes.values.find { it.jobId == jobId }
-		// probably there aren't many nodes at once, so linear search here is fine for now
+		nodesByJobId[jobId]
 
 	fun findNode(nodeModel: ReactDiagrams.NodeModel): Node? =
-		nodes.values.find { it.model === nodeModel }
+		nodes[nodeModel.getID()]
 
 	fun addNode(node: Node) {
 
@@ -172,6 +178,7 @@ class Diagram(
 		model.addNode(node.model)
 
 		nodes[node.model.getID()] = node
+		nodesByJobId[node.jobId] = node
 
 		// add title mouse listeners
 		node.model.onTitleMouseDown = {
@@ -258,6 +265,7 @@ class Diagram(
 	fun removeNode(node: Node) {
 		model.removeNode(node.model)
 		nodes.remove(node.model.getID())
+		nodesByJobId.remove(node.jobId)
 		awaitingPlacement.remove(node)
 	}
 
@@ -460,9 +468,55 @@ class Diagram(
 		}
 	}
 
+	private fun scheduleZoomNavRefresh() {
+		if (zoomNav == null || zoomNavRaf != null) {
+			return
+		}
+		zoomNavRaf = window.requestAnimationFrame {
+			zoomNavRaf = null
+			refreshZoomNav()
+		}
+	}
+
+	fun beginUpdate() {
+		updateSuspendCount++
+	}
+
+	fun endUpdate() {
+		updateSuspendCount--
+		if (updateSuspendCount <= 0) {
+			updateSuspendCount = 0
+			if (updatePending) {
+				updatePending = false
+				paint()
+			}
+		}
+	}
+
+	/**
+	 * Suppress canvas/minimap paints until [block] returns, then paint once if
+	 * anything called [update] in the meantime. Nested calls are counted.
+	 */
+	fun batch(block: () -> Unit) {
+		beginUpdate()
+		try {
+			block()
+		} finally {
+			endUpdate()
+		}
+	}
+
 	fun update() {
+		if (updateSuspendCount > 0) {
+			updatePending = true
+			return
+		}
+		paint()
+	}
+
+	private fun paint() {
 		engine.repaintCanvas()
-		refreshZoomNav()
+		scheduleZoomNavRefresh()
 	}
 
 	var locked
@@ -559,7 +613,7 @@ class Diagram(
 			model.registerListener(jsObject {
 				eventDidFire = { event ->
 					when (event.function) {
-						"zoomUpdated", "offsetUpdated" -> refreshZoomNav()
+						"zoomUpdated", "offsetUpdated" -> scheduleZoomNavRefresh()
 					}
 				}
 			})
