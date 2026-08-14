@@ -38,9 +38,29 @@ data class ImageDims(
 		const val SLICE_FACTOR = 2
 	}
 
+	/** True when width/height/depth and binning can be used to address slices. */
 	@ExportServiceProperty(skip=true)
-	val numSlices: Int get() =
-		floor(depth.v/binningFactor/binningFactorZ).roundToInt()
+	val hasVolumeGeometry: Boolean get() =
+		width.v > 0
+			&& height.v > 0
+			&& depth.v > 0
+			&& binningFactor.isFinite()
+			&& binningFactor > 0.0
+			&& binningFactorZ > 0
+			&& pixelA.v.isFinite()
+			&& pixelA.v > 0.0
+
+	@ExportServiceProperty(skip=true)
+	val numSlices: Int get() {
+		if (!hasVolumeGeometry) {
+			return 0
+		}
+		val slices = floor(depth.v / binningFactor / binningFactorZ)
+		if (!slices.isFinite() || slices < 0.0) {
+			return 0
+		}
+		return slices.roundToInt()
+	}
 
 	/**
 	 * ImageDims for the 2D side-view projection (width x depth in pixels).

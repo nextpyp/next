@@ -206,6 +206,11 @@ class TomoParticlesImage(
 
 		// load the tomogram slices, start in the middle
 		val numSlices = tiltSeries.imageDims.numSlices
+		if (numSlices <= 0) {
+			playableSprite.imageArea.removeAll()
+			playableSprite.imageArea.errorMessage("Tomogram dimensions are unavailable")
+			return
+		}
 		playableSprite.load(numSlices, numSlices/2 - 1) { sprite ->
 
 			// show the scale bar
