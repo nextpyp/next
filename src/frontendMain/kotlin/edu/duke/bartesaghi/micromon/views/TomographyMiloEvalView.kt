@@ -123,6 +123,17 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 				PlotsTab(lazyTab.elem)
 			}
 
+			addTab("Clusters", "fas fa-th-large") { lazyTab ->
+				lazyTab.elem.add(MiloClusterMatrixPanel(
+					jobId = job.jobId,
+					clusters = job.clusters.ifEmpty {
+						(1..job.numClusters).map { MiloClusterInfo(it) }
+					},
+					initialSelected = job.selectedClusters,
+					writable = project.canWrite()
+				))
+			}
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
 					html = { tiltSeries ->
@@ -242,15 +253,6 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 					Storage.miloResults2dLabelsSize = newSize
 				}
 			})
-
-			elem.add(MiloClusterMatrixPanel(
-				jobId = job.jobId,
-				clusters = job.clusters.ifEmpty {
-					(1..job.numClusters).map { MiloClusterInfo(it) }
-				},
-				initialSelected = job.selectedClusters,
-				writable = project.canWrite()
-			))
 
 		}
 	}
