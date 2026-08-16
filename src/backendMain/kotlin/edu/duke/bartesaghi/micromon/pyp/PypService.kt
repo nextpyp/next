@@ -207,6 +207,7 @@ object PypService {
 				when (val job = owner.job) {
 
 					is SingleParticleCoarseRefinementJob,
+					is SingleParticleInitialRefineRelionJob,
 					is SingleParticleFineRefinementJob,
 					is SingleParticleFlexibleRefinementJob,
 					is TomographyRelionRefinementJob,
@@ -390,7 +391,9 @@ object PypService {
 				val jobInfoString = when {
 					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
-					job is TomographyRelionRefinementJob || job is TomographyInitialRefineRelionJob ->
+					job is TomographyRelionRefinementJob
+						|| job is TomographyInitialRefineRelionJob
+						|| job is SingleParticleInitialRefineRelionJob ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal particles"
 					else ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal projections"

@@ -122,6 +122,7 @@ class SingleParticleClass2dRefinementJob(
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()
+		pypArgs.dataMode = "spr"
 		pypArgs.extractFmt = "frealign"
 
 		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")

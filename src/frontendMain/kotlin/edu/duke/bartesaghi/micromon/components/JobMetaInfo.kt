@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
@@ -68,7 +69,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 	if (!infoString.isNullOrBlank()) {
 		val displayInfo = when (this) {
 			is TomographyRelionRefinementData,
-			is TomographyInitialRefineRelionData -> infoString.replace("projections", "particles")
+			is TomographyInitialRefineRelionData,
+			is SingleParticleInitialRefineRelionData -> infoString.replace("projections", "particles")
 			else -> infoString
 		}
 		// Detect the refinement format: "Iteration N: X from Y projections|particles"

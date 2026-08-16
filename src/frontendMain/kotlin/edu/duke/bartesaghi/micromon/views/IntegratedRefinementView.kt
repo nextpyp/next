@@ -14,6 +14,7 @@ import io.kvision.navbar.navLink
 // these are all the nodes that use this integrated view
 private val refinementNodes = listOf(
 	SingleParticleCoarseRefinementNode,
+	SingleParticleInitialRefineRelionNode,
 	SingleParticleFlexibleRefinementNode,
 	SingleParticleFineRefinementNode,
 	SingleParticlePostprocessingNode,
@@ -397,6 +398,7 @@ class IntegratedRefinementView(
 					TomographyMovieCleaningNode
 				)
 				val showRelionResolutionPlot = nodeInfo in listOf(
+					SingleParticleInitialRefineRelionNode,
 					TomographyInitialRefineRelionNode,
 					TomographyRelionRefinementNode
 				)
@@ -415,6 +417,7 @@ class IntegratedRefinementView(
 
 		val classesLazyTab = if (nodeInfo in listOf(
 				SingleParticleCoarseRefinementNode,
+				SingleParticleInitialRefineRelionNode,
 				SingleParticleFineRefinementNode,
 				TomographyInitialRefinementNode,
 				TomographyRelionRefinementNode,
@@ -436,6 +439,7 @@ class IntegratedRefinementView(
 
 		val classesMovieLazyTab = if (nodeInfo in listOf(
 				SingleParticleCoarseRefinementNode,
+				SingleParticleInitialRefineRelionNode,
 				SingleParticleFineRefinementNode,
 				TomographyInitialRefinementNode,
 				TomographyRelionRefinementNode,

@@ -150,6 +150,7 @@ object BlockViewContents {
 			IntegratedRefinementView.mountBlockContent(this, project, job)
 		}
 		register(SingleParticleCoarseRefinementNodeConfig, integratedRefinement)
+		register(SingleParticleInitialRefineRelionNodeConfig, integratedRefinement)
 		register(SingleParticleFlexibleRefinementNodeConfig, integratedRefinement)
 		register(SingleParticleFineRefinementNodeConfig, integratedRefinement)
 		register(SingleParticlePostprocessingNodeConfig, integratedRefinement)

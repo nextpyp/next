@@ -251,6 +251,7 @@ class SingleParticleClassSelectionJob(
 		writeSelectedClassesFile()
 
 		val pypArgs = launchArgValues()
+		pypArgs.dataMode = "spr"
 		Pyp.pyp.launch(projectOrThrow(), runId, pypArgs, "Launch", "pyp_launch")
 
 		args.run()

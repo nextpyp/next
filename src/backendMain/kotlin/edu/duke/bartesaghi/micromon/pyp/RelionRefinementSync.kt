@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.files.readReconstructionPlotData
 import edu.duke.bartesaghi.micromon.files.toDoc
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.services.ReconstructionMetaData
@@ -28,6 +29,7 @@ object RelionRefinementSync {
 
 	suspend fun sync(job: Job) {
 		val jobKind = when (job.baseConfig.id) {
+			SingleParticleInitialRefineRelionNodeConfig.id,
 			TomographyInitialRefineRelionNodeConfig.id -> "initial"
 			TomographyRelionRefinementNodeConfig.id -> "refine3d"
 			else -> return

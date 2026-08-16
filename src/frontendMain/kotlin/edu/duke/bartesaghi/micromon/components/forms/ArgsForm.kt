@@ -614,6 +614,7 @@ class ArgsInputs(
 							is TomographyParticlesEvalNode -> Paths.join(it.jobDir, "frealign")
 
 							is SingleParticleCoarseRefinementNode,
+							is SingleParticleInitialRefineRelionNode,
 							is SingleParticleFineRefinementNode,
 							is SingleParticleFlexibleRefinementNode,
 							is SingleParticlePostprocessingNode,
