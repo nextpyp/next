@@ -99,7 +99,17 @@ class TomographyParticlesTrainNode(
 					}
 				)
 
-				add(TomographyParticlesTrainArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(TomographyParticlesTrainArgs::values, ArgsForm(
+					pypArgs,
+					listOf(upstreamNode),
+					enabled,
+					config.configId,
+					excludeArgFullIds = buildSet {
+						if (upstreamNode is TomographyMiloEvalNode) {
+							pypArgs.arg("detect_nn3d", "milo_classes")?.fullId?.let { add(it) }
+						}
+					}
+				))
 			}
 
 			// use the none filter option for the particles name in the form,

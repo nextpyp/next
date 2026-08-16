@@ -92,6 +92,17 @@ class TomographyParticlesTrainJob(
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"
 
+		// When the user picks "class labels from MiLoPYP", fill Class IDs from
+		// the eval matrix selection instead of the hidden text field.
+		val miloEval = upstreamJob as? TomographyMiloEvalJob
+		if (miloEval != null) {
+			try {
+				pypArgs.detectNn3dMiloClasses = miloEval.resolvedSelectedClusters().joinToString(",")
+			} catch (_: NoSuchElementException) {
+				// detect_nn3d.milo_classes is missing from this pyp_config
+			}
+		}
+
 		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
 		// job was launched, move the args over

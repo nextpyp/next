@@ -25,6 +25,12 @@ interface ITomographyMiloEvalService {
 	@KVBindingRoute("node/${TomographyMiloEvalNodeConfig.ID}/data")
 	suspend fun data(jobId: String): Option<FileDownloadData>
 
+	@KVBindingRoute("node/${TomographyMiloEvalNodeConfig.ID}/getSelectedClusters")
+	suspend fun getSelectedClusters(jobId: String): MiloClusterSelection
+
+	@KVBindingRoute("node/${TomographyMiloEvalNodeConfig.ID}/setSelectedClusters")
+	suspend fun setSelectedClusters(jobId: String, selectedClusters: List<Int>): MiloClusterSelection
+
 
 	companion object {
 
@@ -36,6 +42,9 @@ interface ITomographyMiloEvalService {
 
 		fun results2dLabelsMatrixPath(jobId: String, size: ImageSize): String =
 			"/kv/node/${TomographyMiloEvalNodeConfig.ID}/$jobId/results_2d_labels_matrix/${size.id}"
+
+		fun results2dLabelsMatrixRowPath(jobId: String, clusterNum: Int, size: ImageSize): String =
+			"/kv/node/${TomographyMiloEvalNodeConfig.ID}/$jobId/results_2d_labels_matrix/row/$clusterNum/${size.id}"
 
 		fun results3dPath(jobId: String, size: ImageSize): String =
 			"/kv/node/${TomographyMiloEvalNodeConfig.ID}/$jobId/results_3d/${size.id}"
@@ -63,9 +72,25 @@ data class TomographyMiloEvalData(
 	override val common: CommonJobData,
 	val args: JobArgs<TomographyMiloEvalArgs>,
 	val imageUrl: String,
-	val numParticles: Long
+	val numParticles: Long,
+	val selectedClusters: List<Int> = emptyList(),
+	val numClusters: Int = 0,
+	val clusters: List<MiloClusterInfo> = emptyList()
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
 	override fun nextArgValues() = args.next?.values
 }
+
+@Serializable
+data class MiloClusterInfo(
+	val clusterNum: Int,
+	val numParticles: Int = 0
+)
+
+@Serializable
+data class MiloClusterSelection(
+	val selectedClusters: List<Int>,
+	val numClusters: Int,
+	val clusters: List<MiloClusterInfo> = emptyList()
+)

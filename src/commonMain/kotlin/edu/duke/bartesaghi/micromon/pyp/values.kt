@@ -273,6 +273,34 @@ val Args.detectMiloUseDenoised: Arg
 val ArgValues.detectMiloUseDenoised: Boolean?
 	get() = getOrDefault(args.detectMiloUseDenoised) as Boolean
 
+val Args.detectMiloNumClusters: Arg
+	get() = argOrThrow("detect_milo", "num_clusters")
+val ArgValues.detectMiloNumClusters: Int
+	get() = (getOrDefault(args.detectMiloNumClusters) as Long).toInt()
+val ArgValues.detectMiloNumClustersOrNull: Int?
+	get() {
+		val arg = args.arg("detect_milo", "num_clusters") ?: return null
+		val raw = get(arg) ?: arg.default?.value ?: return null
+		return when (raw) {
+			is Long -> raw.toInt()
+			is Int -> raw
+			is Number -> raw.toInt()
+			else -> null
+		}
+	}
+
+val Args.detectNn3dMiloClasses: Arg
+	get() = argOrThrow("detect_nn3d", "milo_classes")
+var ArgValues.detectNn3dMiloClasses: String?
+	get() = get(args.detectNn3dMiloClasses) as String?
+	set(value) { set(args.detectNn3dMiloClasses, value) }
+
+val Args.detectNn3dMiloImport: Arg
+	get() = argOrThrow("detect_nn3d", "milo_import")
+var ArgValues.detectNn3dMiloImport: String?
+	get() = get(args.detectNn3dMiloImport) as String?
+	set(value) { set(args.detectNn3dMiloImport, value) }
+
 val Args.detectMethod: Arg
 	get() = argOrThrow("detect", "method")
 val ArgValues.detectMethod: DetectMethod?

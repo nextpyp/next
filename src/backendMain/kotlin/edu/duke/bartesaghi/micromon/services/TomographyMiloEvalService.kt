@@ -7,11 +7,14 @@ import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloEvalNodeConfig
+import edu.duke.bartesaghi.micromon.pyp.MiloClusterMatrix
 import io.ktor.application.*
+import io.ktor.features.BadRequestException
 import io.ktor.http.*
 import io.ktor.routing.*
 import io.ktor.util.*
 import io.ktor.util.pipeline.*
+import java.awt.image.BufferedImage
 import kotlin.io.path.div
 
 
@@ -69,6 +72,27 @@ actual class TomographyMiloEvalService : ITomographyMiloEvalService, Service {
 						val imagePath = job.dir / "train" / "2d_visualization_labels_matrix.webp"
 						val cacheKey = WebCacheDir.Keys.miloLabels2Dmatrix
 						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+							?.respondPlaceholder(call, size)
+					}
+				}
+
+				get("results_2d_labels_matrix/row/{clusterNum}/{size}") {
+					call.respondExceptions {
+						val job = authJob(ProjectPermission.Read).job
+						val clusterNum = call.parameters.getOrFail("clusterNum").toIntOrNull()
+							?: throw BadRequestException("clusterNum must be an integer")
+						val size = parseSize()
+						val numClusters = job.numClusters()
+						if (numClusters <= 0) {
+							ImageType.Webp.respondPlaceholder(call, size)
+							return@respondExceptions
+						}
+						val imagePath = job.dir / "train" / "2d_visualization_labels_matrix.webp"
+						val cacheKey = WebCacheDir.Keys.miloLabels2Dmatrix.parameterized("row-$clusterNum-v10")
+						val transformer: (BufferedImage) -> BufferedImage = { image ->
+							MiloClusterMatrix.cropRow(image, clusterNum, numClusters)
+						}
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey, transformer))
 							?.respondPlaceholder(call, size)
 					}
 				}
@@ -181,5 +205,22 @@ actual class TomographyMiloEvalService : ITomographyMiloEvalService, Service {
 		path
 			.toFileDownloadData()
 			.toOption()
+	}
+
+	override suspend fun getSelectedClusters(jobId: String): MiloClusterSelection = sanitizeExceptions {
+		jobId.authJob(ProjectPermission.Read).job.clusterSelection()
+	}
+
+	override suspend fun setSelectedClusters(jobId: String, selectedClusters: List<Int>): MiloClusterSelection = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Write).job
+		val n = job.numClusters()
+		if (n > 0) {
+			job.selectedClusters = selectedClusters
+				.filter { it in 1..n }
+				.distinct()
+				.sorted()
+			job.update()
+		}
+		job.clusterSelection()
 	}
 }

@@ -243,15 +243,14 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 				}
 			})
 
-			elem.add(SizedPanel("Nearest neighbor matrix", Storage.miloResults2dLabelsMatrixSize).apply {
-				val img = image(ITomographyMiloEvalService.results2dLabelsMatrixPath(job.jobId, size), classes = setOf("full-width-image"))
-
-				// set the panel resize handler
-				onResize = { newSize: ImageSize ->
-					img.src = ITomographyMiloEvalService.results2dLabelsMatrixPath(job.jobId, size)
-					Storage.miloResults2dLabelsMatrixSize = newSize
-				}
-			})
+			elem.add(MiloClusterMatrixPanel(
+				jobId = job.jobId,
+				clusters = job.clusters.ifEmpty {
+					(1..job.numClusters).map { MiloClusterInfo(it) }
+				},
+				initialSelected = job.selectedClusters,
+				writable = project.canWrite()
+			))
 
 		}
 	}

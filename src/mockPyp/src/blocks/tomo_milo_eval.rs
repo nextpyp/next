@@ -61,6 +61,39 @@ pub fn run(web: &Web, args: &mut Args, args_config: &ArgsConfig) -> Result<()> {
 	]);
 	img.save(web, "train/2d_visualization_labels.webp")?;
 
+	// generate the nearest-neighbor matrix (one row per cluster)
+	let n_clusters = args.get("detect_milo_num_clusters")
+		.into_u32()
+		.ok()
+		.and_then(|a| a.value())
+		.unwrap_or(12)
+		.clamp(1, 80);
+	let mut img = Image::new(RESULTS_IMG_SIZE, RESULTS_IMG_SIZE);
+	img.draw().fill(Rgb([240, 240, 240]));
+	let row_h = RESULTS_IMG_SIZE / n_clusters;
+	for i in 0 .. n_clusters {
+		let y0 = i * row_h;
+		let shade = 80 + ((i * 17) % 140) as u8;
+		let mut row = img.sub_image(0, y0, RESULTS_IMG_SIZE, row_h.max(1));
+		row.draw().fill(Rgb([shade, shade, 220]));
+		if i % 2 == 0 {
+			row.draw().noise(&DEFAULT_NOISE);
+		}
+	}
+	img.draw().text_lines(24, Rgb([0, 0, 0]), [
+		format!("Block: {}", BLOCK_ID),
+		"Type: NN Matrix".to_string(),
+		format!("Clusters: {}", n_clusters)
+	]);
+	img.save(web, "train/2d_visualization_labels_matrix.webp")?;
+
+	let counts: String = (0 .. n_clusters)
+		.map(|i| format!("{}", 8 + ((i * 13) % 40)))
+		.collect::<Vec<_>>()
+		.join("\n");
+	fs::write("train/cluster_counts.txt", counts)
+		.context("Failed to write cluster_counts.txt")?;
+
 	// generate the results 3D image
 	let mut img = Image::new(RESULTS_IMG_SIZE, RESULTS_IMG_SIZE);
 	img.draw().fill(Rgb([128, 128, 128]));

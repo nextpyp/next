@@ -1,0 +1,231 @@
+package edu.duke.bartesaghi.micromon.pyp
+
+import java.awt.Color
+import java.awt.image.BufferedImage
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+
+/** Crops one cluster row from the MiLoPYP nearest-neighbor matrix WebP. */
+object MiloClusterMatrix {
+
+	fun cropRow(image: BufferedImage, clusterNum: Int, numClusters: Int): BufferedImage {
+		val n = numClusters.coerceAtLeast(1)
+		val index = (clusterNum - 1).coerceIn(0, n - 1)
+		val runs = detectTileRows(image)
+		val grid = sharedTileGrid(image, runs)
+		val run = pickRun(runs, image, index, n)
+			?: return copyTilesOnWhite(image, 0, 0, 1, 1, 8, 8, 0, 0)
+		return copyTilesOnWhite(
+			src = image,
+			srcX = grid.x,
+			srcY = run.y,
+			tileW = grid.w,
+			tileH = run.h,
+			canvasW = grid.w,
+			canvasH = grid.h,
+			padX = 0,
+			padY = 0
+		)
+	}
+
+	/**
+	 * Real tile rows (not equal slices of the figure). PYP uses ~177px tiles
+	 * with a ~23px gap and skips empty clusters, so height/N drifts.
+	 */
+	private fun detectTileRows(image: BufferedImage): List<Box> {
+		if (image.width < 8 || image.height < 8) {
+			return emptyList()
+		}
+		val x0 = image.width / 8
+		val x1 = image.width - image.width / 20
+		val span = (x1 - x0).coerceAtLeast(1)
+		val step = if (span > 400) 2 else 1
+		fun rowFrac(y: Int): Double =
+			nonBackgroundFraction(span, step) { i -> image.getRGB(x0 + i, y) }
+		val runs = ArrayList<Box>()
+		var y = 0
+		while (y < image.height) {
+			if (rowFrac(y) >= 0.15) {
+				val y0 = y
+				while (y < image.height && rowFrac(y) >= 0.15) {
+					y += 1
+				}
+				val h = y - y0
+				if (h >= 16) {
+					runs.add(Box(0, y0, 0, h))
+				}
+			} else {
+				y += 1
+			}
+		}
+		return runs
+	}
+
+	/**
+	 * One x/width/height for every row so columns line up. Left edge uses a
+	 * high threshold so the baked-in cluster labels (wider on "30" than "1")
+	 * are not part of the crop.
+	 */
+	private fun sharedTileGrid(image: BufferedImage, runs: List<Box>): Box {
+		if (runs.isEmpty()) {
+			val box = contentBox(image)
+			return Box(box.x, 0, box.w, (box.h / 2).coerceAtLeast(1))
+		}
+		val lefts = ArrayList<Int>(runs.size)
+		val rights = ArrayList<Int>(runs.size)
+		for (run in runs) {
+			val left = firstTileColumn(image, run.y, run.h, fromStart = true)
+			val right = firstTileColumn(image, run.y, run.h, fromStart = false)
+			if (left >= 0 && right > left) {
+				lefts.add(left)
+				rights.add(right)
+			}
+		}
+		val x = if (lefts.isEmpty()) 0 else median(lefts)
+		val r = if (rights.isEmpty()) image.width - 1 else rights.maxOrNull() ?: (image.width - 1)
+		val h = median(runs.map { it.h })
+		return Box(x, 0, (r - x + 1).coerceAtLeast(1), h.coerceAtLeast(1))
+	}
+
+	private fun pickRun(runs: List<Box>, image: BufferedImage, index: Int, n: Int): Box? {
+		if (runs.isEmpty()) {
+			val box = contentBox(image)
+			val y = box.y + (index * box.h.toDouble() / n).roundToInt()
+			val h = (box.h.toDouble() / n).roundToInt().coerceAtLeast(1)
+			return Box(box.x, y, box.w, h)
+		}
+		if (runs.size == n) {
+			return runs[index]
+		}
+		val box = contentBox(image)
+		val target = box.y + (index + 0.5) * box.h.toDouble() / n
+		return runs.minByOrNull { run ->
+			abs((run.y + run.h / 2.0) - target)
+		}
+	}
+
+	private fun firstTileColumn(image: BufferedImage, y: Int, height: Int, fromStart: Boolean): Int {
+		val w = image.width
+		val y0 = y.coerceAtLeast(0)
+		val y1 = (y + height).coerceAtMost(image.height)
+		if (y1 <= y0) {
+			return -1
+		}
+		val span = y1 - y0
+		val step = if (span > 80) 2 else 1
+		val xs = if (fromStart) 0 until w else (w - 1) downTo 0
+		for (x in xs) {
+			// Labels are sparse (~0.2); thumbnails fill the row (~0.8).
+			if (nonBackgroundFraction(span, step) { i -> image.getRGB(x, y0 + i) } >= 0.45) {
+				return x
+			}
+		}
+		return -1
+	}
+
+	private fun median(values: List<Int>): Int {
+		if (values.isEmpty()) {
+			return 0
+		}
+		val sorted = values.sorted()
+		return sorted[sorted.size / 2]
+	}
+
+	internal fun contentBox(image: BufferedImage): Box {
+		if (image.width < 8 || image.height < 8) {
+			return Box(0, 0, image.width.coerceAtLeast(1), image.height.coerceAtLeast(1))
+		}
+		val left = firstContentColumn(image, fromStart = true)
+		val right = firstContentColumn(image, fromStart = false)
+		val top = firstContentRow(image, fromStart = true)
+		val bottom = firstContentRow(image, fromStart = false)
+		if (left < 0 || right < 0 || top < 0 || bottom < 0 || right <= left || bottom <= top) {
+			return Box(0, 0, image.width, image.height)
+		}
+		return Box(left, top, right - left + 1, bottom - top + 1)
+	}
+
+	private fun firstContentColumn(image: BufferedImage, fromStart: Boolean): Int {
+		val w = image.width
+		val h = image.height
+		val step = if (h > 120) 2 else 1
+		val xs = if (fromStart) 0 until w else (w - 1) downTo 0
+		for (x in xs) {
+			if (nonBackgroundFraction(h, step) { y -> image.getRGB(x, y) } >= 0.30) {
+				return x
+			}
+		}
+		return -1
+	}
+
+	private fun firstContentRow(image: BufferedImage, fromStart: Boolean): Int {
+		val w = image.width
+		val h = image.height
+		val step = if (w > 400) 2 else 1
+		val ys = if (fromStart) 0 until h else (h - 1) downTo 0
+		for (y in ys) {
+			if (nonBackgroundFraction(w, step) { x -> image.getRGB(x, y) } >= 0.20) {
+				return y
+			}
+		}
+		return -1
+	}
+
+	private inline fun nonBackgroundFraction(length: Int, step: Int, pixel: (Int) -> Int): Double {
+		var nonBackground = 0
+		var samples = 0
+		var i = 0
+		while (i < length) {
+			if (!isFigureBackground(pixel(i))) {
+				nonBackground += 1
+			}
+			samples += 1
+			i += step
+		}
+		return if (samples == 0) 0.0 else nonBackground.toDouble() / samples
+	}
+
+	private fun isFigureBackground(rgb: Int): Boolean {
+		val r = (rgb ushr 16) and 0xff
+		val g = (rgb ushr 8) and 0xff
+		val b = rgb and 0xff
+		val mn = min(r, min(g, b))
+		val mx = max(r, max(g, b))
+		return mn >= 240 && mx - mn <= 20
+	}
+
+	internal data class Box(val x: Int, val y: Int, val w: Int, val h: Int)
+
+	private fun copyTilesOnWhite(
+		src: BufferedImage,
+		srcX: Int,
+		srcY: Int,
+		tileW: Int,
+		tileH: Int,
+		canvasW: Int,
+		canvasH: Int,
+		padX: Int,
+		padY: Int
+	): BufferedImage {
+		val width = (canvasW + 2 * padX).coerceAtLeast(1)
+		val height = (canvasH + 2 * padY).coerceAtLeast(1)
+		val out = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+		val g = out.createGraphics()
+		g.color = Color.WHITE
+		g.fillRect(0, 0, width, height)
+		val x0 = srcX.coerceAtLeast(0)
+		val y0 = srcY.coerceAtLeast(0)
+		val copyW = min(tileW, src.width - x0)
+		val copyH = min(tileH, src.height - y0)
+		val destX = padX
+		val destY = padY + (canvasH - tileH) / 2
+		if (copyW > 0 && copyH > 0) {
+			g.drawImage(src, destX, destY, destX + copyW, destY + copyH, x0, y0, x0 + copyW, y0 + copyH, null)
+		}
+		g.dispose()
+		return out
+	}
+}
