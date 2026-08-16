@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.Container
 import io.kvision.core.Display
@@ -18,6 +19,7 @@ open class LabeledToggle(
 	label: String = "",
 	title: String = "",
 	classes: Set<String> = setOf("labeled-toggle"),
+	private val starLabel: Boolean = false,
 ) : Div(classes = classes), BoolFormControl {
 
 	companion object {
@@ -38,6 +40,7 @@ open class LabeledToggle(
 		get() = switch.value
 		set(v) {
 			switch.value = v
+			syncStarLabel()
 			notifyObservers()
 		}
 
@@ -101,13 +104,26 @@ open class LabeledToggle(
 	init {
 		// Keep switch + label in one non-collapsing horizontal unit for layout siblings.
 		display = Display.INLINEFLEX
-		labelElem.visible = label.isNotEmpty()
-		add(input)
-		add(labelElem)
-		labelElem.onClick {
-			if (this@LabeledToggle.switch.enabled) {
-				this@LabeledToggle.value = !this@LabeledToggle.value
-				this@LabeledToggle.switch.onChange(this@LabeledToggle.value)
+		if (starLabel) {
+			this.title = title
+			labelElem.visible = true
+			syncStarLabel()
+			add(labelElem)
+			onClick {
+				if (this@LabeledToggle.switch.enabled) {
+					this@LabeledToggle.value = !this@LabeledToggle.value
+					this@LabeledToggle.switch.onChange(this@LabeledToggle.value)
+				}
+			}
+		} else {
+			labelElem.visible = label.isNotEmpty()
+			add(input)
+			add(labelElem)
+			labelElem.onClick {
+				if (this@LabeledToggle.switch.enabled) {
+					this@LabeledToggle.value = !this@LabeledToggle.value
+					this@LabeledToggle.switch.onChange(this@LabeledToggle.value)
+				}
 			}
 		}
 
@@ -118,9 +134,24 @@ open class LabeledToggle(
 
 	private fun wireSwitchOnChange() {
 		switch.onChange = { newValue ->
+			syncStarLabel()
 			notifyObservers()
 			dispatchChangeEvent()
 			onChange(newValue)
+		}
+	}
+
+	private fun syncStarLabel() {
+		if (!starLabel) {
+			return
+		}
+		labelElem.removeAll()
+		labelElem.content = null
+		labelElem.iconStyled(if (value) "fas fa-star" else "far fa-star")
+		if (value) {
+			labelElem.addCssClass("starred")
+		} else {
+			labelElem.removeCssClass("starred")
 		}
 	}
 

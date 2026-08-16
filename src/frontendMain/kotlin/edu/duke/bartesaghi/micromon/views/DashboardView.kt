@@ -161,9 +161,9 @@ class DashboardView : View {
 
 	private val starredOnlyToggle = LabeledToggle(
 		value = Storage.showStarredProjectsOnly == true,
-		label = "Starred only",
 		title = "Show only starred projects",
-		classes = setOf("labeled-toggle", "starred-only-toggle")
+		classes = setOf("labeled-toggle", "starred-only-toggle"),
+		starLabel = true
 	)
 
 	private var viewMode: ViewMode = Storage.projectViewMode ?: ViewMode.Grid

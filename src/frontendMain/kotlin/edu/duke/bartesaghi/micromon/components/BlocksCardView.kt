@@ -77,9 +77,9 @@ class BlocksCardView(
 
 	private val starredOnlyToggle = LabeledToggle(
 		value = Storage.showStarredBlocksOnly == true,
-		label = "Starred only",
 		title = "Show only starred blocks",
-		classes = setOf("labeled-toggle", "starred-only-toggle")
+		classes = setOf("labeled-toggle", "starred-only-toggle"),
+		starLabel = true
 	)
 
 	private val blockSizeElem = Div(classes = setOf("project-size-readout", "block-size-readout")).apply {

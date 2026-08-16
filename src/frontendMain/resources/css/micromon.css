@@ -3697,39 +3697,34 @@ div.dashboard div.panel-host-left > div.dock-window {
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	justify-content: center;
+	width: 36px;
 	height: 36px;
 	margin: 0;
-	padding: 0 10px;
+	padding: 0;
 	border-radius: 8px;
 	border: 1px solid #d0d5dd;
 	background: #fff;
 	box-sizing: border-box;
+	cursor: pointer;
 }
 
 .dashboard .selection .starred-only-toggle .labeled-toggle-label {
 	margin: 0;
-	color: var(--text-secondary);
-	font-size: 90%;
+	color: #9aa3b2;
+	font-size: 16px;
+	line-height: 1;
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
 }
 
-.dashboard .selection .starred-only-toggle .toggle-switch {
-	width: 34px;
-	height: 20px;
-	padding: 2px;
-	flex: 0 0 auto;
+.dashboard .selection .starred-only-toggle .labeled-toggle-label.starred {
+	color: var(--primary);
 }
 
-.dashboard .selection .starred-only-toggle .toggle-switch .toggle-switch-knob {
-	width: 14px;
-	height: 14px;
-}
-
-.dashboard .selection .starred-only-toggle .toggle-switch.active .toggle-switch-knob {
-	transform: translateX(14px);
+.dashboard .selection .starred-only-toggle .labeled-toggle-label .icon {
+	margin: 0;
 }
 
 .dashboard .selection .starred-only-toggle:hover:not(.disabled) {
@@ -13040,43 +13035,37 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	justify-content: center;
+	width: 36px;
 	height: 36px;
 	margin: 0;
-	padding: 0 10px;
+	padding: 0;
 	border-radius: 8px;
 	border: 1px solid #d0d5dd;
 	background: #fff;
 	box-sizing: border-box;
+	cursor: pointer;
 }
 
 .blocks-table .starred-only-toggle .labeled-toggle-label,
 .blocks-card-view .starred-only-toggle .labeled-toggle-label {
 	margin: 0;
-	color: var(--text-secondary);
-	font-size: 90%;
+	color: #9aa3b2;
+	font-size: 16px;
+	line-height: 1;
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
 }
 
-.blocks-table .starred-only-toggle .toggle-switch,
-.blocks-card-view .starred-only-toggle .toggle-switch {
-	width: 34px;
-	height: 20px;
-	padding: 2px;
-	flex: 0 0 auto;
+.blocks-table .starred-only-toggle .labeled-toggle-label.starred,
+.blocks-card-view .starred-only-toggle .labeled-toggle-label.starred {
+	color: var(--primary);
 }
 
-.blocks-table .starred-only-toggle .toggle-switch .toggle-switch-knob,
-.blocks-card-view .starred-only-toggle .toggle-switch .toggle-switch-knob {
-	width: 14px;
-	height: 14px;
-}
-
-.blocks-table .starred-only-toggle .toggle-switch.active .toggle-switch-knob,
-.blocks-card-view .starred-only-toggle .toggle-switch.active .toggle-switch-knob {
-	transform: translateX(14px);
+.blocks-table .starred-only-toggle .labeled-toggle-label .icon,
+.blocks-card-view .starred-only-toggle .labeled-toggle-label .icon {
+	margin: 0;
 }
 
 .blocks-table .starred-only-toggle:hover:not(.disabled),
@@ -14021,39 +14010,34 @@ div.sessions div.sessions-items div.empty {
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	justify-content: center;
+	width: 36px;
 	height: 36px;
 	margin: 0;
-	padding: 0 10px;
+	padding: 0;
 	border-radius: 8px;
 	border: 1px solid #d0d5dd;
 	background: #fff;
 	box-sizing: border-box;
+	cursor: pointer;
 }
 
 .sessions .starred-only-toggle .labeled-toggle-label {
 	margin: 0;
-	color: var(--text-secondary);
-	font-size: 90%;
+	color: #9aa3b2;
+	font-size: 16px;
+	line-height: 1;
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
 }
 
-.sessions .starred-only-toggle .toggle-switch {
-	width: 34px;
-	height: 20px;
-	padding: 2px;
-	flex: 0 0 auto;
+.sessions .starred-only-toggle .labeled-toggle-label.starred {
+	color: var(--primary);
 }
 
-.sessions .starred-only-toggle .toggle-switch .toggle-switch-knob {
-	width: 14px;
-	height: 14px;
-}
-
-.sessions .starred-only-toggle .toggle-switch.active .toggle-switch-knob {
-	transform: translateX(14px);
+.sessions .starred-only-toggle .labeled-toggle-label .icon {
+	margin: 0;
 }
 
 .sessions .starred-only-toggle:hover:not(.disabled) {

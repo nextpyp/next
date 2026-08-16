@@ -133,9 +133,9 @@ class SessionsView : View {
 
 	private val starredOnlyToggle = LabeledToggle(
 		value = Storage.showStarredSessionsOnly == true,
-		label = "Starred only",
 		title = "Show only starred sessions",
-		classes = setOf("labeled-toggle", "starred-only-toggle")
+		classes = setOf("labeled-toggle", "starred-only-toggle"),
+		starLabel = true
 	)
 
 	private val sortSelect = SelectInput(
