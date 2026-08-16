@@ -121,6 +121,11 @@ class SingleParticleClassSelectionView(
 			val all = currentClasses().map { it.classNum }
 			setExcluded(all)
 		}
+		gallery.onInvertSelection = {
+			val all = currentClasses().map { it.classNum }
+			val excluded = gallery.excludedClassNums
+			setExcluded(all.filter { it !in excluded })
+		}
 		gallery.onRestoreAuto = { restoreAuto() }
 		gallery.onSelectRange = { classNums ->
 			val next = gallery.excludedClassNums.toMutableSet()

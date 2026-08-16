@@ -111,6 +111,7 @@ class TwoDClassGallery(
 	var onToggle: ((TwoDClassData) -> Unit)? = null
 	var onIncludeAll: (() -> Unit)? = null
 	var onExcludeAll: (() -> Unit)? = null
+	var onInvertSelection: (() -> Unit)? = null
 	var onRestoreAuto: (() -> Unit)? = null
 	var onSelectRange: ((List<Int>) -> Unit)? = null
 	var onDeselectRange: ((List<Int>) -> Unit)? = null
@@ -148,6 +149,9 @@ class TwoDClassGallery(
 	}
 	private val excludeAllButton = Button("Deselect all", classes = setOf("toolbar-action")).apply {
 		title = "Deselect all classes"
+	}
+	private val invertButton = Button("Invert", classes = setOf("toolbar-action")).apply {
+		title = "Invert the current class selection"
 	}
 	private val restoreAutoButton = Button("Restore auto", classes = setOf("toolbar-action")).apply {
 		title = "Restore the automatic class selection from the last run"
@@ -225,6 +229,10 @@ class TwoDClassGallery(
 			event.stopPropagation()
 			onExcludeAll?.invoke()
 		}
+		invertButton.onClick { event ->
+			event.stopPropagation()
+			onInvertSelection?.invoke()
+		}
 		restoreAutoButton.onClick { event ->
 			event.stopPropagation()
 			onRestoreAuto?.invoke()
@@ -253,6 +261,7 @@ class TwoDClassGallery(
 					add(this@TwoDClassGallery.includedOnlyToggle)
 					add(this@TwoDClassGallery.includeAllButton)
 					add(this@TwoDClassGallery.excludeAllButton)
+					add(this@TwoDClassGallery.invertButton)
 					add(this@TwoDClassGallery.restoreAutoButton)
 				}
 				div(classes = setOf("resize-stepper")) {
