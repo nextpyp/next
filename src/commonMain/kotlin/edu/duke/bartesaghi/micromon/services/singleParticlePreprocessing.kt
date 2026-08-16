@@ -161,10 +161,24 @@ enum class MicrographProp(
 
 
 @Serializable
+data class TwoDClassData(
+	val classNum: Int,
+	val numParticles: Int,
+	val metadata: Map<String, Double> = emptyMap(),
+	val classScore: Double? = null
+) {
+	companion object {
+		const val DEFAULT_METADATA_LABEL = "rlnEstimatedResolution"
+	}
+}
+
+@Serializable
 data class TwoDClassesData(
 	val ownerId: String,
 	val twoDClassesId: String,
-	val created: Long
+	val created: Long,
+	val classes: List<TwoDClassData> = emptyList(),
+	val metadataLabels: List<String> = emptyList()
 ) {
 
 	fun imageUrlSession(imageSize: ImageSize): String =
@@ -172,4 +186,7 @@ data class TwoDClassesData(
 
 	fun imageUrlJob(imageSize: ImageSize): String =
 		"/kv/jobs/$ownerId/2dClasses/$twoDClassesId/image/${imageSize.id}"
+
+	fun classImageUrlJob(classNum: Int, imageSize: ImageSize): String =
+		"/kv/jobs/$ownerId/2dClasses/$twoDClassesId/class/$classNum/image/${imageSize.id}?v=3"
 }

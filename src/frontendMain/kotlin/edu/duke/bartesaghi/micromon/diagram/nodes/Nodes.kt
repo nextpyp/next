@@ -29,6 +29,7 @@ object Nodes {
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnNode.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementNode.Companion,
 		SingleParticleClass2dRefinementNodeConfig to SingleParticleClass2dRefinementNode.Companion,
+		SingleParticleClassSelectionNodeConfig to SingleParticleClassSelectionNode.Companion,
 		SingleParticleFineRefinementNodeConfig to SingleParticleFineRefinementNode.Companion,
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementNode.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingNode.Companion,

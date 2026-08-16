@@ -61,17 +61,7 @@ class SingleParticleClass2dView(
 
 	private val list = ArrayList<TwoDClassesData>()
 	private val descriptionElem = Div(classes = setOf("description"))
-	private val panelElem = Div()
-
-	private val imagePanel = SizedPanel(
-		title = "2D Classes",
-		initialSize = Storage.twodClassesImageSize
-	).apply {
-		onResize = { newSize ->
-			Storage.twodClassesImageSize = newSize
-			updateImage()
-		}
-	}
+	private val gallery = TwoDClassGallery(showPills = false)
 
 	private var nav: BigListNav? = null
 	private var connector: WebsocketConnector? = null
@@ -168,8 +158,6 @@ class SingleParticleClass2dView(
 		)
 		this@SingleParticleClass2dView.nav = nav
 
-		imagePanel.add(panelElem)
-
 		content.lazyTabPanel {
 			persistence = Storage::singleParticleClass2dRefinementTabIndex
 
@@ -178,7 +166,7 @@ class SingleParticleClass2dView(
 					add(nav)
 					add(descriptionElem)
 				}
-				lazyTab.elem.add(imagePanel)
+				lazyTab.elem.add(gallery)
 			}
 
 			addTab("Bi-hierarchical clustering", "fas fa-file-pdf") { lazyTab ->
@@ -196,28 +184,30 @@ class SingleParticleClass2dView(
 
 	private fun updateImage() {
 
-		panelElem.removeAll()
 		descriptionElem.content = ""
 
 		if (list.isEmpty()) {
-			panelElem.div("No 2D classes available yet", classes = setOf("empty"))
+			gallery.classes = emptyList()
+			gallery.metadataLabels = emptyList()
 			return
 		}
 
 		val currentIndex = nav?.currentIndex
 			?: run {
-				panelElem.div("No iteration selected", classes = setOf("empty"))
+				gallery.classes = emptyList()
 				return
 			}
 
 		val twoDClasses = list.getOrNull(currentIndex)
 			?: run {
-				panelElem.div("Selected iteration not found", classes = setOf("empty"))
+				gallery.classes = emptyList()
 				return
 			}
 
 		descriptionElem.content = "Iteration ${currentIndex + 1} at ${Date(twoDClasses.created).toLocaleString()}"
-		panelElem.image(twoDClasses.imageUrlJob(imagePanel.size))
+		gallery.imageUrl = { classNum, size -> twoDClasses.classImageUrlJob(classNum, size) }
+		gallery.metadataLabels = twoDClasses.metadataLabels
+		gallery.classes = twoDClasses.classes
 	}
 
 	override fun close() {

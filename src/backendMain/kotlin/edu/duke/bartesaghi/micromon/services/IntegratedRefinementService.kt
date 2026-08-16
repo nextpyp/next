@@ -13,7 +13,10 @@ import edu.duke.bartesaghi.micromon.pyp.RelionRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
+import edu.duke.bartesaghi.micromon.pyp.Class2dMontage
+import edu.duke.bartesaghi.micromon.pyp.Class2dStarParser
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
+import java.awt.image.BufferedImage
 import io.ktor.application.*
 import io.ktor.features.*
 import io.ktor.http.*
@@ -213,6 +216,40 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 						val imagePath = TwoDClasses.imagePath(job, twoDClassesId)
 						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized(twoDClassesId)
 						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+							?.respondPlaceholder(call, size)
+					}
+				}
+
+				get("class/{classNum}/image/{size}") {
+					call.respondExceptions {
+
+						val job = authJob(ProjectPermission.Read).job
+						val twoDClassesId = call.parameters.getOrFail("twoDClassesId")
+						val classNum = call.parameters.getOrFail("classNum").toIntOrNull()
+							?: throw BadRequestException("classNum must be an integer")
+						val size = parseSize()
+
+						val imagePath = TwoDClasses.imagePath(job, twoDClassesId)
+						val cached = TwoDClasses.get(job.idOrThrow, twoDClassesId)
+							?.let { TwoDClasses.withMetadata(job, it) }
+						val numClasses = when {
+							cached != null && cached.classes.isNotEmpty() ->
+								maxOf(cached.classes.size, cached.classes.maxOf { it.classNum })
+							else -> {
+								val table = Class2dStarParser.parseClassTable(TwoDClasses.class2dDir(job), twoDClassesId)
+								maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
+							}
+						}
+						if (numClasses <= 0) {
+							ImageType.Webp.respondPlaceholder(call, size)
+							return@respondExceptions
+						}
+
+						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized("$twoDClassesId-class-$classNum-v3")
+						val transformer: (BufferedImage) -> BufferedImage = { image ->
+							Class2dMontage.cropClass(image, classNum, numClasses)
+						}
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey, transformer))
 							?.respondPlaceholder(call, size)
 					}
 				}

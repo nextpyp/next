@@ -254,7 +254,20 @@ object Storage {
 		starredBlocksRevision++
 	}
 	var singleParticleClass2dRefinementTabIndex by IntStorageItem("singleParticleClass2dRefinementTabIndex")
+	var singleParticleClassSelectionTabIndex by IntStorageItem("singleParticleClassSelectionTabIndex")
 	var twodClassesImageSize by ImageSizeStorageItem("twodClassesImageSize")
+	/** Extra-small / small / medium / large tiles in the 2D class gallery. */
+	var twodClassTileSize by StringStorageItem("twodClassTileSize")
+	var twodClassSort by StringStorageItem("twodClassSort")
+	/** Ascending/descending for the 2D class gallery. Null means use the sort's default. */
+	var twodClassSortAscending by BoolStorageItem("twodClassSortAscending")
+	var twodClassMetadataLabel by StringStorageItem("twodClassMetadataLabel")
+	/** When false, older clients hid every class-tile overlay. Used only to migrate. */
+	var twodClassShowOverlays by BoolStorageItem("twodClassShowOverlays")
+	/** Newline-separated overlay ids to show on class tiles. Null means defaults. */
+	var twodClassVisibleOverlays by StringStorageItem("twodClassVisibleOverlays")
+	/** When true, the class selection gallery hides excluded tiles. */
+	var twodClassShowIncludedOnly by BoolStorageItem("twodClassShowIncludedOnly")
 	var classesMovieSize by ImageSizeStorageItem("classesMovieSize")
 	var perParticleScoresSize by ImageSizeStorageItem("perParticleScoresSize")
 	var particlesResults2dSize by ImageSizeStorageItem("particlesResults2dSize")

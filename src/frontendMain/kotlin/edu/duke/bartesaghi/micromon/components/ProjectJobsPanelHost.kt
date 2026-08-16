@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActio
 import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineFromCurrentForm
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.Viewport
@@ -603,6 +604,11 @@ class ProjectJobsPanelHost(
 										val job = loadBlockJob(focusId)
 										focusNode?.baseJob = job
 										FocusBlockStats.notify(job)
+										if (realtimeMsg.jobId == focusId
+											&& focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
+										) {
+											refreshFocusBlockView(focusNode)
+										}
 									} catch (_: Throwable) {
 										// leave stats as-is if refetch fails
 									}

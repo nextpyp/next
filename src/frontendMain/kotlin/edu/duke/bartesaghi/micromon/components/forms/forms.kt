@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.canWrite
 import edu.duke.bartesaghi.micromon.IconStyled
 import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.runProjectJob
 import edu.duke.bartesaghi.micromon.services.JobArgs
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.jobArgs
@@ -480,11 +481,12 @@ internal fun updateBlockPageRunButton(
 	} else {
 		val blocked = isInlineRunBlocked(node, form = null)
 		val loading = BlockArgsForm.refreshRunButtonHost != null
-		button.enabled = false
+		val canWrite = node?.project?.canWrite() == true
+		button.enabled = node != null && canWrite && !blocked && !loading
 		button.title = when {
-			loading -> "Loading parameters..."
+			loading || node == null -> "Loading parameters..."
 			blocked -> "Block is already up to date"
-			else -> "Open the Parameters tab to run this block"
+			else -> "Run this block with the current parameters"
 		}
 	}
 }
@@ -494,10 +496,22 @@ internal fun createStandaloneBlockPageRunButton(): Button =
 		onEvent { mousedown = { it.stopPropagation() } }
 		onClick {
 			it.stopPropagation()
-			val node = BlockArgsForm.currentNode
-			if (node != null && BlockRunState.isRunningOrWaiting(node)) {
+			val node = BlockArgsForm.currentNode ?: return@onClick
+			if (BlockRunState.isRunningOrWaiting(node)) {
 				BlockArgsForm.onStopRunningBlock?.invoke(node.jobId)
 				refreshInlineBlockFormActions()
+				return@onClick
+			}
+			if (!node.project.canWrite() || isInlineRunBlocked(node, form = null)) {
+				return@onClick
+			}
+			disabled = true
+			AppScope.launch {
+				try {
+					runProjectJob(node.project, node.jobId)
+				} finally {
+					refreshInlineBlockFormActions()
+				}
 			}
 		}
 	}

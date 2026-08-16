@@ -89,7 +89,7 @@ actual class SingleParticleClass2dRefinementService : ISingleParticleClass2dRefi
 	}
 
 	override suspend fun getTwoDClasses(jobId: String): List<TwoDClassesData> = sanitizeExceptions {
-		jobId.authJob(ProjectPermission.Read)
-		return TwoDClasses.getAll(jobId).map { it.toData() }
+		val job = jobId.authJob(ProjectPermission.Read).job
+		return TwoDClasses.getAll(jobId).map { TwoDClasses.withMetadata(job, it).toData() }
 	}
 }

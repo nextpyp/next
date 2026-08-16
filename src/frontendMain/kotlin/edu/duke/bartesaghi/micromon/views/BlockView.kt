@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
+import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Widget
@@ -89,7 +90,13 @@ class BlockView(
 			loadedJob = job
 			viewport.updateFocusJobName(job.numberedName)
 
-			val ctx = BlockContentContext(viewport, layout, project, job)
+			val ctx = BlockContentContext(
+				viewport,
+				layout,
+				project,
+				job,
+				BlockArgsForm.currentNode?.takeIf { it.jobId == job.jobId },
+			)
 			if (!BlockViewContents.mount(ctx)) {
 				layout.bar.clearBlockMetaBar()
 				content.add(BlockDetailsPanel(project, job, job.clientInfo.config, node = null))

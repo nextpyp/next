@@ -66,6 +66,9 @@ object BlockViewContents {
 		register(SingleParticleClass2dRefinementNodeConfig) { job ->
 			SingleParticleClass2dView.mountBlockContent(this, project, job)
 		}
+		register(SingleParticleClassSelectionNodeConfig) { job ->
+			SingleParticleClassSelectionView.mountBlockContent(this, project, job)
+		}
 
 		register(TomographyRawDataNodeConfig) { job ->
 			TomographyRawDataView.mountBlockContent(this, project, job as TomographyRawDataData)

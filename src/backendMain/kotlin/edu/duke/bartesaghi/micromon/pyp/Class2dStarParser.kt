@@ -1,0 +1,262 @@
+package edu.duke.bartesaghi.micromon.pyp
+
+import java.nio.file.Path
+import kotlin.io.path.div
+import kotlin.io.path.exists
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
+
+
+data class Class2dStarTable(
+	val labels: List<String>,
+	val classes: List<Class2dStarRow>
+) {
+	companion object {
+		val empty = Class2dStarTable(emptyList(), emptyList())
+	}
+}
+
+data class Class2dStarRow(
+	val classNum: Int,
+	val numParticles: Int,
+	val metadata: Map<String, Double>
+)
+
+data class ClassSelectionStar(
+	val selectedClassNums: Set<Int>,
+	val scores: Map<Int, Double>
+) {
+	companion object {
+		val empty = ClassSelectionStar(emptySet(), emptyMap())
+	}
+}
+
+
+object Class2dStarParser {
+
+	private val skipLabels = setOf(
+		"rlnReferenceImage",
+		"rlnClassNumber",
+		"rlnSelected"
+	)
+
+	fun parseClassTable(class2dDir: Path, twoDClassesId: String): Class2dStarTable {
+		val modelStar = locateStar(class2dDir, twoDClassesId, listOf("_model.star", ".star"))
+			?: return Class2dStarTable.empty
+		val table = parseClassLoop(modelStar)
+			?: return Class2dStarTable.empty
+		val dataStar = locateStar(class2dDir, twoDClassesId, listOf("_data.star"))
+		val totalParticles = dataStar?.let { countDataRows(it) } ?: 0
+		return applyParticleCounts(table, totalParticles)
+	}
+
+	fun parseSelection(selectDir: Path): ClassSelectionStar {
+		val backup = selectDir / "backup_selection.star"
+		val selectedFile = selectDir / "selected_classes.txt"
+		val scoreFiles = listOf(
+			selectDir / "rank_model.star",
+			selectDir / "class_averages.star",
+			selectDir / "rank_optimiser.star"
+		)
+
+		val scores = scoreFiles.firstNotNullOfOrNull { file ->
+			if (file.exists() && file.isRegularFile()) {
+				parseScores(file).takeIf { it.isNotEmpty() }
+			} else {
+				null
+			}
+		} ?: emptyMap()
+
+		val selected = when {
+			backup.exists() && backup.isRegularFile() -> parseBackupSelection(backup)
+			selectedFile.exists() && selectedFile.isRegularFile() -> {
+				selectedFile.toFile().readLines()
+					.mapNotNull { it.trim().toIntOrNull() }
+					.toSet()
+			}
+			else -> emptySet()
+		}
+		return ClassSelectionStar(selected, scores)
+	}
+
+	fun locateStar(dir: Path, stem: String, suffixes: List<String>): Path? {
+		if (!dir.exists()) return null
+		for (suffix in suffixes) {
+			val exact = dir / "$stem$suffix"
+			if (exact.exists() && exact.isRegularFile()) {
+				return exact
+			}
+		}
+		val matches = dir.listDirectoryEntries()
+			.filter { it.isRegularFile() && suffixes.any { suffix -> it.name.endsWith(suffix) } }
+			.filter { it.name.contains(stem) }
+			.sortedByDescending { it.name }
+		return matches.firstOrNull()
+			?: dir.listDirectoryEntries()
+				.filter { it.isRegularFile() && it.name.endsWith("_model.star") }
+				.maxByOrNull { it.name }
+	}
+
+	private fun applyParticleCounts(table: Class2dStarTable, totalParticles: Int): Class2dStarTable {
+		val classes = table.classes.map { row ->
+			val fromSamples = row.metadata["rlnNrOfSignificantSamples"]?.toInt()
+			val fromDistribution = row.metadata["rlnClassDistribution"]
+				?.takeIf { totalParticles > 0 }
+				?.let { kotlin.math.round(it * totalParticles).toInt() }
+			val numParticles = when {
+				row.numParticles > 0 -> row.numParticles
+				fromSamples != null && fromSamples > 0 -> fromSamples
+				fromDistribution != null -> fromDistribution
+				else -> 0
+			}
+			row.copy(numParticles = numParticles)
+		}
+		return table.copy(classes = classes)
+	}
+
+	private fun parseClassLoop(starFile: Path): Class2dStarTable? {
+		val preferred = listOf("data_model_classes", "data_class_averages", "data_classes")
+		val loops = parseLoops(starFile)
+		val loop = preferred.firstNotNullOfOrNull { name -> loops[name] }
+			?: loops.entries.firstOrNull { (name, loop) ->
+				name.contains("class", ignoreCase = true) && loop.headers.any { it.contains("Resolution") || it.contains("Distribution") }
+			}?.value
+			?: loops.values.firstOrNull { it.headers.any { h -> h.contains("EstimatedResolution") || h.contains("ClassDistribution") } }
+			?: return null
+		return rowsFromLoop(loop)
+	}
+
+	private fun rowsFromLoop(loop: StarLoop): Class2dStarTable {
+		val labels = loop.headers.filter { header ->
+			val short = header.removePrefix("_")
+			short !in skipLabels && loop.rows.any { row -> row[header]?.toDoubleOrNull() != null }
+		}.map { it.removePrefix("_") }
+
+		val classes = loop.rows.mapIndexed { index, row ->
+			val classNum = row.classNumber(index)
+			val metadata = linkedMapOf<String, Double>()
+			for (label in labels) {
+				val raw = row["_$label"] ?: row[label]
+				val value = raw?.toDoubleOrNull() ?: continue
+				metadata[label] = value
+			}
+			Class2dStarRow(
+				classNum = classNum,
+				numParticles = 0,
+				metadata = metadata
+			)
+		}
+		return Class2dStarTable(labels, classes)
+	}
+
+	private fun Map<String, String>.classNumber(index: Int): Int {
+		this["_rlnClassNumber"]?.toIntOrNull()?.let { return it }
+		this["rlnClassNumber"]?.toIntOrNull()?.let { return it }
+		val image = this["_rlnReferenceImage"] ?: this["rlnReferenceImage"]
+		val fromImage = image?.let { Regex("""(\d+)@""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+		return fromImage ?: (index + 1)
+	}
+
+	private fun parseBackupSelection(starFile: Path): Set<Int> {
+		val loops = parseLoops(starFile)
+		val loop = loops.values.firstOrNull { it.headers.any { h -> h.contains("Selected") || h.contains("ClassNumber") } }
+			?: return emptySet()
+		val selected = linkedSetOf<Int>()
+		loop.rows.forEachIndexed { index, row ->
+			val classNum = row.classNumber(index)
+			val flag = row["_rlnSelected"] ?: row["rlnSelected"] ?: row["_rlnClassScore"]
+			val included = when {
+				flag == null -> true
+				flag.toDoubleOrNull() != null -> (flag.toDoubleOrNull() ?: 0.0) > 0.0
+				else -> flag == "1" || flag.equals("true", ignoreCase = true) || flag.equals("Yes", ignoreCase = true)
+			}
+			if (included) {
+				selected.add(classNum)
+			}
+		}
+		return selected
+	}
+
+	private fun parseScores(starFile: Path): Map<Int, Double> {
+		val loops = parseLoops(starFile)
+		val loop = loops.values.firstOrNull { it.headers.any { h -> h.contains("ClassScore") } }
+			?: return emptyMap()
+		val scores = linkedMapOf<Int, Double>()
+		loop.rows.forEachIndexed { index, row ->
+			val classNum = row.classNumber(index)
+			val score = (row["_rlnClassScore"] ?: row["rlnClassScore"])?.toDoubleOrNull() ?: return@forEachIndexed
+			scores[classNum] = score
+		}
+		return scores
+	}
+
+	private fun countDataRows(starFile: Path): Int {
+		var inLoop = false
+		var headersDone = false
+		var count = 0
+		starFile.toFile().forEachLine { line ->
+			val trimmed = line.trim()
+			when {
+				trimmed.startsWith("data_") -> {
+					inLoop = false
+					headersDone = false
+				}
+				trimmed == "loop_" -> {
+					inLoop = true
+					headersDone = false
+				}
+				inLoop && trimmed.startsWith("_") -> headersDone = true
+				inLoop && headersDone && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> count++
+			}
+		}
+		return count
+	}
+
+	private data class StarLoop(
+		val headers: List<String>,
+		val rows: List<Map<String, String>>
+	)
+
+	private fun parseLoops(starFile: Path): Map<String, StarLoop> {
+		val loops = linkedMapOf<String, StarLoop>()
+		var currentData = ""
+		var inLoop = false
+		val headers = mutableListOf<String>()
+		val rows = mutableListOf<Map<String, String>>()
+
+		fun flush() {
+			if (inLoop && headers.isNotEmpty()) {
+				loops[currentData] = StarLoop(headers.toList(), rows.toList())
+			}
+			inLoop = false
+			headers.clear()
+			rows.clear()
+		}
+
+		starFile.toFile().forEachLine { line ->
+			val trimmed = line.trim()
+			when {
+				trimmed.startsWith("data_") -> {
+					flush()
+					currentData = trimmed
+				}
+				trimmed == "loop_" -> {
+					flush()
+					inLoop = true
+				}
+				inLoop && trimmed.startsWith("_") -> {
+					headers.add(trimmed.split(Regex("\\s+"))[0])
+				}
+				inLoop && headers.isNotEmpty() && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> {
+					val parts = trimmed.split(Regex("\\s+"))
+					if (parts.size >= headers.size) {
+						rows.add(headers.zip(parts).toMap())
+					}
+				}
+			}
+		}
+		flush()
+		return loops
+	}
+}

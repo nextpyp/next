@@ -26,6 +26,7 @@ object Jobs {
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnJob.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementJob.Companion,
 		SingleParticleClass2dRefinementNodeConfig to SingleParticleClass2dRefinementJob.Companion,
+		SingleParticleClassSelectionNodeConfig to SingleParticleClassSelectionJob.Companion,
 		SingleParticleFineRefinementNodeConfig to SingleParticleFineRefinementJob.Companion,
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementJob.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingJob.Companion,

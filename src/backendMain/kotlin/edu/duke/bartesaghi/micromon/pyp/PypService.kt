@@ -671,11 +671,20 @@ object PypService {
 		log.debug("writeClasses: {}", owner)
 
 		// parse 2d classes params and update the database
-		val twoDClasses = TwoDClasses(
+		var twoDClasses = TwoDClasses(
 			owner.id,
 			params.getStringOrThrow("classes_id")
 		)
 		twoDClasses.write()
+
+		if (owner is ClusterJobOwner.Job) {
+			try {
+				val job = Job.fromIdOrThrow(owner.id)
+				twoDClasses = TwoDClasses.withMetadata(job, twoDClasses)
+			} catch (t: Throwable) {
+				log.debug("writeClasses: failed to parse class metadata for {}", twoDClasses.twoDClassesId, t)
+			}
+		}
 
 		log.debug("writeClasses: {}: id={}", owner, twoDClasses.twoDClassesId)
 
