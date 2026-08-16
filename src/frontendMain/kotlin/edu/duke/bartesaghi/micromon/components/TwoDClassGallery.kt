@@ -144,17 +144,11 @@ class TwoDClassGallery(
 	private val plusButton = Button("", icon = "fas fa-plus", classes = setOf("btn-primary-chip", "panel-control-btn")).apply {
 		title = "Larger class images"
 	}
-	private val includeAllButton = Button("Select all", classes = setOf("toolbar-action")).apply {
-		title = "Select all classes"
+	private val overlaysButton = Button("", icon = "fas fa-layer-group", classes = setOf("toolbar-action", "toolbar-icon-action", "overlay-picker")).apply {
+		title = "Overlays"
 	}
-	private val excludeAllButton = Button("Deselect all", classes = setOf("toolbar-action")).apply {
-		title = "Deselect all classes"
-	}
-	private val invertButton = Button("Invert", classes = setOf("toolbar-action")).apply {
-		title = "Invert the current class selection"
-	}
-	private val restoreAutoButton = Button("Restore auto", classes = setOf("toolbar-action")).apply {
-		title = "Restore the automatic class selection from the last run"
+	private val selectionButton = Button("", icon = "fas fa-check-square", classes = setOf("toolbar-action", "toolbar-icon-action", "selection-picker")).apply {
+		title = "Class selection"
 	}
 	private val sortSelect = BodySelectInput(
 		options = TwoDClassSort.values()
@@ -178,16 +172,7 @@ class TwoDClassGallery(
 	).apply {
 		title = "Metadata field shown on tiles and used when sorting by metadata"
 	}
-	private val overlaysButton = Button("Overlays", classes = setOf("toolbar-action", "overlay-picker")).apply {
-		title = "Choose which labels to show on class tiles"
-	}
 	private val histElem = Div(classes = setOf("metadata-hist"))
-	private val includedOnlyToggle = LabeledToggle(
-		value = showIncludedOnly,
-		label = "Selected only",
-		title = "Show only selected classes",
-		classes = setOf("labeled-toggle", "included-only-toggle")
-	)
 
 	init {
 		sortSelect.onEvent {
@@ -221,31 +206,15 @@ class TwoDClassGallery(
 		}
 		minusButton.onClick { setTileSize(tileSize.smaller()) }
 		plusButton.onClick { setTileSize(tileSize.larger()) }
-		includeAllButton.onClick { event ->
-			event.stopPropagation()
-			onIncludeAll?.invoke()
-		}
-		excludeAllButton.onClick { event ->
-			event.stopPropagation()
-			onExcludeAll?.invoke()
-		}
-		invertButton.onClick { event ->
-			event.stopPropagation()
-			onInvertSelection?.invoke()
-		}
-		restoreAutoButton.onClick { event ->
-			event.stopPropagation()
-			onRestoreAuto?.invoke()
-		}
 		overlaysButton.onClick { event ->
 			event.stopPropagation()
 			val anchor = overlaysButton.getHTMLElement() ?: return@onClick
 			openOverlaysMenu(anchor)
 		}
-		includedOnlyToggle.onChange = { includedOnly ->
-			showIncludedOnly = includedOnly
-			Storage.twodClassShowIncludedOnly = includedOnly
-			syncIncludedOnly()
+		selectionButton.onClick { event ->
+			event.stopPropagation()
+			val anchor = selectionButton.getHTMLElement() ?: return@onClick
+			openSelectionMenu(anchor)
 		}
 
 		toolbar.div(classes = setOf("dashboard-filters")) {
@@ -258,11 +227,7 @@ class TwoDClassGallery(
 				add(this@TwoDClassGallery.histElem)
 				add(this@TwoDClassGallery.overlaysButton)
 				if (this@TwoDClassGallery.showPills) {
-					add(this@TwoDClassGallery.includedOnlyToggle)
-					add(this@TwoDClassGallery.includeAllButton)
-					add(this@TwoDClassGallery.excludeAllButton)
-					add(this@TwoDClassGallery.invertButton)
-					add(this@TwoDClassGallery.restoreAutoButton)
+					add(this@TwoDClassGallery.selectionButton)
 				}
 				div(classes = setOf("resize-stepper")) {
 					add(this@TwoDClassGallery.minusButton)
@@ -376,6 +341,44 @@ class TwoDClassGallery(
 	private fun openOverlaysMenu(anchor: HTMLElement) {
 		RowActionsMenu.toggleCheckMenu(anchor) { overlayMenuItems() }
 	}
+
+	private fun openSelectionMenu(anchor: HTMLElement) {
+		RowActionsMenu.toggleCheckMenu(anchor) { selectionMenuItems() }
+	}
+
+	private fun selectionMenuItems(): List<RowActionsMenu.Item> =
+		listOf(
+			RowActionsMenu.Item(
+				label = "Selected only",
+				checked = showIncludedOnly,
+				onClick = {
+					showIncludedOnly = !showIncludedOnly
+					Storage.twodClassShowIncludedOnly = showIncludedOnly
+					syncIncludedOnly()
+				}
+			),
+			RowActionsMenu.Item(label = "", isSeparator = true),
+			RowActionsMenu.Item(
+				label = "Select all",
+				iconClass = "fas fa-check",
+				onClick = { onIncludeAll?.invoke() }
+			),
+			RowActionsMenu.Item(
+				label = "Deselect all",
+				iconClass = "fas fa-times",
+				onClick = { onExcludeAll?.invoke() }
+			),
+			RowActionsMenu.Item(
+				label = "Invert",
+				iconClass = "fas fa-exchange-alt",
+				onClick = { onInvertSelection?.invoke() }
+			),
+			RowActionsMenu.Item(
+				label = "Restore auto",
+				iconClass = "fas fa-undo",
+				onClick = { onRestoreAuto?.invoke() }
+			)
+		)
 
 	private fun overlayMenuItems(): List<RowActionsMenu.Item> {
 		val items = mutableListOf(

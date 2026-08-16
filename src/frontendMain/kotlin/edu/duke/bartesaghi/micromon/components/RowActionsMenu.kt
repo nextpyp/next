@@ -186,9 +186,7 @@ object RowActionsMenu {
 						link.addEventListener("click", { e: Event ->
 							e.stopPropagation()
 							e.preventDefault()
-							if (closeOnLeafClick) {
-								closeOpen()
-							}
+							closeOpen()
 							item.onClick()
 						})
 					} else {

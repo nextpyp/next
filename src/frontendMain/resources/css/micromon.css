@@ -15482,57 +15482,6 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	opacity: 0.55;
 }
 
-.two-d-class-gallery .gallery-toolbar .overlay-picker {
-	min-width: 0;
-	width: auto;
-	padding: 0 10px;
-}
-
-.two-d-class-gallery .gallery-toolbar .included-only-toggle {
-	position: relative;
-	z-index: 1;
-	flex-shrink: 0;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	width: 8.75rem;
-	min-width: 8.75rem;
-	height: 36px;
-	margin: 0;
-	padding: 0 8px;
-	border-radius: 8px;
-	border: 1px solid #d0d5dd;
-	background: #fff;
-	box-sizing: border-box;
-}
-
-.two-d-class-gallery .gallery-toolbar .included-only-toggle .labeled-toggle-label {
-	margin: 0;
-	flex: 1 1 auto;
-	min-width: 0;
-	color: var(--text-secondary);
-	font-size: 90%;
-	white-space: nowrap;
-	cursor: pointer;
-	user-select: none;
-}
-
-.two-d-class-gallery .gallery-toolbar .included-only-toggle .toggle-switch {
-	width: 34px;
-	height: 20px;
-	padding: 2px;
-	flex: 0 0 auto;
-}
-
-.two-d-class-gallery .gallery-toolbar .included-only-toggle .toggle-switch .toggle-switch-knob {
-	width: 14px;
-	height: 14px;
-}
-
-.two-d-class-gallery .gallery-toolbar .included-only-toggle .toggle-switch.active .toggle-switch-knob {
-	transform: translateX(14px);
-}
-
 .two-d-class-gallery .toolbar-action {
 	position: relative;
 	z-index: 2;
@@ -15543,6 +15492,16 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	font-size: 0.8125rem;
 	font-weight: 600;
 	line-height: 34px;
+}
+
+.two-d-class-gallery .toolbar-icon-action {
+	width: 36px;
+	min-width: 36px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
 }
 
 .two-d-class-gallery .selection-status {

@@ -88,9 +88,10 @@ actual class TomographyMiloEvalService : ITomographyMiloEvalService, Service {
 							return@respondExceptions
 						}
 						val imagePath = job.dir / "train" / "2d_visualization_labels_matrix.webp"
-						val cacheKey = WebCacheDir.Keys.miloLabels2Dmatrix.parameterized("row-$clusterNum-v10")
+						val cacheKey = WebCacheDir.Keys.miloLabels2Dmatrix.parameterized("row-$clusterNum-v11")
+						val particleCounts = job.clusterInfos().map { it.numParticles }
 						val transformer: (BufferedImage) -> BufferedImage = { image ->
-							MiloClusterMatrix.cropRow(image, clusterNum, numClusters)
+							MiloClusterMatrix.cropRow(image, clusterNum, numClusters, particleCounts)
 						}
 						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey, transformer))
 							?.respondPlaceholder(call, size)

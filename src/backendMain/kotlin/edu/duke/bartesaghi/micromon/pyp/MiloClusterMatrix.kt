@@ -2,7 +2,6 @@ package edu.duke.bartesaghi.micromon.pyp
 
 import java.awt.Color
 import java.awt.image.BufferedImage
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -11,13 +10,21 @@ import kotlin.math.roundToInt
 /** Crops one cluster row from the MiLoPYP nearest-neighbor matrix WebP. */
 object MiloClusterMatrix {
 
-	fun cropRow(image: BufferedImage, clusterNum: Int, numClusters: Int): BufferedImage {
+	fun cropRow(
+		image: BufferedImage,
+		clusterNum: Int,
+		numClusters: Int,
+		particleCounts: List<Int> = emptyList()
+	): BufferedImage {
 		val n = numClusters.coerceAtLeast(1)
 		val index = (clusterNum - 1).coerceIn(0, n - 1)
-		val runs = detectTileRows(image)
+		val detected = detectTileRows(image)
+		val occupied = occupiedIndices(n, particleCounts)
+		val expectedRows = if (occupied.isEmpty()) n else occupied.size
+		val runs = completeRuns(detected, image, expectedRows)
 		val grid = sharedTileGrid(image, runs)
-		val run = pickRun(runs, image, index, n)
-			?: return copyTilesOnWhite(image, 0, 0, 1, 1, 8, 8, 0, 0)
+		val run = pickRun(runs, image, index, n, occupied)
+			?: return copyTilesOnWhite(image, 0, 0, 1, 1, grid.w, grid.h, 0, 0)
 		return copyTilesOnWhite(
 			src = image,
 			srcX = grid.x,
@@ -33,14 +40,16 @@ object MiloClusterMatrix {
 
 	/**
 	 * Real tile rows (not equal slices of the figure). PYP uses ~177px tiles
-	 * with a ~23px gap and skips empty clusters, so height/N drifts.
+	 * with a ~23px gap and skips empty clusters. Sparse rows (1–2 tiles) only
+	 * occupy the left columns, so the scan must include the left edge and use
+	 * a low fill threshold.
 	 */
 	private fun detectTileRows(image: BufferedImage): List<Box> {
 		if (image.width < 8 || image.height < 8) {
 			return emptyList()
 		}
-		val x0 = image.width / 8
-		val x1 = image.width - image.width / 20
+		val x0 = image.width / 40
+		val x1 = image.width - (image.width / 40).coerceAtLeast(1)
 		val span = (x1 - x0).coerceAtLeast(1)
 		val step = if (span > 400) 2 else 1
 		fun rowFrac(y: Int): Double =
@@ -48,13 +57,13 @@ object MiloClusterMatrix {
 		val runs = ArrayList<Box>()
 		var y = 0
 		while (y < image.height) {
-			if (rowFrac(y) >= 0.15) {
+			if (rowFrac(y) >= 0.04) {
 				val y0 = y
-				while (y < image.height && rowFrac(y) >= 0.15) {
+				while (y < image.height && rowFrac(y) >= 0.04) {
 					y += 1
 				}
 				val h = y - y0
-				if (h >= 16) {
+				if (h >= 40) {
 					runs.add(Box(0, y0, 0, h))
 				}
 			} else {
@@ -90,7 +99,25 @@ object MiloClusterMatrix {
 		return Box(x, 0, (r - x + 1).coerceAtLeast(1), h.coerceAtLeast(1))
 	}
 
-	private fun pickRun(runs: List<Box>, image: BufferedImage, index: Int, n: Int): Box? {
+	private fun occupiedIndices(n: Int, particleCounts: List<Int>): List<Int> {
+		if (particleCounts.size < n) {
+			return emptyList()
+		}
+		val occupied = (0 until n).filter { particleCounts[it] > 0 }
+		return if (occupied.isEmpty() || occupied.size == n) emptyList() else occupied
+	}
+
+	/**
+	 * PYP skips empty clusters, so figure rows are only the occupied IDs in order.
+	 * Never snap two cluster IDs onto the same detected run.
+	 */
+	private fun pickRun(
+		runs: List<Box>,
+		image: BufferedImage,
+		index: Int,
+		n: Int,
+		occupied: List<Int>
+	): Box? {
 		if (runs.isEmpty()) {
 			val box = contentBox(image)
 			val y = box.y + (index * box.h.toDouble() / n).roundToInt()
@@ -98,13 +125,53 @@ object MiloClusterMatrix {
 			return Box(box.x, y, box.w, h)
 		}
 		if (runs.size == n) {
-			return runs[index]
+			return runs.getOrNull(index)
 		}
-		val box = contentBox(image)
-		val target = box.y + (index + 0.5) * box.h.toDouble() / n
-		return runs.minByOrNull { run ->
-			abs((run.y + run.h / 2.0) - target)
+		if (occupied.isNotEmpty() && runs.size == occupied.size) {
+			val pos = occupied.indexOf(index)
+			return if (pos >= 0) runs[pos] else null
 		}
+		return runs.getOrNull(index)
+	}
+
+	/** Insert missing rows in oversized gaps when sparse tiles were still missed. */
+	private fun completeRuns(runs: List<Box>, image: BufferedImage, expected: Int): List<Box> {
+		if (runs.isEmpty() || expected <= 0 || runs.size >= expected) {
+			return runs
+		}
+		val hMed = median(runs.map { it.h }).coerceAtLeast(1)
+		val pitches = ArrayList<Int>()
+		for (i in 1 until runs.size) {
+			val pitch = runs[i].y - runs[i - 1].y
+			if (pitch > 0 && pitch < hMed * 3) {
+				pitches.add(pitch)
+			}
+		}
+		val pitch = (if (pitches.isEmpty()) hMed + 22 else median(pitches)).coerceAtLeast(1)
+		val out = ArrayList<Box>(expected)
+		out.add(runs[0])
+		for (i in 1 until runs.size) {
+			val prev = out.last()
+			val next = runs[i]
+			val slots = ((next.y - prev.y).toDouble() / pitch).roundToInt().coerceAtLeast(1)
+			val remainingDetected = runs.size - i
+			val need = expected - (out.size + remainingDetected)
+			val insert = min(slots - 1, need.coerceAtLeast(0))
+			for (k in 1..insert) {
+				out.add(Box(0, (prev.y + k * pitch).coerceIn(0, image.height - 1), 0, hMed))
+			}
+			out.add(next)
+		}
+		val last = out.last()
+		val trailing = expected - out.size
+		for (k in 1..trailing) {
+			val y = last.y + k * pitch
+			if (y + hMed / 2 >= image.height) {
+				break
+			}
+			out.add(Box(0, y, 0, hMed))
+		}
+		return out
 	}
 
 	private fun firstTileColumn(image: BufferedImage, y: Int, height: Int, fromStart: Boolean): Int {

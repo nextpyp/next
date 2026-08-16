@@ -105,23 +105,11 @@ class MiloClusterMatrixPanel(
 		setAttribute("role", "button")
 		iconStyled(this@MiloClusterMatrixPanel.sortDirectionIcon())
 	}
-	private val selectedOnlyToggle = LabeledToggle(
-		value = showSelectedOnly,
-		label = "Selected only",
-		title = "Show only selected clusters",
-		classes = setOf("labeled-toggle", "included-only-toggle")
-	)
-	private val selectAllButton = Button("Select all", classes = setOf("toolbar-action")).apply {
-		title = "Select all clusters"
+	private val overlaysButton = Button("", icon = "fas fa-layer-group", classes = setOf("toolbar-action", "toolbar-icon-action", "overlay-picker")).apply {
+		title = "Overlays"
 	}
-	private val deselectAllButton = Button("Deselect all", classes = setOf("toolbar-action")).apply {
-		title = "Deselect all clusters"
-	}
-	private val invertButton = Button("Invert", classes = setOf("toolbar-action")).apply {
-		title = "Invert the current cluster selection"
-	}
-	private val overlaysButton = Button("Overlays", classes = setOf("toolbar-action", "overlay-picker")).apply {
-		title = "Choose which labels to show on cluster rows"
+	private val selectionButton = Button("", icon = "fas fa-check-square", classes = setOf("toolbar-action", "toolbar-icon-action", "selection-picker")).apply {
+		title = "Class selection"
 	}
 	private val minusButton = Button("", icon = "fas fa-minus", classes = setOf("btn-primary-chip", "panel-control-btn")).apply {
 		title = "Smaller rows"
@@ -157,30 +145,17 @@ class MiloClusterMatrixPanel(
 			syncSortDirectionToggle()
 			applySortOrder()
 		}
-		selectedOnlyToggle.onChange = { only ->
-			showSelectedOnly = only
-			Storage.miloClusterShowSelectedOnly = only
-			syncSelectedOnly()
-		}
-		selectAllButton.onClick { event ->
-			event.stopPropagation()
-			saveSelection(this@MiloClusterMatrixPanel.clusters.map { it.clusterNum })
-		}
-		deselectAllButton.onClick { event ->
-			event.stopPropagation()
-			saveSelection(emptyList())
-		}
-		invertButton.onClick { event ->
-			event.stopPropagation()
-			val all = this@MiloClusterMatrixPanel.clusters.map { it.clusterNum }.toSet()
-			saveSelection((all - selected).toList())
-		}
 		minusButton.onClick { setRowSize(rowSize.smaller()) }
 		plusButton.onClick { setRowSize(rowSize.larger()) }
 		overlaysButton.onClick { event ->
 			event.stopPropagation()
 			val anchor = overlaysButton.getHTMLElement() ?: return@onClick
 			openOverlaysMenu(anchor)
+		}
+		selectionButton.onClick { event ->
+			event.stopPropagation()
+			val anchor = selectionButton.getHTMLElement() ?: return@onClick
+			openSelectionMenu(anchor)
 		}
 
 		toolbar.div(classes = setOf("dashboard-filters")) {
@@ -190,10 +165,7 @@ class MiloClusterMatrixPanel(
 					add(this@MiloClusterMatrixPanel.sortDirectionButton)
 				}
 				add(this@MiloClusterMatrixPanel.overlaysButton)
-				add(this@MiloClusterMatrixPanel.selectedOnlyToggle)
-				add(this@MiloClusterMatrixPanel.selectAllButton)
-				add(this@MiloClusterMatrixPanel.deselectAllButton)
-				add(this@MiloClusterMatrixPanel.invertButton)
+				add(this@MiloClusterMatrixPanel.selectionButton)
 				div(classes = setOf("resize-stepper")) {
 					add(this@MiloClusterMatrixPanel.minusButton)
 					add(this@MiloClusterMatrixPanel.plusButton)
@@ -208,7 +180,6 @@ class MiloClusterMatrixPanel(
 		add(emptySelectedElem)
 
 		syncSizeButtons()
-		syncActionButtons()
 		syncSelectedOnly()
 		renderRows()
 	}
@@ -245,12 +216,8 @@ class MiloClusterMatrixPanel(
 		plusButton.disabled = rowSize == MiloClusterRowSize.Large
 	}
 
-	private fun syncActionButtons() {
-		val enabled = writable && clusters.isNotEmpty() && !saving
-		selectAllButton.disabled = !enabled
-		deselectAllButton.disabled = !enabled
-		invertButton.disabled = !enabled
-	}
+	private fun selectionActionsEnabled(): Boolean =
+		writable && clusters.isNotEmpty() && !saving
 
 	private fun sortedClusters(): List<MiloClusterInfo> {
 		val ascending = when (sort) {
@@ -481,7 +448,6 @@ class MiloClusterMatrixPanel(
 			return
 		}
 		saving = true
-		syncActionButtons()
 		val valid = clusters.map { it.clusterNum }.toSet()
 		selected = clusterNums.filter { it in valid }.toSet()
 		applySelectionStyles()
@@ -497,7 +463,6 @@ class MiloClusterMatrixPanel(
 				t.reportError("Failed to save cluster selection")
 			} finally {
 				saving = false
-				syncActionButtons()
 			}
 		}
 	}
@@ -532,6 +497,47 @@ class MiloClusterMatrixPanel(
 
 	private fun openOverlaysMenu(anchor: HTMLElement) {
 		RowActionsMenu.toggleCheckMenu(anchor) { overlayMenuItems() }
+	}
+
+	private fun openSelectionMenu(anchor: HTMLElement) {
+		RowActionsMenu.toggleCheckMenu(anchor) { selectionMenuItems() }
+	}
+
+	private fun selectionMenuItems(): List<RowActionsMenu.Item> {
+		val canEdit = selectionActionsEnabled()
+		return listOf(
+			RowActionsMenu.Item(
+				label = "Selected only",
+				checked = showSelectedOnly,
+				onClick = {
+					showSelectedOnly = !showSelectedOnly
+					Storage.miloClusterShowSelectedOnly = showSelectedOnly
+					syncSelectedOnly()
+				}
+			),
+			RowActionsMenu.Item(label = "", isSeparator = true),
+			RowActionsMenu.Item(
+				label = "Select all",
+				iconClass = "fas fa-check",
+				enabled = canEdit,
+				onClick = { saveSelection(clusters.map { it.clusterNum }) }
+			),
+			RowActionsMenu.Item(
+				label = "Deselect all",
+				iconClass = "fas fa-times",
+				enabled = canEdit,
+				onClick = { saveSelection(emptyList()) }
+			),
+			RowActionsMenu.Item(
+				label = "Invert",
+				iconClass = "fas fa-exchange-alt",
+				enabled = canEdit,
+				onClick = {
+					val all = clusters.map { it.clusterNum }.toSet()
+					saveSelection((all - selected).toList())
+				}
+			)
+		)
 	}
 
 	private fun overlayMenuItems(): List<RowActionsMenu.Item> =
