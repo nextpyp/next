@@ -13,7 +13,6 @@ import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
-import io.kvision.form.select.SelectRemote
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
 
@@ -89,22 +88,10 @@ class SingleParticleCoarseRefinementNode(
 
 				if (upstreamIsPreprocessing) {
 					add(SingleParticleCoarseRefinementArgs::filterTable,
-						SelectRemote(
-							serviceManager = BlocksServiceManager,
-							function = IBlocksService::filterOptions,
-							stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.TABLE.name}" },
-							label = "Filter micrographs (Table)",
-							preload = true
-						)
+						micrographFilterSelect(upstreamNode, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
 					)
 					add(SingleParticleCoarseRefinementArgs::filterPrismpyp,
-						SelectRemote(
-							serviceManager = BlocksServiceManager,
-							function = IBlocksService::filterOptions,
-							stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.PRISMPYP.name}" },
-							label = "Filter micrographs (prismPYP)",
-							preload = true
-						)
+						micrographFilterSelect(upstreamNode, PreprocessingFilterType.PRISMPYP, "Filter micrographs (prismPYP)")
 					)
 				} else {
 					add(SingleParticleCoarseRefinementArgs::filterTable, HiddenString())
@@ -113,6 +100,7 @@ class SingleParticleCoarseRefinementNode(
 
 				add(SingleParticleCoarseRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
+			form.layoutMicrographFiltersOnOneRow()
 
 			// use the none filter option for the dropdowns, since the control can't handle nulls
 			val mapper = ArgsMapper<SingleParticleCoarseRefinementArgs>(

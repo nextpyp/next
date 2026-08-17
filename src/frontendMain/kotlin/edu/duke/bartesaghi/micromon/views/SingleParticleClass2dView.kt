@@ -93,6 +93,7 @@ class SingleParticleClass2dView(
 	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
 		val bar = ctx.bar
 		val content = ctx.content
+		content.addCssClass("class2d-view")
 
 		val loadingElem = content.loading("Fetching 2D class data ...")
 		val (twoDClasses, pypStats) = try {
@@ -162,6 +163,7 @@ class SingleParticleClass2dView(
 			persistence = Storage::singleParticleClass2dRefinementTabIndex
 
 			addTab("2D Classes", "fas fa-th-large") { lazyTab ->
+				lazyTab.elem.addCssClass("classes-tab")
 				lazyTab.elem.div(classes = setOf("controls")) {
 					add(nav)
 					add(descriptionElem)

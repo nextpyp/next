@@ -600,13 +600,14 @@ class TwoDClassGallery(
 			if (status != null) {
 				frame.add(status)
 			}
-			if (showMetadata) {
-				frame.span(formatMetadata(selectedMeta, cls.metadata[selectedMeta]), classes = setOf("thumbnail-overlay"))
+			if (showClass) {
+				frame.span("Class ${cls.classNum}", classes = setOf("thumbnail-overlay"))
 			}
-			if (showClass || showParticles) {
+			if (showMetadata || showParticles) {
+				val metaText = formatMetadata(selectedMeta, cls.metadata[selectedMeta])
 				frame.div(classes = setOf("label")) {
-					if (showClass) {
-						span("Class ${cls.classNum}")
+					if (showMetadata) {
+						span(metaText, classes = setOf("metadata"))
 					}
 					if (showParticles) {
 						span(particleLabel, classes = setOf("particles"))

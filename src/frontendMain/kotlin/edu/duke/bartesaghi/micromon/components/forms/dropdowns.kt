@@ -8,12 +8,15 @@ import edu.duke.bartesaghi.micromon.services.BlocksServiceManager
 import edu.duke.bartesaghi.micromon.services.IBlocksService
 import edu.duke.bartesaghi.micromon.services.NoneFilterOption
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
+import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.form.FormControl
+import io.kvision.form.FormPanel
 import io.kvision.form.StringFormControl
 import io.kvision.form.select.SelectOption
 import io.kvision.form.select.SelectRemote
 import io.kvision.form.select.SelectRemoteInput
+import io.kvision.html.Div
 import io.kvision.remote.RemoteOption
 
 
@@ -92,13 +95,7 @@ private fun RemoteOption.toSelectOption(selected: Boolean): SelectOption =
 
 fun tableMicrographFilterSelect(upstreamNode: Node): StringFormControl =
 	if (upstreamNode is SingleParticlePurePreprocessingNode) {
-		SelectRemote(
-			serviceManager = BlocksServiceManager,
-			function = IBlocksService::filterOptions,
-			stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.TABLE.name}" },
-			label = "Filter micrographs (Table)",
-			preload = true
-		)
+		micrographFilterSelect(upstreamNode, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
 	} else {
 		HiddenString()
 	}
@@ -106,16 +103,42 @@ fun tableMicrographFilterSelect(upstreamNode: Node): StringFormControl =
 
 fun prismPypMicrographFilterSelect(upstreamNode: Node): StringFormControl =
 	if (upstreamNode is SingleParticlePrismPypNode) {
-		SelectRemote(
-			serviceManager = BlocksServiceManager,
-			function = IBlocksService::filterOptions,
-			stateFunction = { "${upstreamNode.jobId},${PreprocessingFilterType.PRISMPYP.name}" },
-			label = "Filter micrographs (prismPYP)",
-			preload = true
-		)
+		micrographFilterSelect(upstreamNode, PreprocessingFilterType.PRISMPYP, "Filter micrographs (prismPYP)")
 	} else {
 		HiddenString()
 	}
+
+
+fun micrographFilterSelect(
+	upstreamNode: Node,
+	filterType: PreprocessingFilterType,
+	label: String,
+): SelectRemote<*> =
+	SelectRemote(
+		serviceManager = BlocksServiceManager,
+		function = IBlocksService::filterOptions,
+		stateFunction = { "${upstreamNode.jobId},${filterType.name}" },
+		label = label,
+		preload = true
+	).apply {
+		addCssClass("micrograph-filter-select")
+	}
+
+
+fun FormPanel<*>.layoutMicrographFiltersOnOneRow() {
+	val filters = getChildren().filter { child ->
+		child.hasCssClass("micrograph-filter-select") ||
+			(child is Container && child.getChildren().any { it.hasCssClass("micrograph-filter-select") })
+	}
+	if (filters.size < 2) {
+		return
+	}
+	val insertAt = getChildren().indexOf(filters.first()).coerceAtLeast(0)
+	filters.forEach { remove(it) }
+	val row = Div(classes = setOf("micrograph-filter-row"))
+	add(insertAt, row)
+	filters.forEach { row.add(it) }
+}
 
 
 fun <T : Any> prismPypFilterArgsMapper(

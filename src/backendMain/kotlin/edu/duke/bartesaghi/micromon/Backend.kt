@@ -5,7 +5,6 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.UserProcessors
 import edu.duke.bartesaghi.micromon.projects.ProjectEventListeners
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.ClassSelectionPypArgs
-import edu.duke.bartesaghi.micromon.pyp.RelionInitialRefinePypArgs
 import edu.duke.bartesaghi.micromon.pyp.MicromonArgs
 import edu.duke.bartesaghi.micromon.pyp.MockPyp
 import edu.duke.bartesaghi.micromon.pyp.fromToml
@@ -59,7 +58,7 @@ class Backend(config: Config, val pypArgs: Args) {
 	}
 
 	val pypArgsWithMicromon get() =
-		RelionInitialRefinePypArgs.mergeInto(ClassSelectionPypArgs.mergeInto(pypArgs))
+		ClassSelectionPypArgs.mergeInto(pypArgs)
 			.appendAll(MicromonArgs.slurmLaunch)
 
 

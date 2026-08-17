@@ -18,10 +18,9 @@ object MiloClusterMatrix {
 	): BufferedImage {
 		val n = numClusters.coerceAtLeast(1)
 		val index = (clusterNum - 1).coerceIn(0, n - 1)
-		val detected = detectTileRows(image)
 		val occupied = occupiedIndices(n, particleCounts)
 		val expectedRows = if (occupied.isEmpty()) n else occupied.size
-		val runs = completeRuns(detected, image, expectedRows)
+		val runs = resolveRuns(image, expectedRows)
 		val grid = sharedTileGrid(image, runs)
 		val run = pickRun(runs, image, index, n, occupied)
 			?: return copyTilesOnWhite(image, 0, 0, 1, 1, grid.w, grid.h, 0, 0)
@@ -39,9 +38,107 @@ object MiloClusterMatrix {
 	}
 
 	/**
-	 * Real tile rows (not equal slices of the figure). PYP uses ~177px tiles
-	 * with a ~23px gap and skips empty clusters. Sparse rows (1–2 tiles) only
-	 * occupy the left columns, so the scan must include the left edge and use
+	 * New PYP matrices use hspace=0, so cluster rows touch and a white-gap
+	 * scan collapses into one band. Slice that flush figure into equal rows.
+	 * Older figures with ~23px gutters still use the detected runs.
+	 */
+	private fun resolveRuns(image: BufferedImage, expected: Int): List<Box> {
+		val detected = detectTileRows(image)
+		if (shouldUseEqualSlices(detected, image, expected)) {
+			return equalRowSlices(image, expected)
+		}
+		return completeRuns(detected, image, expected)
+	}
+
+	private fun shouldUseEqualSlices(runs: List<Box>, image: BufferedImage, expected: Int): Boolean {
+		if (expected <= 1) {
+			return false
+		}
+		if (runs.isEmpty()) {
+			return true
+		}
+		if (runs.size >= expected) {
+			return false
+		}
+		val expectedH = (image.height.toDouble() / expected).coerceAtLeast(1.0)
+		return runs.any { it.h > expectedH * 1.8 }
+	}
+
+	private fun equalRowSlices(image: BufferedImage, expected: Int): List<Box> {
+		val box = flushFigureBox(image)
+		val count = expected.coerceAtLeast(1)
+		// Same height for every row. A 155px slice on a 154.13px pitch
+		// pulls in the next row's top border (the 1px seam in the UI).
+		val rowH = (box.h / count).coerceAtLeast(1)
+		return (0 until count).map { i ->
+			Box(box.x, box.y + i * rowH, box.w, rowH)
+		}
+	}
+
+	/**
+	 * Vertical extent of the flush matrix, including sparse last rows that
+	 * are only a few tiles (below the 0.20 fill used by [contentBox]).
+	 * Drops the 1–2px antialiased halo so later rows do not start early.
+	 */
+	private fun flushFigureBox(image: BufferedImage): Box {
+		if (image.width < 8 || image.height < 8) {
+			return Box(0, 0, image.width.coerceAtLeast(1), image.height.coerceAtLeast(1))
+		}
+		val left = firstContentColumn(image, fromStart = true)
+		val right = firstContentColumn(image, fromStart = false)
+		var top = firstInkRow(image, fromStart = true)
+		var bottom = firstInkRow(image, fromStart = false)
+		if (left < 0 || right < 0 || top < 0 || bottom < 0 || right <= left || bottom <= top) {
+			return Box(0, 0, image.width, image.height)
+		}
+		while (top < bottom && isHaloRow(image, top)) {
+			top += 1
+		}
+		while (bottom > top && isHaloRow(image, bottom)) {
+			bottom -= 1
+		}
+		return Box(left, top, right - left + 1, bottom - top + 1)
+	}
+
+	/** Pale antialiased border just outside the first/last real tile row. */
+	private fun isHaloRow(image: BufferedImage, y: Int): Boolean {
+		val w = image.width
+		val step = if (w > 400) 2 else 1
+		var ink = 0
+		var pale = 0
+		var x = 0
+		while (x < w) {
+			val rgb = image.getRGB(x, y)
+			if (!isFigureBackground(rgb)) {
+				ink += 1
+				val r = (rgb ushr 16) and 0xff
+				val g = (rgb ushr 8) and 0xff
+				val b = rgb and 0xff
+				if ((r + g + b) / 3 >= 210) {
+					pale += 1
+				}
+			}
+			x += step
+		}
+		return ink > 0 && pale * 2 >= ink
+	}
+
+	private fun firstInkRow(image: BufferedImage, fromStart: Boolean): Int {
+		val w = image.width
+		val h = image.height
+		val step = if (w > 400) 2 else 1
+		val ys = if (fromStart) 0 until h else (h - 1) downTo 0
+		for (y in ys) {
+			if (nonBackgroundFraction(w, step) { x -> image.getRGB(x, y) } >= 0.02) {
+				return y
+			}
+		}
+		return -1
+	}
+
+	/**
+	 * Real tile rows when the figure has white gutters. Sparse rows (1–2 tiles)
+	 * only occupy the left columns, so the scan includes the left edge and uses
 	 * a low fill threshold.
 	 */
 	private fun detectTileRows(image: BufferedImage): List<Box> {

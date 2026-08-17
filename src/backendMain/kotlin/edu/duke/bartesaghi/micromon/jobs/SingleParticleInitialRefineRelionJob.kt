@@ -87,7 +87,7 @@ class SingleParticleInitialRefineRelionJob(
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"
 
-		Pyp.rli.launch(project, runId, pypArgs, "Launch", "pyp_launch")
+		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
 		args.run()
 		update()
