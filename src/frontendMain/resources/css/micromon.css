@@ -10029,14 +10029,14 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 /* Most block views (preprocessing, picking, eval, ...) mount a per-item nested tab panel with a
    Log sub-tab directly under .block-page-view, but — unlike the refinements view — don't build a
    bounded-height flex chain down to it, so the log body above (flex: 1 1 0) collapses to just the
-   controls bar. Give the active log body a viewport-relative height floor so it stays visible and
+   controls bar. Give the active log body a viewport-relative height so it stays visible and
    let its scroller fill it. Where a real bounded height already exists (e.g. the refinements view,
-   whose higher-specificity rules override the floor with min-height: 0), flex-fill takes over and
-   the floor is a no-op. */
+   whose higher-specificity rules override this with min-height: 0), flex-fill takes over. */
 .block-page-view .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .log-tab-body {
-	min-height: min(70vh, 640px);
+	min-height: calc(100dvh - 16.5rem);
 }
 
+.block-page-view .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .log-tab-body > .log-view,
 .block-page-view .tabs-nested > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .log-tab-body > .log-view > .log-scroller {
 	flex: 1 1 0;
 	min-height: 0;
