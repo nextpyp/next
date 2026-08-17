@@ -40,20 +40,30 @@ class YourAccountView : View {
 
 	override fun init(viewport: Viewport) {
 
-		// update the navbar
-		viewport.navbarElem.apply {
-			navex {
-				navLink("Your Account", icon = "fas fa-user")
-					.onGoToYourAccount()
+		fun showAccountNav(includeSetPassword: Boolean) {
+			viewport.navbarElem.removeAll()
+			viewport.navbarElem.apply {
+				navex {
+					navLink("Your Account", icon = "fas fa-user")
+						.onGoToYourAccount()
+					if (includeSetPassword) {
+						navLink("Set Password", icon = "fas fa-key")
+							.onGoToSetPassword()
+					}
+				}
 			}
 		}
 
+		showAccountNav(includeSetPassword = false)
+
 		val bar = elem.div(classes = setOf("block-view-bar"))
+		val barMain = bar.div(classes = setOf("account-bar-main"))
+		val barActions = bar.div(classes = setOf("account-bar-actions"))
 		val content = elem.div(classes = setOf("block-view-content"))
 
 		val session = Session.get()
 		if (session == null) {
-			bar.h1("Your Account")
+			barMain.h1("Your Account")
 			AppScope.launch {
 				val info = try {
 					Admin.info.get()
@@ -75,12 +85,19 @@ class YourAccountView : View {
 			return
 		}
 
-		bar.div("Hello, ${session.name}", classes = setOf("job-meta-info"))
+		barMain.div("Hello, ${session.name}", classes = setOf("job-meta-info"))
 
 		AppScope.launch {
 			val info = Admin.info.get()
 			if (info.groups.isNotEmpty()) {
-				bar.div("Group(s): ${info.groups.sortedBy { it.name }.joinToString(", ") { it.name }}", classes = setOf("job-meta-info"))
+				barMain.div("Group(s): ${info.groups.sortedBy { it.name }.joinToString(", ") { it.name }}", classes = setOf("job-meta-info"))
+			}
+			if (info.authType == AuthType.Login && !info.demoLoggedIn) {
+				showAccountNav(includeSetPassword = true)
+				barActions.button(
+					if (session.haspw) "Change Password" else "Set Password",
+					"fas fa-key"
+				).onGoToSetPassword()
 			}
 		}
 

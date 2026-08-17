@@ -3203,6 +3203,30 @@ div.apps-view > .block-view-bar .job-meta-info {
 	max-width: 100%;
 }
 
+div.your-account > .block-view-bar {
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+div.your-account > .block-view-bar .account-bar-main {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	justify-content: center;
+	min-width: 0;
+	flex: 1 1 auto;
+}
+
+div.your-account > .block-view-bar .account-bar-actions {
+	flex-shrink: 0;
+}
+
+div.your-account > .block-view-bar .account-bar-actions .btn {
+	white-space: nowrap;
+}
+
 div.admin > .block-view-content,
 div.your-account > .block-view-content,
 div.apps-view > .block-view-content,
