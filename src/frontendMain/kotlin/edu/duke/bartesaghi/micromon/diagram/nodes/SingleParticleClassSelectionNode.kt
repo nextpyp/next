@@ -124,10 +124,10 @@ class SingleParticleClassSelectionNode(
 }
 
 private fun SingleParticleClassSelectionData.selectedClassLabel(): String {
-	val selected = selectedClassNums
-	return when {
-		selected.isEmpty() -> "No classes selected"
-		selected.size == 1 -> "Class ${selected.first()} selected"
-		else -> "Classes ${selected.joinToString(", ")} selected"
+	val n = selectedClassNums.size
+	return when (n) {
+		0 -> "No classes selected"
+		1 -> "1 class selected"
+		else -> "$n classes selected"
 	}
 }
