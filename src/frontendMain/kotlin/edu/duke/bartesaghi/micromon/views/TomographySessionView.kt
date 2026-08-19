@@ -441,7 +441,12 @@ class TomographySessionView(
 					add(TomographySessionArgs::name, nameText.proxy(), required = true)
 					add(TomographySessionArgs::path, folderChooser.proxy(), required = true)
 					add(TomographySessionArgs::groupId, groupSelect.proxy(), required = true)
-					add(TomographySessionArgs::values, ArgsForm(argsConfig, enabled = writeable, extraTabs = listOf(extraTab)))
+					add(TomographySessionArgs::values, ArgsForm(
+						argsConfig,
+						enabled = writeable,
+						extraTabs = listOf(extraTab),
+						resourcesSectionMode = ResourcesSectionMode.Session,
+					))
 				}
 
 				val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()

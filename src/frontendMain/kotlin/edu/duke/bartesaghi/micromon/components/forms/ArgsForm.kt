@@ -5,10 +5,14 @@ import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.components.ToggleSwitch
 import edu.duke.bartesaghi.micromon.components.ArgsFormTabValidation
+import edu.duke.bartesaghi.micromon.components.ResourcesArgSection
+import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
+import edu.duke.bartesaghi.micromon.components.resourcesDisplayName
 import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
+import edu.duke.bartesaghi.micromon.components.sortedForResourcesTab
 import io.kvision.panel.TabPanel
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.iconStyled
@@ -28,7 +32,8 @@ class ArgsForm(
 	val enabled: Boolean = true,
 	val blockId: String? = null,
 	val extraTabs: List<ExtraTab> = emptyList(),
-	val excludeArgFullIds: Set<String> = emptySet()
+	val excludeArgFullIds: Set<String> = emptySet(),
+	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 ) : StringFormControl, Div(classes = setOf("args-form")) {
 
 	var onValuesChange: (() -> Unit)? = null
@@ -203,9 +208,13 @@ class ArgsForm(
 			update(values)
 		}
 
-		private fun makeArgsInputs(groupArgs: List<Arg>): ArgsInputs =
+		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs =
 			ArgsInputs(
-				args = groupArgs,
+				args = if (sectionizeResources) {
+					groupArgs.sortedForResourcesTab(form.resourcesSectionMode)
+				} else {
+					groupArgs
+				},
 				values = values,
 				controls = controls,
 				outNodes = form.outNodes,
@@ -213,6 +222,8 @@ class ArgsForm(
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
 				excludeArgFullIds = form.excludeArgFullIds,
+				sectionizeResources = sectionizeResources,
+				resourcesSectionMode = form.resourcesSectionMode,
 				onValuesChange = {
 					refreshParameterTabValidationStyles()
 					this@ArgsForm.onValuesChange?.invoke()
@@ -263,13 +274,15 @@ class ArgsForm(
 							if (groupArgs.isEmpty()) {
 								continue
 							}
-							val tab = me.makeArgsInputs(groupArgs)
+							val sectionize = isResourcesTab(group.name, group.groupId, groupArgs)
+							val tab = me.makeArgsInputs(groupArgs, sectionizeResources = sectionize)
 							me.tabs[group.groupId] = tab
 							trackTab(group.name, group.groupId, groupArgs)
 							addArgsFormTab(group.name, tab, group.groupId, groupArgs)
 						}
 					} else if (me.form.args.args.isNotEmpty()) {
-						val tab = me.makeArgsInputs(me.form.args.args)
+						val sectionize = isResourcesTab("Parameters", null, me.form.args.args)
+						val tab = me.makeArgsInputs(me.form.args.args, sectionizeResources = sectionize)
 						me.tabs[null] = tab
 						trackTab("Parameters", null, me.form.args.args)
 						addArgsFormTab("Parameters", tab)
@@ -285,7 +298,8 @@ class ArgsForm(
 				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
 				refreshParameterTabValidationStyles()
 			} else {
-				val tab = me.makeArgsInputs(me.form.args.args)
+				val sectionize = isResourcesTab("Parameters", null, me.form.args.args)
+				val tab = me.makeArgsInputs(me.form.args.args, sectionizeResources = sectionize)
 				me.tabs[null] = tab
 				me.add(tab)
 			}
@@ -395,6 +409,12 @@ internal fun Container.forEachArgsForm(block: (ArgsForm) -> Unit) {
 private data class ArgsFormParameterTabInfo(
 	val tabIndex: Int,
 	val groupArgs: List<Arg>,
+)
+
+private data class ResourcesSectionHeader(
+	val section: ResourcesArgSection,
+	val header: Div,
+	val members: MutableList<ControlInfo> = ArrayList(),
 )
 
 data class ControlInfo(
@@ -540,6 +560,10 @@ private class ArgsTreeContainerStack(
 ) {
 	private val openChildren = ArrayList<Div>()
 
+	fun resetToRoot() {
+		openChildren.clear()
+	}
+
 	fun parentForDepth(depth: Int): Container {
 		while (openChildren.size > depth) {
 			openChildren.removeLast()
@@ -568,6 +592,8 @@ class ArgsInputs(
 	val showAdvanced: () -> Boolean,
 	val showOnlySpecified: () -> Boolean,
 	val excludeArgFullIds: Set<String> = emptySet(),
+	val sectionizeResources: Boolean = false,
+	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	val onValuesChange: (() -> Unit)? = null,
 ) : Div(classes = setOf("args-inputs")) {
 
@@ -581,6 +607,7 @@ class ArgsInputs(
 	private val layoutIndexByArg = rowLayouts.withIndex().associate { (index, layout) -> layout.arg to index }
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 	private val tabControlInfos = ArrayList<ControlInfo>()
+	private val sectionHeaders = ArrayList<ResourcesSectionHeader>()
 
 	init {
 		add(filteredEmptyMessage)
@@ -588,6 +615,7 @@ class ArgsInputs(
 		filteredEmptyMessage.visible = false
 
 		val conditionTargetStack = ArrayList<ControlInfo>()
+		var currentSection: ResourcesArgSection? = null
 
 		for (arg in args) {
 
@@ -599,6 +627,23 @@ class ArgsInputs(
 				?.let { rowLayouts[it] }
 				?: error("missing row layout for ${arg.fullId}")
 			val depth = rowLayout.depth
+
+			val section = if (sectionizeResources) {
+				ResourcesArgSection.fromArgName(arg.name)
+			} else {
+				null
+			}
+			if (section != null && section != currentSection) {
+				currentSection = section
+				val header = Div(classes = setOf("args-form-section-header")) {
+					span(section.displayLabel(this@ArgsInputs.resourcesSectionMode), classes = setOf("args-form-section-title"))
+				}
+				val sectionHeader = ResourcesSectionHeader(section, header)
+				sectionHeaders.add(sectionHeader)
+				// Section headers sit at the root of the param grid, not inside conditional trees.
+				paramGrid.add(header)
+				treeContainerStack.resetToRoot()
+			}
 
 			val icon = ArgIcon(ArgIcon.State.Default)
 
@@ -678,6 +723,12 @@ class ArgsInputs(
 				conditionTargetStack.clear()
 			}
 
+			val displayName = if (section != null) {
+				arg.resourcesDisplayName(section)
+			} else {
+				arg.name
+			}
+
 			val rowClasses = buildSet {
 				add("args-form-row")
 				if (arg.advanced) add("advanced")
@@ -691,7 +742,7 @@ class ArgsInputs(
 				div(classes = setOf("param-label")) {
 					div(classes = setOf("label-inner")) {
 						add(icon)
-						argParamLabel(control.labelTarget ?: "(no label target)", arg.name)
+						argParamLabel(control.labelTarget ?: "(no label target)", displayName)
 					}
 				}
 				div(classes = setOf("param-control")) {
@@ -706,6 +757,7 @@ class ArgsInputs(
 			val info = ControlInfo(control, icon, row)
 			controls[arg] = info
 			tabControlInfos.add(info)
+			sectionHeaders.lastOrNull()?.members?.add(info)
 			treeContainerStack.parentForDepth(depth).add(row)
 
 			if (condition != null && depth > 0) {
@@ -778,6 +830,22 @@ class ArgsInputs(
 					showOnlySpecified,
 				)
 				info.setRowVisible(visible, animate)
+			}
+
+			for (sectionHeader in sectionHeaders) {
+				val anyVisible = sectionHeader.members.any { info ->
+					isRowLogicallyVisible(
+						info.control.arg,
+						info,
+						showAdvanced,
+						showOnlySpecified,
+					)
+				}
+				if (anyVisible) {
+					sectionHeader.header.removeCssClass("args-form-section-header-hidden")
+				} else {
+					sectionHeader.header.addCssClass("args-form-section-header-hidden")
+				}
 			}
 		}
 

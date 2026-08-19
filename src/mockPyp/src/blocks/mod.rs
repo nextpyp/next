@@ -27,6 +27,7 @@ mod spa_pure_preprocessing;
 mod spa_prismpyp;
 mod spa_picking;
 mod spa_coarse_refinement;
+mod spa_helix_inimodel2d;
 mod spa_session;
 
 
@@ -97,6 +98,9 @@ pub fn run(web: &Web, block_id: &str, args: &mut Args, args_config: &ArgsConfig,
 		spa_picking::run(web, args, args_config)
 	} else if block_id == spa_coarse_refinement::BLOCK_ID {
 		spa_coarse_refinement::run(web, args, args_config)
+
+	} else if block_id == spa_helix_inimodel2d::BLOCK_ID {
+		spa_helix_inimodel2d::run(web, args, args_config)
 
 	} else if block_id == spa_session::BLOCK_ID {
 		spa_session::run(web, args, args_config)

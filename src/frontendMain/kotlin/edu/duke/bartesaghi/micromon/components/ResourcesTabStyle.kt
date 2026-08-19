@@ -40,6 +40,113 @@ fun isResourcesTab(
 	return false
 }
 
+/**
+ * Named sections in the Resources tab.
+ * Args whose names do not start with one of these prefixes go in [GENERAL].
+ *
+ * [argNamePrefix] is the prefix in the PYP/Micromon arg name (e.g. `"Launch, Threads"`).
+ * [displayLabel] is the divider title shown in the UI (blocks vs sessions).
+ */
+enum class ResourcesArgSection(val argNamePrefix: String) {
+	GENERAL(""),
+	LAUNCH("Launch"),
+	SPLIT("Split"),
+	MERGE("Merge"),
+	PRE_PROCESSING("Pre-processing"),
+	CLASS_2D("2D classification");
+
+	fun displayLabel(mode: ResourcesSectionMode): String =
+		when (mode) {
+			ResourcesSectionMode.Block -> when (this) {
+				GENERAL -> "General"
+				LAUNCH -> "Launch"
+				SPLIT -> "Split"
+				MERGE -> "Merge"
+				PRE_PROCESSING -> "Pre-processing"
+				CLASS_2D -> "2D classification"
+			}
+			ResourcesSectionMode.Session -> when (this) {
+				GENERAL -> "General"
+				LAUNCH -> "File transfer"
+				SPLIT -> "Processing"
+				MERGE -> "Merge"
+				PRE_PROCESSING -> "Data pre-processing"
+				CLASS_2D -> "2D classification"
+			}
+		}
+
+	companion object {
+		private val namedByPrefix: Map<String, ResourcesArgSection> =
+			values()
+				.filter { it != GENERAL }
+				.associateBy { it.argNamePrefix.lowercase() }
+
+		fun fromArgName(name: String): ResourcesArgSection {
+			val comma = name.indexOf(", ")
+			if (comma <= 0) {
+				return GENERAL
+			}
+			return namedByPrefix[name.substring(0, comma).lowercase()] ?: GENERAL
+		}
+
+		fun ordered(mode: ResourcesSectionMode): List<ResourcesArgSection> =
+			when (mode) {
+				ResourcesSectionMode.Block -> listOf(
+					GENERAL,
+					LAUNCH,
+					SPLIT,
+					MERGE,
+					PRE_PROCESSING,
+					CLASS_2D,
+				)
+				// Sessions: Processing (Split) last, after 2D classification.
+				ResourcesSectionMode.Session -> listOf(
+					GENERAL,
+					LAUNCH,
+					MERGE,
+					PRE_PROCESSING,
+					CLASS_2D,
+					SPLIT,
+				)
+			}
+	}
+}
+
+/** How Resources-tab section dividers are labeled and ordered. */
+enum class ResourcesSectionMode {
+	/** Project blocks: Launch → Split → Merge → Pre-processing → 2D classification. */
+	Block,
+	/** Sessions: File transfer → Merge → Data pre-processing → 2D classification → Processing. */
+	Session,
+}
+
+/** Display label under a Resources section divider (drops the redundant "Launch, " prefix). */
+fun Arg.resourcesDisplayName(section: ResourcesArgSection = ResourcesArgSection.fromArgName(name)): String {
+	if (section == ResourcesArgSection.GENERAL || section.argNamePrefix.isEmpty()) {
+		return name
+	}
+	val prefix = "${section.argNamePrefix}, "
+	return if (name.startsWith(prefix, ignoreCase = true)) {
+		name.substring(prefix.length)
+	} else {
+		name
+	}
+}
+
+/** Stable Resources-tab order for [mode]. */
+fun List<Arg>.sortedForResourcesTab(mode: ResourcesSectionMode = ResourcesSectionMode.Block): List<Arg> {
+	val orderIndex = ResourcesArgSection.ordered(mode).withIndex()
+		.associate { (index, section) -> section to index }
+	return withIndex()
+		.sortedWith(
+			compareBy<IndexedValue<Arg>> {
+				orderIndex[ResourcesArgSection.fromArgName(it.value.name)]
+					?: Int.MAX_VALUE
+			}.thenBy { it.index }
+		)
+		.map { it.value }
+}
+
 /** Add a parameter-form tab, with icon for resource / cluster tabs. */
 fun TabPanel.addArgsFormTab(
 	name: String,

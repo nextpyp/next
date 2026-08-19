@@ -438,7 +438,12 @@ class SingleParticleSessionView(
 					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
 					add(SingleParticleSessionArgs::path, folderChooser.proxy(), required = true)
 					add(SingleParticleSessionArgs::groupId, groupSelect.proxy(), required = true)
-					add(SingleParticleSessionArgs::values, ArgsForm(argsConfig, enabled = writeable, extraTabs = listOf(extraTab)))
+					add(SingleParticleSessionArgs::values, ArgsForm(
+						argsConfig,
+						enabled = writeable,
+						extraTabs = listOf(extraTab),
+						resourcesSectionMode = ResourcesSectionMode.Session,
+					))
 				}
 
 				val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()

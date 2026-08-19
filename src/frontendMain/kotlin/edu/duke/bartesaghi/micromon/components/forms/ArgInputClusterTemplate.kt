@@ -5,12 +5,11 @@ import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.ServerVal
 import edu.duke.bartesaghi.micromon.services.Services
 import io.kvision.core.onEvent
-import kotlinx.html.dom.append
-import kotlinx.html.option
 
 
-class ArgInputClusterTemplate(override val arg: Arg) : ArgInputControl, NativeSelect(
-	name = arg.fullId
+class ArgInputClusterTemplate(override val arg: Arg) : ArgInputControl, BodySelect(
+	name = arg.fullId,
+	options = emptyList()
 ) {
 
 	companion object {
@@ -27,7 +26,7 @@ class ArgInputClusterTemplate(override val arg: Arg) : ArgInputControl, NativeSe
 
 		addCssClass("cluster-templates")
 
-		// we don't have options yet, but load them ASAP
+		// Options load asynchronously; apply any saved value once they arrive.
 		AppScope.launch {
 			val templates = try {
 				clusterTemplates.get()
@@ -36,17 +35,10 @@ class ArgInputClusterTemplate(override val arg: Arg) : ArgInputControl, NativeSe
 				emptyList()
 			}
 
-			// add the options
-			for (template in templates) {
-				input.select.append {
-					option {
-						value = template.path
-						+ "${template.title} - ${template.description}"
-					}
-				}
+			input.options = templates.map { template ->
+				template.path to "${template.title} - ${template.description}"
 			}
 
-			// apply any saved values now
 			isInit = true
 			if (savedValue.isNotEmpty()) {
 

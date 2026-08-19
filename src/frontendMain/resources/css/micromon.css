@@ -11009,6 +11009,41 @@ div.args-form-popup form:has(.args-form) {
 	min-width: 0;
 }
 
+.args-form .args-form-section-header {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 18px 8px 6px;
+	padding: 0;
+	min-width: 0;
+}
+
+.args-form .args-form-section-header:first-child {
+	margin-top: 4px;
+}
+
+.args-form .args-form-section-header.args-form-section-header-hidden {
+	display: none;
+}
+
+.args-form .args-form-section-title {
+	flex: 0 0 auto;
+	font-size: 0.95rem;
+	font-weight: 600;
+	color: #3d4654;
+	letter-spacing: 0.01em;
+	line-height: 1.2;
+	white-space: nowrap;
+}
+
+.args-form .args-form-section-header::after {
+	content: "";
+	flex: 1 1 auto;
+	height: 1px;
+	background: #e6e8f0;
+	min-width: 24px;
+}
+
 .args-form .args-form-filtered-empty {
 	display: flex;
 	flex-direction: row;
