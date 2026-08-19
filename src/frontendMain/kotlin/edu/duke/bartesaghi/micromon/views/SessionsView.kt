@@ -354,6 +354,9 @@ class SessionsView : View {
 					TomographySessionView.go(viewport)
 				}
 			}
+			button("Go to Projects", icon = "fas fa-folder-open").onClick {
+				DashboardView.go()
+			}
 		}
 
 		val spaCount = sessions.count { it is SingleParticleSessionData }.toLong()
