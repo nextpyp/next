@@ -10,7 +10,6 @@ import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
 import edu.duke.bartesaghi.micromon.components.resourcesDisplayName
-import edu.duke.bartesaghi.micromon.components.resourcesSectionsHiddenForBlock
 import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
 import edu.duke.bartesaghi.micromon.components.sortedForResourcesTab
@@ -209,30 +208,12 @@ class ArgsForm(
 			update(values)
 		}
 
-		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs {
-			val hiddenSections = if (sectionizeResources) {
-				resourcesSectionsHiddenForBlock(form.blockId)
-			} else {
-				emptySet()
-			}
-			val hiddenArgFullIds = if (hiddenSections.isEmpty()) {
-				emptySet()
-			} else {
-				groupArgs
-					.filter { ResourcesArgSection.fromArgName(it.name) in hiddenSections }
-					.map { it.fullId }
-					.toSet()
-			}
-			val visibleArgs = if (hiddenArgFullIds.isEmpty()) {
-				groupArgs
-			} else {
-				groupArgs.filter { it.fullId !in hiddenArgFullIds }
-			}
-			return ArgsInputs(
+		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs =
+			ArgsInputs(
 				args = if (sectionizeResources) {
-					visibleArgs.sortedForResourcesTab(form.resourcesSectionMode)
+					groupArgs.sortedForResourcesTab(form.resourcesSectionMode)
 				} else {
-					visibleArgs
+					groupArgs
 				},
 				values = values,
 				controls = controls,
@@ -240,7 +221,7 @@ class ArgsForm(
 				enabled = form.enabled,
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
-				excludeArgFullIds = form.excludeArgFullIds + hiddenArgFullIds,
+				excludeArgFullIds = form.excludeArgFullIds,
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
 				onValuesChange = {
@@ -248,7 +229,6 @@ class ArgsForm(
 					this@ArgsForm.onValuesChange?.invoke()
 				},
 			)
-		}
 
 		init {
 			val me = this@Input

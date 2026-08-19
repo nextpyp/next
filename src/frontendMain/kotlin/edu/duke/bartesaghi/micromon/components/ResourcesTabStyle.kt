@@ -1,6 +1,5 @@
 package edu.duke.bartesaghi.micromon.components
 
-import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.pyp.Arg
 import edu.duke.bartesaghi.micromon.pyp.ArgTarget
 import io.kvision.core.Widget
@@ -119,20 +118,6 @@ enum class ResourcesSectionMode {
 	Block,
 	/** Sessions: File transfer → Merge → Data pre-processing → 2D classification → Processing. */
 	Session,
-}
-
-/** Relion blocks do not use preprocessing or 2D-class cluster settings. */
-fun resourcesSectionsHiddenForBlock(blockId: String?): Set<ResourcesArgSection> {
-	val config = blockId?.let { NodeConfigs.findByConfigId(it) }
-		?: return emptySet()
-	val isRelionBlock = config.name.contains("Relion", ignoreCase = true)
-		|| config.id.contains("relion", ignoreCase = true)
-		|| config.configId.contains("relion", ignoreCase = true)
-	return if (isRelionBlock) {
-		setOf(ResourcesArgSection.PRE_PROCESSING, ResourcesArgSection.CLASS_2D)
-	} else {
-		emptySet()
-	}
 }
 
 /** Display label under a Resources section divider (drops the redundant "Launch, " prefix). */
