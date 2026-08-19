@@ -13,8 +13,8 @@ import org.w3c.dom.events.Event
 
 /** Primary sections of the unified session page. */
 enum class SessionPageTab(val title: String, val icon: String) {
-	View("View", "fas fa-eye"),
 	Parameters("Parameters", "fas fa-sliders-h"),
+	View("View", "fas fa-eye"),
 	Resources("Data I/O", "fas fa-exchange-alt"),
 	;
 
@@ -68,7 +68,9 @@ class SessionPage(
 		add(parametersContent)
 		add(resourcesContent)
 		val tab = initialTab
-			?: SessionPageTab.values().getOrElse(Storage.sessionPageTabIndex ?: 0) { SessionPageTab.View }
+			?: SessionPageTab.values().getOrElse(Storage.sessionPageTabIndex ?: SessionPageTab.View.id) {
+				SessionPageTab.View
+			}
 		showTab(tab)
 
 		contentParent.add(this)

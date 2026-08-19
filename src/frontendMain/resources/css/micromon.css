@@ -98,7 +98,7 @@
 	/* SizedPanel header controls (measure tool, resize stepper) */
 	--sized-panel-control-size: 1.5rem;
 
-	/* Segmented tab control (block page View/Parameters) */
+	/* Segmented tab control (block page Parameters/View) */
 	--segmented-border: var(--border-edge-strong);
 	--segmented-bg: var(--surface-adjacent);
 	--segmented-divider: var(--border-edge);

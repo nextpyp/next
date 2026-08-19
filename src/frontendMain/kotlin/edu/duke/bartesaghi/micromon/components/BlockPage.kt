@@ -13,8 +13,8 @@ import io.kvision.html.*
 
 /** Primary sections of the unified block page. */
 enum class BlockPageTab(val title: String, val icon: String) {
-	View("View", "fas fa-eye"),
 	Parameters("Parameters", "fas fa-sliders-h"),
+	View("View", "fas fa-eye"),
 	;
 
 	val id: Int get() = ordinal
