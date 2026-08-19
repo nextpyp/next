@@ -343,23 +343,29 @@ enum class DetectMethod(
 	}
 }
 
-val Args.detectRad: Arg
-	get() = argOrThrow("detect", "rad")
-val Args.detect2dRad: Arg
-	get() = argOrThrow("detect2d", "rad")
+val Args.detectRad: Arg?
+	get() = arg("detect", "rad")
+val Args.detect2dRad: Arg?
+	get() = arg("detect2d", "rad")
+
+private fun ArgValues.particleRadiusA(arg: Arg?): ValueA? =
+	arg?.let { get(it) as Double? }?.let { ValueA(it) }
+
+private fun Arg.defaultRadiusA(): ValueA? =
+	(default?.value as? Double)?.let { ValueA(it) }
 
 /** Particle radius from legacy `detect_rad`, or SPA picking `detect2d_rad`. */
 val ArgValues.detectRad: ValueA?
-	get() = (get(args.detectRad) as Double?)?.let { ValueA(it) }
-		?: (get(args.detect2dRad) as Double?)?.let { ValueA(it) }
+	get() = particleRadiusA(args.detectRad)
+		?: particleRadiusA(args.detect2dRad)
 val ArgValues.detectRadOrThrow: ValueA
 	get() = detectRad
-		?: throw ArgValues.MissingValueException(args.detectRad)
+		?: throw NoSuchElementException("missing value: detect_rad or detect2d_rad")
 /** The explicitly-set detect radius, or the argument's default value when not set. */
 val ArgValues.detectRadOrDefault: ValueA?
 	get() = detectRad
-		?: (args.detectRad.default?.value as? Double)?.let { ValueA(it) }
-		?: (args.detect2dRad.default?.value as? Double)?.let { ValueA(it) }
+		?: args.detectRad?.defaultRadiusA()
+		?: args.detect2dRad?.defaultRadiusA()
 
 
 val Args.tomoVirMethod: Arg
