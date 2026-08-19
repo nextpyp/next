@@ -140,6 +140,13 @@ var ArgValues.extractBox: Long?
 	get() = get(args.extractBox) as Long?
 	set(value) { set(args.extractBox, value) }
 
+/** Number of 2D classes (`relion_classify_optimize.K`), including the block default when unset. */
+fun ArgValues.relionClassifyClassCount(): Int {
+	val arg = args.arg("relion_classify_optimize", "K") ?: return 0
+	val raw = get(arg) ?: arg.default?.value
+	return (raw as? Number)?.toInt() ?: 0
+}
+
 val Args.ctfMinRes: Arg
 	get() = argOrThrow("ctf", "min_res")
 val ArgValues.ctfMinResOrThrow: Double
@@ -338,13 +345,21 @@ enum class DetectMethod(
 
 val Args.detectRad: Arg
 	get() = argOrThrow("detect", "rad")
+val Args.detect2dRad: Arg
+	get() = argOrThrow("detect2d", "rad")
+
+/** Particle radius from legacy `detect_rad`, or SPA picking `detect2d_rad`. */
 val ArgValues.detectRad: ValueA?
 	get() = (get(args.detectRad) as Double?)?.let { ValueA(it) }
+		?: (get(args.detect2dRad) as Double?)?.let { ValueA(it) }
 val ArgValues.detectRadOrThrow: ValueA
-	get() = ValueA(getOrThrow(args.detectRad) as Double)
+	get() = detectRad
+		?: throw ArgValues.MissingValueException(args.detectRad)
 /** The explicitly-set detect radius, or the argument's default value when not set. */
 val ArgValues.detectRadOrDefault: ValueA?
-	get() = ((get(args.detectRad) ?: args.detectRad.default?.value) as? Double)?.let { ValueA(it) }
+	get() = detectRad
+		?: (args.detectRad.default?.value as? Double)?.let { ValueA(it) }
+		?: (args.detect2dRad.default?.value as? Double)?.let { ValueA(it) }
 
 
 val Args.tomoVirMethod: Arg

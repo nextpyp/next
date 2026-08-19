@@ -2,7 +2,10 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
+import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
+import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
@@ -70,7 +73,9 @@ internal fun JobData.metaInfoLines(): List<String> {
 		val displayInfo = when (this) {
 			is TomographyRelionRefinementData,
 			is TomographyInitialRefineRelionData,
-			is SingleParticleInitialRefineRelionData -> infoString.replace("projections", "particles")
+			is SingleParticleInitialRefineRelionData,
+			is SingleParticleRelionRefinementData,
+			is SingleParticleHelixInimodel2dData -> infoString.replace("projections", "particles")
 			else -> infoString
 		}
 		// Detect the refinement format: "Iteration N: X from Y projections|particles"
@@ -90,6 +95,16 @@ internal fun JobData.metaInfoLines(): List<String> {
 		}
 	}
 
+	if (this is SingleParticleClassSelectionData) {
+		if (selectedClassNums.isEmpty()) {
+			lines.add("No classes selected")
+		} else if (selectedClassNums.size == 1) {
+			lines.add("Class ${selectedClassNums.first()} selected")
+		} else {
+			lines.add("Classes ${selectedClassNums.joinToString(", ")} selected")
+		}
+	}
+
 	val numMicrographs = (d.numMicrographs as? Number)?.toLong()
 	if (numMicrographs != null) {
 		lines.add("${numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
@@ -97,7 +112,13 @@ internal fun JobData.metaInfoLines(): List<String> {
 
 	val numParticles = (d.numParticles as? Number)?.toLong()
 	if (numParticles != null) {
-		lines.add("${numParticles.formatWithDigitGroupsSeparator()} particle(s)")
+		lines.add(
+			if (this is SingleParticleClassSelectionData) {
+				"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
+			} else {
+				"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
+			}
+		)
 	}
 
 	val numTiltSeries = (d.numTiltSeries as? Number)?.toLong()

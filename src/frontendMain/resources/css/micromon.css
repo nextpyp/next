@@ -15380,6 +15380,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	width: 100%;
 	box-sizing: border-box;
 	padding: 0 10px 8px;
+	flex-shrink: 0;
 }
 
 .class2d-view .controls .big-list-nav,
@@ -15627,6 +15628,8 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .two-d-class-gallery .tiles {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: flex-start;
+	align-content: flex-start;
 	gap: 12px 14px;
 	padding: 4px 16px 4px;
 }
@@ -15781,6 +15784,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .class-selection-view .particle-only-summary {
+	flex-shrink: 0;
 	padding: 12px 10px;
 	color: #4a5568;
 }
@@ -15810,10 +15814,44 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	overflow: hidden;
 }
 
+/* The tab pane itself is overflow:hidden (higher-specificity rule above, needed so
+   the PDF tab can fill remaining height). Scroll the class tiles, not the tab. */
 .class2d-view .classes-tab {
 	flex: 1 1 0;
 	min-height: 0;
+	overflow: hidden;
+}
+
+.class2d-view .classes-tab .controls {
+	flex-shrink: 0;
+}
+
+.block-page-view.class-selection-view {
+	overflow: hidden;
+}
+
+.class2d-view .classes-tab .two-d-class-gallery,
+.class-selection-view .two-d-class-gallery {
+	flex: 1 1 0;
+	min-height: 0;
+	/* visible so sort/overlay dropdowns can extend over the tiles */
+	overflow: visible;
+}
+
+.class2d-view .classes-tab .two-d-class-gallery .gallery-toolbar,
+.class2d-view .classes-tab .two-d-class-gallery .selection-status,
+.class-selection-view .two-d-class-gallery .gallery-toolbar,
+.class-selection-view .two-d-class-gallery .selection-status {
+	flex-shrink: 0;
+}
+
+.class2d-view .classes-tab .two-d-class-gallery .tiles,
+.class-selection-view .two-d-class-gallery .tiles {
+	flex: 1 1 0;
+	min-height: 0;
+	overflow-x: hidden;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
 .class2d-view .tabs .pdf-tab {

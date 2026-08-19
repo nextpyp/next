@@ -13,7 +13,7 @@ object SingleParticleInitialRefineRelionNodeConfig : NodeConfig {
 
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)
 	val refinementsIn = NodeConfig.Data("refinements-in", NodeConfig.Data.Type.Refinements)
-	val refinements = NodeConfig.Data("refinements", NodeConfig.Data.Type.Refinements)
+	val refinements = NodeConfig.Data("refinements", NodeConfig.Data.Type.RelionRefinements)
 
 	override val inputs = listOf(refinement, refinementsIn)
 	override val outputs = listOf(refinements)

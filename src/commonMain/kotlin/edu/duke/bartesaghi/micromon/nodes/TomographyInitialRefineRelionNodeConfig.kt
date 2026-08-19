@@ -7,7 +7,7 @@ object TomographyInitialRefineRelionNodeConfig : NodeConfig {
 
 	override val id = ID
 	override val configId = "tomo_initial_refine_relion"
-	override val name = "Relion initial refinement"
+	override val name = "Relion 3D initial reference"
 	override val hasFiles = true
 	override val status = NodeConfig.NodeStatus.Preview
 

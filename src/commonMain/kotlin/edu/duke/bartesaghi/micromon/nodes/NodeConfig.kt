@@ -52,6 +52,15 @@ interface NodeConfig {
 			 */
 			RelionMovieRefinements("Particles"),
 
+			/**
+			 * SPA Relion InitialModel / Refine3D / helical inimodel2d particle refinements.
+			 *
+			 * Distinct from [Refinements] so Relion 3D initial reference cannot chain to
+			 * itself or to Class2D / nextPYP refine blocks — only to Relion refinement.
+			 * Relion helical reconstruction also uses this type so it can feed Relion refinement.
+			 */
+			RelionRefinements("Particles"),
+
 			/** A single movie refinement classes */
 			MovieRefinementsClasses("Particle classes"),
 

@@ -23,7 +23,9 @@ object NodeConfigs {
 		SingleParticleCoarseRefinementNodeConfig,
 		SingleParticleClass2dRefinementNodeConfig,
 		SingleParticleClassSelectionNodeConfig,
+		SingleParticleHelixInimodel2dNodeConfig,
 		SingleParticleInitialRefineRelionNodeConfig,
+		SingleParticleRelionRefinementNodeConfig,
 		SingleParticleFineRefinementNodeConfig,
 		SingleParticleFlexibleRefinementNodeConfig,
 		SingleParticlePostprocessingNodeConfig,
@@ -105,7 +107,9 @@ object NodeConfigs {
 	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
 	 * - Allowed: Relion refinement → M-core, M-core → M-core
 	 * - Forbidden: Relion initial refinement → M-core, M-core → Relion refinement
-	 * (Mirrored by the M-core and Relion refinement addNode services.)
+		 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
+		 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+		 * (Mirrored by the M-core and Relion refinement addNode services.)
 	 */
 	fun isCompatibleConnection(
 		outNodeConfig: NodeConfig,
@@ -124,6 +128,25 @@ object NodeConfigs {
 			&& inNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
 		) {
 			return false
+		}
+		// Forbidden: Relion 3D initial reference → another Relion 3D initial reference
+		if (outNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+			&& inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+		) {
+			return false
+		}
+		if (outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+			&& inNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+		) {
+			return false
+		}
+		// Relion helical reconstruction only after 2D Classification or Class Selection
+		if (inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID) {
+			if (outNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			) {
+				return false
+			}
 		}
 		if (inData.type == outData.type) {
 			return true

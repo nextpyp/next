@@ -615,6 +615,7 @@ class ArgsInputs(
 
 							is SingleParticleCoarseRefinementNode,
 							is SingleParticleInitialRefineRelionNode,
+							is SingleParticleRelionRefinementNode,
 							is SingleParticleFineRefinementNode,
 							is SingleParticleFlexibleRefinementNode,
 							is SingleParticlePostprocessingNode,

@@ -46,7 +46,9 @@ data class SingleParticleClassSelectionData(
 	val args: JobArgs<SingleParticleClassSelectionArgs>,
 	val imageURL: String,
 	val excludedClassNums: List<Int> = emptyList(),
-	val selectionSource: String = ClassSelectionSource.DEFAULT
+	val selectionSource: String = ClassSelectionSource.DEFAULT,
+	val numParticles: Long = 0,
+	val selectedClassNums: List<Int> = emptyList()
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

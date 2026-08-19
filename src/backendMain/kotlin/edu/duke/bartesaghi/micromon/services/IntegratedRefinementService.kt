@@ -4,7 +4,9 @@ import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.Job
+import edu.duke.bartesaghi.micromon.jobs.SingleParticleHelixInimodel2dJob
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleInitialRefineRelionJob
+import edu.duke.bartesaghi.micromon.jobs.SingleParticleRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyInitialRefineRelionJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyMcoreRefineJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
@@ -351,7 +353,9 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 		when (auth.job) {
 			// Relion may backfill plots for existing reconstructions.
 			// M-core reconstructions are created only by pyp's observer.
+			is SingleParticleHelixInimodel2dJob,
 			is SingleParticleInitialRefineRelionJob,
+			is SingleParticleRelionRefinementJob,
 			is TomographyInitialRefineRelionJob,
 			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}
@@ -365,7 +369,9 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
     override suspend fun getReconstructionPlotsData(jobId: String, reconstructionId: String): ReconstructionPlotsData {
 		val auth = jobId.authJob(ProjectPermission.Read)
 		when (auth.job) {
+			is SingleParticleHelixInimodel2dJob,
 			is SingleParticleInitialRefineRelionJob,
+			is SingleParticleRelionRefinementJob,
 			is TomographyInitialRefineRelionJob,
 			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}

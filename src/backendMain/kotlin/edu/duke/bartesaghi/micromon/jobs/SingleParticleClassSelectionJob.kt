@@ -84,7 +84,9 @@ class SingleParticleClassSelectionJob(
 			args,
 			diagramImageURL(),
 			excludedClassNums,
-			selectionSource
+			selectionSource,
+			selectedParticleCount(),
+			selectedClassNums()
 		)
 
 	fun findUpstreamClass2dJob(): SingleParticleClass2dRefinementJob? {
@@ -107,6 +109,25 @@ class SingleParticleClassSelectionJob(
 		return TwoDClasses.withMetadata(upstream, raw)
 	}
 
+	fun allClassNums(): List<Int> {
+		val fromParams = findUpstreamClass2dJob()?.allClassNums().orEmpty()
+		if (fromParams.isNotEmpty()) {
+			return fromParams
+		}
+		return latestUpstreamClasses()?.classes?.map { it.classNum } ?: emptyList()
+	}
+
+	fun selectedClassNums(): List<Int> {
+		val excluded = excludedClassNums.toSet()
+		return allClassNums().filter { it !in excluded }
+	}
+
+	fun selectedParticleCount(): Long {
+		val parentCount = spaSourceCounts().numParticles
+		val classes = latestUpstreamClasses()?.classes.orEmpty()
+		return selectedParticleCountFromClasses(classes, excludedClassNums.toSet(), parentCount)
+	}
+
 	fun selectDir() =
 		dir / "relion" / "Select"
 
@@ -121,20 +142,23 @@ class SingleParticleClassSelectionJob(
 
 	fun autoModeSource(): String? {
 		val values = newestSelectArgs() ?: return null
-		fun enabled(arg: Arg): Boolean =
-			(values[arg] as? Boolean) ?: (arg.default?.value as? Boolean) ?: false
+		fun enabled(groupId: String, argId: String): Boolean {
+			val arg = values.args.arg(groupId, argId) ?: return false
+			return (values[arg] as? Boolean) ?: (arg.default?.value as? Boolean) ?: false
+		}
 		return when {
-			enabled(ClassSelectionPypArgs.classRanker) -> ClassSelectionSource.RANKER
-			enabled(ClassSelectionPypArgs.selectMetadata) -> ClassSelectionSource.METADATA
-			enabled(ClassSelectionPypArgs.selectFilaments) -> ClassSelectionSource.FILAMENTS
+			enabled("select_ranker", "class_ranker") -> ClassSelectionSource.RANKER
+			enabled("select_metadata", "enable") -> ClassSelectionSource.METADATA
+			enabled("select_filaments", "enable") -> ClassSelectionSource.FILAMENTS
 			else -> null
 		}
 	}
 
 	fun rankerThreshold(): Double {
 		val values = newestSelectArgs() ?: return 0.15
-		return (values[ClassSelectionPypArgs.minScore] as? Double)
-			?: (ClassSelectionPypArgs.minScore.default?.value as? Double)
+		val arg = values.args.arg("select_ranker", "min_score") ?: return 0.15
+		return (values[arg] as? Double)
+			?: (arg.default?.value as? Double)
 			?: 0.15
 	}
 
@@ -142,11 +166,11 @@ class SingleParticleClassSelectionJob(
 		val project = projectOrThrow()
 		val outDir = selectDir()
 		outDir.createDirsIfNeededAs(project.osUsername)
-		val allClassNums = latestUpstreamClasses()?.classes?.map { it.classNum } ?: emptyList()
-		val included = if (allClassNums.isEmpty()) {
+		val classNums = allClassNums()
+		val included = if (classNums.isEmpty()) {
 			emptyList()
 		} else {
-			allClassNums.filter { it !in excludedClassNums }
+			classNums.filter { it !in excludedClassNums }
 		}
 		val file = outDir / "selected_classes.txt"
 		file.writeStringAs(project.osUsername, included.joinToString("\n"))
@@ -186,9 +210,8 @@ class SingleParticleClassSelectionJob(
 		if (parsed.selectedClassNums.isEmpty()) {
 			return null
 		}
-		val allClassNums = latestUpstreamClasses()?.classes?.map { it.classNum }
-			?: parsed.selectedClassNums.toList()
-		return allClassNums.filter { it !in parsed.selectedClassNums }
+		val classNums = allClassNums().ifEmpty { parsed.selectedClassNums.toList() }
+		return classNums.filter { it !in parsed.selectedClassNums }
 	}
 
 	fun syncStaleFromSelection(markStaleIfUnknown: Boolean = true) {
@@ -221,10 +244,9 @@ class SingleParticleClassSelectionJob(
 			}
 			return
 		}
-		val allClassNums = latestUpstreamClasses()?.classes?.map { it.classNum }
-			?: parsed.selectedClassNums.toList()
+		val classNums = allClassNums().ifEmpty { parsed.selectedClassNums.toList() }
 		excludedClassNums = if (parsed.selectedClassNums.isNotEmpty()) {
-			allClassNums.filter { it !in parsed.selectedClassNums }
+			classNums.filter { it !in parsed.selectedClassNums }
 		} else {
 			emptyList()
 		}

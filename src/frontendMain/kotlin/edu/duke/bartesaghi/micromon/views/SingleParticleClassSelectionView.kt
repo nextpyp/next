@@ -93,6 +93,7 @@ class SingleParticleClassSelectionView(
 
 	suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: SingleParticleClassSelectionData) {
 		val content = ctx.content
+		content.addCssClass("class-selection-view")
 		statusBar = ctx.bar
 		blockNode = ctx.node
 

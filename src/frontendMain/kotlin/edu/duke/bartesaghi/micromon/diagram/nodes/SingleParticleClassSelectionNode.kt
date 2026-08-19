@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
@@ -99,11 +100,11 @@ class SingleParticleClassSelectionNode(
 				img(job.imageURL, className = dynamicImageClassName)
 			}
 			div(className = "count") {
-				val excluded = job.excludedClassNums.size
-				if (excluded > 0) {
-					text("$excluded class(es) deselected")
-				} else {
-					text("Class selection")
+				div {
+					text(job.selectedClassLabel())
+				}
+				div {
+					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s) selected")
 				}
 			}
 		}
@@ -119,5 +120,14 @@ class SingleParticleClassSelectionNode(
 
 	override fun onEdit(enabled: Boolean) {
 		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleClassSelection::edit))
+	}
+}
+
+private fun SingleParticleClassSelectionData.selectedClassLabel(): String {
+	val selected = selectedClassNums
+	return when {
+		selected.isEmpty() -> "No classes selected"
+		selected.size == 1 -> "Class ${selected.first()} selected"
+		else -> "Classes ${selected.joinToString(", ")} selected"
 	}
 }

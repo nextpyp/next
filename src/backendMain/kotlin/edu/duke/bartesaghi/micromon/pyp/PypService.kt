@@ -208,6 +208,7 @@ object PypService {
 
 					is SingleParticleCoarseRefinementJob,
 					is SingleParticleInitialRefineRelionJob,
+					is SingleParticleRelionRefinementJob,
 					is SingleParticleFineRefinementJob,
 					is SingleParticleFlexibleRefinementJob,
 					is TomographyRelionRefinementJob,
@@ -265,16 +266,15 @@ object PypService {
 		val particles = params.getArray("boxx")
 			?.let { boxx ->
 
+				if (owner is ClusterJobOwner.SessionExport) {
+					return JsonRpcFailure("Can't write micrograph for session export")
+				}
+
 				// pyp doesn't send size info with the particle coords, so lookup the radius (in unbinned coords) from the pyp arguments
-				val values = when (owner) {
-					is ClusterJobOwner.Job -> owner.job.pypParameters()
-					is ClusterJobOwner.Session -> owner.session.pypParameters()
-					is ClusterJobOwner.SessionExport -> return JsonRpcFailure("Can't write micrograph for session export")
-				} ?: return JsonRpcFailure("can't import boxx particles: no pyp parameters sent")
+				val detectRad = particleDetectRadA(owner)
+					?: return JsonRpcFailure("can't import boxx particles: pyp parameters have no detect_rad or detect2d_rad")
 				val dims = ctf.imageDims()
-				val r = values.detectRad
-					?.toUnbinned(dims)
-					?: return JsonRpcFailure("can't import boxx particles: pyp parameters have no detect_rad")
+				val r = detectRad.toUnbinned(dims)
 
 				SavedParticles(
 					version = ParticlesVersion.Unbinned,
@@ -393,7 +393,9 @@ object PypService {
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
 					job is TomographyRelionRefinementJob
 						|| job is TomographyInitialRefineRelionJob
-						|| job is SingleParticleInitialRefineRelionJob ->
+						|| job is SingleParticleInitialRefineRelionJob
+						|| job is SingleParticleRelionRefinementJob
+						|| job is SingleParticleHelixInimodel2dJob ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal particles"
 					else ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal projections"
@@ -778,4 +780,25 @@ object PypService {
 
 		return JsonRpcSuccess()
 	}
+
+	/**
+	 * Particle radius for boxx imports: prefer this owner's params (`detect_rad` or SPA `detect2d_rad`),
+	 * then walk upstream jobs when a refine block didn't persist picking radius.
+	 */
+	private fun particleDetectRadA(owner: ClusterJobOwner): ValueA? =
+		when (owner) {
+			is ClusterJobOwner.SessionExport -> null
+			is ClusterJobOwner.Session -> owner.session.pypParameters()?.detectRad
+			is ClusterJobOwner.Job -> {
+				owner.job.pypParameters()?.detectRad
+					?: owner.job.ancestry().asSequence()
+						.mapNotNull { upstream ->
+							upstream.pypParameters()?.detectRad
+								?: upstream.newestArgValues()
+									?.toArgValues(Backend.instance.pypArgsWithMicromon)
+									?.detectRad
+						}
+						.firstOrNull()
+			}
+		}
 }

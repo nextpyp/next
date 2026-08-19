@@ -73,28 +73,13 @@ class SingleParticleClass2dRefinementJob(
 	override fun isChanged() = args.hasNext()
 
 	override suspend fun data(): SingleParticleClass2dRefinementData {
-		// Traverse upstream job chain to find the source preprocessing job with micrograph/particle data
-		var numMicrographs = 0L
-		var numParticles = 0L
-		var upstream: Job? = inRefinement?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
-		while (upstream != null) {
-			val count = Database.instance.micrographs.count(upstream.idOrThrow)
-			if (count > 0L) {
-				numMicrographs = count
-				numParticles = Database.instance.particles.countAllParticles(upstream.idOrThrow, ParticlesList.AutoParticles)
-				break
-			}
-			val parentInputs = upstream.inputs.toList()
-			upstream = if (parentInputs.size == 1) {
-				try { parentInputs[0].resolveJob<Job>() } catch (_: Exception) { null }
-			} else null
-		}
+		val source = spaSourceCounts()
 		return SingleParticleClass2dRefinementData(
 			commonData(),
 			args,
 			diagramImageURL(),
-			numMicrographs,
-			numParticles
+			source.numMicrographs,
+			spaDisplayedParticleCount()
 		)
 	}
 
@@ -160,6 +145,21 @@ class SingleParticleClass2dRefinementJob(
 
 	override suspend fun afterWipeData() {
 		RefinementJobs.eventListeners.sendCleared(idOrThrow)
+	}
+
+	fun classCountFromParams(): Int =
+		pypParametersOrNewestArgs().relionClassifyClassCount()
+
+	fun allClassNums(): List<Int> {
+		val k = classCountFromParams()
+		if (k > 0) {
+			return (1..k).toList()
+		}
+		return TwoDClasses.getAll(idOrThrow).maxByOrNull { it.created }
+			?.let { TwoDClasses.withMetadata(this, it) }
+			?.classes
+			?.map { it.classNum }
+			?: emptyList()
 	}
 
 	fun diagramImageURL(): String =

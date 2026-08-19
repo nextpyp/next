@@ -1,10 +1,13 @@
 package edu.duke.bartesaghi.micromon.services
 
 import com.google.inject.Inject
+import edu.duke.bartesaghi.micromon.Backend
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleClassSelectionJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
+import edu.duke.bartesaghi.micromon.jobs.scaledToParentParticles
+import edu.duke.bartesaghi.micromon.jobs.spaSourceCounts
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import edu.duke.bartesaghi.micromon.sanitizeExceptions
@@ -53,6 +56,7 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 		job.loadAutomaticSelectionIfNeeded()
 		val upstream = job.findUpstreamClass2dJob()
 			?: return emptyList()
+		val parentCount = job.spaSourceCounts().numParticles
 		return TwoDClasses.getAll(upstream.idOrThrow).map { raw ->
 			val withMeta = TwoDClasses.withMetadata(upstream, raw)
 			val scored = if (job.hasFinishedOutput()) {
@@ -60,7 +64,7 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 			} else {
 				withMeta.classes
 			}
-			withMeta.copy(classes = scored).toData()
+			withMeta.copy(classes = scored.scaledToParentParticles(parentCount)).toData()
 		}
 	}
 
@@ -77,6 +81,7 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 		job.syncStaleFromSelection()
 		job.update()
 		job.writeSelectedClassesFile()
+		notifyJobUpdate(job)
 		selectionState(job)
 	}
 
@@ -84,11 +89,18 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 		val job = jobId.authJob(ProjectPermission.Write).job
 		job.restoreAutomaticSelection()
 		job.writeSelectedClassesFile()
+		notifyJobUpdate(job)
 		selectionState(job)
 	}
 
+	private suspend fun notifyJobUpdate(job: SingleParticleClassSelectionJob) {
+		val jobData = job.data()
+		Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
+			.forEach { it.onJobUpdate(jobData) }
+	}
+
 	private fun selectionState(job: SingleParticleClassSelectionJob): ClassSelectionState {
-		val total = job.latestUpstreamClasses()?.classes?.size ?: 0
+		val total = job.allClassNums().size
 		val excluded = job.excludedClassNums.size.coerceAtMost(total)
 		val included = (total - excluded).coerceAtLeast(0)
 		return ClassSelectionState(
