@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
+import edu.duke.bartesaghi.micromon.pyp.relionClassifyHelicalSelectionByDendrogram
+import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Widget
 import io.kvision.html.*
@@ -96,12 +98,13 @@ class SingleParticleClass2dView(
 		content.addCssClass("class2d-view")
 
 		val loadingElem = content.loading("Fetching 2D class data ...")
-		val (twoDClasses, pypStats) = try {
+		val (twoDClasses, pypStats, pypArgs) = try {
 			delayAtLeast(200) {
-				Pair(
+				Triple(
 					Services.singleParticleClass2dRefinement.getTwoDClasses(job.jobId)
 						.sortedBy { it.created },
-					Services.jobs.pypStats(job.jobId)
+					Services.jobs.pypStats(job.jobId),
+					SingleParticleClass2dRefinementNode.pypArgs.get()
 				)
 			}
 		} catch (t: Throwable) {
@@ -110,6 +113,10 @@ class SingleParticleClass2dView(
 		} finally {
 			content.remove(loadingElem)
 		}
+
+		val showClusteringTab = job.newestArgValues()
+			?.toArgValues(pypArgs)
+			?.relionClassifyHelicalSelectionByDendrogram() == true
 
 		list.addAll(twoDClasses)
 
@@ -171,10 +178,12 @@ class SingleParticleClass2dView(
 				lazyTab.elem.add(gallery)
 			}
 
-			addTab("Bi-hierarchical clustering", "fas fa-file-pdf") { lazyTab ->
-				lazyTab.elem.addCssClass("pdf-tab")
-				lazyTab.elem.div(classes = setOf("pdf-viewer")) {
-					add(pdfViewer(ISingleParticleClass2dRefinementService.logfilePdfPath(job.jobId)))
+			if (showClusteringTab) {
+				addTab("Bi-hierarchical clustering", "fas fa-file-pdf") { lazyTab ->
+					lazyTab.elem.addCssClass("pdf-tab")
+					lazyTab.elem.div(classes = setOf("pdf-viewer")) {
+						add(pdfViewer(ISingleParticleClass2dRefinementService.logfilePdfPath(job.jobId)))
+					}
 				}
 			}
 		}
