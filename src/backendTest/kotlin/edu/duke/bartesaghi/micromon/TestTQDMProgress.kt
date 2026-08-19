@@ -297,4 +297,176 @@ class TestTQDMProgress : DescribeSpec({
 			""".trimMargin()
 		}
 	}
+
+	describe("Relion progress") {
+
+		fun bar(dots: Int, cheese: String = """    [oo]""") =
+			".".repeat(dots) + RelionProgressInfo.MOUSE + cheese
+
+		val start = """000/??? sec ${RelionProgressInfo.MOUSE}                                                          [oo]"""
+		val mid = """  49/  56 sec ${bar(52)}"""
+		val done = """  56/  56 sec ${bar(60, " yum!")}"""
+		val doneMin = """ 3.05/3.02 min ${bar(60, " yum!")}"""
+		val earlyHrs = """ 0.04/1.19 hrs ${bar(2, "")}"""
+		val instant = """   0/   0 sec ${bar(60, " yum!")}"""
+		val doneNoYum = """  56/  56 sec ${bar(60, "")}"""
+		val prefixed = "2025-01-16 15:05:26 [INFO] pyp/refine/relion/relion5.py:2198 | $mid"
+		val crashed = """000/??? sec ${RelionProgressInfo.MOUSE}                                                          [oo]corrupted size vs. prev_size"""
+
+		it("is regex") {
+			for (line in listOf(start, mid, done, doneMin, earlyHrs, instant, doneNoYum, prefixed, crashed)) {
+				withClue("line: `$line`") {
+					RelionProgressInfo.isProgress(line) shouldBe true
+					NativeProgressInfo.isProgress(line) shouldBe true
+				}
+			}
+
+			for (line in listOf(
+				"Auto-refine: Iteration= 3",
+				"CurrentResolution= 8.45 Angstroms",
+				"====== Optimization =====",
+				" Expectation iteration 1 of 25",
+				"  0%|          | 0/3 [00:00<?, ?it/s]"
+			)) {
+				withClue("line: `$line`") {
+					RelionProgressInfo.isProgress(line) shouldBe false
+				}
+			}
+		}
+
+		it("from") {
+
+			RelionProgressInfo.from(start).shouldNotBeNull().apply {
+				value shouldBe 0
+				max shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "000/??? sec"
+				done shouldBe false
+			}
+
+			RelionProgressInfo.from(mid).shouldNotBeNull().apply {
+				value shouldBe 52
+				max shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "49/  56 sec"
+				done shouldBe false
+			}
+
+			RelionProgressInfo.from(done).shouldNotBeNull().apply {
+				value shouldBe RelionProgressInfo.BAR_WIDTH
+				max shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "56/  56 sec"
+				done shouldBe true
+			}
+
+			RelionProgressInfo.from(doneMin).shouldNotBeNull().apply {
+				value shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "3.05/3.02 min"
+				done shouldBe true
+			}
+
+			RelionProgressInfo.from(earlyHrs).shouldNotBeNull().apply {
+				value shouldBe 2
+				timeLabel shouldBe "0.04/1.19 hrs"
+				done shouldBe false
+			}
+
+			RelionProgressInfo.from(instant).shouldNotBeNull().apply {
+				value shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "0/   0 sec"
+				done shouldBe true
+			}
+
+			RelionProgressInfo.from(doneNoYum).shouldNotBeNull().apply {
+				value shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "56/  56 sec"
+				done shouldBe false
+			}
+
+			RelionProgressInfo.from(prefixed).shouldNotBeNull().apply {
+				value shouldBe 52
+				timeLabel shouldBe "49/  56 sec"
+			}
+
+			RelionProgressInfo.from(crashed).shouldNotBeNull().apply {
+				value shouldBe 0
+				timeLabel shouldBe "000/??? sec"
+				done shouldBe false
+			}
+
+			// last update wins when Relion ticks share a line via carriage returns
+			RelionProgressInfo.from("$start\r$mid").shouldNotBeNull().apply {
+				value shouldBe 52
+				timeLabel shouldBe "49/  56 sec"
+			}
+
+			RelionProgressInfo.from("$start $mid $done").shouldNotBeNull().apply {
+				value shouldBe RelionProgressInfo.BAR_WIDTH
+				timeLabel shouldBe "56/  56 sec"
+				done shouldBe true
+			}
+
+			NativeProgressInfo.from(mid).shouldNotBeNull().apply {
+				family shouldBe NativeProgressInfo.Family.Relion
+				value shouldBe 52
+				max shouldBe RelionProgressInfo.BAR_WIDTH
+				timeElapsed shouldBe "49/  56 sec"
+			}
+		}
+
+		it("collapse") {
+
+			"""
+				|not progress: before
+				|$start
+				|$mid
+				|$done
+				|not progress: after
+			""".trimMargin().collapseProgress() shouldBe """
+				|not progress: before
+				|$done
+				|not progress: after
+			""".trimMargin()
+
+			"""
+				|$start
+				|
+				|$mid
+				|
+				|$done
+				|Auto-refine: Iteration= 2
+			""".trimMargin().collapseProgress() shouldBe """
+				|$done
+				|Auto-refine: Iteration= 2
+			""".trimMargin()
+
+			sequenceOf(
+				"not progress: the before times",
+				"\r$start",
+				"\r$mid",
+				"\r$done",
+				"not progress: aftermath"
+			).collapseProgress(
+				liner = { it },
+				transformer = carriageReturnTrimmer(
+					liner = { it },
+					factory = { _, line -> line }
+				)
+			).joinToString("\n") shouldBe """
+				|not progress: the before times
+				|$done
+				|not progress: aftermath
+			""".trimMargin()
+		}
+
+		it("matches") {
+			val a = RelionProgressInfo.from(start).shouldNotBeNull().toNative()
+			val b = RelionProgressInfo.from(mid).shouldNotBeNull().toNative()
+			val c = RelionProgressInfo.from(done).shouldNotBeNull().toNative()
+			a.matches(b) shouldBe true
+			b.matches(c) shouldBe true
+			c.matches(a) shouldBe false
+
+			val tqdm = TQDMProgressInfo.from("  0%|          | 0/3 [00:00<?, ?it/s]").shouldNotBeNull().toNative()
+			a.matches(tqdm) shouldBe false
+		}
+	}
 })

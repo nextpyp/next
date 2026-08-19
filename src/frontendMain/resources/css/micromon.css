@@ -10354,37 +10354,37 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	NOTE: don't name CSS classes `progress` or `progress-bar` here,
 	since Bootstrap has top-level CSS classes named exactly that.
 */
-.log-streamer .tqdm-progress {
+.log-view .tqdm-progress {
 }
 
-.log-streamer .tqdm-progress .box {
+.log-view .tqdm-progress .box {
 	display: inline-block;
 	width: 400px;
 }
 
-.log-streamer .tqdm-progress .bar {
+.log-view .tqdm-progress .bar {
 	display: inline-block;
 	background-color: #07f22c;
 	text-align: center;
 }
 
-.log-streamer .tqdm-progress .times {
+.log-view .tqdm-progress .times {
 	margin-left: 20px;
 }
 
-.log-streamer .tqdm-progress .times .elapsed {
+.log-view .tqdm-progress .times .elapsed {
 	margin-right: 10px;
 }
 
-.log-streamer .tqdm-progress .times .remaining {
+.log-view .tqdm-progress .times .remaining {
 	margin-left: 10px;
 }
 
-.log-streamer .tqdm-progress .rate {
+.log-view .tqdm-progress .rate {
 	margin-left: 20px;
 }
 
-.log-streamer .tqdm-progress .rate .unit {
+.log-view .tqdm-progress .rate .unit {
 	margin-left: 6px;
 }
 

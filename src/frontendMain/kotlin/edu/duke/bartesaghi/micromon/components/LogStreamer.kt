@@ -36,7 +36,7 @@ class LogStreamer(
 	private var lastMaxScrollTop: Double? = null
 
 	private val logView = LogView()
-	private var progressBar: TQDMProgressBar? = null
+	private var progressBar: LogProgressBar? = null
 	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
 	private var websocketControl: WebsocketControl
 
@@ -129,12 +129,11 @@ class LogStreamer(
 				// render the message metadata as, eg:
 				// 2022-07-07 15:40:47 [<span style="color: #xxxxxx;">INFO</span>] <b>pyp/inout/utils/core.py</b>:22 | Retrieving .pyp_config.toml
 
-				when (Level[msg.level]) {
+				when {
+					// pyp tqdm uses a dedicated Progress level; Relion bars arrive as ordinary INFO
+					Level[msg.level] == Level.Progress || NativeProgressInfo.isProgress(msg.msg) ->
+						renderProgress(msg)
 
-					// use special rendering for progress lines
-					Level.Progress -> renderProgress(msg)
-
-					// otherwise, render the line as usual
 					else -> renderLine(msg)
 				}
 				numFormattedLines += 1
@@ -196,9 +195,10 @@ class LogStreamer(
 
 	private fun renderProgress(msg: StreamLogMsg) {
 
-		val info = TQDMProgressInfo.from(msg.msg)
+		val info = NativeProgressInfo.from(msg.msg)
 			?: run {
 				console.warn("failed to parse progress info:", msg.msg)
+				renderLine(msg)
 				return
 			}
 
@@ -212,7 +212,7 @@ class LogStreamer(
 		} else {
 
 			// nope, need to make a new one
-			val newBar = TQDMProgressBar(info)
+			val newBar = LogProgressBar(info)
 			this.progressBar = newBar
 			logView.addLine { lineElem ->
 				val timeStampText = msg.timestamp.timestampToString()
@@ -317,9 +317,9 @@ enum class Level(val num: Int) {
 }
 
 
-private class TQDMProgressBar(initialInfo: TQDMProgressInfo) : Span(classes = setOf("tqdm-progress")) {
+class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tqdm-progress")) {
 
-	var info: TQDMProgressInfo = initialInfo
+	var info: NativeProgressInfo = initialInfo
 		set (value) {
 			field = value
 			update()
@@ -327,42 +327,57 @@ private class TQDMProgressBar(initialInfo: TQDMProgressInfo) : Span(classes = se
 
 	private val bar = Span(classes = setOf("bar"))
 	private val timeElapsed = Span(classes = setOf("elapsed"))
+	private val timeSep = Span("<")
 	private val timeRemaining = Span(classes = setOf("remaining"))
+	private val timesBox = Span(classes = setOf("times"))
 	private val rate = Span(classes = setOf("value"))
 	private val unit = Span(classes = setOf("unit"))
+	private val rateBox = Span(classes = setOf("rate"))
 
 	init {
 
 		// Kotlin DSLs are dumb
-		val me = this@TQDMProgressBar
+		val me = this@LogProgressBar
 
 		// layout the widget
 		span(classes = setOf("box")) {
 			add(me.bar)
 		}
-		span(classes = setOf("times")) {
-			add(me.timeElapsed)
-			span("<")
-			add(me.timeRemaining)
-		}
-		span(classes = setOf("rate")) {
-			add(me.rate)
-			add(me.unit)
-		}
+		timesBox.add(me.timeElapsed)
+		timesBox.add(me.timeSep)
+		timesBox.add(me.timeRemaining)
+		add(timesBox)
+		rateBox.add(me.rate)
+		rateBox.add(me.unit)
+		add(rateBox)
 
 		update()
 	}
 
 	private fun update() {
 
-		val percent = 100.0*info.value.toDouble()/info.max.toDouble()
+		val percent = if (info.max > 0) {
+			100.0*info.value.toDouble()/info.max.toDouble()
+		} else {
+			0.0
+		}
 		bar.width = percent.perc
 		bar.content = "${percent.toFixed(0)}%"
 
 		timeElapsed.content = info.timeElapsed ?: "?"
-		timeRemaining.content = info.timeRemaining ?: "?"
 
-		rate.content = info.rate?.toString() ?: "?"
-		unit.content = info.unit
+		val showRemaining = info.family == NativeProgressInfo.Family.Tqdm
+		timeSep.visible = showRemaining
+		timeRemaining.visible = showRemaining
+		if (showRemaining) {
+			timeRemaining.content = info.timeRemaining ?: "?"
+		}
+
+		val showRate = info.family == NativeProgressInfo.Family.Tqdm
+		rateBox.visible = showRate
+		if (showRate) {
+			rate.content = info.rate?.toString() ?: "?"
+			unit.content = info.unit
+		}
 	}
 }

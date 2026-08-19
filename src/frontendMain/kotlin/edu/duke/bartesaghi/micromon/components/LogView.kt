@@ -238,7 +238,7 @@ class LogView : Div(classes = setOf("log-view")) {
 		batch {
 			setPlaceholder(null)
 
-			val lines = msg.lineSequence().iterator()
+			val lines = msg.collapseProgress().lineSequence().iterator()
 
 			// show the first few lines in pretty formatting
 			for (i in 0 until maxNumFormattedLines) {
@@ -331,6 +331,27 @@ fun LazyTabPanel.addLogTab(title: String, load: suspend () -> String): LazyTabPa
 
 
 fun Container.addParsedLogLine(text: String) {
+
+	val progressInfo = NativeProgressInfo.from(text)
+	if (progressInfo != null) {
+		val lineInfo = LineInfo.parse(text)
+		if (lineInfo != null) {
+			span(classes = setOf("timestamp")) {
+				addAnsiContent(lineInfo.timestamp)
+				textNode(" ")
+			}
+			span {
+				addAnsiContent(lineInfo.prefix)
+				textNode(" ")
+			}
+			span(classes = setOf("debug")) {
+				addAnsiContent(lineInfo.debug)
+				textNode(" ")
+			}
+		}
+		add(LogProgressBar(progressInfo))
+		return
+	}
 
 	// parse the line into columns
 	val lineInfo = LineInfo.parse(text)

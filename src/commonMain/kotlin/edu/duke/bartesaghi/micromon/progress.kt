@@ -76,6 +76,126 @@ data class TQDMProgressInfo(
 	fun matches(next: TQDMProgressInfo): Boolean =
 		this.max == next.max
 			&& this.value <= next.value
+
+	fun toNative(): NativeProgressInfo =
+		NativeProgressInfo(
+			value = value,
+			max = max,
+			timeElapsed = timeElapsed,
+			timeRemaining = timeRemaining,
+			rate = rate,
+			unit = unit,
+			family = NativeProgressInfo.Family.Tqdm
+		)
+}
+
+
+/**
+ * Relion's mouse-to-the-cheese progress bar, printed by `progress_bar()` in every Relion binary.
+ *
+ * Examples:
+ * ```
+ * 000/??? sec ~~(,_,">                                                          [oo]
+ *   49/  56 sec ....................................................~~(,_,">    [oo]
+ *   56/  56 sec ............................................................~~(,_,"> yum!
+ *  3.05/3.02 min ............................................................~~(,_,"> yum!
+ *  0.04/1.19 hrs ..~~(,_,">
+ * ```
+ */
+data class RelionProgressInfo(
+	val value: Int,
+	val max: Int,
+	val timeLabel: String,
+	val done: Boolean
+) {
+	companion object {
+
+		const val BAR_WIDTH = 60
+
+		/** Relion prints this ASCII mouse walking toward the cheese. */
+		const val MOUSE = """~~(,_,">"""
+
+		private val timeRegex = Regex("\\d+\\.?\\d*\\s*/\\s*(?:\\?+|\\d+\\.?\\d*)\\s+(?:sec|min|hrs)")
+
+		fun isProgress(line: String): Boolean =
+			line.contains(MOUSE) && timeRegex.containsMatchIn(line)
+
+		fun from(line: String): RelionProgressInfo? {
+			val segment = line
+				.split('\r', '\n')
+				.lastOrNull { it.contains(MOUSE) && timeRegex.containsMatchIn(it) }
+				?: line.takeIf { it.contains(MOUSE) }
+				?: return null
+
+			val mouseAt = segment.lastIndexOf(MOUSE)
+			if (mouseAt < 0) {
+				return null
+			}
+
+			val before = segment.substring(0, mouseAt)
+			val after = segment.substring(mouseAt + MOUSE.length)
+			val timeMatch = timeRegex.findAll(before).lastOrNull()
+				?: return null
+
+			val dots = before
+				.substring(timeMatch.range.last + 1)
+				.trimStart()
+				.takeWhile { it == '.' }
+
+			return RelionProgressInfo(
+				value = if (after.contains("yum!")) BAR_WIDTH else dots.length.coerceIn(0, BAR_WIDTH),
+				max = BAR_WIDTH,
+				timeLabel = timeMatch.value.trim(),
+				done = after.contains("yum!")
+			)
+		}
+	}
+
+	fun matches(next: RelionProgressInfo): Boolean =
+		this.max == next.max
+			&& this.value <= next.value
+
+	fun toNative(): NativeProgressInfo =
+		NativeProgressInfo(
+			value = value,
+			max = max,
+			timeElapsed = timeLabel,
+			timeRemaining = null,
+			rate = null,
+			unit = "",
+			family = NativeProgressInfo.Family.Relion
+		)
+}
+
+
+/**
+ * Progress parsed from a log line, ready for the native log progress bar.
+ */
+data class NativeProgressInfo(
+	val value: Int,
+	val max: Int,
+	val timeElapsed: String?,
+	val timeRemaining: String?,
+	val rate: Double?,
+	val unit: String,
+	val family: Family
+) {
+	enum class Family { Tqdm, Relion }
+
+	companion object {
+
+		fun isProgress(line: String): Boolean =
+			RelionProgressInfo.isProgress(line) || TQDMProgressInfo.isProgress(line)
+
+		fun from(line: String): NativeProgressInfo? =
+			RelionProgressInfo.from(line)?.toNative()
+				?: TQDMProgressInfo.from(line)?.toNative()
+	}
+
+	fun matches(next: NativeProgressInfo): Boolean =
+		family == next.family
+			&& max == next.max
+			&& value <= next.value
 }
 
 
@@ -111,7 +231,7 @@ fun <T> Sequence<T>.collapseProgress(
 					?: break
 
 				val linestr = liner(line)
-				if (TQDMProgressInfo.isProgress(linestr)) {
+				if (NativeProgressInfo.isProgress(linestr)) {
 					// this line is progress info: aggregate it with later lines if possible
 					progress =
 						if (transformer != null) {
@@ -141,7 +261,7 @@ fun <T> Sequence<T>.collapseProgress(
 						val peekLine = input
 							.takeIf { it.hasNext() }
 							?.peek()
-						if (peekLine != null && TQDMProgressInfo.isProgress(liner(peekLine))) {
+						if (peekLine != null && NativeProgressInfo.isProgress(liner(peekLine))) {
 							blank = peekLine
 							continue
 						}

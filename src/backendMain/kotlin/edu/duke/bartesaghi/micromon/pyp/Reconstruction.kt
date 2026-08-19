@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import edu.duke.bartesaghi.micromon.collapseProgress
 import edu.duke.bartesaghi.micromon.exists
 import edu.duke.bartesaghi.micromon.files.*
 import edu.duke.bartesaghi.micromon.jobs.Job
@@ -93,7 +94,7 @@ class Reconstruction(doc: Document) {
 			.takeIf { it.exists() }
 			?.readString()
 			?: ""
-        return searchLog + "\n" + reconstLog
+        return (searchLog + "\n" + reconstLog).collapseProgress()
     }
 
 	fun representativeImage(): RepresentativeImage =
