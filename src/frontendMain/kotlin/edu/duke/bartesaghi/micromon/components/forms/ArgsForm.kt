@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
 import edu.duke.bartesaghi.micromon.components.resourcesDisplayName
+import edu.duke.bartesaghi.micromon.components.resourcesSectionsHiddenForBlock
 import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.scheduleResourcesTabSeparation
 import edu.duke.bartesaghi.micromon.components.sortedForResourcesTab
@@ -208,12 +209,30 @@ class ArgsForm(
 			update(values)
 		}
 
-		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs =
-			ArgsInputs(
+		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs {
+			val hiddenSections = if (sectionizeResources) {
+				resourcesSectionsHiddenForBlock(form.blockId)
+			} else {
+				emptySet()
+			}
+			val hiddenArgFullIds = if (hiddenSections.isEmpty()) {
+				emptySet()
+			} else {
+				groupArgs
+					.filter { ResourcesArgSection.fromArgName(it.name) in hiddenSections }
+					.map { it.fullId }
+					.toSet()
+			}
+			val visibleArgs = if (hiddenArgFullIds.isEmpty()) {
+				groupArgs
+			} else {
+				groupArgs.filter { it.fullId !in hiddenArgFullIds }
+			}
+			return ArgsInputs(
 				args = if (sectionizeResources) {
-					groupArgs.sortedForResourcesTab(form.resourcesSectionMode)
+					visibleArgs.sortedForResourcesTab(form.resourcesSectionMode)
 				} else {
-					groupArgs
+					visibleArgs
 				},
 				values = values,
 				controls = controls,
@@ -221,7 +240,7 @@ class ArgsForm(
 				enabled = form.enabled,
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
-				excludeArgFullIds = form.excludeArgFullIds,
+				excludeArgFullIds = form.excludeArgFullIds + hiddenArgFullIds,
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
 				onValuesChange = {
@@ -229,6 +248,7 @@ class ArgsForm(
 					this@ArgsForm.onValuesChange?.invoke()
 				},
 			)
+		}
 
 		init {
 			val me = this@Input
@@ -635,14 +655,16 @@ class ArgsInputs(
 			}
 			if (section != null && section != currentSection) {
 				currentSection = section
-				val header = Div(classes = setOf("args-form-section-header")) {
-					span(section.displayLabel(this@ArgsInputs.resourcesSectionMode), classes = setOf("args-form-section-title"))
+				if (section != ResourcesArgSection.GENERAL) {
+					val header = Div(classes = setOf("args-form-section-header")) {
+						span(section.displayLabel(this@ArgsInputs.resourcesSectionMode), classes = setOf("args-form-section-title"))
+					}
+					val sectionHeader = ResourcesSectionHeader(section, header)
+					sectionHeaders.add(sectionHeader)
+					// Section headers sit at the root of the param grid, not inside conditional trees.
+					paramGrid.add(header)
+					treeContainerStack.resetToRoot()
 				}
-				val sectionHeader = ResourcesSectionHeader(section, header)
-				sectionHeaders.add(sectionHeader)
-				// Section headers sit at the root of the param grid, not inside conditional trees.
-				paramGrid.add(header)
-				treeContainerStack.resetToRoot()
 			}
 
 			val icon = ArgIcon(ArgIcon.State.Default)
