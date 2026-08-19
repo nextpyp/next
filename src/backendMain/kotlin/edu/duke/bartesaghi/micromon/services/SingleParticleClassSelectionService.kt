@@ -110,7 +110,8 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 			totalCount = total,
 			statusMessage = statusMessage(job, included, total),
 			stale = job.stale,
-			hasFinishedOutput = job.hasFinishedOutput()
+			hasFinishedOutput = job.hasFinishedOutput(),
+			numParticles = job.selectedParticleCount()
 		)
 	}
 

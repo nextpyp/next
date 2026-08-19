@@ -71,5 +71,6 @@ data class ClassSelectionState(
 	val totalCount: Int,
 	val statusMessage: String? = null,
 	val stale: Boolean = false,
-	val hasFinishedOutput: Boolean = false
+	val hasFinishedOutput: Boolean = false,
+	val numParticles: Long = 0
 )
