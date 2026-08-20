@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.components.ArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.ResourcesArgSection
 import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
+import edu.duke.bartesaghi.micromon.components.resourcesSectionModeForBlockConfigId
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
 import edu.duke.bartesaghi.micromon.components.resourcesDisplayName
 import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
@@ -33,7 +34,7 @@ class ArgsForm(
 	val blockId: String? = null,
 	val extraTabs: List<ExtraTab> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
-	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
+	val resourcesSectionMode: ResourcesSectionMode = resourcesSectionModeForBlockConfigId(blockId),
 ) : StringFormControl, Div(classes = setOf("args-form")) {
 
 	var onValuesChange: (() -> Unit)? = null
@@ -633,18 +634,19 @@ class ArgsInputs(
 			} else {
 				null
 			}
+			if (section != null && !section.isVisible(resourcesSectionMode)) {
+				continue
+			}
 			if (section != null && section != currentSection) {
 				currentSection = section
-				if (section != ResourcesArgSection.GENERAL) {
-					val header = Div(classes = setOf("args-form-section-header")) {
-						span(section.displayLabel(this@ArgsInputs.resourcesSectionMode), classes = setOf("args-form-section-title"))
-					}
-					val sectionHeader = ResourcesSectionHeader(section, header)
-					sectionHeaders.add(sectionHeader)
-					// Section headers sit at the root of the param grid, not inside conditional trees.
-					paramGrid.add(header)
-					treeContainerStack.resetToRoot()
+				val header = Div(classes = setOf("args-form-section-header")) {
+					span(section.displayLabel(this@ArgsInputs.resourcesSectionMode), classes = setOf("args-form-section-title"))
 				}
+				val sectionHeader = ResourcesSectionHeader(section, header)
+				sectionHeaders.add(sectionHeader)
+				// Section headers sit at the root of the param grid, not inside conditional trees.
+				paramGrid.add(header)
+				treeContainerStack.resetToRoot()
 			}
 
 			val icon = ArgIcon(ArgIcon.State.Default)

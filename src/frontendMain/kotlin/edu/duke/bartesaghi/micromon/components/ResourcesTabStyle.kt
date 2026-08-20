@@ -55,8 +55,31 @@ enum class ResourcesArgSection(val argNamePrefix: String) {
 	PRE_PROCESSING("Pre-processing"),
 	CLASS_2D("2D classification");
 
+	fun isVisible(mode: ResourcesSectionMode): Boolean =
+		when (mode) {
+			ResourcesSectionMode.RelionBlock,
+			ResourcesSectionMode.WarpMBlock -> this != MERGE && this != PRE_PROCESSING && this != CLASS_2D
+			else -> true
+		}
+
 	fun displayLabel(mode: ResourcesSectionMode): String =
 		when (mode) {
+			ResourcesSectionMode.RelionBlock -> when (this) {
+				GENERAL -> "General"
+				LAUNCH -> "Launch"
+				SPLIT -> "Relion"
+				PRE_PROCESSING -> "Pre-processing"
+				CLASS_2D -> "2D classification"
+				MERGE -> "Merge"
+			}
+			ResourcesSectionMode.WarpMBlock -> when (this) {
+				GENERAL -> "General"
+				LAUNCH -> "Launch"
+				SPLIT -> "Warp/M"
+				PRE_PROCESSING -> "Pre-processing"
+				CLASS_2D -> "2D classification"
+				MERGE -> "Merge"
+			}
 			ResourcesSectionMode.Block -> when (this) {
 				GENERAL -> "General"
 				LAUNCH -> "Launch"
@@ -99,6 +122,12 @@ enum class ResourcesArgSection(val argNamePrefix: String) {
 					PRE_PROCESSING,
 					CLASS_2D,
 				)
+				ResourcesSectionMode.RelionBlock,
+				ResourcesSectionMode.WarpMBlock -> listOf(
+					GENERAL,
+					LAUNCH,
+					SPLIT,
+				)
 				// Sessions: Processing (Split) last, after 2D classification.
 				ResourcesSectionMode.Session -> listOf(
 					GENERAL,
@@ -116,9 +145,34 @@ enum class ResourcesArgSection(val argNamePrefix: String) {
 enum class ResourcesSectionMode {
 	/** Project blocks: Launch → Split → Merge → Pre-processing → 2D classification. */
 	Block,
+	/** Relion blocks: Launch → Relion (no Merge, Pre-processing, or 2D classification). */
+	RelionBlock,
+	/** Warp/M blocks: Launch → Warp/M (no Merge, Pre-processing, or 2D classification). */
+	WarpMBlock,
 	/** Sessions: File transfer → Merge → Data pre-processing → 2D classification → Processing. */
 	Session,
 }
+
+private val RELION_BLOCK_CONFIG_IDS = setOf(
+	"spr_initial_refine_relion",
+	"spr_relion_refine",
+	"spr_helix_inimodel2d",
+	"tomo_initial_refine_relion",
+	"tomo_relion_refine",
+)
+
+private val WARP_M_BLOCK_CONFIG_IDS = setOf(
+	"tomo_warp_preprocess",
+	"tomo_mcore_refine",
+)
+
+/** PYP config id passed as ArgsForm `blockId` for Relion or Warp/M processing blocks. */
+fun resourcesSectionModeForBlockConfigId(blockConfigId: String?): ResourcesSectionMode =
+	when (blockConfigId) {
+		in RELION_BLOCK_CONFIG_IDS -> ResourcesSectionMode.RelionBlock
+		in WARP_M_BLOCK_CONFIG_IDS -> ResourcesSectionMode.WarpMBlock
+		else -> ResourcesSectionMode.Block
+	}
 
 /** Display label under a Resources section divider (drops the redundant "Launch, " prefix). */
 fun Arg.resourcesDisplayName(section: ResourcesArgSection = ResourcesArgSection.fromArgName(name)): String {
@@ -133,11 +187,14 @@ fun Arg.resourcesDisplayName(section: ResourcesArgSection = ResourcesArgSection.
 	}
 }
 
-/** Stable Resources-tab order for [mode]. */
+/** Stable Resources-tab order for [mode]; omits args in hidden sections. */
 fun List<Arg>.sortedForResourcesTab(mode: ResourcesSectionMode = ResourcesSectionMode.Block): List<Arg> {
 	val orderIndex = ResourcesArgSection.ordered(mode).withIndex()
 		.associate { (index, section) -> section to index }
 	return withIndex()
+		.filter {
+			ResourcesArgSection.fromArgName(it.value.name).isVisible(mode)
+		}
 		.sortedWith(
 			compareBy<IndexedValue<Arg>> {
 				orderIndex[ResourcesArgSection.fromArgName(it.value.name)]
