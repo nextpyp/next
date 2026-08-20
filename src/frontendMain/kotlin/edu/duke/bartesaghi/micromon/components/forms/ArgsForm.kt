@@ -8,7 +8,6 @@ import edu.duke.bartesaghi.micromon.components.ArgsFormTabValidation
 import edu.duke.bartesaghi.micromon.components.ResourcesArgSection
 import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
-import edu.duke.bartesaghi.micromon.components.resourcesSectionModeForBlockConfigId
 import edu.duke.bartesaghi.micromon.components.isResourcesTab
 import edu.duke.bartesaghi.micromon.components.resourcesDisplayName
 import edu.duke.bartesaghi.micromon.components.scheduleArgsFormTabValidation
@@ -34,7 +33,7 @@ class ArgsForm(
 	val blockId: String? = null,
 	val extraTabs: List<ExtraTab> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
-	val resourcesSectionMode: ResourcesSectionMode = resourcesSectionModeForBlockConfigId(blockId),
+	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 ) : StringFormControl, Div(classes = setOf("args-form")) {
 
 	var onValuesChange: (() -> Unit)? = null

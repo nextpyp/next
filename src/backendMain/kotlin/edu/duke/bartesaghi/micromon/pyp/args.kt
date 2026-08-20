@@ -91,7 +91,7 @@ fun Args.Companion.fromToml(toml: String): Args {
 					throw Error("Failed to read value at tabs.${groupId}.${argId}.default", t)
 				},
 				input = argTable.getInput("input"),
-				hidden = argTable.getArgHidden("hidden"),
+				hidden = argTable.getArgHidden("hidden", "visible"),
 				copyToNewBlock = argTable.getBoolean("copyToNewBlock") ?: true,
 				advanced = argTable.getBoolean("advanced") ?: false,
 				condition = argTable.getCondition("condition")
@@ -227,23 +227,44 @@ fun TomlTable.getInput(key: String): ArgInput? {
 	}
 }
 
-fun TomlTable.getArgHidden(key: String): ArgHidden {
+fun TomlTable.getArgHidden(key: String, visibleKey: String): ArgHidden {
+
+	val visibleBlockIds = getBlockIds(visibleKey)
 
 	val pos = inputPositionOf(key)
-	val value = get(key) ?: return ArgHidden.none()
+	val value = get(key)
+		?: return visibleBlockIds
+			?.let { ArgHidden.only(it) }
+			?: ArgHidden.none()
 
 	return when (value) {
 
 		true -> ArgHidden.all()
 
 		is TomlArray -> {
-			val blockIds = value.toList()
-				.map { it as? String ?: throw TomlParseException("block name not a string: $it", pos) }
-			ArgHidden.some(blockIds)
+			val blockIds = getBlockIds(key)
+				?: throw TomlParseException("unrecognized hidden value: $value", pos)
+			if (visibleBlockIds != null) {
+				ArgHidden.only(visibleBlockIds, blockIds)
+			} else {
+				ArgHidden.some(blockIds)
+			}
 		}
 
 		else -> throw TomlParseException("unrecognized hidden value: $value", pos)
 	}
+}
+
+private fun TomlTable.getBlockIds(key: String): List<String>? {
+
+	val pos = inputPositionOf(key)
+	val value = get(key)
+		?: return null
+	val array = value as? TomlArray
+		?: throw TomlParseException("$key must be a list of block names, but was: $value", pos)
+
+	return array.toList()
+		.map { it as? String ?: throw TomlParseException("block name not a string: $it", pos) }
 }
 
 fun TomlTable.getCondition(key: String): ArgCondition? {

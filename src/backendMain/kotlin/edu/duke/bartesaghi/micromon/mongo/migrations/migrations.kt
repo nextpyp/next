@@ -23,7 +23,8 @@ object Migrations {
 	 */
 	private val migrations: List<Pair<String,MigrationRunner>> = listOf(
 		"particles" to ::migrationParticles,
-		"tkhashes" to ::migrationTokenHashes
+		"tkhashes" to ::migrationTokenHashes,
+		"relionwarpresources" to ::migrationRelionWarpResources
 	)
 
 	init {

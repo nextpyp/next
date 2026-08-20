@@ -940,14 +940,22 @@ sealed class ArgInput {
  * Empty list for hidden from no blocks.
  * Null list for hidden from all blocks.
  *
+ * [visibleBlockIds] is an optional allowlist, for arguments that belong to only a
+ * handful of the many blocks that share their tab. Null means no allowlist.
+ *
  * "Hidden" here means the argument will not be shown in forms,
  * and the argument will not be included in block arg values.
  */
 @Serializable
-class ArgHidden private constructor(val blockIds: List<String>?) {
+class ArgHidden private constructor(
+	val blockIds: List<String>?,
+	val visibleBlockIds: List<String>? = null
+) {
 
 	fun isVisibleInBlock(blockId: String): Boolean =
-		blockIds != null && blockId !in blockIds
+		blockIds != null
+			&& blockId !in blockIds
+			&& (visibleBlockIds == null || blockId in visibleBlockIds)
 
 	companion object {
 
@@ -956,6 +964,9 @@ class ArgHidden private constructor(val blockIds: List<String>?) {
 		fun all() = ArgHidden(null)
 
 		fun some(blockIds: List<String>) = ArgHidden(blockIds)
+
+		fun only(visibleBlockIds: List<String>, blockIds: List<String> = emptyList()) =
+			ArgHidden(blockIds, visibleBlockIds)
 	}
 }
 

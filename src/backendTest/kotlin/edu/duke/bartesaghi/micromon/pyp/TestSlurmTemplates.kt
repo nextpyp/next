@@ -17,9 +17,19 @@ class TestSlurmTemplates : FunSpec({
 		slurmResourceSectionForClusterJob(null, "pyp_sess_img") shouldBe SlurmResourceSection.Split
 		slurmResourceSectionForClusterJob(null, "pyp_cspmerge") shouldBe SlurmResourceSection.Merge
 		slurmResourceSectionForClusterJob(null, "pyp_classmerge") shouldBe SlurmResourceSection.Merge
-		slurmResourceSectionForClusterJob(null, "pyp_relion_classify") shouldBe SlurmResourceSection.Merge
+		slurmResourceSectionForClusterJob(null, "pyp_prismpyp") shouldBe SlurmResourceSection.Merge
 		slurmResourceSectionForClusterJob(null, "pyp_sess_pre") shouldBe SlurmResourceSection.Preprocessing
 		slurmResourceSectionForClusterJob(null, "pyp_sess_ref") shouldBe SlurmResourceSection.Class2d
+	}
+
+	test("maps relion and warp jobs onto their own resource sections") {
+		slurmResourceSectionForClusterJob(null, "pyp_relion_refine") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_initial_refine") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_classify") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_class_ranker") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_helix_inimodel2d") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_warptools_refine") shouldBe SlurmResourceSection.Warp
+		slurmResourceSectionForClusterJob(null, "pyp_warptools_export_particles") shouldBe SlurmResourceSection.Warp
 	}
 
 	test("uses the global template unless a section override is set") {
@@ -28,11 +38,17 @@ class TestSlurmTemplates : FunSpec({
 		values.slurmTemplateFor(SlurmResourceSection.Launch) shouldBe "gpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Split) shouldBe "gpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Merge) shouldBe "gpu.peb"
+		values.slurmTemplateFor(SlurmResourceSection.Relion) shouldBe "gpu.peb"
+		values.slurmTemplateFor(SlurmResourceSection.Warp) shouldBe "gpu.peb"
 
 		values[MicromonArgs.slurmSplitTemplate] = "cpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Launch) shouldBe "gpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Split) shouldBe "cpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Merge) shouldBe "gpu.peb"
+
+		values[MicromonArgs.slurmRelionTemplate] = "mpi.peb"
+		values.slurmTemplateFor(SlurmResourceSection.Relion) shouldBe "mpi.peb"
+		values.slurmTemplateFor(SlurmResourceSection.Warp) shouldBe "gpu.peb"
 	}
 
 	test("allows the multi-node sbatch arguments used by Relion MPI jobs") {

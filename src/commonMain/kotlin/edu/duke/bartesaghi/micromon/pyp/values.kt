@@ -702,6 +702,10 @@ object MicromonArgs {
 
 	val slurmMergeTemplate = slurmSectionTemplateArg("merge_template", "Merge", "Merge")
 
+	val slurmRelionTemplate = slurmSectionTemplateArg("relion_template", "Relion", "Relion")
+
+	val slurmWarpTemplate = slurmSectionTemplateArg("warp_template", "Warp/M", "Warp/M")
+
 	val slurmPreprocessingTemplate = slurmSectionTemplateArg(
 		"preprocess_template",
 		"Pre-processing",
@@ -772,6 +776,8 @@ object MicromonArgs {
 	val slurmSectionTemplates = listOf(
 		slurmSplitTemplate,
 		slurmMergeTemplate,
+		slurmRelionTemplate,
+		slurmWarpTemplate,
 		slurmPreprocessingTemplate,
 		slurmClass2dTemplate,
 	)
@@ -791,6 +797,8 @@ enum class SlurmResourceSection {
 	Launch,
 	Split,
 	Merge,
+	Relion,
+	Warp,
 	Preprocessing,
 	Class2d;
 
@@ -799,6 +807,8 @@ enum class SlurmResourceSection {
 			Launch -> null
 			Split -> MicromonArgs.slurmSplitTemplate
 			Merge -> MicromonArgs.slurmMergeTemplate
+			Relion -> MicromonArgs.slurmRelionTemplate
+			Warp -> MicromonArgs.slurmWarpTemplate
 			Preprocessing -> MicromonArgs.slurmPreprocessingTemplate
 			Class2d -> MicromonArgs.slurmClass2dTemplate
 		}
@@ -815,6 +825,12 @@ val ArgValues.slurmSplitTemplate: String?
 
 val ArgValues.slurmMergeTemplate: String?
 	get() = slurmTemplateValue(MicromonArgs.slurmMergeTemplate)
+
+val ArgValues.slurmRelionTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmRelionTemplate)
+
+val ArgValues.slurmWarpTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmWarpTemplate)
 
 val ArgValues.slurmPreprocessingTemplate: String?
 	get() = slurmTemplateValue(MicromonArgs.slurmPreprocessingTemplate)
@@ -847,15 +863,29 @@ fun slurmResourceSectionForClusterJob(type: String?, clusterName: String?): Slur
 		name == "sess_dta" -> SlurmResourceSection.Launch
 		name == "sess_pre" -> SlurmResourceSection.Preprocessing
 		name == "sess_ref" -> SlurmResourceSection.Class2d
+		// Relion and Warp/M jobs run on their own resources, so they win over the "merge" name rule
+		name in RELION_CLUSTER_JOB_NAMES -> SlurmResourceSection.Relion
+		name in WARP_CLUSTER_JOB_NAMES -> SlurmResourceSection.Warp
 		"merge" in name -> SlurmResourceSection.Merge
 		name in MERGE_CLUSTER_JOB_NAMES -> SlurmResourceSection.Merge
 		else -> SlurmResourceSection.Split
 	}
 }
 
-private val MERGE_CLUSTER_JOB_NAMES = setOf(
+private val RELION_CLUSTER_JOB_NAMES = setOf(
+	"relion_refine",
+	"relion_initial_refine",
 	"relion_classify",
 	"relion_class_ranker",
+	"relion_helix_inimodel2d",
+)
+
+private val WARP_CLUSTER_JOB_NAMES = setOf(
+	"warptools_refine",
+	"warptools_export_particles",
+)
+
+private val MERGE_CLUSTER_JOB_NAMES = setOf(
 	"prismpyp",
 )
 
