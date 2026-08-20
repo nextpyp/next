@@ -87,8 +87,8 @@ relion_refine_orientations_healpix_order = 2
 relion_refine_orientations_offset_range = 6
 relion_refine_orientations_offset_step = 2
 relion_refine_computation_pool = 10
-relion_refine_computation_j = 31
-slurm_tasks = 31
+slurm_relion_j = 31
+slurm_relion_tasks = 31
 
 [blocks.relion_refine]
 blockId = "tomo-relion-refinement"
@@ -104,8 +104,8 @@ relion_refine_orientations_healpix_order = 2
 relion_refine_orientations_auto_local_healpix_order = 4
 relion_refine_orientations_offset_step = 2
 relion_refine_computation_pool = 10
-relion_refine_computation_j = 4
-slurm_tasks = 31
+slurm_relion_j = 4
+slurm_relion_tasks = 31
 
 [blocks.mcore_refine]
 blockId = "tomo-mcore-refine"
@@ -123,6 +123,6 @@ mcore_refine_iter = 3
 mcore_refine_imagewarp = "6x4"
 mcore_refine_particles = true
 mcore_ctf_defocus = true
-slurm_tasks = 48
-slurm_gres = "gpu:4"
-slurm_memory_per_task = 10
+slurm_warp_tasks = 48
+slurm_warp_gres = "gpu:4"
+slurm_warp_memory_per_task = 10
