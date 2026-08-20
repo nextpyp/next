@@ -42,6 +42,8 @@ class TestMicromonArgs : FunSpec({
 			println("values for pyp: $valuesForPyp")
 			valuesForPyp[MicromonArgs.slurmLaunchCpus] shouldBe null
 			valuesForPyp[MicromonArgs.slurmTemplate] shouldBe null
+			valuesForPyp[MicromonArgs.slurmSplitTemplate] shouldBe null
+			valuesForPyp[MicromonArgs.slurmMergeTemplate] shouldBe null
 
 			// but the website should get them all
 			val valuesForWebsite = rawDataJob.job().launchArgValues()

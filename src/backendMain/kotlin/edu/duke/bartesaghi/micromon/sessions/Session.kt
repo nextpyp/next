@@ -265,7 +265,7 @@ sealed class Session(
 		ClusterJob.find(idOrThrow, notClusterName = SessionDaemon.values().map { it.clusterJobClusterName })
 
 
-	protected fun launchArgValues(): ArgValues {
+	fun launchArgValues(): ArgValues {
 
 		val values = ArgValues(Backend.instance.pypArgsWithMicromon)
 
@@ -310,7 +310,7 @@ sealed class Session(
 			dir = dir,
 			args = listOf("-params_file=$paramsPath"),
 			launchArgs = argValues.toSbatchArgs(),
-			template = argValues.slurmTemplate
+			template = argValues.slurmTemplateFor(SlurmResourceSection.Launch)
 		)
 	}
 

@@ -7,7 +7,9 @@ import edu.duke.bartesaghi.micromon.cluster.slurm.toSbatchArgs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.ArgValues
 import edu.duke.bartesaghi.micromon.pyp.Pyp
+import edu.duke.bartesaghi.micromon.pyp.SlurmResourceSection
 import edu.duke.bartesaghi.micromon.pyp.dataParent
+import edu.duke.bartesaghi.micromon.pyp.slurmTemplateFor
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import java.nio.file.Path
@@ -92,7 +94,8 @@ class SessionExport(
 				ownerListener = this,
 				dir = export.dir(session),
 				args = listOf("-params_file=$paramsPath"),
-				launchArgs = slurmArgValues.toSbatchArgs()
+				launchArgs = slurmArgValues.toSbatchArgs(),
+				template = slurmArgValues.slurmTemplateFor(SlurmResourceSection.Launch)
 			)
 			export.clusterJobId = clusterJob.id
 

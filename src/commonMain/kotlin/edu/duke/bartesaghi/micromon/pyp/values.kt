@@ -671,15 +671,47 @@ fun ArgValues.svaJobInfoString(): String {
  */
 object MicromonArgs {
 
+	private fun slurmSectionTemplateArg(
+		argId: String,
+		sectionPrefix: String,
+		jobKind: String,
+	) = Arg(
+		groupId = "slurm",
+		argId = argId,
+		name = "$sectionPrefix, Cluster Template",
+		description = "Override the global Cluster Template for $jobKind jobs",
+		type = ArgType.TStr(),
+		required = false,
+		advanced = true,
+		input = ArgInput.ClusterTemplate(),
+		target = ArgTarget.Micromon
+	)
+
 	val slurmTemplate = Arg(
 		groupId = "slurm",
 		argId = "template",
 		name = "Cluster Template",
-		description = "Job runtime configuration on the cluster",
+		description = "Job runtime configuration on the cluster. Used by all jobs unless a section template is set.",
 		type = ArgType.TStr(),
 		required = false,
 		input = ArgInput.ClusterTemplate(),
 		target = ArgTarget.Micromon
+	)
+
+	val slurmSplitTemplate = slurmSectionTemplateArg("split_template", "Split", "Split")
+
+	val slurmMergeTemplate = slurmSectionTemplateArg("merge_template", "Merge", "Merge")
+
+	val slurmPreprocessingTemplate = slurmSectionTemplateArg(
+		"preprocess_template",
+		"Pre-processing",
+		"Pre-processing",
+	)
+
+	val slurmClass2dTemplate = slurmSectionTemplateArg(
+		"class2d_template",
+		"2D classification",
+		"2D classification",
 	)
 
 	val slurmLaunchCpus = Arg(
@@ -734,8 +766,18 @@ object MicromonArgs {
 		slurmLaunchMemory,
 		slurmLaunchWalltime,
 		slurmLaunchGres,
-		slurmTemplate
+		slurmTemplate,
 	)
+
+	val slurmSectionTemplates = listOf(
+		slurmSplitTemplate,
+		slurmMergeTemplate,
+		slurmPreprocessingTemplate,
+		slurmClass2dTemplate,
+	)
+
+	/** Launch resources plus per-section cluster templates shown on the Resources tab. */
+	val slurmResourceArgs = slurmLaunch + slurmSectionTemplates
 
 	val args = Args(
 		blocks = emptyList(),
@@ -744,8 +786,78 @@ object MicromonArgs {
 	)
 }
 
+/** Resources-tab section that owns a cluster template and corresponding cluster jobs. */
+enum class SlurmResourceSection {
+	Launch,
+	Split,
+	Merge,
+	Preprocessing,
+	Class2d;
+
+	val templateArg: Arg?
+		get() = when (this) {
+			Launch -> null
+			Split -> MicromonArgs.slurmSplitTemplate
+			Merge -> MicromonArgs.slurmMergeTemplate
+			Preprocessing -> MicromonArgs.slurmPreprocessingTemplate
+			Class2d -> MicromonArgs.slurmClass2dTemplate
+		}
+}
+
+private fun ArgValues.slurmTemplateValue(arg: Arg): String? =
+	(get(arg) as String?)?.takeIf { it.isNotBlank() }
+
 val ArgValues.slurmTemplate: String?
-	get() = get(MicromonArgs.slurmTemplate) as String?
+	get() = slurmTemplateValue(MicromonArgs.slurmTemplate)
+
+val ArgValues.slurmSplitTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmSplitTemplate)
+
+val ArgValues.slurmMergeTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmMergeTemplate)
+
+val ArgValues.slurmPreprocessingTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmPreprocessingTemplate)
+
+val ArgValues.slurmClass2dTemplate: String?
+	get() = slurmTemplateValue(MicromonArgs.slurmClass2dTemplate)
+
+/**
+ * Template for [section]. Unset (or Launch) sections use the global Cluster Template.
+ */
+fun ArgValues.slurmTemplateFor(section: SlurmResourceSection): String? {
+	val specific = section.templateArg?.let { slurmTemplateValue(it) }
+	return specific ?: slurmTemplate
+}
+
+/**
+ * Map a cluster job's type / `pyp_<jobtype>` name onto a Resources-tab section.
+ * Launch jobs set `type=launch`; PYP child jobs typically omit type and encode
+ * the job kind in [clusterName].
+ */
+fun slurmResourceSectionForClusterJob(type: String?, clusterName: String?): SlurmResourceSection {
+	if (type?.equals("launch", ignoreCase = true) == true) {
+		return SlurmResourceSection.Launch
+	}
+	val name = clusterName
+		?.removePrefix("pyp_")
+		?.lowercase()
+		?: ""
+	return when {
+		name == "sess_dta" -> SlurmResourceSection.Launch
+		name == "sess_pre" -> SlurmResourceSection.Preprocessing
+		name == "sess_ref" -> SlurmResourceSection.Class2d
+		"merge" in name -> SlurmResourceSection.Merge
+		name in MERGE_CLUSTER_JOB_NAMES -> SlurmResourceSection.Merge
+		else -> SlurmResourceSection.Split
+	}
+}
+
+private val MERGE_CLUSTER_JOB_NAMES = setOf(
+	"relion_classify",
+	"relion_class_ranker",
+	"prismpyp",
+)
 
 val ArgValues.slurmLaunchCpus: Long
 	get() = getOrDefault(MicromonArgs.slurmLaunchCpus) as Long

@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.pyp.Arg
+import edu.duke.bartesaghi.micromon.pyp.ArgInput
 import edu.duke.bartesaghi.micromon.pyp.ArgTarget
 import io.kvision.core.Widget
 import io.kvision.panel.TabPanel
@@ -191,14 +192,29 @@ fun Arg.resourcesDisplayName(section: ResourcesArgSection = ResourcesArgSection.
 fun List<Arg>.sortedForResourcesTab(mode: ResourcesSectionMode = ResourcesSectionMode.Block): List<Arg> {
 	val orderIndex = ResourcesArgSection.ordered(mode).withIndex()
 		.associate { (index, section) -> section to index }
-	return withIndex()
+	val visible = withIndex()
 		.filter {
 			ResourcesArgSection.fromArgName(it.value.name).isVisible(mode)
+		}
+	val sectionsWithNonTemplateArgs = visible
+		.map { it.value }
+		.filter { it.input !is ArgInput.ClusterTemplate }
+		.map { ResourcesArgSection.fromArgName(it.name) }
+		.toSet()
+	return visible
+		.filter {
+			val section = ResourcesArgSection.fromArgName(it.value.name)
+			it.value.input !is ArgInput.ClusterTemplate
+				|| section == ResourcesArgSection.GENERAL
+				|| section in sectionsWithNonTemplateArgs
 		}
 		.sortedWith(
 			compareBy<IndexedValue<Arg>> {
 				orderIndex[ResourcesArgSection.fromArgName(it.value.name)]
 					?: Int.MAX_VALUE
+			}.thenBy {
+				val section = ResourcesArgSection.fromArgName(it.value.name)
+				if (it.value.input is ArgInput.ClusterTemplate && section != ResourcesArgSection.GENERAL) 1 else 0
 			}.thenBy { it.index }
 		)
 		.map { it.value }

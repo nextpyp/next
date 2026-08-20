@@ -103,6 +103,9 @@ object PypService {
 			return JsonRpcFailure("Cluster job can't be submitted because parent job was canceled.")
 		}
 
+		val clusterName = params.getStringOrThrow("cluster_name")
+		val jobType = params.getString("type")
+
 		// submit the new job to the cluster
 		val clusterJob = ClusterJob(
 			osUsername = parent.osUsername,
@@ -111,7 +114,7 @@ object PypService {
 			ownerId = parent.ownerId,
 			ownerListener = parent.ownerListener,
 			webName = params.getStringOrThrow("web_name"),
-			clusterName = params.getStringOrThrow("cluster_name"),
+			clusterName = clusterName,
 			commands = params.getObjectOrThrow("commands").let { commands ->
 				when (val type = commands.getStringOrThrow("type")) {
 
@@ -143,8 +146,8 @@ object PypService {
 			},
 			args = params.getStrings("args") ?: emptyList(),
 			deps = params.getStrings("deps") ?: emptyList(),
-			type = params.getString("type"),
-			template = parent.template
+			type = jobType,
+			template = clusterTemplateForChildJob(parent, jobType, clusterName)
 		)
 		val clusterJobId = try {
 			clusterJob.submit()
@@ -779,6 +782,21 @@ object PypService {
 		}
 
 		return JsonRpcSuccess()
+	}
+
+	/** Pick the Resources-tab cluster template that matches this PYP-submitted child job. */
+	private fun clusterTemplateForChildJob(
+		parent: ClusterJob,
+		jobType: String?,
+		clusterName: String,
+	): String? {
+		val section = slurmResourceSectionForClusterJob(jobType, clusterName)
+		val values = when (val owner = parent.findOwner()) {
+			is ClusterJobOwner.Job -> owner.job.launchArgValues()
+			is ClusterJobOwner.Session -> owner.session.launchArgValues()
+			else -> null
+		}
+		return values?.slurmTemplateFor(section) ?: parent.template
 	}
 
 	/**
