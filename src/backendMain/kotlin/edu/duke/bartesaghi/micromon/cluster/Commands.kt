@@ -397,6 +397,17 @@ private fun apptainerWrapper(job: ClusterJob, container: Container): (String) ->
 		prefix.add("--nv")
 	}
 
+	// multi-node jobs start their remote MPI daemons with the host srun,
+	// which needs the host SLURM client bound into the container
+	val nodes = job.argsParsed
+		.firstOrNull { (name, _) -> name == "nodes" }
+		?.second
+		?.toIntOrNull()
+		?: 1
+	if (nodes > 1) {
+		prefix.add("--host-srun")
+	}
+
 	return { command ->
 		"${prefix.joinToString(" ")} -- $command"
 	}

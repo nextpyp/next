@@ -289,6 +289,18 @@ class AdminClusterTemplatesTab(val elem: Container) {
 			|#SBATCH --array={{ job.array }}
 			|{% endif %}
 			|
+			|{% if job.nodes | exists %}
+			|#SBATCH --nodes={{ job.nodes }}
+			|{% endif %}
+			|
+			|{% if job.ntasks | exists %}
+			|#SBATCH --ntasks={{ job.ntasks }}
+			|{% endif %}
+			|
+			|{% if job['ntasks-per-node'] | exists %}
+			|#SBATCH --ntasks-per-node={{ job['ntasks-per-node'] }}
+			|{% endif %}
+			|
 			|{% if job['cpus-per-task'] | exists %}
 			|#SBATCH --cpus-per-task={{ job['cpus-per-task'] }}
 			|{% endif %}

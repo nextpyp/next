@@ -30,7 +30,10 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			"cpus-per-task",
 			"mem",
 			"time",
-			"gres"
+			"gres",
+			"nodes",
+			"ntasks",
+			"ntasks-per-node"
 		)
 	}
 

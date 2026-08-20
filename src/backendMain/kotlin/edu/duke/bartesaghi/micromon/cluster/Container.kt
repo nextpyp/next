@@ -83,7 +83,7 @@ sealed interface Container {
 				|
 				|show_help() {
 				|	echo "nextpyp container launcher usage:"
-				|	echo "  launcher [--id <id>] [--sif <sif_path>] [--pwd <pwd_path>] [--nv] -- <cmd>"
+				|	echo "  launcher [--id <id>] [--sif <sif_path>] [--pwd <pwd_path>] [--nv] [--host-srun] -- <cmd>"
 				|	echo "where:"
 				|	echo "  <id> is the id of the container"
 				|	echo "    one of: [${all.joinToString(", ") { it.id }}]"
@@ -93,6 +93,8 @@ sealed interface Container {
 				|	echo "  <pwd_path> is the working directory of the process to be launched."
 				|	echo "             If no path is given, the path \`/tmp\` is used."
 				|	echo "  --nv turns on apptainer's NVidia support."
+				|	echo "  --host-srun binds the host SLURM client into the container, so multi-node"
+				|	echo "             MPI jobs can start remote daemons with srun."
 				|	echo "  <cmd> is the command (including arguments) of the process to run inside the container."
 				|}
 				|
@@ -106,6 +108,7 @@ sealed interface Container {
 				|sif_path=
 				|pwd_path=/tmp
 				|use_nv=0
+				|use_host_srun=0
 				|
 				|# parse arguments
 				|while :; do
@@ -149,6 +152,10 @@ sealed interface Container {
 				|			use_nv=1
 				|			;;
 				|
+				|		--host-srun)
+				|			use_host_srun=1
+				|			;;
+				|
 				|		--)
 				|			shift
 				|			break
@@ -171,6 +178,138 @@ sealed interface Container {
 				|extra_apptainer_args=
 				|if [ "${d}use_nv" ]; then
 				|	extra_apptainer_args="${d}extra_apptainer_args --nv"
+				|fi
+				|
+				|host_slurm_libdir=
+				|host_slurm_conf=
+				|
+				|# adds a bind of a host path to the same path inside the container, once
+				|add_host_bind() {
+				|	case " ${d}extra_apptainer_args " in
+				|		*" --bind=${d}1:${d}1 "*)
+				|			return
+				|			;;
+				|	esac
+				|	extra_apptainer_args="${d}extra_apptainer_args --bind=${d}1:${d}1"
+				|}
+				|
+				|if [ "${d}use_host_srun" = 1 ]; then
+				|	# Bind the host SLURM client into the container, at the same paths it uses
+				|	# on the host, so its RPATH and dlopen()s still resolve. Everything here is
+				|	# discovered rather than assumed, since layouts vary: plugins live in
+				|	# /usr/lib64/slurm on RHEL but /usr/lib/<arch>/slurm-wlm on Debian, and
+				|	# configless sites keep slurm.conf in the slurmd spool cache, not /etc/slurm.
+				|	host_srun=
+				|	for candidate in ${d}(command -v srun 2>/dev/null) /usr/bin/srun /opt/slurm/bin/srun /usr/local/bin/srun; do
+				|		if [ -x "${d}candidate" ]; then
+				|			host_srun=${d}(readlink -f "${d}candidate")
+				|			break
+				|		fi
+				|	done
+				|	if [ -n "${d}host_srun" ]; then
+				|		add_host_bind "${d}host_srun"
+				|		extra_apptainer_args="${d}extra_apptainer_args --bind=${d}host_srun:/opt/nextpyp-host/bin/srun"
+				|		host_slurm_bindir=${d}(dirname "${d}host_srun")
+				|		for tool in scontrol squeue sinfo; do
+				|			if [ -x "${d}host_slurm_bindir/${d}tool" ]; then
+				|				host_tool=${d}(readlink -f "${d}host_slurm_bindir/${d}tool")
+				|				add_host_bind "${d}host_tool"
+				|				extra_apptainer_args="${d}extra_apptainer_args --bind=${d}host_tool:/opt/nextpyp-host/bin/${d}tool"
+				|			fi
+				|		done
+				|		# the directory holding libslurmfull.so is also the plugin directory srun
+				|		# dlopen()s, so bind the whole thing when it belongs to slurm alone
+				|		for lib in ${d}(ldd "${d}host_srun" 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if (substr(${d}i, 1, 1) == "/") print ${d}i}'); do
+				|			case "${d}lib" in
+				|				*/libslurm*)
+				|					libdir=${d}(dirname "${d}lib")
+				|					case "${d}(basename "${d}libdir")" in
+				|						*slurm*)
+				|							host_slurm_libdir=${d}libdir
+				|							add_host_bind "${d}libdir"
+				|							;;
+				|						*)
+				|							add_host_bind "${d}lib"
+				|							;;
+				|					esac
+				|					;;
+				|			esac
+				|		done
+				|	fi
+				|	for dir in /usr/lib64/slurm /usr/lib/slurm /usr/lib/*/slurm /usr/lib/*/slurm-wlm /opt/slurm/lib/slurm /opt/slurm/lib64/slurm; do
+				|		if [ -d "${d}dir" ]; then
+				|			if [ -z "${d}host_slurm_libdir" ]; then
+				|				host_slurm_libdir=${d}dir
+				|			fi
+				|			add_host_bind "${d}dir"
+				|		fi
+				|	done
+				|	# the auth plugin needs libmunge and the munge socket, neither of which shows
+				|	# up in ldd of srun itself
+				|	for lib in /usr/lib64/libmunge.so* /usr/lib/libmunge.so* /usr/lib/*/libmunge.so* /opt/munge/lib/libmunge.so* /opt/munge/lib64/libmunge.so*; do
+				|		if [ -e "${d}lib" ]; then
+				|			add_host_bind "${d}lib"
+				|		fi
+				|	done
+				|	for dir in /var/run/munge /run/munge /opt/munge/var/run/munge; do
+				|		if [ -d "${d}dir" ]; then
+				|			add_host_bind "${d}dir"
+				|		fi
+				|	done
+				|	if [ -n "${d}SLURM_CONF" ] && [ -f "${d}SLURM_CONF" ]; then
+				|		host_slurm_conf=${d}SLURM_CONF
+				|	else
+				|		for conf in /var/spool/slurmd/conf-cache/slurm.conf /var/spool/slurm/conf-cache/slurm.conf /etc/slurm/slurm.conf /etc/slurm-llnl/slurm.conf /opt/slurm/etc/slurm.conf /usr/local/etc/slurm.conf; do
+				|			if [ -f "${d}conf" ]; then
+				|				host_slurm_conf=${d}conf
+				|				break
+				|			fi
+				|		done
+				|	fi
+				|	if [ -n "${d}host_slurm_conf" ]; then
+				|		# slurm reads siblings of slurm.conf too (cgroup.conf, plugstack.conf, ...),
+				|		# but only bind the directory when it isn't shared with unrelated files
+				|		confdir=${d}(dirname "${d}host_slurm_conf")
+				|		case "${d}(basename "${d}confdir")" in
+				|			*slurm*|conf-cache)
+				|				add_host_bind "${d}confdir"
+				|				;;
+				|			*)
+				|				add_host_bind "${d}host_slurm_conf"
+				|				;;
+				|		esac
+				|	fi
+				|	# slurm.conf names a SlurmUser the SIF has no account for, so srun fails with
+				|	# "Invalid user for SlurmUser". Bind a tiny passwd/group that adds that service
+				|	# account plus the submitting user (from host getent, including SSSD) without
+				|	# replacing the whole host /etc/passwd.
+				|	slurm_user=slurm
+				|	if [ -n "${d}host_slurm_conf" ]; then
+				|		parsed=${d}(awk -F= '/^SlurmUser=/ {print ${d}2; exit}' "${d}host_slurm_conf")
+				|		if [ -n "${d}parsed" ]; then
+				|			slurm_user=${d}parsed
+				|		fi
+				|	fi
+				|	if getent passwd "${d}slurm_user" >/dev/null 2>&1; then
+				|		host_srun_nss=${d}(mktemp -d /tmp/nextpyp-host-srun-nss.XXXXXX)
+				|		{
+				|			getent passwd root
+				|			getent passwd nobody
+				|			getent passwd "${d}slurm_user"
+				|			getent passwd "${d}(id -u)"
+				|		} 2>/dev/null | grep -v '^${d}' | sort -u > "${d}host_srun_nss/passwd"
+				|		{
+				|			getent group root
+				|			getent group nobody
+				|			getent group "${d}slurm_user"
+				|			getent group "${d}(id -g)"
+				|			for gid in ${d}(id -G); do
+				|				getent group "${d}gid"
+				|			done
+				|		} 2>/dev/null | grep -v '^${d}' | sort -u > "${d}host_srun_nss/group"
+				|		extra_apptainer_args="${d}extra_apptainer_args --bind=${d}host_srun_nss/passwd:/etc/passwd"
+				|		extra_apptainer_args="${d}extra_apptainer_args --bind=${d}host_srun_nss/group:/etc/group"
+				|	fi
 				|fi
 				|
 				|# clear any previous apptainer binds, since we'll set the ones we want explicitly
@@ -236,6 +375,12 @@ sealed interface Container {
 
 				// forward environment variables to PYP
 				add("export PYP_CONFIG=\"$canonicalConfigPath\"")
+
+				// let pyp find the host srun bound in by --host-srun, along with the
+				// libraries and slurm.conf discovered on the host alongside it
+				add("export PATH=\"/opt/nextpyp-host/bin:\$PATH\"")
+				add("if [ -n \"\${host_slurm_libdir:-}\" ]; then export LD_LIBRARY_PATH=\"\$host_slurm_libdir:\$LD_LIBRARY_PATH\"; fi")
+				add("if [ -n \"\${host_slurm_conf:-}\" ]; then export SLURM_CONF=\"\$host_slurm_conf\"; fi")
 
 				// add library lookup paths if needed
 				Config.instance.pyp.cudaLibs

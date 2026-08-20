@@ -155,6 +155,8 @@ enum class ResourcesSectionMode {
 }
 
 private val RELION_BLOCK_CONFIG_IDS = setOf(
+	"spr_class_refine",
+	"spr_class_select",
 	"spr_initial_refine_relion",
 	"spr_relion_refine",
 	"spr_helix_inimodel2d",

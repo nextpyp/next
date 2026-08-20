@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import edu.duke.bartesaghi.micromon.cluster.slurm.SBatch
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -32,5 +33,11 @@ class TestSlurmTemplates : FunSpec({
 		values.slurmTemplateFor(SlurmResourceSection.Launch) shouldBe "gpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Split) shouldBe "cpu.peb"
 		values.slurmTemplateFor(SlurmResourceSection.Merge) shouldBe "gpu.peb"
+	}
+
+	test("allows the multi-node sbatch arguments used by Relion MPI jobs") {
+		("nodes" in SBatch.SUPPORTED_ARGS) shouldBe true
+		("ntasks" in SBatch.SUPPORTED_ARGS) shouldBe true
+		("ntasks-per-node" in SBatch.SUPPORTED_ARGS) shouldBe true
 	}
 })
