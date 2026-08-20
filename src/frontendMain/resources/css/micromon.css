@@ -6053,21 +6053,14 @@ div.project-view div.diagram div.node div.css-pnz53c:after {
 	pointer-events: none;
 }
 
-/* Match gallery / dashboard card selection ring */
-div.project-view div.diagram div.node .selected {
-	position: relative;
-}
-div.project-view div.diagram div.node .selected::after {
-	content: '';
-	position: absolute;
-	top: -2px;
-	bottom: -2px;
-	left: -2px;
-	right: -2px;
-	border: solid 4px #007bff;
-	border-radius: 10px;
-	pointer-events: none;
-	z-index: 1;
+/*
+ * Selection ring on the outer node border box (not an inner ::after).
+ * Outline paints outside the node, so port end-caps cannot cover it, and it
+ * cannot paint over overlapping sibling nodes.
+ */
+div.project-view div.diagram div.node:has(> .selected) {
+	outline: 4px solid #007bff;
+	outline-offset: 2px;
 }
 
 div.project-view div.diagram div.node div.title {
