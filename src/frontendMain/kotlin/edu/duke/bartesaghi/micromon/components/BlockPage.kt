@@ -103,6 +103,7 @@ class BlockPage(
 			parametersLoaded = false
 			appliedParametersEditKey = null
 			BlockArgsForm.closeCurrent()
+			BlockArgsForm.inlineTabIndex = null
 			node = null
 		}
 		focusJobId = jobId

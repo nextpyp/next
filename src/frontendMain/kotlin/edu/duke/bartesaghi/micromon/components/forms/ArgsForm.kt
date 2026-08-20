@@ -105,8 +105,20 @@ class ArgsForm(
 
 		private val tabs = HashMap<String?, ArgsInputs>()
 		private var tabsPanel: TabPanel? = null
+		private var tabCount = 0
 		private var resourcesTabIndexes: List<Int> = emptyList()
 		private val parameterTabInfos = ArrayList<ArgsFormParameterTabInfo>()
+
+		fun activeTabIndex(): Int? =
+			tabsPanel?.activeIndex?.takeIf { it >= 0 }
+
+		fun showTabIndex(index: Int) {
+			val panel = tabsPanel ?: return
+			if (index < 0 || index >= tabCount) {
+				return
+			}
+			panel.activeIndex = index
+		}
 
 		fun refreshResourcesTabSeparation() {
 			val panel = tabsPanel ?: return
@@ -295,6 +307,7 @@ class ArgsForm(
 					}
 				}
 				me.tabsPanel = tabsPanel
+				me.tabCount = nextTabIndex
 				me.resourcesTabIndexes = resourcesTabIndexes
 				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
 				refreshParameterTabValidationStyles()
@@ -352,6 +365,15 @@ class ArgsForm(
 		input.refreshResourcesTabSeparation()
 	}
 
+	/** Index of the selected parameter group tab, or null when this form has no tabs. */
+	fun activeTabIndex(): Int? =
+		(input as Input).activeTabIndex()
+
+	/** Select a parameter group tab by index. Out-of-range indices are ignored. */
+	fun showTabIndex(index: Int) {
+		(input as Input).showTabIndex(index)
+	}
+
 	fun refreshParameterTabValidationStyles() {
 		input.refreshParameterTabValidationStyles()
 	}
@@ -392,6 +414,22 @@ fun Container.refreshArgsFormResourcesTabAlignment() {
 		apply()
 		window.requestAnimationFrame { apply() }
 	}
+}
+
+/** Parameter group tab selected in the first args form under this container, if any. */
+internal fun Container.argsFormActiveTabIndex(): Int? {
+	var index: Int? = null
+	forEachArgsForm { form ->
+		if (index == null) {
+			index = form.activeTabIndex()
+		}
+	}
+	return index
+}
+
+/** Re-select a parameter group tab after the args form was rebuilt. */
+internal fun Container.restoreArgsFormActiveTab(index: Int) {
+	forEachArgsForm { it.showTabIndex(index) }
 }
 
 /** Re-apply Resources tab right alignment after the form is mounted (inline parameters load asynchronously). */

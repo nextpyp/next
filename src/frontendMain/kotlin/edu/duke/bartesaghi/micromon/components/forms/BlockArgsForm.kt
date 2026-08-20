@@ -85,6 +85,14 @@ object BlockArgsForm {
 	/** Inline parameters form driving footer actions and the status-bar Run button. */
 	var currentInlineForm: FormPanel<*>? = null
 
+	/**
+	 * Parameter group tab selected in the inline form, kept across rebuilds of that form.
+	 * Starting or finishing a run flips the block between editable and read-only, which
+	 * rebuilds the form; without this the user is dropped back on the first tab.
+	 * Cleared when the block page focuses a different block.
+	 */
+	internal var inlineTabIndex: Int? = null
+
 	/** Refreshes Make runnable / Mark up to date buttons on the block page status bar. */
 	var refreshBlockRunnableBarButtons: (() -> Unit)? = null
 
@@ -215,6 +223,9 @@ class BlockArgsFormHost internal constructor(
 	fun close() {
 		val wasEmbedded = panel != null
 		val wasInlineParameters = isInlineParameters
+		if (wasInlineParameters) {
+			body.argsFormActiveTabIndex()?.let { BlockArgsForm.inlineTabIndex = it }
+		}
 		(panel ?: body).destroyTouchSpins()
 		dismiss()
 		if (BlockArgsForm.currentHost === this) {
@@ -236,6 +247,9 @@ class BlockArgsFormHost internal constructor(
 			if (panel !== BlockArgsForm.inlineContainer) {
 				BlockArgsForm.area?.add(panel)
 			}
+		}
+		if (isInlineParameters) {
+			BlockArgsForm.inlineTabIndex?.let { body.restoreArgsFormActiveTab(it) }
 		}
 		window.requestAnimationFrame {
 			body.refreshArgsFormResourcesTabAlignment()
