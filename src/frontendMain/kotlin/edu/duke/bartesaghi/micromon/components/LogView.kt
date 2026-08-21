@@ -778,6 +778,22 @@ class LogView : Div(classes = setOf("log-view")) {
 	private fun classify(text: String): ClassifiedLine =
 		blockSeverity.of(text, logLineSeverity(text))
 
+	/**
+	 * Classifies one line of a streamed message, whose level arrives as a number beside the text rather
+	 * than as a token inside it.
+	 *
+	 * Routed through the same signals and the same state machine as [classify], so a line reads the same
+	 * whichever way it reached the screen. The level alone is not enough: pyp streams a subprocess's
+	 * output through its own logger at INFO, so a crash - `Aborted (core dumped)`, a .NET dump, the
+	 * shell's complaints - is a record of level 20 carrying text that is plainly a failure, and taking
+	 * the level's word for it left those unmarked until the element finished and the view swapped to the
+	 * output file.
+	 *
+	 * Must be called exactly once per line, in order, since [blockSeverity] is a state machine.
+	 */
+	fun classifyStreamed(level: Int, text: String): ClassifiedLine =
+		blockSeverity.of(text, maxOf(logSeverityOf(level), classifyLogSeverity(text)))
+
 	private fun addFormattedLine(text: String, classified: ClassifiedLine) {
 		val line = LineElem(nextLineNum++)
 		line.contentElem.addParsedLogLine(text)

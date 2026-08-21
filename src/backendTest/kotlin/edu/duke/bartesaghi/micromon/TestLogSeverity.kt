@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.DescribeSpec
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 
 
@@ -50,6 +51,50 @@ class TestLogSeverity : DescribeSpec({
 		"""  File "/opt/pyp/bin/run/pyp", line 2368, in csp_swarm""",
 		"    [allboxes, allparxs] = csp_extract_coordinates(",
 		"FileNotFoundError: /scratch/pyp/4743479_1/TS_54/TS_54.allboxes not found.",
+	)
+
+	/*
+	The shape python 3.13 writes, trimmed from a relion_initial_refine failure the user reported.
+	Note the blank lines *inside* it, which older pythons never wrote: they follow a frame whose
+	source snippet had to be broken across lines. The traceback ran 55 lines and only its first 11
+	were highlighted, because a blank line used to close the block.
+	*/
+	val tracebackWithBlanks = listOf(
+		"Traceback (most recent call last):",
+		"""  File "/opt/pyp/bin/run/pyp", line 6415, in <module>""",
+		"""  File "/opt/pyp/src/pyp/refine/relion/relion5.py", line 3131, in _initial_refine_relion_tomo""",
+		"      _publish_ready_initial_model_iterations(",
+		"      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+		"        parameters,",
+		"",
+		"""  File "/opt/pyp/src/pyp/refine/relion/relion5.py", line 2200, in _stream_relion_shell_command""",
+		"""    f.write("\n")""",
+		"    ^^^^^^^^^^",
+		"  ...<3 lines>...",
+		"",
+		"",
+		"""  File "/opt/pyp/src/pyp/system/local_run.py", line 106, in run_shell_command""",
+		"    [output, error] = subprocess.Popen(",
+		"                      ~~~~~~~~~~~~~~~~^",
+		"FileNotFoundError: [Errno 2] No such file or directory: '/bin/sh'",
+	)
+
+	/*
+	How a Warp/M crash arrives, trimmed from a warptools_refine failure the user reported. Warp and M
+	are .NET programs, so pyp's tail of their output holds a .NET dump: the exception's type and
+	message at column zero, its stack indented below, repeated for the inner exception, and the
+	runtime's abort at the end. None of it was highlighted, the classifier knowing only tracebacks.
+	*/
+	val dotnetDump = listOf(
+		"Unhandled exception. System.Exception: Something went wrong during refinement. " +
+			"Sorry! Here are the details:",
+		"""System.Runtime.InteropServices.ExternalException (0x80004005): {"type":"Processing error",""" +
+			""""title":"Command execution failed","status":500}""",
+		"   at Warp.WorkerWrapper.SendCommand(NamedSerializableObject command) in " +
+			"/home/runner/work/WarpLib/WorkerWrapper.cs:line 239",
+		"   at MCore.MCore.DoProcessing() in /home/runner/work/MCore/MCore.cs:line 446",
+		"   at MCore.MCore.Main(String[] args) in /home/runner/work/MCore/MCore.cs:line 102",
+		"Aborted (core dumped)",
 	)
 
 	describe("ANSI stripping") {
@@ -184,9 +229,104 @@ class TestLogSeverity : DescribeSpec({
 			classify(log) shouldBe log.map { classifyLogSeverity(it) }
 		}
 
-		it("ends the block at a blank line") {
-			val log = traceback.take(3) + listOf("", "  still indented, but a new block")
-			classify(log).last() shouldBe LogSeverity.Normal
+		it("carries on past the blank lines python 3.13 writes inside a traceback") {
+			// the reported bug: the frames below the first blank line went unhighlighted
+			classify(tracebackWithBlanks) shouldBe tracebackWithBlanks.map { LogSeverity.Error }
+		}
+
+		it("highlights those blank lines too, so the error is one unbroken band") {
+			// they were left as ordinary output at first, which showed as gaps down the block
+			val blanks = tracebackWithBlanks.indices.filter { tracebackWithBlanks[it].isBlank() }
+			blanks.shouldNotBeEmpty()
+			val classified = classify(tracebackWithBlanks)
+			for (i in blanks) {
+				withClue("line $i") {
+					classified[i] shouldBe LogSeverity.Error
+				}
+			}
+		}
+
+		it("takes in the shell's account of the crash below the traceback") {
+			// the process that wrote the traceback dies, and the shell reports that and then trips over
+			// the script it was still reading: all one failure, from three different writers
+			val log = tracebackWithBlanks + listOf(
+				"/opt/pyp/bin/run/rli: line 6: 4131008 Bus error            (core dumped) " +
+					"relion_initial_refine=relion_initial_refine \$pyp \"\$@\"",
+				"/nfs/bartesaghilab/micromon/shared/batch/containerize.sh: line 233: " +
+					"unexpected EOF while looking for matching `\"'",
+				"/nfs/bartesaghilab/micromon/shared/batch/containerize.sh: line 237: " +
+					"syntax error: unexpected end of file",
+			)
+			classify(log).takeLast(3) shouldBe List(3) { LogSeverity.Error }
+			// and all of it is the one failure, not four
+			countProblems(log) shouldBe 1
+		}
+
+		it("still counts pyp's own ERROR below a crash separately") {
+			val log = tracebackWithBlanks + listOf(
+				"Aborted (core dumped)",
+				pyp("ERROR", 31, "nextPYP (relion_initial_refine) failed"),
+			)
+			countProblems(log) shouldBe 2
+		}
+
+		it("does not take a quoted file position for a shell complaint") {
+			// `: line N:` appears in plenty of ordinary output; the shell's prefix starts the line
+			val log = listOf(
+				pyp("INFO", 32, "compiled template.peb: line 12: ok"),
+				"see /opt/pyp/x.py: line 40: for details",
+			)
+			classify(log) shouldBe List(2) { LogSeverity.Normal }
+		}
+
+		it("leaves blank lines outside a dump alone") {
+			val log = listOf(pyp("INFO", 32, "Loading results took: 00h 00m 00s"), "", "")
+			classify(log) shouldBe List(3) { LogSeverity.Normal }
+		}
+
+		it("still ends that traceback at its exception line") {
+			val log = tracebackWithBlanks + listOf(
+				pyp("INFO", 32, "Loading results took: 00h 00m 00s"),
+				"  indented output that has nothing to do with the traceback",
+			)
+			classify(log).takeLast(2) shouldBe listOf(LogSeverity.Normal, LogSeverity.Normal)
+		}
+
+		it("counts a traceback with blank lines in it as one error") {
+			countProblems(tracebackWithBlanks) shouldBe 1
+		}
+
+		it("spans a .NET dump, stack and all") {
+			// the reported bug: only the pyp records either side of this were highlighted
+			classify(dotnetDump) shouldBe dotnetDump.map { LogSeverity.Error }
+		}
+
+		it("counts a .NET crash as one error, including the abort that ends it") {
+			countProblems(dotnetDump) shouldBe 1
+		}
+
+		it("ends a .NET dump at the next log record") {
+			val log = dotnetDump + listOf(
+				pyp("ERROR", 31, "nextPYP (warptools_refine) failed"),
+				pyp("INFO", 32, "Filesystem      Size  Used Avail Use% Mounted on"),
+				"  an indented line well below the crash",
+			)
+			classify(log).takeLast(3) shouldBe listOf(
+				LogSeverity.Error,   // its own level token, and its own problem
+				LogSeverity.Normal,
+				LogSeverity.Normal,
+			)
+			// pyp's own ERROR is a statement about the job, so it counts separately from the crash
+			countProblems(log) shouldBe 2
+		}
+
+		it("does not take prose about an exception for a dump") {
+			val log = listOf(
+				pyp("INFO", 32, "Handling an ArgumentException here is expected"),
+				"ExceptionHandler configured",
+				"  an indented line that is not a stack frame",
+			)
+			classify(log) shouldBe List(log.size) { LogSeverity.Normal }
 		}
 
 		it("lets an interleaved log record keep its own severity") {
@@ -205,6 +345,36 @@ class TestLogSeverity : DescribeSpec({
 			// reads as one problem rather than two with an unexplained gap
 			classify(log).filterIndexed { i, _ -> log[i].isNotBlank() }
 				.shouldBe(List(traceback.size*2 + 1) { LogSeverity.Error })
+		}
+
+		it("highlights the blanks python puts either side of the chained phrase") {
+			// reported after the blanks *inside* a traceback were fixed: these fall between two dumps
+			// rather than inside one, which left two bands of colour with gaps that read as two errors
+			val log = traceback + listOf(
+				"",
+				"During handling of the above exception, another exception occurred:",
+				"",
+			) + traceback
+			classify(log) shouldBe List(log.size) { LogSeverity.Error }
+			countProblems(log) shouldBe 1
+		}
+
+		it("stops highlighting blanks once ordinary output resumes") {
+			/*
+			The blank directly below a failure is highlighted, since whether the failure carries on past
+			it is not knowable until the line after - and reading ahead is not an option here: past the
+			first 1000 lines the view formats only the problem lines and lumps the rest together, so a
+			blank inside a crash has to classify as part of it to be drawn as part of it at all. It
+			reads as padding under the block. What must not happen is the colour carrying on down the
+			log, which is what the record below ends.
+			*/
+			val log = traceback + listOf("", pyp("INFO", 32, "carrying on"), "")
+			classify(log).takeLast(3) shouldBe listOf(
+				LogSeverity.Error,
+				LogSeverity.Normal,
+				LogSeverity.Normal,
+			)
+			countProblems(log) shouldBe 1
 		}
 	}
 

@@ -142,25 +142,37 @@ class LogStreamer(
 	private fun addMsgs(messages: List<StreamLogMsg>) {
 
 		batch {
-			val msgIter = messages.iterator()
-			var numFormattedLines = 0
-			while (msgIter.hasNext()) {
 
-				// stop formatting long logs after a few lines (when we're loading it all at once), to save browser resources
-				if (numFormattedLines > LogView.maxNumFormattedLines) {
-					logView.addRest(msgIter.asSequence().joinToString("\n") { msg ->
-
-						val timestamp = msg.timestamp.timestampToString()
-						val level = Level[msg.level].name.uppercase()
-						val path = msg.path.stripAnsi()
-						val line = msg.line
-
-						"$timestamp [$level] $path:$line ${msg.msg}"
-					})
-					break
+			val plain = StringBuilder()
+			fun flushPlain() {
+				if (plain.isNotEmpty()) {
+					logView.addRest(plain.toString())
+					plain.clear()
 				}
+			}
 
-				val msg = msgIter.next()
+			var numFormattedLines = 0
+			for (msg in messages) {
+
+				// every line goes through the classifier, in order and exactly once, so that a dump
+				// spanning several messages carries its severity across all of them
+				val classified = msg.classify()
+
+				// Stop formatting long logs after a few lines (when we're loading it all at once), to
+				// save browser resources - but keep formatting the problems and lump only the ordinary
+				// messages, the way the file view does. This used to join every remaining message into
+				// one unformatted block, problems included, and in a long failing log the crash is
+				// usually right at the end of it: past the cutoff, and the reason the log was opened.
+				if (numFormattedLines > LogView.maxNumFormattedLines
+					&& classified.all { it.severity == LogSeverity.Normal }
+				) {
+					if (plain.isNotEmpty()) {
+						plain.append('\n')
+					}
+					plain.append(msg.plainText())
+					continue
+				}
+				flushPlain()
 
 				// render the message metadata as, eg:
 				// 2022-07-07 15:40:47 [<span style="color: #xxxxxx;">INFO</span>] <b>pyp/inout/utils/core.py</b>:22 | Retrieving .pyp_config.toml
@@ -168,12 +180,13 @@ class LogStreamer(
 				when {
 					// pyp tqdm uses a dedicated Progress level; Relion bars arrive as ordinary INFO
 					Level[msg.level] == Level.Progress || NativeProgressInfo.isProgress(msg.msg) ->
-						renderProgress(msg)
+						renderProgress(msg, classified)
 
-					else -> renderLine(msg)
+					else -> renderLine(msg, classified)
 				}
 				numFormattedLines += 1
 			}
+			flushPlain()
 		}
 
 		// apply auto scroll if needed
@@ -182,19 +195,28 @@ class LogStreamer(
 		}
 	}
 
-	private fun renderLine(msg: StreamLogMsg) {
+	/** Classifies every line of this message, in order, through the log view's state machine. */
+	private fun StreamLogMsg.classify(): List<ClassifiedLine> =
+		msg.lineSequence()
+			.map { logView.classifyStreamed(level, it) }
+			.toList()
+
+	/** The message as one line of plain text, for the lines past the cutoff that are lumped together. */
+	private fun StreamLogMsg.plainText(): String =
+		"${timestamp.timestampToString()} [${Level[level].name.uppercase()}] ${path.stripAnsi()}:$line $msg"
+
+	private fun renderLine(msg: StreamLogMsg, classified: List<ClassifiedLine>) {
 
 		// get the first line of the message and write the message header
-		val iter = msg.msg.lineSequence().iterator()
-		val firstLine = iter
-			.takeIf { it.hasNext() }
-			?.next()
+		val lines = msg.msg.lineSequence().toList()
+		val firstLine = lines.firstOrNull()
+			?: return
+		val first = classified.firstOrNull()
 			?: return
 
 		val level = Level[msg.level]
-		val severity = logSeverityOf(msg.level)
 
-		logView.addLine(severity) { lineElem ->
+		logView.addLine(first.severity, first.continuesProblem) { lineElem ->
 			val timeStampText = msg.timestamp.timestampToString()
 			lineElem.span(classes = setOf("timestamp")) {
 				span(timeStampText)
@@ -223,21 +245,22 @@ class LogStreamer(
 		}
 
 		// add the rest of the lines in this message, if any (usually there aren't)
-		// they carry the message's severity too, so a multi-line traceback highlights as one block,
-		// and they continue its problem so the whole message counts as one error rather than one per line
-		for (line in iter) {
-			logView.addLine(severity, continuesProblem = true) { lineElem ->
-				lineElem.span(line)
+		// they classified against the message's level as well as their own text, so a multi-line
+		// traceback highlights as one block and counts as one error rather than one per line
+		for (i in 1 until lines.size) {
+			val line = classified.getOrElse(i) { first }
+			logView.addLine(line.severity, line.continuesProblem) { lineElem ->
+				lineElem.span(lines[i])
 			}
 		}
 	}
 
-	private fun renderProgress(msg: StreamLogMsg) {
+	private fun renderProgress(msg: StreamLogMsg, classified: List<ClassifiedLine>) {
 
 		val info = NativeProgressInfo.from(msg.msg)
 			?: run {
 				console.warn("failed to parse progress info:", msg.msg)
-				renderLine(msg)
+				renderLine(msg, classified)
 				return
 			}
 

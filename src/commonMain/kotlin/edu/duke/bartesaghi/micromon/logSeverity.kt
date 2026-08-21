@@ -119,6 +119,23 @@ private fun String.hasFailureSignal(): Boolean {
 	if (contains("CANCELLED") && jobCancelled.containsMatchIn(this)) {
 		return true
 	}
+	// Warp and M are .NET programs, and pyp dumps the tail of their output when one fails, so a crash
+	// arrives as a .NET dump rather than a python traceback. The runtime writes the exception's type
+	// and message under one of these, then its stack. No backend counterpart: the backend has already
+	// decided the job failed from `Warp/M command failed`, which pyp logs alongside.
+	if (contains("Unhandled") && unhandledException.containsMatchIn(this)) {
+		return true
+	}
+	// What the shell reports when a process dies on a signal, ie `Aborted (core dumped)` below a .NET
+	// stack, or `Bus error (core dumped)` below a python one.
+	if (contains(coreDumped)) {
+		return true
+	}
+	// The shell's own complaints about the script it is running. These land below the traceback of the
+	// process that just died, and are the tail of the same failure.
+	if (contains(": line ") && shellDiagnostic.containsMatchIn(this)) {
+		return true
+	}
 	return false
 }
 
@@ -143,6 +160,36 @@ private val jobCancelled = Regex("""\*\*\* JOB \d+ ON [\w.-]+ CANCELLED""")
 private const val tracebackHeader = "Traceback (most recent call last):"
 private const val chainedExceptionPhrase = "above exception"
 
+/** `Unhandled exception.` from .NET, `Unhandled Exception:` from Mono. */
+private val unhandledException = Regex("""Unhandled [Ee]xception""")
+
+private const val coreDumped = "(core dumped)"
+
+/**
+ * A complaint from the shell running the job, which prefixes them with the script and the line it was
+ * reading:
+ *
+ * 	/opt/pyp/bin/run/rli: line 6: 4131008 Bus error (core dumped) relion_initial_refine=...
+ * 	/nfs/.../containerize.sh: line 233: unexpected EOF while looking for matching `"'
+ * 	/nfs/.../containerize.sh: line 237: syntax error: unexpected end of file
+ *
+ * Anchored on the whole prefix, at the start of the line, since bash writes it only for problems -
+ * matching `: line \d+:` anywhere would catch any log line quoting a file position instead.
+ */
+private val shellDiagnostic = Regex("""^\S+: line \d+: """)
+
+/**
+ * A line at column zero that is still part of a .NET dump: the type and message of the exception, or
+ * of an inner one, eg
+ *
+ * 	System.Runtime.InteropServices.ExternalException (0x80004005): Command execution failed
+ *
+ * Anchored at the start of the line and requiring the name to end in `Exception`, so prose that
+ * merely mentions one does not match. Type names can be generic or nested, hence the backtick and
+ * plus. The frames below each of these are indented, and need no pattern of their own.
+ */
+private val dotnetExceptionType = Regex("""^[A-Za-z_][\w.`+]*Exception\b""")
+
 
 /**
  * Carries a multi-line error's severity onto the lines that describe it.
@@ -152,18 +199,27 @@ private const val chainedExceptionPhrase = "above exception"
  * classifying each line on its own highlights the `Traceback` header and leaves the actual error -
  * `FileNotFoundError: /scratch/.../TS_54.allboxes not found.` - looking like ordinary output.
  *
- * This is anchored on the traceback's shape rather than the more general rule of inheriting severity
- * until the next log record starts. That general rule is not usable here: these logs carry long
- * stretches of output with no record header at all, and measured over 16k of them it ran for up to
- * 1316 consecutive lines and flagged 86% of all lines, versus 17% classified on their own. Anchoring
- * on the traceback keeps every block inside the traceback (median 9 lines, longest 50) and leaves
- * logs without a traceback completely untouched, which was half the sample.
+ * A .NET dump is the same problem in a different shape, and turns up because Warp and M are .NET
+ * programs whose output pyp dumps when one of them fails.
+ *
+ * This is anchored on those two shapes rather than the more general rule of inheriting severity until
+ * the next log record starts. That general rule is not usable here: these logs carry long stretches
+ * of output with no record header at all, and measured over 16k of them it ran for up to 1316
+ * consecutive lines and flagged 86% of all lines, versus 17% classified on their own. Anchoring on
+ * the shape keeps every block inside the dump and leaves logs without one completely untouched, which
+ * was half the sample.
  *
  * Stateful and order dependent: feed it every line of a log, in order, exactly once.
  */
 class LogBlockSeverity {
 
-	private var inTraceback = false
+	/** The shape of the multi-line failure being read, each of which ends differently. */
+	private enum class Dump {
+		Traceback,
+		DotnetException,
+	}
+
+	private var dump: Dump? = null
 
 	/**
 	 * Whether the traceback that follows continues an earlier one, ie python has written one of the
@@ -171,19 +227,60 @@ class LogBlockSeverity {
 	 */
 	private var chained = false
 
-	/** How [line] should be shown, given the [base] severity it classified to on its own. */
-	fun of(line: String, base: LogSeverity): ClassifiedLine {
+	/**
+	 * Whether the line just classified was part of a failure that no log record has closed off.
+	 *
+	 * What follows a dump is often the shell's account of the same failure, arriving from a different
+	 * writer and so in no particular shape: the crash of the process that wrote the traceback, then
+	 * the shell's complaints about the script it was still reading.
+	 *
+	 * 	FileNotFoundError: [Errno 2] No such file or directory: '/bin/sh'
+	 * 	/opt/pyp/bin/run/rli: line 6: 4131008 Bus error (core dumped) relion_initial_refine=...
+	 * 	/nfs/.../containerize.sh: line 233: unexpected EOF while looking for matching `"'
+	 * 	/nfs/.../containerize.sh: line 237: syntax error: unexpected end of file
+	 *
+	 * Each of those lines is a failure signal in its own right, so they are highlighted either way.
+	 * This is what keeps them part of the error above rather than counting as three more.
+	 *
+	 * It also decides whether a blank line is drawn as part of the failure, and a blank sustains it, so
+	 * a run of blanks inside one failure neither breaks the colour nor splits the count.
+	 */
+	private var describingProblem = false
 
-		// Python never puts a blank line inside a traceback, but does put one either side of the
-		// phrase between two chained ones, so this closes the traceback without breaking the chain.
+	/**
+	 * How [line] should be shown, given the [base] severity it classified to on its own.
+	 *
+	 * Tracks [describingProblem] around the decision, so no branch below has to remember to.
+	 */
+	fun of(line: String, base: LogSeverity): ClassifiedLine {
+		val classified = classifyInDump(line, base)
+		// only Error lines can extend a problem, and only Error lines pay for the record test
+		describingProblem = classified.severity == LogSeverity.Error && !line.startsLogRecord()
+		return classified
+	}
+
+	private fun classifyInDump(line: String, base: LogSeverity): ClassifiedLine {
+
+		// A blank line does not end a dump. Python 3.13 writes one after a frame whose source snippet
+		// it broke across lines, and the frames below it are still the same traceback - which is what
+		// left a 55-line traceback highlighted for only its first 11 lines. What ends the block is the
+		// line back at column zero further down.
+		//
+		// It is drawn as part of the failure it sits inside, so one error reads as one band of colour
+		// rather than as several with gaps where python happened to write a blank. Keyed on the failure
+		// still being described rather than on a dump being open, because the blanks python puts either
+		// side of `During handling of the above exception` fall between two dumps and not inside one.
 		if (line.isBlank()) {
-			inTraceback = false
-			return ClassifiedLine(base, continuesProblem = false)
+			return if (describingProblem) {
+				ClassifiedLine(LogSeverity.Error, continuesProblem = true)
+			} else {
+				ClassifiedLine(base, continuesProblem = false)
+			}
 		}
 
 		if (line.contains(tracebackHeader)) {
 			val continues = chained
-			inTraceback = true
+			dump = Dump.Traceback
 			chained = false
 			return ClassifiedLine(base, continuesProblem = continues)
 		}
@@ -191,34 +288,88 @@ class LogBlockSeverity {
 		// links the traceback that just ended to the one about to start, so a chained failure counts
 		// and navigates as one problem rather than as three
 		if (line.contains(chainedExceptionPhrase)) {
-			inTraceback = false
+			dump = null
 			chained = true
 			return ClassifiedLine(base, continuesProblem = true)
 		}
 
-		if (!inTraceback) {
+		// the header the runtime writes above a .NET exception's type, message and stack
+		if (line.contains("Unhandled") && unhandledException.containsMatchIn(line)) {
+			dump = Dump.DotnetException
 			chained = false
 			return ClassifiedLine(base, continuesProblem = false)
 		}
 
+		return when (dump) {
+			null -> {
+				chained = false
+				ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
+			}
+			Dump.Traceback -> tracebackLine(line, base)
+			Dump.DotnetException -> dotnetExceptionLine(line, base)
+		}
+	}
+
+	/**
+	 * Whether this line carries on describing the failure above rather than raising a new one.
+	 *
+	 * A log record never does, however severe it is: pyp's `ERROR nextPYP (relion_initial_refine)
+	 * failed` is its own statement about the job, and counting it separately is the point of having a
+	 * count at all.
+	 */
+	private fun continuesDescription(line: String, base: LogSeverity): Boolean =
+		describingProblem && base == LogSeverity.Error && !line.startsLogRecord()
+
+	private fun tracebackLine(line: String, base: LogSeverity): ClassifiedLine {
+
 		// the stack frames and the source line under each one are indented
-		if (line[0] == ' ' || line[0] == '\t') {
+		if (line.isIndented()) {
 			return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 		}
 
 		// back at column zero, so the traceback is over either way
-		inTraceback = false
+		dump = null
 
 		// Normally this is the exception itself, which is the single most useful line in the block.
 		// But output from elsewhere can interleave into the middle of a traceback, so a line that
 		// already classified on its own, or that starts a new log record, keeps its own severity.
 		return if (base != LogSeverity.Normal || line.startsLogRecord()) {
-			ClassifiedLine(base, continuesProblem = false)
+			ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
 		} else {
 			ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 		}
 	}
+
+	/**
+	 * A .NET dump does not end where a traceback would.
+	 *
+	 * Python writes its frames first and the exception last, so the first line back at column zero is
+	 * the end of it. The .NET runtime writes them the other way around and repeats the pair for every
+	 * inner exception:
+	 *
+	 * 	Unhandled exception. System.Exception: Something went wrong during refinement.
+	 * 	System.Runtime.InteropServices.ExternalException (0x80004005): Command execution failed
+	 * 	   at Warp.WorkerWrapper.SendCommand(NamedSerializableObject command)
+	 * 	   at MCore.MCore.Main(String[] args)
+	 * 	Aborted (core dumped)
+	 *
+	 * so a line at column zero only ends it once it stops naming an exception.
+	 */
+	private fun dotnetExceptionLine(line: String, base: LogSeverity): ClassifiedLine {
+
+		if (line.isIndented() || dotnetExceptionType.containsMatchIn(line)) {
+			return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
+		}
+
+		// whatever this line turns out to be, there is no more dump. `Aborted (core dumped)` is the end
+		// of this same crash rather than a second problem, and joins the dump above it that way.
+		dump = null
+		return ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
+	}
 }
+
+private fun String.isIndented(): Boolean =
+	this[0] == ' ' || this[0] == '\t'
 
 
 /**
