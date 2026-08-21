@@ -143,6 +143,13 @@ interface Cluster {
 				}
 			)
 
+			// a log panel can already be open on this job, since it was submitted before this failed, so
+			// end the stream it is watching rather than leaving it live forever
+			StreamLog.endAll(clusterJobId, ClusterJob.Result(
+				type = ClusterJobResultType.Failure,
+				out = null,
+			))
+
 			// send events to listeners
 			for (listener in ClusterJob.listeners()) {
 				listener.onEnd(clusterJob.ownerId, clusterJobId, ClusterJobResultType.Failure)
@@ -350,13 +357,15 @@ interface Cluster {
 				.applyOutputSignals()
 				.applyFailures(clusterJob, arrayId)
 
-			// record the job end
-			clusterJob.pushHistory(ClusterJob.Status.Ended, arrayId)
-
 			// save the result to the database
 			Database.instance.cluster.log.update(clusterJobId, arrayId,
 				set("result", result.toDoc())
 			)
+
+			// record the job end, after the result rather than before it: readers take a terminal history
+			// as the job's last word, so a client connecting between the two would otherwise see a job
+			// that ended with no result and report the failure that usually means
+			clusterJob.pushHistory(ClusterJob.Status.Ended, arrayId)
 
 			// tell anyone watching this element's stream that it is over
 			// only for array elements: a non-array job's stream ends through the jobAllEnded branch
@@ -441,7 +450,7 @@ interface Cluster {
 		private val ownerNotifyRecheckPending = ConcurrentHashMap.newKeySet<String>()
 
 		private fun isTerminalClusterJob(log: ClusterJob.Log?): Boolean =
-			log?.status() in listOf(ClusterJob.Status.Ended, ClusterJob.Status.Abandoned)
+			log?.isTerminal() == true
 
 		private fun launchJobsEndedWithFailure(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): Boolean =
 			jobs.filter { it.type == "launch" }.all { job ->
@@ -606,6 +615,14 @@ interface Cluster {
 
 				if (updateClusterJobStatus != null) {
 					clusterJob.pushHistory(updateClusterJobStatus)
+
+					// the cluster will send no end signal for this one, so end the stream a log panel
+					// may be watching rather than leaving it live forever
+					StreamLog.endAll(clusterJobId, ClusterJob.Result(
+						type = ClusterJobResultType.Canceled,
+						out = null,
+					))
+
 					for (listener in ClusterJob.listeners()) {
 						listener.onEnd(ownerId, clusterJobId, ClusterJobResultType.Canceled)
 					}

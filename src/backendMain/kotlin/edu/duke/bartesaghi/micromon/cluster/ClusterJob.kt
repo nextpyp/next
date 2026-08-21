@@ -203,6 +203,21 @@ class ClusterJob(
 		fun status(): Status? =
 			history.lastOrNull()?.status
 
+		/** True once nothing further will be recorded for this job, whatever was recorded so far. */
+		fun isTerminal(): Boolean =
+			status() in listOf(Status.Ended, Status.Abandoned)
+
+		/**
+		 * What ending to report for a job whose log has no result, having stopped before anything could
+		 * record one: a submit that failed, or a cancel that landed before the cluster ever started it.
+		 */
+		fun resultTypeFromHistory(): ClusterJobResultType =
+			if (wasCanceled()) {
+				ClusterJobResultType.Canceled
+			} else {
+				ClusterJobResultType.Failure
+			}
+
 		fun submittedTimestamp(): Long? =
 			history.firstOrNull { it.status == Status.Submitted }?.timestamp
 
@@ -323,9 +338,19 @@ class ClusterJob(
 	fun getLogOrThrow(arrayId: Int? = null): Log =
 		getLog(arrayId) ?: throw NoSuchElementException("no log for SLURM job $id")
 
-	/** True when live stream-log clients should treat this cluster job as finished. */
+	/**
+	 * True when live stream-log clients should treat this cluster job as finished.
+	 *
+	 * A result is the usual sign, but not the only one: a job whose history is terminal has stopped
+	 * whether or not anything got as far as recording one, which is what a failed submit and a cancel
+	 * that beat the launch both look like. Without this the stream would go on claiming to be live for
+	 * a job that will never say another word.
+	 */
 	fun isStreamLogComplete(): Boolean {
 		val log = getLog() ?: return false
+		if (log.isTerminal()) {
+			return true
+		}
 		if (!commands.isArray) {
 			return log.result != null
 		}
@@ -337,15 +362,21 @@ class ClusterJob(
 
 	/** Representative result for stream-log init/end once [isStreamLogComplete] is true. */
 	fun aggregateStreamLogResult(): Result? {
+		val log = getLog()
+			?: return null
 		if (!isStreamLogComplete()) {
 			return null
 		}
+		// the fallback stands in for a stream that ended without a result of its own, so that a job
+		// which stopped before it could record one still reads as over rather than as still running
+		val fallbackType = log.resultTypeFromHistory()
 		if (!commands.isArray) {
-			return getLog()?.result
+			return log.result
+				?: Result(type = fallbackType, out = null)
 		}
 		val arraySize = commands.arraySize ?: return null
 		val aggregatedType = (1 .. arraySize)
-			.map { i -> getLog(i)?.result?.type ?: ClusterJobResultType.Failure }
+			.map { i -> getLog(i)?.result?.type ?: fallbackType }
 			.reduce { acc, type ->
 				when (acc) {
 					ClusterJobResultType.Success -> when (type) {
@@ -359,6 +390,23 @@ class ClusterJob(
 			.mapNotNull { getLog(it)?.result?.exitCode }
 			.firstOrNull { it != 0 }
 		return Result(type = aggregatedType, out = null, exitCode = exitCode)
+	}
+
+	/**
+	 * The result to report for one stream - an array element's when [arrayId] is given, the whole
+	 * job's when not - or null while that stream can still say more.
+	 *
+	 * An element reports its own result, so that one which has finished stops looking live while its
+	 * siblings are still going. It falls back to the job's once the job is over: an element that never
+	 * ran, because the submit failed or the array was canceled first, has no result of its own and is
+	 * not waiting for one either.
+	 */
+	fun streamLogResult(arrayId: Int?): Result? {
+		if (arrayId == null) {
+			return aggregateStreamLogResult()
+		}
+		return getLog(arrayId)?.result
+			?: aggregateStreamLogResult()
 	}
 
 	fun pushHistory(status: Status, arrayId: Int? = null) {

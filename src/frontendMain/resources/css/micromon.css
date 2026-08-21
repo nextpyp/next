@@ -17278,8 +17278,11 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 	background: linear-gradient(to bottom, #afafaf 0%, #9e9e9e 100%);
 }
 
+/* The green the logs draw INFO and the progress bars in, #00cc00, as the gradient's lightest point rather
+   than its middle: straddling it put a lighter stop on top, and a badge beside a dark grey half reads
+   lighter than the same green does as a thin fill on the log's near-white track anyway. */
 .link-badge .link-badge-container .right.green {
-	background: linear-gradient(to bottom, #52cf25 0%, #32be1e 100%);
+	background: linear-gradient(to bottom, #00cc00 0%, #00b300 100%);
 }
 
 .link-badge .link-badge-container .right.red {

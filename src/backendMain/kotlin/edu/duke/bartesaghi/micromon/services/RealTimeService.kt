@@ -642,7 +642,7 @@ object RealTimeService {
 
 		if (arrayId == null) {
 			// not an array, so the job is the stream and the whole-job result is this stream's result
-			val result = aggregateStreamLogResult()
+			val result = streamLogResult(null)
 			return RealTimeS2C.StreamLogInit(
 				messages = StreamLog.getAll(idOrThrow),
 				resultType = result?.type,
@@ -650,9 +650,7 @@ object RealTimeService {
 			)
 		}
 
-		// this element's own result, not the array's, so a finished element stops looking live
-		// while its siblings are still going
-		val result = getLog(arrayId)?.result
+		val result = streamLogResult(arrayId)
 		return RealTimeS2C.StreamLogInit(
 			messages = StreamLog.getElement(idOrThrow, arrayId),
 			resultType = result?.type,

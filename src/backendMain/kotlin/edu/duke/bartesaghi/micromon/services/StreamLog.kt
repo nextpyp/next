@@ -59,6 +59,18 @@ object StreamLog {
 		}
 	}
 
+	/**
+	 * Ends every stream for a job at once, whichever element each viewer happens to be watching.
+	 *
+	 * For a job that failed before the cluster ever took it: no element will run, so there is no
+	 * per-element ending for a viewer to wait for, and waiting is what it would otherwise do.
+	 */
+	suspend fun endAll(clusterJobId: String, result: ClusterJob.Result) {
+		for (listener in listenersFor(clusterJobId)) {
+			listener.fire("onEnd") { onEnd?.invoke(result) }
+		}
+	}
+
 	fun getAll(clusterJobId: String): List<StreamLogMsg> =
 		collect { block ->
 			Database.instance.pypLog.getAll(clusterJobId, block)
