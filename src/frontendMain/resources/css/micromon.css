@@ -2815,11 +2815,26 @@ div.radio-selection-nav > button:disabled {
 .refinements-view .metadata-tab .search-bar {
 	display: flex;
 	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
 	gap: 20px;
+	min-width: 0;
 }
 
-.refinements-view .metadata-tab .search-bar input[type=text] {
-	max-width: 500px;
+/* Bootstrap .form-control is width:100%. Use a definite width so the field
+   cannot fill the pane on first paint (flex tab wrapper width is still
+   indefinite) and push Search onto the next line. */
+.refinements-view .metadata-tab .search-bar input[type=text],
+.refinements-view .metadata-tab .search-bar .form-control {
+	width: 500px;
+	max-width: 100%;
+	flex: 0 1 500px;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+.refinements-view .metadata-tab .search-bar button {
+	flex: 0 0 auto;
 }
 
 
