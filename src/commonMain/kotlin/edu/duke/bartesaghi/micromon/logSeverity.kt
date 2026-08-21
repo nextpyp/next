@@ -136,6 +136,11 @@ private fun String.hasFailureSignal(): Boolean {
 	if (contains(": line ") && shellDiagnostic.containsMatchIn(this)) {
 		return true
 	}
+	// A .NET exception reported mid-line, which is how a whole dump arrives when pyp puts the tail of a
+	// failed Warp/M command in the message of one record.
+	if (contains("Exception") && dotnetExceptionReport.containsMatchIn(this)) {
+		return true
+	}
 	return false
 }
 
@@ -177,6 +182,23 @@ private const val coreDumped = "(core dumped)"
  * matching `: line \d+:` anywhere would catch any log line quoting a file position instead.
  */
 private val shellDiagnostic = Regex("""^\S+: line \d+: """)
+
+/**
+ * A .NET exception being reported, anywhere in a line:
+ *
+ * 	System.Runtime.InteropServices.ExternalException (0x80004005): Command execution failed
+ * 	{"status":500,"detail":"System.Exception: Could not successfully read exposure ...
+ *
+ * pyp hands the tail of a failed Warp/M command to its logger as the message of a single record, and
+ * whatever escaped the newlines on the way - the JSON the .NET side reports its errors in - leaves the
+ * entire dump inline on one line. None of the shapes [LogBlockSeverity] knows can see that: they all key
+ * on where a line starts, and this one starts with the JSON.
+ *
+ * Requiring the type name to be followed by `: ` or ` (0x` is what separates a thrown exception from
+ * prose mentioning one, eg `Handling an ArgumentException here is expected`. The prefix is optional so a
+ * bare `Exception: ` matches as well as a fully qualified name.
+ */
+private val dotnetExceptionReport = Regex("""[\w.`+]*Exception(: | \(0x)""")
 
 /**
  * A line at column zero that is still part of a .NET dump: the type and message of the exception, or
@@ -248,14 +270,26 @@ class LogBlockSeverity {
 	private var describingProblem = false
 
 	/**
+	 * Whether the line just classified was part of a failure at all, a log record included.
+	 *
+	 * Separate from [describingProblem] because a record can be followed by its own payload: pyp logs
+	 * `Warp/M command failed (exit 134). Output tail:` and then the tail, which is the same failure said
+	 * at greater length and should count once. A blank line below a record is only a blank line, though,
+	 * which is why the two questions are not one flag.
+	 */
+	private var problemAbove = false
+
+	/**
 	 * How [line] should be shown, given the [base] severity it classified to on its own.
 	 *
-	 * Tracks [describingProblem] around the decision, so no branch below has to remember to.
+	 * Tracks the two flags around the decision, so no branch below has to remember to.
 	 */
 	fun of(line: String, base: LogSeverity): ClassifiedLine {
 		val classified = classifyInDump(line, base)
 		// only Error lines can extend a problem, and only Error lines pay for the record test
-		describingProblem = classified.severity == LogSeverity.Error && !line.startsLogRecord()
+		val severe = classified.severity == LogSeverity.Error
+		problemAbove = severe
+		describingProblem = severe && !line.startsLogRecord()
 		return classified
 	}
 
@@ -318,7 +352,7 @@ class LogBlockSeverity {
 	 * count at all.
 	 */
 	private fun continuesDescription(line: String, base: LogSeverity): Boolean =
-		describingProblem && base == LogSeverity.Error && !line.startsLogRecord()
+		problemAbove && base == LogSeverity.Error && !line.startsLogRecord()
 
 	private fun tracebackLine(line: String, base: LogSeverity): ClassifiedLine {
 

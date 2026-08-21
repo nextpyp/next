@@ -97,6 +97,18 @@ class TestLogSeverity : DescribeSpec({
 		"Aborted (core dumped)",
 	)
 
+	/*
+	How the tail of a failed Warp/M command reaches the log: pyp hands it to its logger as the message
+	of one record, and the .NET side reports its errors as JSON with the newlines escaped, so an entire
+	dump - exception, inner exception and stack - arrives inline on a single line. Trimmed from a
+	warptools_export_particles failure the user reported, where the record either side of it was called
+	out and the dump itself was drawn as ordinary output.
+	*/
+	val inlineDump = """"Processing error","title":"Command execution failed","status":500,""" +
+		""""detail":"System.Exception: Could not successfully read exposure within the specified number """ +
+		"""of attempts.\n    at Warp.Image.FromFilePatient(Int32 attempts, Int32 mswait, String path)\n""" +
+		"""    at Warp.WorkerWrapper.SendCommand(NamedSerializableObject command)"}"""
+
 	describe("ANSI stripping") {
 
 		it("removes the escape byte, not just the bracket") {
@@ -318,6 +330,37 @@ class TestLogSeverity : DescribeSpec({
 			)
 			// pyp's own ERROR is a statement about the job, so it counts separately from the crash
 			countProblems(log) shouldBe 2
+		}
+
+		it("flags a dump that arrives inline in one record's message") {
+			classifyLogSeverity(inlineDump) shouldBe LogSeverity.Error
+		}
+
+		it("reads the record and the tail it announces as one error") {
+			// pyp says the command failed, then says it again at length; `Aborted (core dumped)` is the
+			// shell's word on the same crash. Three lines, one failure.
+			val log = listOf(
+				pyp("ERROR", 31, "Warp/M command failed (exit 134). Output tail:"),
+				inlineDump,
+				"Aborted (core dumped)",
+			)
+			classify(log) shouldBe List(3) { LogSeverity.Error }
+			countProblems(log) shouldBe 1
+		}
+
+		it("still counts the record below that tail on its own") {
+			val log = listOf(
+				pyp("ERROR", 31, "Warp/M command failed (exit 134). Output tail:"),
+				inlineDump,
+				pyp("ERROR", 31, "nextPYP (warptools_export_particles) failed"),
+			)
+			countProblems(log) shouldBe 2
+		}
+
+		it("leaves the blank below a record alone") {
+			// a record's payload joins it, but a blank line below one is only a blank line
+			val log = listOf(pyp("ERROR", 31, "PYP (cspswarm) failed"), "", "")
+			classify(log).takeLast(2) shouldBe List(2) { LogSeverity.Normal }
 		}
 
 		it("does not take prose about an exception for a dump") {
