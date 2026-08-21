@@ -681,7 +681,7 @@ class JobsMonitor(
 						title = "Show the logs"
 						onClick { event ->
 							event.stopPropagation()
-							ClusterJobLogViewer(
+							ClusterJobLogViewer.open(
 								clusterJobId,
 								name,
 								chrome = ClusterJobLogChrome.ProjectOverlay,
@@ -1691,28 +1691,17 @@ class JobsMonitor(
 		jobEntry.highlight()
 	}
 
-	/** True when pinned logs in the dock belong to [jobId]. */
-	fun isShowingPinnedLogsForBlock(jobId: String): Boolean {
-		val pinnedClusterJobId = ClusterJobLogViewer.pinnedClusterJobId() ?: return false
-		return findJobIdForClusterJob(pinnedClusterJobId) == jobId
-	}
-
 	/**
 	 * Open the most recent cluster job logs for [jobId].
 	 * Returns true when a viewer was opened or already shows this block's logs.
 	 */
 	fun openLatestLogsForBlock(jobId: String): Boolean {
-		if (ClusterJobLogViewer.hasPinnedViewer()) {
-			if (isShowingPinnedLogsForBlock(jobId)) {
-				return true
-			}
-			ClusterJobLogViewer.closeCurrentPinnedViewer()
-		}
 		val clusterJob = findLatestClusterJob(jobId) ?: return false
 		val blockLabel = runEntries.values.firstNotNullOfOrNull { run ->
 			run.jobEntries[jobId]?.job?.numberedName
 		}
-		ClusterJobLogViewer(
+		// already-open logs are brought to the focused pane rather than opened twice
+		ClusterJobLogViewer.open(
 			clusterJob.clusterJobId,
 			clusterJob.name,
 			chrome = ClusterJobLogChrome.ProjectOverlay,

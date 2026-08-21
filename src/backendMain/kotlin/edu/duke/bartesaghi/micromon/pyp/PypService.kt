@@ -745,7 +745,8 @@ object PypService {
 			line = params.getIntOrThrow("line"),
 			msg = params.getStringOrThrow("msg")
 		)
-		StreamLog.add(clusterJob.idOrThrow, msg)
+		// optional: a pyp older than per-element logging sends no element id at all
+		StreamLog.add(clusterJob.idOrThrow, params.getInt("arrayid"), msg)
 
 		return JsonRpcSuccess()
 	}

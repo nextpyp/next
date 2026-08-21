@@ -358,6 +358,13 @@ interface Cluster {
 				set("result", result.toDoc())
 			)
 
+			// tell anyone watching this element's stream that it is over
+			// only for array elements: a non-array job's stream ends through the jobAllEnded branch
+			// below, which is the same moment and the same result
+			if (arrayId != null) {
+				StreamLog.end(clusterJobId, arrayId, result)
+			}
+
 			// update array progress, if needed
 			if (arrayId != null) {
 				val updates = mutableListOf(
@@ -408,7 +415,7 @@ interface Cluster {
 			if (jobAllEnded) {
 
 				clusterJob.aggregateStreamLogResult()?.let { streamResult ->
-					StreamLog.end(clusterJobId, streamResult)
+					StreamLog.end(clusterJobId, null, streamResult)
 				}
 
 				// send events to listeners

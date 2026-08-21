@@ -13,7 +13,11 @@ use crate::refinement::{Histogram, Reconstruction};
 pub struct Web {
 	host: String,
 	token: String,
-	id: String
+	id: String,
+
+	/// Which array element we are, so log records can say who they came from.
+	/// Read from the environment rather than passed in, the same way pyp finds it.
+	array_element: Option<u32>
 }
 
 impl Web {
@@ -28,10 +32,15 @@ impl Web {
 		let id = env::var("NEXTPYP_WEBID")
 			.context("no NEXTPYP_WEBID")?;
 
+		let array_element = env::var("SLURM_ARRAY_TASK_ID")
+			.ok()
+			.and_then(|s| s.parse::<u32>().ok());
+
 		Ok(Self {
 			host,
 			token,
-			id
+			id,
+			array_element
 		})
 	}
 
@@ -517,6 +526,12 @@ impl Web {
 		args.ins("path", path);
 		args.ins("line", line);
 		args.ins("msg", msg);
+
+		// left out entirely when we're not an array element, which is how the website tells the
+		// difference between "no element" and an older pyp that never sent one
+		if let Some(array_element) = self.array_element {
+			args.ins("arrayid", array_element);
+		}
 
 		self.json_rpc("log", Value::Object(args))?;
 

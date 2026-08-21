@@ -11,7 +11,9 @@ import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.Viewport
 import kotlinx.coroutines.Job
+import io.kvision.core.Component
 import io.kvision.core.Container
+import io.kvision.core.Widget
 import io.kvision.core.onEvent
 import io.kvision.html.*
 import io.kvision.panel.Side
@@ -24,6 +26,7 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
+import kotlin.math.roundToInt
 
 
 /** Shared dock regions for views with a jobs panel on the right and a log dock at the bottom. */
@@ -901,6 +904,199 @@ fun ensureDockedLogsPanelHeight(panelBottom: Div) {
 	val height = (Storage.dockedLogsPanelHeight ?: dockedLogsPanelDefaultHeight)
 		.coerceIn(dockedLogsPanelMinHeight, maxHeight)
 	panelBottom.height = height.px
+}
+
+private const val dockedLogsSplitDefaultPercent = 50
+private const val dockedLogsSplitMinPercent = 20
+private const val dockedLogsSplitMaxPercent = 80
+
+/** Share of a split dock's width given to the first pane: where a divider settles. */
+fun dockedLogsSplitPercent(): Int =
+	(Storage.dockedLogsSplitPercent ?: dockedLogsSplitDefaultPercent)
+		.coerceIn(dockedLogsSplitMinPercent, dockedLogsSplitMaxPercent)
+
+/**
+ * Divide the width of a split logs container between its two panes.
+ *
+ * Written as a custom property rather than a width on the pane because the two layouts express the
+ * division differently: tucked in the dock the panes are flex items and the first takes this as its
+ * basis, while filling the page they are absolutely positioned cards and this is the edge they meet
+ * at. Either way the handle's own width never has to be figured into the arithmetic.
+ */
+private fun setDockedLogsSplit(container: Component, percent: Double) {
+	container.getHTMLElement()?.style?.setProperty("--logs-split-percent", "${percent.toFixed(2)}%")
+}
+
+/** Apply the stored (or default) split fraction to whichever container holds the panes. */
+fun applyDockedLogsSplit(container: Component) {
+	setDockedLogsSplit(container, dockedLogsSplitPercent().toDouble())
+}
+
+/** Long enough to read as movement, short enough that nobody waits for it. */
+private const val dockedLogsSplitSlideMs = 200.0
+
+/**
+ * Slide a split's division from [fromPercent] to [toPercent], then call [onDone].
+ *
+ * Moving the division rather than a panel's own width covers both layouts with one tween and no
+ * geometry to measure: this property is the first pane's flex basis while the logs are tucked in the
+ * dock, and the edge the two cards meet at while they fill the page. Either way the pane on one side
+ * grows as the other shrinks, which is the whole point of animating it - a pane opening out of the
+ * edge, or leaving through it.
+ *
+ * [fromPercent] is applied immediately rather than waited for, so a caller can hand over panes that
+ * are already laid out at their settled division and have them pulled back to the edge in the same
+ * frame, with nothing painted in between.
+ *
+ * Stepped here rather than left to a CSS transition, which would need the property registered through
+ * `@property` to interpolate at all, and would report its end with an event that never arrives in the
+ * browsers where it cannot.
+ *
+ * Returns a function that lands the animation at once, for a caller that cannot wait for it.
+ */
+fun animateDockedLogsSplit(
+	container: Component,
+	fromPercent: Double,
+	toPercent: Double,
+	onDone: () -> Unit,
+): () -> Unit {
+
+	val from = fromPercent
+	val to = toPercent
+	setDockedLogsSplit(container, from)
+	var startMs: Double? = null
+	var frame: Int? = null
+	var landed = false
+
+	fun land() {
+		if (landed) {
+			return
+		}
+		landed = true
+		frame?.let { window.cancelAnimationFrame(it) }
+		setDockedLogsSplit(container, to)
+		onDone()
+	}
+
+	fun step(nowMs: Double) {
+		if (landed) {
+			return
+		}
+		val startedAt = startMs ?: nowMs.also { startMs = it }
+		val t = ((nowMs - startedAt)/dockedLogsSplitSlideMs).coerceIn(0.0, 1.0)
+		if (t >= 1.0) {
+			land()
+			return
+		}
+		// eased out, so the pane leaves briskly and the one that stays settles rather than slams
+		setDockedLogsSplit(container, from + (to - from)*(1.0 - (1.0 - t)*(1.0 - t)))
+		frame = window.requestAnimationFrame { step(it) }
+	}
+
+	frame = window.requestAnimationFrame { step(it) }
+	return { land() }
+}
+
+/**
+ * A vertical drag handle for the boundary between the two log panes.
+ *
+ * The container is looked up per drag rather than captured: the project and session views each have
+ * their own dock, the logs move between a dock and the main area, and one handle serves all of them.
+ * Storage is written on mouseup only; the drag itself just moves the custom property.
+ */
+fun dockedLogsSplitHandle(dock: () -> Widget?): Div {
+
+	val handle = Div(classes = setOf("logs-split-handle"))
+
+	var dragging = false
+	var startX = 0.0
+	var startPercent = dockedLogsSplitDefaultPercent.toDouble()
+	var pixelsPerPercent = 1.0
+	var percent = startPercent
+
+	lateinit var onMove: (Event) -> Unit
+	lateinit var onUp: (Event) -> Unit
+
+	onMove = onMove@{ ev ->
+		if (!dragging) {
+			return@onMove
+		}
+		val container = dock()
+			?: return@onMove
+		val me = ev as MouseEvent
+
+		// Measured from where the drag began, like the height handle below, rather than by adding up
+		// one delta per event. The few pixels a mousemove carries are a fraction of a percent, so
+		// rounding each delta to whole percent throws most of it away, and throws it away for good
+		// once the next event measures from the new position: a divider that trails the pointer and
+		// never catches up. Clamping an absolute reading is also harmless - drag past the limit and
+		// back, and the divider is under the pointer again rather than an edge's width away from it.
+		percent = (startPercent + (me.clientX.toDouble() - startX)/pixelsPerPercent)
+			.coerceIn(dockedLogsSplitMinPercent.toDouble(), dockedLogsSplitMaxPercent.toDouble())
+		setDockedLogsSplit(container, percent)
+	}
+
+	onUp = onUp@{ _ ->
+		if (!dragging) {
+			return@onUp
+		}
+		dragging = false
+		dock()?.removeCssClass("logs-split-resizing")
+		document.removeEventListener("mousemove", onMove)
+		document.removeEventListener("mouseup", onUp)
+		document.body?.style?.removeProperty("user-select")
+		Storage.dockedLogsSplitPercent = percent.roundToInt()
+	}
+
+	handle.onEvent {
+		mousedown = onMouseDown@{ me ->
+			me.preventDefault()
+			val container = dock()
+				?: return@onMouseDown
+			startPercent = dockedLogsSplitPercent().toDouble()
+			pixelsPerPercent = dockedLogsSplitPixelsPerPercent(container, startPercent)
+				?: return@onMouseDown
+			dragging = true
+			startX = me.clientX.toDouble()
+			percent = startPercent
+			container.addCssClass("logs-split-resizing")
+			document.addEventListener("mousemove", onMove)
+			document.addEventListener("mouseup", onUp)
+			document.body?.style?.setProperty("user-select", "none")
+		}
+	}
+
+	return handle
+}
+
+/**
+ * How many pixels one percent of the split is worth, measured once at the start of a drag.
+ *
+ * Taken from the first pane's own width rather than from the container's, because the percentage
+ * resolves against a different box in each layout: it is a flex basis in the dock, which percentages
+ * measure against the content box, and `left`/`right` on absolutely positioned cards while the logs
+ * fill the page, which measure against the padding box. Measuring what the current percentage actually
+ * produced covers both, and whatever padding, borders and handle width are in play with them - so the
+ * divider moves as far as the mouse did rather than nearly as far.
+ */
+private fun dockedLogsSplitPixelsPerPercent(container: Widget, percent: Double): Double? {
+
+	val elem = container.getHTMLElement()
+		?: return null
+
+	val paneWidth = elem.querySelector(".logs-pane-0")
+		?.getBoundingClientRect()
+		?.width
+		?.takeIf { it > 0.0 }
+	if (paneWidth != null && percent > 0.0) {
+		return paneWidth/percent
+	}
+
+	// nothing laid out to measure: the padding box is the closer of the two boxes to guess with
+	return elem.clientWidth
+		.toDouble()
+		.takeIf { it > 0.0 }
+		?.let { it/100.0 }
 }
 
 /** Adds a horizontal drag handle on the top edge of the bottom dock (pinned logs) panel. */

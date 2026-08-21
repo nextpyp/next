@@ -351,6 +351,10 @@ object Storage {
 	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")
 	/** When true, job logs open expanded over the main area; when false/null, tucked into the bottom dock. */
 	var clusterJobLogsExpanded by BoolStorageItem("clusterJobLogsExpanded")
+	/** When true, the logs dock shows two side-by-side panes; when false/null, a single pane. */
+	var clusterJobLogsSplit by BoolStorageItem("clusterJobLogsSplit")
+	/** Percent of the split logs dock's width given to the first pane. */
+	var dockedLogsSplitPercent by IntStorageItem("dockedLogsSplitPercent")
 
 	// NOTE: key suffix bumped to v2 after the Number/Name column split so stale saved
 	// widths (from the old column layout) are discarded and the new defaults apply.

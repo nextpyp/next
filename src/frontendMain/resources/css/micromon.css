@@ -94,6 +94,7 @@
 	--log-controls-inline-gap: 12px;
 	--log-tabs-controls-gap: 12px;
 	--log-body-font-size: 11px;
+	--log-problem-strip-width: 10px;
 
 	/* SizedPanel header controls (measure tool, resize stepper) */
 	--sized-panel-control-size: 1.5rem;
@@ -1249,14 +1250,48 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	flex-direction: column;
 }
 
-.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-dock-label {
+/* First cell of the tab row: which log this pane is showing. */
+.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-title {
 	grid-column: 1;
 	grid-row: 1;
 	align-self: center;
 	justify-self: stretch;
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	min-width: 0;
 	max-width: 100%;
 	padding: 6px 8px 6px 10px;
+	overflow: hidden;
+	position: relative;
+	z-index: 1;
+	pointer-events: auto;
+	box-sizing: border-box;
+}
+
+/* Says which panel this is, so the title beside it can be only the job and when it started. The Jobs
+   panel's Logs button icon, inverted into an accent tile so it reads as the panel's mark rather than as
+   another control in a row that has several. */
+.cluster-job-logs-title > .cluster-job-logs-kind {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	border-radius: var(--radius-sm);
+	font-size: 0.75rem;
+	line-height: 1;
+	color: #fff;
+	background: var(--accent);
+}
+
+.cluster-job-logs-title > .cluster-job-logs-kind > .icon {
+	margin-right: 0;
+}
+
+.cluster-job-logs-title > .cluster-job-logs-dock-label {
+	min-width: 0;
 	font-size: 0.875rem;
 	font-weight: 500;
 	line-height: 1.3;
@@ -1265,10 +1300,6 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	position: relative;
-	z-index: 1;
-	pointer-events: auto;
-	box-sizing: border-box;
 }
 
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-dock-row-end {
@@ -1308,11 +1339,17 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	display: none;
 }
 
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .compare-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .split-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .swap-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .pin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .unpin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .maximize-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .restore-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-row-end > .cluster-job-logs-close,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .compare-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .split-button,
+.cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .swap-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .pin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .unpin-button,
 .cluster-job-logs-chrome-dock .cluster-job-logs-dock-actions > .maximize-button,
@@ -1380,6 +1417,64 @@ div.session-view div.block-view-log-area .cluster-job-log-panel.cluster-job-logs
 	box-shadow: var(--shadow-panel);
 	box-sizing: border-box;
 	overflow: hidden;
+}
+
+/*
+ * Split while the logs fill the page.
+ *
+ * Here the panes are absolutely positioned cards rather than flex items, so the division is the edge
+ * they meet at rather than a flex basis - the same `--logs-split-percent` the dock uses, set on the
+ * area instead. The selectors have to restate the full prefix of the rule above to outweigh its
+ * `left: 0; right: 0`, and the width there is dropped for the same reason.
+ */
+.project-view .panel-project-left > .project-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-0:not(.cluster-job-logs-pinned),
+div.project-view div.block-view-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-0:not(.cluster-job-logs-pinned),
+div.session-view div.block-view-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-0:not(.cluster-job-logs-pinned) {
+	right: calc(100% - var(--logs-split-percent, 50%));
+	width: auto;
+}
+
+.project-view .panel-project-left > .project-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-1:not(.cluster-job-logs-pinned),
+div.project-view div.block-view-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-1:not(.cluster-job-logs-pinned),
+div.session-view div.block-view-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-1:not(.cluster-job-logs-pinned) {
+	left: var(--logs-split-percent, 50%);
+	width: auto;
+}
+
+/* Same handle as the dock's, but placed on the boundary rather than sitting between two flex items. */
+.project-log-area.docked-logs-split > .logs-split-handle,
+.block-view-log-area.docked-logs-split > .logs-split-handle {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: var(--logs-split-percent, 50%);
+	width: 7px;
+	margin-left: -3px;
+	cursor: col-resize;
+	pointer-events: auto;
+	/* over both cards, which carry no z-index of their own */
+	z-index: 1;
+}
+
+.project-log-area.docked-logs-split > .logs-split-handle::before,
+.block-view-log-area.docked-logs-split > .logs-split-handle::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+	transform: translateX(-50%);
+}
+
+.project-log-area.docked-logs-split > .logs-split-handle:hover::before,
+.block-view-log-area.docked-logs-split > .logs-split-handle:hover::before,
+.project-log-area.docked-logs-split.logs-split-resizing > .logs-split-handle::before,
+.block-view-log-area.docked-logs-split.logs-split-resizing > .logs-split-handle::before {
+	background: #2563d4;
 }
 
 .tabs.lazy-tabs-pending-init > div > ul.nav-tabs,
@@ -5893,6 +5988,127 @@ div.project-view > div.project-main-row div.panel-project-left > .panel-project-
 	height: auto;
 }
 
+/*
+ * Two logs side by side. The dock is a column by default, so a split just turns it into a row; the
+ * resize handle is absolutely positioned and so is unaffected by the direction change.
+ *
+ * Panes are placed by `order` rather than by DOM order, so pointing a pane at a different log never
+ * has to reinsert a panel - which would cost the log its scroll position and re-run TouchSpin.
+ */
+.panel-project-bottom.logs-panel-resizable.docked-logs-split {
+	flex-direction: row;
+}
+
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .cluster-job-log-panel.cluster-job-logs-pinned {
+	/* basis 0 so a pane's share comes from the flex rules below, not from how long its log lines are */
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+/*
+ * The first pane takes the dragged share and the second takes the remainder, so the handle's own
+ * width needs no arithmetic. Panes are ordered rather than sorted in the DOM, so the handle sits
+ * between them while all three stay appended in whatever order they were mounted.
+ */
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .cluster-job-log-panel.logs-pane-0 {
+	order: 0;
+	flex: 0 0 var(--logs-split-percent, 50%);
+}
+
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .logs-split-handle {
+	order: 1;
+	flex: 0 0 7px;
+	align-self: stretch;
+	position: relative;
+	cursor: col-resize;
+	/* below the height handle (20), which overlaps this one's top few pixels and should win there */
+	z-index: 10;
+}
+
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .cluster-job-log-panel.logs-pane-1 {
+	order: 2;
+}
+
+/* Matches the height handle above: invisible until pointed at, then the same blue line. */
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .logs-split-handle::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+	width: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.12s ease;
+	transform: translateX(-50%);
+}
+
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .logs-split-handle:hover::before,
+.panel-project-bottom.logs-panel-resizable.docked-logs-split.logs-split-resizing > .logs-split-handle::before {
+	background: #2563d4;
+}
+
+/*
+ * Which pane the next log opened will land in. Drawn on the tab row's backdrop rather than the panel
+ * because that backdrop is a real grid item, so an inset line lands above its own background and
+ * below the chips and tabs, and costs no layout space.
+ */
+.panel-project-bottom.logs-panel-resizable.docked-logs-split
+	> .cluster-job-log-panel.logs-pane-focused
+	.cluster-job-logs-tab-bar::before {
+	box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+/* The second pane before a second log is opened into it. */
+.panel-project-bottom.logs-panel-resizable.docked-logs-split > .logs-pane-empty,
+.project-log-area.docked-logs-split > .logs-pane-empty,
+.block-view-log-area.docked-logs-split > .logs-pane-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--jobs-bg, var(--surface-panel));
+}
+
+/* Focus marker again, for the panes that fill the page rather than the dock. */
+.project-log-area.docked-logs-split
+	> .cluster-job-log-panel.logs-pane-focused
+	.cluster-job-logs-tab-bar::before,
+.block-view-log-area.docked-logs-split
+	> .cluster-job-log-panel.logs-pane-focused
+	.cluster-job-logs-tab-bar::before {
+	box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+/*
+ * A split collapsing back to one pane.
+ *
+ * The movement itself is the division sliding to the edge the leaving pane is against, driven from
+ * `animateDockedLogsSplit`, so the pane that stays is visibly the one taking the width. Only the parts
+ * that would spoil that are here: the leaving pane fades as it narrows, which covers its log rewrapping
+ * at widths nobody asked to read, and the handle leaves at the start instead of riding along and then
+ * vanishing off the edge. Both rules are unscoped by container, since the dock and the page collapse
+ * the same way.
+ */
+.docked-logs-split.logs-split-collapsing > .cluster-job-log-panel.logs-pane-closing {
+	opacity: 0;
+	overflow: hidden;
+	pointer-events: none;
+	transition: opacity 0.2s ease-in;
+}
+
+.docked-logs-split.logs-split-collapsing > .logs-split-handle {
+	display: none;
+}
+
+.logs-pane-empty > .logs-pane-empty-message {
+	max-width: 22ch;
+	padding: 12px;
+	color: var(--text-secondary);
+	font-size: 0.875rem;
+	line-height: 1.4;
+	text-align: center;
+}
+
 div.project-view > div.project-main-row > div.panel-project-right,
 div.session-view > div.project-main-row > div.panel-project-right {
 	flex-shrink: 0;
@@ -9347,13 +9563,19 @@ div.block-page-view > .import-data-image-content {
 		margin-top: 10px;
 	}
 
+	/* the launch info section lost its heading, so a Success: h2 can now lead the tab */
+	h2:first-child {
+		margin-top: 0;
+	}
+
 	.section {
 		margin-left: 20px;
 	}
 
 	.commands {
 		font-family: monospace;
-		font-size: 85%;
+		/* follows the tab toolbar's size stepper, as the log bodies below it do */
+		font-size: var(--log-body-font-size, 11px);
 	}
 
 	.params {
@@ -9393,15 +9615,22 @@ div.block-page-view > .import-data-image-content {
 	gap: 5px;
 }
 
+/*
+ * Streaming is the state worth noticing on this row, so the marker is one solid badge.
+ *
+ * It used to be a dot before the tab label and a tinted pill after it - split either side of the
+ * word, so neither half read as a badge. The dot is now drawn inside the pill with a gradient, which
+ * keeps it one object at any font size.
+ *
+ * Accent blue, which is what the jobs panel means by running: `--jobs-running` is `var(--accent)`, worn
+ * there by a job's status icon and by the running filter badge. Taken from `--accent` rather than from
+ * `--jobs-running` itself, which is declared on `div.jobs-monitor` - no ancestor of the logs panel, so
+ * it resolved to nothing here, leaving a transparent dot and white text on a white row. `--accent` is
+ * declared on `:root` and resolves anywhere. The glow's tint is the accent's default spelled out, the
+ * way this stylesheet writes a translucent accent elsewhere.
+ */
 .cluster-job-logs .nav-tabs .nav-link.stream-tab-live::before {
-	content: "";
-	display: block;
-	flex-shrink: 0;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--jobs-running);
-	animation: stream-tab-live-dot 1.8s ease-in-out infinite;
+	content: none;
 }
 
 .cluster-job-logs .nav-tabs .nav-link.stream-tab-live::after {
@@ -9409,23 +9638,35 @@ div.block-page-view > .import-data-image-content {
 	display: inline-flex;
 	align-items: center;
 	flex-shrink: 0;
-	height: 16px;
-	padding: 0 5px;
-	border-radius: 7px;
-	font-size: 9px;
-	font-weight: 600;
+	height: 17px;
+	/* the left padding is the dot's room */
+	padding: 0 8px 0 18px;
+	border-radius: 9px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
 	line-height: 1;
-	color: var(--jobs-running);
-	background: #e9f1fc;
-	border: 1px solid #cadff7;
+	color: #fff;
+	background-color: var(--accent);
+	/* fully transparent white rather than `transparent`, which fringes grey in some engines */
+	background-image: radial-gradient(circle at 9px 50%, #fff 0 2.5px, rgba(255, 255, 255, 0) 2.5px);
+	animation: stream-tab-live-badge 1.6s ease-out infinite;
 }
 
-@keyframes stream-tab-live-dot {
-	0%, 100% {
-		opacity: 1;
+/* A ring growing out of the badge and fading: loud, without touching the text's contrast. */
+@keyframes stream-tab-live-badge {
+	0% {
+		box-shadow: 0 0 0 0 rgba(0, 123, 255, 0.5);
 	}
-	50% {
-		opacity: 0.35;
+	70%, 100% {
+		box-shadow: 0 0 0 7px rgba(0, 123, 255, 0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cluster-job-logs .nav-tabs .nav-link.stream-tab-live::after {
+		animation: none;
 	}
 }
 
@@ -9437,9 +9678,41 @@ div.block-page-view > .import-data-image-content {
 	min-height: 0;
 }
 
-/* Space below the tab row when this pane has no top-level LogView controls bar. */
-.cluster-job-logs .log-tab-body:not(:has(> .log-streamer > .log-view > .controls)):not(:has(> .logs-content > .log-view > .controls)) {
+/* Space below the tab row when this pane has no controls bar of its own to provide it. */
+.cluster-job-logs .log-tab-body:not(:has(> .log-streamer > .log-view > .controls)):not(:has(> .controls)) {
 	padding-top: var(--log-tabs-controls-gap);
+}
+
+/*
+ * Launch tab text that is not inside a log view of its own: commands, and the pre holding a submit
+ * failure. Those views handle their own wrapping, told directly by the toolbar, since a rule here
+ * would inherit into their lines and break words mid-token.
+ */
+.cluster-job-logs .launch .launch-content .commands:not(:has(.log-view)),
+.cluster-job-logs .launch .launch-content .section pre {
+	white-space: pre-wrap;
+	/* commands are long unbroken paths and flags, so allow breaks anywhere rather than overflow */
+	overflow-wrap: anywhere;
+}
+
+.cluster-job-logs .launch.nowrap .launch-content .commands:not(:has(.log-view)),
+.cluster-job-logs .launch.nowrap .launch-content .section pre {
+	white-space: pre;
+	overflow-wrap: normal;
+	overflow-x: auto;
+}
+
+/*
+ * A log view nested in the Launch tab's document - the console output, the launch script - is a
+ * section of a scrolling page, not the panel's main body. The sizing that makes a log fill its panel
+ * (`flex: 1 1 0` on the scroller) is written as a descendant selector, so it reaches these too and
+ * leaves them a few lines tall inside an auto-height document. Size them to their content instead,
+ * capped so one long script cannot bury the sections below it; the scroller's own `overflow: auto`
+ * then only shows a scrollbar once that cap is hit.
+ */
+.cluster-job-logs .launch-content .log-view .log-scroller {
+	flex: 0 0 auto;
+	max-height: 40vh;
 }
 
 .cluster-job-logs .launch-content {
@@ -9448,26 +9721,7 @@ div.block-page-view > .import-data-image-content {
 	overflow-y: auto;
 }
 
-.cluster-job-logs .logs-content {
-	flex-grow: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-}
-
-.cluster-job-logs .logs-content > .logs-pending {
-	flex-grow: 1;
-	display: flex;
-	align-items: flex-start;
-	justify-content: flex-start;
-	padding: 0;
-	text-align: left;
-}
-
-.cluster-job-logs .stream.log-tab-body > .log-streamer,
-.cluster-job-logs .logs-content > .log-streamer,
-.cluster-job-logs .logs-content > .log-view {
+.cluster-job-logs .output.log-tab-body > .log-streamer {
 	flex-grow: 1;
 	min-height: 0;
 }
@@ -9653,10 +9907,6 @@ div.block-page-view > .import-data-image-content {
 	background-color: #e9f1fc;
 }
 
-.cluster-job-logs .logs .log pre {
-	margin-bottom: 0;
-}
-
 .cluster-job-log-panel.cluster-job-logs-pinned {
 	position: static;
 	top: auto;
@@ -9705,7 +9955,6 @@ div.project-view div.block-page-logs-host .cluster-job-log-panel > .header {
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div,
 .cluster-job-logs-segmented .log-tab-body,
 .cluster-job-logs-segmented .launch-content,
-.cluster-job-logs-segmented .logs-content,
 .cluster-job-logs-segmented .log-streamer,
 .cluster-job-logs-segmented .log-view {
 	flex-grow: 1;
@@ -10303,7 +10552,6 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 .cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div,
 .cluster-job-log-panel .log-tab-body,
 .cluster-job-log-panel .launch-content,
-.cluster-job-log-panel .logs-content,
 .cluster-job-log-panel .log-streamer,
 .cluster-job-log-panel .log-view {
 	flex-grow: 1;
@@ -10347,38 +10595,84 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	NOTE: don't name CSS classes `progress` or `progress-bar` here,
 	since Bootstrap has top-level CSS classes named exactly that.
 */
+/*
+ * tqdm / Relion progress inside a log line: a plain green fill on a rounded track, with how far along
+ * it is the only thing the bar says. It carried the jobs panel's sliding diagonal stripes for a while,
+ * to separate advancing from parked at 100%, but they were more motion than a log line wants.
+ *
+ * vertical-align centers the row against the monospace text rather than its baseline.
+ */
 .log-view .tqdm-progress {
+	/* the terminal green pyp logs INFO in, which this bar sits among: the jobs panel's darker succeeded
+	   green was tried and is hard to make out at the size a log line is set in */
+	--log-progress-fill: #00cc00;
+
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	vertical-align: middle;
 }
 
+/*
+ * The track, kept at the original bar's 400px by 1.2em.
+ *
+ * The height is in em, and 1.2 specifically, because that is what the original measured: its fill was
+ * sized by the percent text it used to contain, against the `line-height: 1.2` on .log-line. Saying it
+ * in em rather than the 13.2px it works out to also keeps the bar scaling with the log font-size
+ * stepper, as the text-driven original did.
+ *
+ * --jobs-track is declared only inside the jobs-monitor, ops and session scopes, so out here it needs
+ * the fallback or it resolves to nothing.
+ */
+/* fully round, as on the toast's .wipe-toast-track, rather than a small radius: at this height the
+   pill shape is what stops a short fill reading as a stray green rectangle */
 .log-view .tqdm-progress .box {
 	display: inline-block;
 	width: 400px;
+	height: 1.2em;
+	border-radius: 999px;
+	overflow: hidden;
+	background: var(--jobs-track, #eceef5);
 }
 
 .log-view .tqdm-progress .bar {
-	display: inline-block;
-	background-color: #07f22c;
-	text-align: center;
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	background-color: var(--log-progress-fill);
+	/* kept short: a streaming bar updates in place several times a second */
+	transition: width 0.12s ease;
 }
 
-.log-view .tqdm-progress .times {
-	margin-left: 20px;
+@media (prefers-reduced-motion: reduce) {
+	.log-view .tqdm-progress .bar {
+		transition: none;
+	}
+}
+
+.log-view .tqdm-progress .percent,
+.log-view .tqdm-progress .times,
+.log-view .tqdm-progress .rate {
+	color: var(--text-secondary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* the primary readout of the three, so it keeps full weight while the others stay labels */
+.log-view .tqdm-progress .percent {
+	font-weight: 600;
 }
 
 .log-view .tqdm-progress .times .elapsed {
-	margin-right: 10px;
+	margin-right: 4px;
 }
 
 .log-view .tqdm-progress .times .remaining {
-	margin-left: 10px;
-}
-
-.log-view .tqdm-progress .rate {
-	margin-left: 20px;
+	margin-left: 4px;
 }
 
 .log-view .tqdm-progress .rate .unit {
-	margin-left: 6px;
+	margin-left: 4px;
 }
 
 
@@ -16210,6 +16504,8 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	display: flex;
 	flex-direction: column;
 	overflow-y: hidden;
+	/* containing block for the problem overview strip, which is aligned to the scroller in JS */
+	position: relative;
 	/* row-gap survives re-layout when log content loads (array jobs fetch per-task logs) */
 	row-gap: var(--log-controls-after-gap);
 }
@@ -16283,6 +16579,25 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	padding-left: 2px;
 }
 
+/* the layers-style picker for the per-line detail toggles; the menu itself is RowActionsMenu's */
+.log-view .controls .log-details-control {
+	display: inline-flex;
+	align-items: center;
+	height: var(--log-control-height);
+}
+
+.log-view .controls .log-details-btn {
+	width: var(--log-control-height);
+	min-width: var(--log-control-height);
+	height: var(--log-control-height);
+	min-height: var(--log-control-height);
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+
 .log-view .controls .log-font-size-glyph {
 	font-family: Georgia, "Times New Roman", serif;
 	font-weight: 700;
@@ -16310,12 +16625,122 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	color: #999999;
 	font-family: monospace;
 	font-size: 0.94em;
+	/* reserved so the severity accent below does not shift the gutter of surrounding lines */
+	border-left: 3px solid transparent;
 }
 
 .log-view .log-line td:last-child { /* the line text */
 	white-space: pre-wrap; /* wrapping should be on by default */
 	font-family: monospace;
 	font-size: 1em;
+}
+
+/*
+Severity highlighting.
+
+pyp already colors the level token itself via ANSI, so these tints have to sit *under* an inline
+red or yellow word without competing with it: hence a low-alpha row wash plus a gutter accent,
+rather than anything applied to the text. Colors are literal because --jobs-failed and friends are
+only declared inside the jobs-monitor, ops and session scopes, not here.
+*/
+.log-view .log-line-error td {
+	background-color: rgba(199, 46, 46, 0.08);
+}
+
+.log-view .log-line-warning td {
+	background-color: rgba(204, 102, 0, 0.09);
+}
+
+.log-view .log-line-error td:first-child {
+	border-left-color: #c72e2e;
+	color: #c72e2e;
+}
+
+.log-view .log-line-warning td:first-child {
+	border-left-color: #cc6600;
+	color: #a35200;
+}
+
+/* the error and warning counters sit further apart than the parts within either one */
+.log-view .controls .log-problems {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.log-view .controls .log-problem-nav {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+/* how many there are and which one the arrows are on */
+.log-view .controls .log-problems-label {
+	font-size: 0.86em;
+	font-weight: 600;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+/* each counter in the colour its lines and its ticks already use */
+.log-view .controls .log-problem-nav-error .log-problems-label {
+	color: #c72e2e;
+}
+
+.log-view .controls .log-problem-nav-warning .log-problems-label {
+	color: #cc6600;
+}
+
+.log-view .controls .log-problem-nav-btn {
+	padding: 1px 5px;
+	font-size: 0.72em;
+	line-height: 1.4;
+}
+
+/* Overview strip: the whole log mapped onto the scroller's height, with a tick per problem. */
+.log-view .log-problem-strip {
+	position: absolute;
+	right: 0;
+	width: var(--log-problem-strip-width);
+	box-sizing: border-box;
+	background-color: #f4f5f9;
+	border-left: solid 1px #e2e4ee;
+	/* only the ticks are clickable, so a click on bare strip still reaches whatever is underneath */
+	pointer-events: none;
+}
+
+/*
+ * The gutter is only reserved when the strip is up, so logs without problems keep their full width.
+ * It goes on the log view rather than the scroller because several places restyle the scroller's
+ * margin with a more specific selector, which would collapse the gutter and leave the strip sitting
+ * on top of the scrollbar.
+ */
+.log-view.has-problem-strip {
+	padding-right: var(--log-problem-strip-width);
+}
+
+/* top and height are set inline: a tick spans the lines of the problem it marks */
+.log-view .log-problem-tick {
+	position: absolute;
+	left: 2px;
+	right: 2px;
+	border-radius: 1px;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+/* widen rather than grow, so hovering doesn't misreport how many lines the problem covers */
+.log-view .log-problem-tick:hover {
+	left: 0;
+	right: 0;
+}
+
+.log-view .log-problem-tick-error {
+	background-color: #c72e2e;
+}
+
+.log-view .log-problem-tick-warning {
+	background-color: #cc6600;
 }
 
 .log-view .log-scroller {
@@ -16329,6 +16754,17 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .log-view > table {
+	font-size: var(--log-body-font-size);
+}
+
+/*
+ * Sits where the log's first line would be. Indented to the same inset as the controls row above it
+ * rather than aligned to the line text, whose column starts past a line-number gutter that is as wide
+ * as the log is long.
+ */
+.log-view > .log-loading {
+	flex-shrink: 0;
+	padding-left: var(--log-controls-inline-gap);
 	font-size: var(--log-body-font-size);
 }
 

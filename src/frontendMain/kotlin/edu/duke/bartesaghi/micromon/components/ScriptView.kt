@@ -1,8 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
-import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.batch
 import io.kvision.html.*
-import io.kvision.html.div
 
 
 class ScriptView : Div(classes = setOf("log-view")) {
@@ -31,41 +30,29 @@ class ScriptView : Div(classes = setOf("log-view")) {
 	}
 
 
-	private val wrapPill = LogFilterPill(
-		value = Storage.logWrapLines ?: true,
-		label = "Wrap",
-		title = "Wrap long lines",
-	).apply {
-		onChange = { value ->
-			Storage.logWrapLines = value
-			if (value) {
-				this@ScriptView.lines.removeCssClass(nowrapClassname)
-			} else {
-				this@ScriptView.lines.addCssClass(nowrapClassname)
-			}
-		}
-	}
-
-	private val fontSizeControl = LogFontSizeControl()
-
 	private val lines = Table()
 
 	private var nextLineNum = 1
 
 	init {
+		// the natural state, which comes from the CSS, is wrapping
+		add(lines)
+	}
 
-		// the natural state (which comes from the CSS) is wrapping
-		// so if we're starting with norwap, we need to change the css here
-		if (!wrapPill.value) {
+	/**
+	 * Wrap or unwrap long lines.
+	 *
+	 * This view has no controls row of its own: it only ever appears inside the Launch tab, whose
+	 * toolbar covers the whole tab, and a size stepper and Wrap pill here would be a second copy of
+	 * the two controls already sitting above it. It keeps the `log-view` class regardless, since that
+	 * is what its line and scroll styling is scoped to.
+	 */
+	fun setWrap(wrap: Boolean) {
+		if (wrap) {
+			lines.removeCssClass(nowrapClassname)
+		} else {
 			lines.addCssClass(nowrapClassname)
 		}
-
-		// layout the elements
-		div(classes = setOf("controls")) {
-			add(this@ScriptView.fontSizeControl)
-			add(this@ScriptView.wrapPill)
-		}
-		add(lines)
 	}
 
 	fun setScript(script: String) {

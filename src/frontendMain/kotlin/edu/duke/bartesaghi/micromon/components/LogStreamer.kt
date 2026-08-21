@@ -8,12 +8,23 @@ import js.Intl
 import js.ansicolor.addAnsiContent
 import js.ansicolor.stripAnsi
 import kotlinext.js.jsObject
+import kotlinx.coroutines.channels.SendChannel
 import kotlin.js.Date
 import kotlin.math.abs
 
 
+/**
+ * One cluster job's output: the live pyp log stream while it runs, and the complete output file once
+ * it has finished.
+ *
+ * For an array job this follows one element at a time. The server decides which element a new
+ * connection starts on and says so in its init message, since the client does not know the array size
+ * until then; after that the element picker switches elements over the open connection. Elements run
+ * independently, so the picker can move between one that is still streaming and one that already
+ * ended, and each is shown from whichever source it has.
+ */
 class LogStreamer(
-	initialMsg: RealTimeC2S,
+	private val clusterJobId: String,
 ) : Div(classes = setOf("log-streamer")) {
 
 	// keep the bottom of the log in view while streaming
@@ -23,14 +34,19 @@ class LogStreamer(
 		title = "Scroll to bottom on new messages",
 	)
 
-	var onEnd: (() -> Unit)? = null
-
 	/** Called when live streaming starts or stops. */
 	var onStreamLiveChange: ((Boolean) -> Unit)? = null
 
-	/** True once the stream has finished (job completed or was already done when opened). */
-	var streamEnded = false
-		private set
+	/**
+	 * Called with the array element now on screen, or null for a job that is not an array.
+	 *
+	 * For labelling the view from outside: two views of one array job are only distinguishable by
+	 * the element each is showing.
+	 */
+	var onElementChange: ((Int?) -> Unit)? = null
+
+	/** True once the element on screen has finished, whether it ran here or was already done. */
+	private var streamEnded = false
 
 	private var lastScrollTop: Double? = null
 	private var lastMaxScrollTop: Double? = null
@@ -39,6 +55,26 @@ class LogStreamer(
 	private var progressBar: LogProgressBar? = null
 	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
 	private var websocketControl: WebsocketControl
+
+	/** Which array element is on screen, or null until the server says, and for non-array jobs. */
+	private var arrayId: Int? = null
+
+	/** Built once the server tells us this is an array job, and how big it is. */
+	private var elementPicker: LogArrayElementPicker? = null
+
+	/**
+	 * Bumped whenever the view starts showing a different element, so that a complete-output fetch
+	 * already in flight for the element we left cannot land on top of the one we moved to.
+	 */
+	private var viewGeneration = 0
+
+	/**
+	 * Lets the element picker talk back over the open connection.
+	 *
+	 * Only reachable from inside the connector block, so it is captured here on each connect. Also
+	 * makes reconnects resume the element being watched rather than jumping back to the first.
+	 */
+	private var output: SendChannel<String>? = null
 
 	private fun updateStreamStatus() {
 		onStreamLiveChange?.invoke(!streamEnded)
@@ -156,8 +192,9 @@ class LogStreamer(
 			?: return
 
 		val level = Level[msg.level]
+		val severity = logSeverityOf(msg.level)
 
-		logView.addLine { lineElem ->
+		logView.addLine(severity) { lineElem ->
 			val timeStampText = msg.timestamp.timestampToString()
 			lineElem.span(classes = setOf("timestamp")) {
 				span(timeStampText)
@@ -167,11 +204,11 @@ class LogStreamer(
 			lineElem.span(level.name.uppercase()) {
 				when (level) {
 					Level.Critical,
-					Level.Error -> 0xcc0000
-					Level.Warning -> 0xcc6600
-					Level.Info, -> 0x00cc00
-					Level.Debug -> 0x007bff
-					Level.Trace -> 0xcc00cc
+					Level.Error -> LogLevelColors.error
+					Level.Warning -> LogLevelColors.warning
+					Level.Info -> LogLevelColors.info
+					Level.Debug -> LogLevelColors.debug
+					Level.Trace -> LogLevelColors.trace
 					else -> null
 				}?.let {
 					colorHex = it
@@ -186,8 +223,10 @@ class LogStreamer(
 		}
 
 		// add the rest of the lines in this message, if any (usually there aren't)
+		// they carry the message's severity too, so a multi-line traceback highlights as one block,
+		// and they continue its problem so the whole message counts as one error rather than one per line
 		for (line in iter) {
-			logView.addLine { lineElem ->
+			logView.addLine(severity, continuesProblem = true) { lineElem ->
 				lineElem.span(line)
 			}
 		}
@@ -225,46 +264,208 @@ class LogStreamer(
 		}
 	}
 
-	private fun end() {
+	/**
+	 * Marks the stream on screen as finished.
+	 *
+	 * [connectionClosing] separates a job with nothing left to say, where the disconnect that follows is
+	 * expected and should not be reported as a fault, from an array element that finished while the
+	 * connection stays open so another element can still be selected.
+	 */
+	private fun end(connectionClosing: Boolean) {
 		if (streamEnded) {
 			return
 		}
 		streamEnded = true
 		autoScroll.enabled = false
-		websocketControl.suppressDisconnectedIndicator = true
+		if (connectionClosing) {
+			websocketControl.suppressDisconnectedIndicator = true
+		}
 		updateStreamStatus()
-		onEnd?.invoke()
+	}
+
+	/** The counterpart to [end], for switching from a finished element to one still running. */
+	private fun beginLive() {
+		streamEnded = false
+		autoScroll.enabled = true
+		websocketControl.suppressDisconnectedIndicator = false
+		updateStreamStatus()
+	}
+
+	/**
+	 * Applies one element's state: its output, its result, and the picker's bounds.
+	 *
+	 * Sent on connect and again after each switch, so this both starts and restarts the view.
+	 */
+	private fun applyInit(msgInit: RealTimeS2C.StreamLogInit) {
+
+		arrayId = msgInit.arrayId
+		viewGeneration += 1
+		onElementChange?.invoke(msgInit.arrayId)
+
+		// the picker can only be built once the server has told us the array size
+		val arraySize = msgInit.arraySize
+		val elementArrayId = msgInit.arrayId
+		if (arraySize != null && elementArrayId != null) {
+			val picker = elementPicker
+				?: LogArrayElementPicker(arraySize, msgInit.failedArrayIds, elementArrayId)
+					.also { made ->
+						made.onChange = { arrayId -> this@LogStreamer.switchElement(arrayId) }
+						elementPicker = made
+						logView.addTrailingControl(made)
+					}
+			picker.showArrayId(elementArrayId)
+			picker.setFailedArrayIds(msgInit.failedArrayIds)
+		}
+
+		progressBar = null
+		updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
+
+		// an element that already finished is not live, but its siblings may still be, so the stream is
+		// only over for good when there is no other element to switch to
+		if (msgInit.resultType == null) {
+			// this element's history replaces whatever was on screen, and the rest of it arrives live
+			logView.clearLog()
+			addMsgs(msgInit.messages)
+			beginLive()
+		} else {
+			end(connectionClosing = elementPicker == null)
+			showCompleteOutput(streamedHistory = msgInit.messages)
+		}
+	}
+
+	/**
+	 * Replaces the view with the finished element's complete output file.
+	 *
+	 * The file is a superset of the stream: it also holds subprocess output, tracebacks and scheduler
+	 * messages that never reach pyp's logger. But it is only written once the element ends, and stays
+	 * empty when the element died before its result could be recorded. [streamedHistory] is what to
+	 * show in that case, or null to leave the stream that is already on screen alone.
+	 */
+	private fun showCompleteOutput(streamedHistory: List<StreamLogMsg>?) {
+
+		val generation = viewGeneration
+		val arrayId = arrayId
+
+		// arriving from another element, its lines have to go now rather than when the fetch lands
+		if (streamedHistory != null) {
+			logView.clearLog()
+		}
+
+		AppScope.launch {
+
+			val loading = logView.showLoading("Loading output ...")
+			var failure: Throwable? = null
+			val output = try {
+				if (arrayId != null) {
+					Services.clusterJobs.arrayLog(clusterJobId, arrayId).log
+				} else {
+					Services.clusterJobs.log(clusterJobId).log
+				}
+			} catch (t: Throwable) {
+				failure = t
+				null
+			} finally {
+				logView.remove(loading)
+			}
+
+			// the picker moved on while we were waiting
+			if (generation != viewGeneration) {
+				return@launch
+			}
+
+			when {
+
+				output != null && output.isNotBlank() -> {
+					logView.setLog(output)
+					if (autoScroll.value) {
+						scrollToBottom()
+					}
+				}
+
+				// nothing was captured, so show what the stream saw rather than an empty pane
+				streamedHistory?.isNotEmpty() == true -> {
+					logView.clearLog()
+					progressBar = null
+					addMsgs(streamedHistory)
+				}
+
+				// the live view already shows everything there is
+				streamedHistory == null -> Unit
+
+				failure != null -> logView.errorMessage(failure)
+
+				else -> logView.setLog(output)
+			}
+		}
+	}
+
+	private fun switchElement(arrayId: Int) {
+		val output = output
+			?: return
+		AppScope.launch {
+			try {
+				output.sendMessage(RealTimeC2S.SwitchStreamLogElement(arrayId))
+			} catch (t: Throwable) {
+				// the connection went away, and the websocket control already shows that
+			}
+		}
 	}
 
 	val connector = WebsocketConnector(RealTimeServices.streamLog) { signaler, input, output ->
 
-		// tell the server we want to listen to this log
-		output.sendMessage(initialMsg)
+		this@LogStreamer.output = output
 
-		// wait for the initial status
-		val msgInit = input.receiveMessage<RealTimeS2C.StreamLogInit>()
-		addMsgs(msgInit.messages)
-		updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
+		// tell the server we want to listen to this log, resuming the element we were on if we are
+		// reconnecting, and letting the server choose if this is the first connect
+		output.sendMessage(RealTimeC2S.ListenToStreamLog(clusterJobId, arrayId))
 
-		signaler.connected()
+		// Nothing here assumes the init arrives before the first live record. The server registers its
+		// listener before reading the history, so that a record arriving during the read is not lost,
+		// which means a live record really can overtake the init.
+		var initialized = false
 
-		// wait for responses from the server, if needed
-		if (msgInit.resultType == null) {
-			updateStreamStatus()
-			for (msg in input.messages()) {
-				when (msg) {
-					is RealTimeS2C.StreamLogMsgs -> addMsgs(msg.messages)
-					is RealTimeS2C.StreamLogEnd -> {
-						updateClusterJobResultGlyph(resultGlyphElem, msg.resultType, msg.exitCode)
-						end()
+		// An array job keeps listening even once this element has finished, because the picker can
+		// still switch to another one. A job that is not an array has nothing left to say.
+		for (msg in input.messages()) {
+			when (msg) {
+
+				// sent on connect, and again as the answer to each element switch
+				is RealTimeS2C.StreamLogInit -> {
+					applyInit(msg)
+					if (!initialized) {
+						initialized = true
+						signaler.connected()
+					}
+					// a finished job with no elements to switch between has nothing more to say, so
+					// don't hold a socket open for it
+					if (streamEnded && elementPicker == null) {
 						break
 					}
-					else -> Unit
 				}
+
+				is RealTimeS2C.StreamLogMsgs ->
+					// before the init, these are already covered by the history it replays, and after a
+					// switch they may belong to the element we just left
+					if (initialized && msg.arrayId == arrayId) {
+						addMsgs(msg.messages)
+					}
+
+				is RealTimeS2C.StreamLogEnd ->
+					// before the init, the init itself will report the result
+					if (initialized) {
+						updateClusterJobResultGlyph(resultGlyphElem, msg.resultType, msg.exitCode)
+						val isArray = elementPicker != null
+						end(connectionClosing = !isArray)
+						// the output file has been written by now, so swap the stream for it; what is on
+						// screen stays if that file turns out to be missing
+						showCompleteOutput(streamedHistory = null)
+						if (!isArray) {
+							break
+						}
+					}
+
+				else -> Unit
 			}
-		} else {
-			// otherwise, just end now
-			end()
 		}
 	}
 
@@ -317,6 +518,14 @@ enum class Level(val num: Int) {
 }
 
 
+/**
+ * Progress from a tqdm or Relion log line: a green fill on a rounded track, with the percent reading
+ * beside it rather than inside the fill.
+ *
+ * How far along it is the only thing the bar reports. It briefly also distinguished finished from
+ * parked at 100%, through the jobs panel's sliding stripes, but that was more motion than a log line
+ * wants; if that distinction is ever wanted back, `info.value >= info.max` is the test for it.
+ */
 class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tqdm-progress")) {
 
 	var info: NativeProgressInfo = initialInfo
@@ -326,6 +535,7 @@ class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tq
 		}
 
 	private val bar = Span(classes = setOf("bar"))
+	private val percentLabel = Span(classes = setOf("percent"))
 	private val timeElapsed = Span(classes = setOf("elapsed"))
 	private val timeSep = Span("<")
 	private val timeRemaining = Span(classes = setOf("remaining"))
@@ -343,6 +553,7 @@ class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tq
 		span(classes = setOf("box")) {
 			add(me.bar)
 		}
+		add(me.percentLabel)
 		timesBox.add(me.timeElapsed)
 		timesBox.add(me.timeSep)
 		timesBox.add(me.timeRemaining)
@@ -362,7 +573,7 @@ class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tq
 			0.0
 		}
 		bar.width = percent.perc
-		bar.content = "${percent.toFixed(0)}%"
+		percentLabel.content = "${percent.toFixed(0)}%"
 
 		timeElapsed.content = info.timeElapsed ?: "?"
 
@@ -376,7 +587,8 @@ class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tq
 		val showRate = info.family == NativeProgressInfo.Family.Tqdm
 		rateBox.visible = showRate
 		if (showRate) {
-			rate.content = info.rate?.toString() ?: "?"
+			// one fixed decimal, so the column does not jump between `1` and `19.96` as the rate moves
+			rate.content = info.rate?.toFixed(1) ?: "?"
 			unit.content = info.unit
 		}
 	}

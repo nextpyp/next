@@ -322,12 +322,14 @@ object RealTimeService {
 
 			// wait to hear which job the user wants
 			var clusterJob: ClusterJob? = null
+			var requestedArrayId: Int? = null
 			when (val request = incoming.receiveMessage<RealTimeC2S>(outgoing)) {
 
 				is RealTimeC2S.ListenToStreamLog -> {
 
 					// authenticate the user for this cluster job
 					clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, request.clusterJobId)
+					requestedArrayId = request.arrayId
 				}
 
 				else -> Unit
@@ -335,28 +337,54 @@ object RealTimeService {
 			if (clusterJob == null) {
 				return@handler
 			}
+			val job = clusterJob
 
-			// get all the current log entries from the stream log,
-			// and the representative result once the whole job (all array tasks) has finished
-			val streamResult = clusterJob.aggregateStreamLogResult()
-			outgoing.sendMessage(RealTimeS2C.StreamLogInit(
-				messages = StreamLog.getAll(clusterJob.idOrThrow),
-				resultType = streamResult?.type,
-				exitCode = streamResult?.exitCode,
-			))
+			// an array job is always watched one element at a time, so pick the first if the client
+			// didn't name one; it doesn't know the array size until we answer
+			val arraySize = job.commands.arraySize
+			val initialArrayId = when {
+				arraySize == null -> null
+				else -> (requestedArrayId ?: 1).coerceIn(1, arraySize)
+			}
 
 			// route log entries to the client
-			val listener = StreamLog.addListener(clusterJob.idOrThrow)
+			// registered before the history is read, so a record arriving during that read is not lost
+			val listener = StreamLog.addListener(job.idOrThrow, initialArrayId)
 			listener.onMsg = { msg ->
-				outgoing.trySendMessage(RealTimeS2C.StreamLogMsgs(listOf(msg)))
+				outgoing.trySendMessage(RealTimeS2C.StreamLogMsgs(listOf(msg), listener.arrayId))
 			}
 			listener.onEnd = { result ->
 				outgoing.trySendMessage(RealTimeS2C.StreamLogEnd(result.type,  result.exitCode))
 			}
 
-			// wait for the connection to close, then cleanup the listeners
-			incoming.waitForClose(outgoing)
-			listener.close()
+			suspend fun sendInit(arrayId: Int?) {
+				outgoing.sendMessage(job.streamLogInit(arrayId))
+			}
+
+			try {
+
+				sendInit(initialArrayId)
+
+				// wait for the connection to close, handling element switches while we do
+				incoming.waitForClose(outgoing) { msg ->
+					when (msg) {
+
+						is RealTimeC2S.SwitchStreamLogElement -> {
+							if (arraySize != null) {
+								val arrayId = msg.arrayId.coerceIn(1, arraySize)
+								// switched before the history is read, for the same reason as above
+								listener.arrayId = arrayId
+								sendInit(arrayId)
+							}
+						}
+
+						else -> Unit
+					}
+				}
+
+			} finally {
+				listener.close()
+			}
 		}
 
 		routing.webSocket(RealTimeServices.singleParticleSession) handler@{
@@ -602,6 +630,40 @@ object RealTimeService {
 			exports = SessionExport.getAll(session.idOrThrow)
 				.map { it.toData() }
 		))
+	}
+
+	/**
+	 * The state of one stream: an array element's when [arrayId] is given, the whole job's when not.
+	 *
+	 * Sent on connect and again after each element switch, so a switch replays that element's history
+	 * instead of leaving an empty pane waiting for the next record.
+	 */
+	private fun ClusterJob.streamLogInit(arrayId: Int?): RealTimeS2C.StreamLogInit {
+
+		if (arrayId == null) {
+			// not an array, so the job is the stream and the whole-job result is this stream's result
+			val result = aggregateStreamLogResult()
+			return RealTimeS2C.StreamLogInit(
+				messages = StreamLog.getAll(idOrThrow),
+				resultType = result?.type,
+				exitCode = result?.exitCode,
+			)
+		}
+
+		// this element's own result, not the array's, so a finished element stops looking live
+		// while its siblings are still going
+		val result = getLog(arrayId)?.result
+		return RealTimeS2C.StreamLogInit(
+			messages = StreamLog.getElement(idOrThrow, arrayId),
+			resultType = result?.type,
+			exitCode = result?.exitCode,
+			arrayId = arrayId,
+			arraySize = commands.arraySize,
+			// resent each time, since elements keep failing while someone is watching
+			failedArrayIds = Database.instance.cluster.log
+				.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
+				.sorted(),
+		)
 	}
 
 	private fun makeSessionListener(session: Session, outgoing: SendChannel<Frame>): SessionEvents.Listener {

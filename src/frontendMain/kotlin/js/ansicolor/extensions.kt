@@ -1,5 +1,7 @@
 package js.ansicolor
 
+import edu.duke.bartesaghi.micromon.components.LogLevelColors
+import edu.duke.bartesaghi.micromon.stripAnsiControls
 import io.kvision.core.Container
 import io.kvision.html.Span
 import js.JsIterator
@@ -17,9 +19,7 @@ fun Container.addAnsiContent(text: String, format: Boolean = true) {
 }
 
 fun String.stripAnsi(): String =
-	replace(ansiControlPattern, "")
-
-private val ansiControlPattern = Regex("\\[\\d+m")
+	stripAnsiControls()
 
 fun SegmentInfo.toSpan(): Span {
 
@@ -34,8 +34,41 @@ fun SegmentInfo.toSpan(): Span {
 		if (parts.size < 2) {
 			continue
 		}
-		span.setStyle(parts[0], parts[1])
+		span.setStyle(parts[0], parts[1].recoloredForApp())
 	}
 
 	return span
 }
+
+/**
+ * The library's colours for the levels pyp logs in, mapped to the ones the app draws a level in.
+ *
+ * pyp colours a record's level with plain ANSI codes - green for INFO, red for ERROR and CRITICAL, cyan
+ * for DEBUG - which the library resolves from a palette of display colours, brighter on white than
+ * anything else in the app. [LogLevelColors] is where they land, so a file's records look like the
+ * streaming records they follow rather than lighting up in terminal colours.
+ *
+ * Keyed on the CSS the library emits, up to the alpha, which it halves for dim text. The bright entries
+ * are for bold text, which resolves to the light variant of its colour - so bold INFO still lands on the
+ * same green as the plain kind, which is the library's own now that INFO is drawn in it. Two of pyp's
+ * levels need no entry at all, their ANSI colours being the app's already: yellow is #cc6600, the
+ * warning colour, and magenta is #cc00cc, the trace one.
+ */
+private val paletteChannels = mapOf(
+	"rgba(0,204,0," to LogLevelColors.info.channels(), // green
+	"rgba(51,204,51," to LogLevelColors.info.channels(), // bright green
+	"rgba(204,0,0," to LogLevelColors.error.channels(), // red
+	"rgba(255,51,0," to LogLevelColors.error.channels(), // bright red
+	"rgba(0,153,255," to LogLevelColors.debug.channels(), // cyan
+)
+
+/** A packed colour as `r,g,b`, the way the library writes the channels it emits. */
+private fun Int.channels(): String =
+	"${(this shr 16) and 0xff},${(this shr 8) and 0xff},${this and 0xff}"
+
+/** Swap a colour the library resolved for the app's, keeping the alpha it asked for. */
+private fun String.recoloredForApp(): String =
+	paletteChannels.entries
+		.firstOrNull { startsWith(it.key) }
+		?.let { "rgba(${it.value},${removePrefix(it.key)}" }
+		?: this

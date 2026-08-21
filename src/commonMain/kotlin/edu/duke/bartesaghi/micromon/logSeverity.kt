@@ -1,0 +1,241 @@
+package edu.duke.bartesaghi.micromon
+
+
+/**
+ * How prominently a log line should be called out in the UI.
+ */
+enum class LogSeverity {
+	Normal,
+	Warning,
+	Error,
+}
+
+
+/**
+ * Strip ANSI SGR sequences, eg the colors pyp's `decorate_emit` wraps around the level token.
+ *
+ * Lives here rather than beside the frontend's ANSI rendering so the severity classifier and the
+ * renderer cannot disagree about what counts as a control sequence.
+ *
+ * The escape byte is part of the match. Real pyp output is `ESC [ 3 2 m`, so a pattern of just
+ * `\[\d+m` turns `[ESC[32mINFO ESC[0m]` into `[<ESC>INFO<ESC>]` and leaves the stray escapes to be
+ * mistaken for content - which defeats any attempt to read the level token out of it. The escape is
+ * optional and the parameters allow `;` so multi-attribute codes like `ESC[1;32m` also match.
+ */
+fun String.stripAnsiControls(): String =
+	replace(ansiControlPattern, "")
+
+private val ansiControlPattern = Regex("\u001b?\\[[0-9;]*m")
+
+
+// Python logging levels, which is what pyp reports. Note pyp also uses -10 for progress records.
+private const val warningLevel = 30
+private const val errorLevel = 40
+
+private val levelNumbersByToken = mapOf(
+	"CRITICAL" to 50,
+	"ERROR" to errorLevel,
+	"WARNING" to warningLevel,
+	"INFO" to 20,
+	"DEBUG" to 10,
+	"TRACE" to 5,
+)
+
+// NOTE: the closing bracket must be escaped. Kotlin/JS compiles every Regex with the unicode flag
+// (`new RegExp(pattern, toFlags(options, 'gu'))`), and in unicode mode a lone `]` is a SyntaxError,
+// even though the JVM accepts it. This is a top-level val, so getting it wrong throws while the
+// module is still loading and the whole frontend renders as a blank page.
+private val levelToken = Regex("""\[([A-Za-z]+)\]""")
+
+
+/**
+ * Classify a streamed log message, which carries its level as a number already.
+ */
+fun logSeverityOf(level: Int): LogSeverity = when {
+	level >= errorLevel -> LogSeverity.Error
+	level >= warningLevel -> LogSeverity.Warning
+	else -> LogSeverity.Normal
+}
+
+
+/**
+ * Classify a raw log line, whose level is only available as a `[LEVEL]` token in the text.
+ *
+ * Pass [levelPrefix] when the line has already been split into columns, eg [LineInfo.prefix];
+ * the token is looked for in the whole line otherwise.
+ *
+ * Both this and [logSeverityOf] route through the same level thresholds, so a line classified from
+ * pyp's stream and the same line classified from the output file agree.
+ */
+fun classifyLogSeverity(line: String, levelPrefix: String? = null): LogSeverity {
+
+	// Check the failure signals first. They all mean Error, which outranks anything the level token
+	// could say, and a line like `ERROR(S):` logged at INFO must still read as a problem: these are
+	// the same patterns the backend uses to mark the job failed, so disagreeing with them would mean
+	// a log that looks clean under a block that says it failed.
+	if (line.hasFailureSignal()) {
+		return LogSeverity.Error
+	}
+
+	val token = levelToken.find((levelPrefix ?: line).stripAnsiControls())
+		?.groupValues
+		?.get(1)
+		?.uppercase()
+	val level = levelNumbersByToken[token]
+		?: return LogSeverity.Normal
+	return logSeverityOf(level)
+}
+
+
+/**
+ * The failure signals the backend already treats as evidence a job failed: the patterns from
+ * `ClusterJob.Result.applyOutputSignals` and the SLURM cancellation line from `SBatch.jobResult`,
+ * plus a Python traceback.
+ *
+ * Deliberately short. A bare `Error` substring match would light up half of a healthy log.
+ *
+ * This runs once per line over entire logs, which can reach tens of thousands of lines, so each
+ * pattern is screened by a cheap literal before any regex or ANSI stripping happens.
+ */
+private fun String.hasFailureSignal(): Boolean {
+
+	if (contains("ERROR(S):")
+		|| contains("Warp/M command failed")
+		|| contains(tracebackHeader)
+	) {
+		return true
+	}
+	// The two lines python writes between chained tracebacks:
+	//   During handling of the above exception, another exception occurred:
+	//   The above exception was the direct cause of the following exception:
+	// so a chained failure reads as one block instead of two with a gap. One `contains` covers both,
+	// and the phrase is specific enough not to appear in ordinary output.
+	if (contains(chainedExceptionPhrase)) {
+		return true
+	}
+	if (contains("nextPYP") && nextPypFailed.containsMatchIn(this)) {
+		return true
+	}
+	if (contains("CANCELLED") && jobCancelled.containsMatchIn(this)) {
+		return true
+	}
+	return false
+}
+
+private val nextPypFailed = Regex("""nextPYP \([^)]+\) failed""")
+
+/*
+SLURM cancellation. `SBatch.jobResult` anchors its own copy on a `slurmstepd` prefix:
+
+	slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 ***
+
+but the lines actually in this cluster's logs carry a timestamp instead, and hostnames here contain
+dashes that `\w+` will not match:
+
+	[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT ...
+
+so anchor on the part both forms share. Note this is deliberately broader than the backend's
+pattern, which means a cancelled job can be highlighted here without the backend having recorded the
+cancellation from its output - that gap is pre-existing and changing job status is out of scope.
+*/
+private val jobCancelled = Regex("""\*\*\* JOB \d+ ON [\w.-]+ CANCELLED""")
+
+private const val tracebackHeader = "Traceback (most recent call last):"
+private const val chainedExceptionPhrase = "above exception"
+
+
+/**
+ * Carries a multi-line error's severity onto the lines that describe it.
+ *
+ * A python traceback arrives as separate lines, and only the first of them says anything a per-line
+ * classifier can see: the stack frames and the exception line below them have no level token, so
+ * classifying each line on its own highlights the `Traceback` header and leaves the actual error -
+ * `FileNotFoundError: /scratch/.../TS_54.allboxes not found.` - looking like ordinary output.
+ *
+ * This is anchored on the traceback's shape rather than the more general rule of inheriting severity
+ * until the next log record starts. That general rule is not usable here: these logs carry long
+ * stretches of output with no record header at all, and measured over 16k of them it ran for up to
+ * 1316 consecutive lines and flagged 86% of all lines, versus 17% classified on their own. Anchoring
+ * on the traceback keeps every block inside the traceback (median 9 lines, longest 50) and leaves
+ * logs without a traceback completely untouched, which was half the sample.
+ *
+ * Stateful and order dependent: feed it every line of a log, in order, exactly once.
+ */
+class LogBlockSeverity {
+
+	private var inTraceback = false
+
+	/**
+	 * Whether the traceback that follows continues an earlier one, ie python has written one of the
+	 * "above exception" phrases. Survives the blank lines python puts either side of that phrase.
+	 */
+	private var chained = false
+
+	/** How [line] should be shown, given the [base] severity it classified to on its own. */
+	fun of(line: String, base: LogSeverity): ClassifiedLine {
+
+		// Python never puts a blank line inside a traceback, but does put one either side of the
+		// phrase between two chained ones, so this closes the traceback without breaking the chain.
+		if (line.isBlank()) {
+			inTraceback = false
+			return ClassifiedLine(base, continuesProblem = false)
+		}
+
+		if (line.contains(tracebackHeader)) {
+			val continues = chained
+			inTraceback = true
+			chained = false
+			return ClassifiedLine(base, continuesProblem = continues)
+		}
+
+		// links the traceback that just ended to the one about to start, so a chained failure counts
+		// and navigates as one problem rather than as three
+		if (line.contains(chainedExceptionPhrase)) {
+			inTraceback = false
+			chained = true
+			return ClassifiedLine(base, continuesProblem = true)
+		}
+
+		if (!inTraceback) {
+			chained = false
+			return ClassifiedLine(base, continuesProblem = false)
+		}
+
+		// the stack frames and the source line under each one are indented
+		if (line[0] == ' ' || line[0] == '\t') {
+			return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
+		}
+
+		// back at column zero, so the traceback is over either way
+		inTraceback = false
+
+		// Normally this is the exception itself, which is the single most useful line in the block.
+		// But output from elsewhere can interleave into the middle of a traceback, so a line that
+		// already classified on its own, or that starts a new log record, keeps its own severity.
+		return if (base != LogSeverity.Normal || line.startsLogRecord()) {
+			ClassifiedLine(base, continuesProblem = false)
+		} else {
+			ClassifiedLine(LogSeverity.Error, continuesProblem = true)
+		}
+	}
+}
+
+
+/**
+ * How to show one line of a log.
+ *
+ * [continuesProblem] is what keeps a count of problems from becoming a count of lines: a traceback is
+ * one error however many frames it has, so only the line that starts it should be counted, navigated
+ * to, or given a tick in the overview strip.
+ */
+data class ClassifiedLine(
+	val severity: LogSeverity,
+	val continuesProblem: Boolean,
+)
+
+
+/** Does this line open a new log record, ie `2023-10-11 10:40:42 [INFO] pyp_main.py:57 | msg`? */
+private fun String.startsLogRecord(): Boolean =
+	recordStart.containsMatchIn(stripAnsiControls())
+
+private val recordStart = Regex("""^\d{4}-\d{2}-\d{2}[ T]""")

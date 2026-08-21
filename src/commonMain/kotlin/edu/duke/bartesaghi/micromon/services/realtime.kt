@@ -184,9 +184,24 @@ sealed class RealTimeC2S {
 		val jobId: String
 	) : RealTimeC2S()
 
+	/**
+	 * [arrayId] picks which array element to follow. Leave it null to let the server choose, which it
+	 * answers with in [RealTimeS2C.StreamLogInit]: the client does not know the array size yet at this
+	 * point, and asking over REST first just to find out would mean connecting twice.
+	 */
 	@Serializable
 	data class ListenToStreamLog(
-		val clusterJobId: String
+		val clusterJobId: String,
+		val arrayId: Int? = null,
+	) : RealTimeC2S()
+
+	/**
+	 * Follows a different array element on an open connection, answered with a fresh
+	 * [RealTimeS2C.StreamLogInit] carrying that element's history.
+	 */
+	@Serializable
+	data class SwitchStreamLogElement(
+		val arrayId: Int
 	) : RealTimeC2S()
 
 	@Serializable
@@ -382,16 +397,29 @@ sealed class RealTimeS2C {
 
 	// streaming log messages
 
+	/**
+	 * The state of one stream, sent on connect and again after every element switch.
+	 *
+	 * [resultType] and [exitCode] describe the element in [arrayId], not the whole array, so an element
+	 * that has finished stops looking live while its siblings are still running.
+	 */
 	@Serializable
 	data class StreamLogInit(
 		val messages: List<StreamLogMsg>,
 		val resultType: ClusterJobResultType?,
-		val exitCode: Int?
+		val exitCode: Int?,
+		/** null when the job is not an array */
+		val arrayId: Int? = null,
+		/** null when the job is not an array */
+		val arraySize: Int? = null,
+		val failedArrayIds: List<Int> = emptyList(),
 	) : RealTimeS2C()
 
 	@Serializable
 	data class StreamLogMsgs(
-		val messages: List<StreamLogMsg>
+		val messages: List<StreamLogMsg>,
+		/** which element these belong to, so the client can drop messages for an element it just left */
+		val arrayId: Int? = null,
 	) : RealTimeS2C()
 
 	@Serializable

@@ -1277,7 +1277,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			else -> info.category.label
 		}
 		val dock = panelBottom
-		ClusterJobLogViewer(
+		ClusterJobLogViewer.open(
 			clusterJobId = info.jobId,
 			name = jobName,
 			chrome = ClusterJobLogChrome.SessionDock,
@@ -2187,7 +2187,7 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 					button("", icon = "far fa-file-alt").apply {
 						title = "Show logs"
 						onClick {
-							ClusterJobLogViewer(
+							ClusterJobLogViewer.open(
 								clusterJobId,
 								"Export",
 								chrome = ClusterJobLogChrome.SessionDock,
