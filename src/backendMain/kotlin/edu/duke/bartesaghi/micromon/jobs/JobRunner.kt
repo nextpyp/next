@@ -28,23 +28,55 @@ class JobRunner(val project: Project) {
 	private val scheduler = Companion.schedulerFor(project.userId, project.projectId)
 
 	/** All job IDs currently running in this project (across all runs). */
-	private fun getRunningJobIdsInProject(): Set<String> =
-		project.getRuns()
-			.flatMap { run -> run.jobs.filter { it.status == RunStatus.Running }.map { it.jobId } }
+	private fun runningJobIds(runs: List<ProjectRun>): Set<String> =
+		runs.flatMap { run -> run.jobs.filter { it.status == RunStatus.Running }.map { it.jobId } }
 			.toSet()
 
 	/**
-	 * True iff [job] can run in parallel with all [runningJobIds]: neither [job] nor any of those
+	 * Snapshot of project runs and the job graph for one scheduler pass.
+	 * [Project.downstreamInfo] loads every job in the project; building it once per tick
+	 * avoids repeating that (and a descendant walk) for every waiting block.
+	 */
+	private inner class Tick(
+		val runs: List<ProjectRun>,
+		val downstream: Project.DownstreamInfo,
+		val descendantIds: Map<String,Set<String>>
+	) {
+		val jobsById get() = downstream.projectJobsById
+	}
+
+	private fun newTick(): Tick {
+		val downstream = project.downstreamInfo()
+		val runs = project.getRuns()
+		val relevantIds = HashSet<String>()
+		for (run in runs) {
+			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
+				continue
+			}
+			for (jobRun in run.jobs) {
+				if (jobRun.status == RunStatus.Waiting || jobRun.status == RunStatus.Running) {
+					relevantIds.add(jobRun.jobId)
+				}
+			}
+		}
+		val descendantIds = relevantIds.associateWith { id ->
+			val job = downstream.projectJobsById[id]
+				?: return@associateWith emptySet()
+			downstream.jobsIterative(listOf(job)).mapTo(HashSet()) { it.idOrThrow }
+		}
+		return Tick(runs, downstream, descendantIds)
+	}
+
+	/**
+	 * True iff [jobId] can run in parallel with all [runningJobIds]: neither [jobId] nor any of those
 	 * jobs is downstream of the other (they are in independent dependency chains).
 	 */
-	private fun isIndependentOf(job: Job, runningJobIds: Set<String>): Boolean {
+	private fun isIndependentOf(tick: Tick, jobId: String, runningJobIds: Set<String>): Boolean {
 		if (runningJobIds.isEmpty()) return true
-		val downstreamInfo = project.downstreamInfo()
-		val downstreamOfJob = downstreamInfo.jobsIterative(listOf(job)).map { it.idOrThrow }.toSet()
+		val downstreamOfJob = tick.descendantIds[jobId] ?: emptySet()
 		for (runningId in runningJobIds) {
-			val runningJob = Job.fromId(runningId) ?: continue
-			val downstreamOfRunning = downstreamInfo.jobsIterative(listOf(runningJob)).map { it.idOrThrow }.toSet()
-			if (job.idOrThrow in downstreamOfRunning) return false
+			val downstreamOfRunning = tick.descendantIds[runningId] ?: emptySet()
+			if (jobId in downstreamOfRunning) return false
 			if (runningId in downstreamOfJob) return false
 		}
 		return true
@@ -125,8 +157,8 @@ class JobRunner(val project: Project) {
 	}
 
 	/** Unblocks runs where cluster work finished but owner notification was missed. */
-	private suspend fun recoverStuckRunningBlocks() {
-		for (run in project.getRuns()) {
+	private suspend fun recoverStuckRunningBlocks(runs: List<ProjectRun>) {
+		for (run in runs) {
 			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
 				continue
 			}
@@ -141,18 +173,17 @@ class JobRunner(val project: Project) {
 	}
 
 	private suspend fun tryRunNextJobsOnce() {
-		recoverStuckRunningBlocks()
+		val tick = newTick()
+		recoverStuckRunningBlocks(tick.runs)
 
 		if (!Config.instance.web.allowParallelJobRuns) {
-			tryRunNextJobSerial()
+			tryRunNextJobSerial(tick)
 			return
 		}
 
-		var runningJobIds = getRunningJobIdsInProject()
-		val startedJobIds = mutableSetOf<String>()
-		var startedAny = false
+		var runningJobIds = runningJobIds(tick.runs)
 
-		for (run in project.getRuns()) {
+		for (run in tick.runs) {
 
 			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
 				continue
@@ -168,24 +199,19 @@ class JobRunner(val project: Project) {
 
 			val waitingJobs = run.jobs.filter { it.status == RunStatus.Waiting }
 			if (waitingJobs.isEmpty()) {
-				if (run.jobs.none { it.status == RunStatus.Waiting } && run.jobs.none { it.status == RunStatus.Running }) {
+				if (run.jobs.none { it.status == RunStatus.Running }) {
 					finishRun(run)
 				}
 				continue
 			}
 
 			for (jobRun in waitingJobs) {
-				val job = Job.fromIdOrThrow(jobRun.jobId)
-
-				val freshJobRun = project.getRun(run.idOrThrow)
-					?.jobs
-					?.find { it.jobId == job.idOrThrow }
-					?: continue
-				if (freshJobRun.status != RunStatus.Waiting) {
+				if (jobRun.status != RunStatus.Waiting) {
 					continue
 				}
+				val job = tick.jobsById[jobRun.jobId] ?: continue
 
-				if (!isIndependentOf(job, runningJobIds + startedJobIds)) {
+				if (!isIndependentOf(tick, job.idOrThrow, runningJobIds)) {
 					continue
 				}
 
@@ -194,23 +220,16 @@ class JobRunner(val project: Project) {
 					// cluster work is already in flight for this block (eg from a duplicate launch attempt)
 					run.getJob(job.idOrThrow).status = RunStatus.Running
 					project.updateRun(run)
-					startedJobIds.add(job.idOrThrow)
 					runningJobIds = runningJobIds + job.idOrThrow
 					continue
 				}
 
 				run.getJob(job.idOrThrow).status = RunStatus.Running
 				project.updateRun(run)
-				startedJobIds.add(job.idOrThrow)
 				runningJobIds = runningJobIds + job.idOrThrow
-				startedAny = true
 
-				launchJob(run, job)
+				launchJob(run, job, tick.downstream)
 			}
-		}
-
-		if (startedAny) {
-			tryRunNextJobsOnce()
 		}
 	}
 
@@ -218,13 +237,13 @@ class JobRunner(val project: Project) {
 	 * Serial mode: only one job runs in the project at a time. Starts the first waiting job
 	 * from the first run that has one. Used when [Config.instance.web.allowParallelJobRuns] is false.
 	 */
-	private suspend fun tryRunNextJobSerial() {
+	private suspend fun tryRunNextJobSerial(tick: Tick) {
 
-		if (getRunningJobIdsInProject().isNotEmpty()) {
+		if (runningJobIds(tick.runs).isNotEmpty()) {
 			return
 		}
 
-		val run = project.getRuns()
+		val run = tick.runs
 			.firstOrNull { it.status == RunStatus.Waiting || it.status == RunStatus.Running }
 			?: return
 
@@ -248,11 +267,7 @@ class JobRunner(val project: Project) {
 				return
 			}
 
-		val freshJobRun = project.getRun(run.idOrThrow)
-			?.jobs
-			?.find { it.jobId == waitingJobRun.jobId }
-			?: return
-		if (freshJobRun.status != RunStatus.Waiting) {
+		if (waitingJobRun.status != RunStatus.Waiting) {
 			return
 		}
 
@@ -263,13 +278,14 @@ class JobRunner(val project: Project) {
 			return
 		}
 
+		val job = tick.jobsById[waitingJobRun.jobId] ?: return
 		run.getJob(waitingJobRun.jobId).status = RunStatus.Running
 		project.updateRun(run)
 
-		launchJob(run, Job.fromIdOrThrow(waitingJobRun.jobId))
+		launchJob(run, job, tick.downstream)
 	}
 
-	private suspend fun launchJob(run: ProjectRun, job: Job) {
+	private suspend fun launchJob(run: ProjectRun, job: Job, downstream: Project.DownstreamInfo) {
 
 		val ownerId = JobOwner(job.idOrThrow, run.idOrThrow).toString()
 		if (hasActiveClusterJobs(ownerId)) {
@@ -277,7 +293,7 @@ class JobRunner(val project: Project) {
 		}
 
 		val jobsToUpdate = mutableListOf(job)
-		jobsToUpdate += project.downstreamInfo().jobsIterative(jobsToUpdate)
+		jobsToUpdate += downstream.jobsIterative(jobsToUpdate)
 		for (j in jobsToUpdate) {
 			if (!j.stale) {
 				j.stale = true
