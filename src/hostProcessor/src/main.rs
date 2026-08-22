@@ -1,8 +1,10 @@
 
 use std::{env, fs};
+use std::fs::Permissions;
 use std::io::ErrorKind;
 use std::ops::Deref;
 use std::os::linux::fs::MetadataExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::{ExitCode, Stdio};
@@ -121,6 +123,10 @@ async fn event_loop(socket_path: PathBuf) -> Result<()> {
 	// start listening on the socket
 	let socket = UnixListener::bind(&socket_path)
 		.context(format!("Failed to open unix socket at: {}", socket_path.to_string_lossy()))?;
+	// Owner-only: the website JVM talks to this socket as the same Unix user.
+	// The default bind mode is umask-dependent and is often world-accessible.
+	fs::set_permissions(&socket_path, Permissions::from_mode(0o600))
+		.context("Failed to set file permissions on socket")?;
 	info!("Opened socket: {}", socket_path.to_string_lossy());
 
 	// init state
@@ -144,6 +150,10 @@ async fn event_loop(socket_path: PathBuf) -> Result<()> {
 					.warn_err()
 					else { continue; };
 
+				if !peer_uid_allowed(&conn) {
+					continue;
+				}
+
 				let processes = processes.clone();
 
 				// drive the connection in a new task
@@ -166,6 +176,26 @@ async fn event_loop(socket_path: PathBuf) -> Result<()> {
 	}
 
 	Ok(())
+}
+
+
+fn peer_uid_allowed(conn: &UnixStream) -> bool {
+	let expected = users::get_effective_uid();
+	match conn.peer_cred() {
+		Ok(cred) if cred.uid() == expected => true,
+		Ok(cred) => {
+			warn!(
+				"Rejected host-processor connection from uid {} (expected {})",
+				cred.uid(),
+				expected
+			);
+			false
+		}
+		Err(e) => {
+			warn!("Rejected host-processor connection: failed to read peer credentials: {}", e);
+			false
+		}
+	}
 }
 
 

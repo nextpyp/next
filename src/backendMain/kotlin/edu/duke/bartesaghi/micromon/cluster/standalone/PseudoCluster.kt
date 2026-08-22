@@ -505,6 +505,12 @@ class PseudoCluster(val config: Config.Standalone) : Cluster {
 		}
 	}
 
+	override suspend fun isKnownToCluster(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): Boolean? {
+		val jobId = launchResult.jobId
+			?: return false
+		return jobs.use { it[jobId] != null }
+	}
+
 	override suspend fun cancel(clusterJobs: List<ClusterJob>) {
 
 		// lookup all the jobs before deleting anything

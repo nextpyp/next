@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon
 
 import edu.duke.bartesaghi.micromon.auth.AppEndpoints
 import edu.duke.bartesaghi.micromon.auth.auth
+import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
 import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.mongo.Database
@@ -272,6 +273,7 @@ fun Application.main(config: Config.Web) {
 	// TODO: instance-ize the singletons?
 	Database.init()
 	JobRunner.init()
+	Cluster.startReconcileLoop()
 	AdminService.init()
 	Session.init()
 	Workflows.init()

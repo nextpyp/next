@@ -57,6 +57,13 @@ interface Cluster {
 
 	suspend fun jobResult(clusterJob: ClusterJob, arrayIndex: Int?): ClusterJob.Result
 
+	/**
+	 * Whether the cluster still knows this launched job (queued or running).
+	 * Returns null if this backend cannot tell; false if the job is gone.
+	 */
+	suspend fun isKnownToCluster(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): Boolean? =
+		null
+
 
 	companion object {
 
@@ -72,6 +79,74 @@ interface Cluster {
 			}
 
 		private val containerizeScript = InstanceFile(ClusterJob.batchDir.resolve("containerize.sh"))
+
+		private const val RECONCILE_INTERVAL_MS = 60_000L
+		private const val RECONCILE_GRACE_MS = 120_000L
+
+		fun startReconcileLoop() {
+			Backend.instance.scope.launch {
+				delay(RECONCILE_INTERVAL_MS)
+				while (true) {
+					try {
+						reconcileLostClusterJobs()
+					} catch (t: Throwable) {
+						Backend.log.error("Cluster job reconcile failed", t.cleanupStackTrace())
+					}
+					delay(RECONCILE_INTERVAL_MS)
+				}
+			}
+		}
+
+		/**
+		 * Completes jobs that the cluster no longer knows about, but whose webrpc end signal never arrived.
+		 */
+		internal suspend fun reconcileLostClusterJobs() {
+			val nowMs = Instant.now().toEpochMilli()
+			val docs = Database.instance.cluster.log.findParentsWithoutResult()
+			for (doc in docs) {
+				val clusterJobId = doc.getString("_id") ?: continue
+				val job = ClusterJob.get(clusterJobId) ?: continue
+				val log = ClusterJob.Log.fromDoc(doc)
+				if (log.isTerminal()) {
+					continue
+				}
+				val lastTs = log.history.maxOfOrNull { it.timestamp } ?: continue
+				if (nowMs - lastTs < RECONCILE_GRACE_MS) {
+					continue
+				}
+				val launchResult = log.launchResult
+				if (launchResult?.jobId == null) {
+					continue
+				}
+				val known = try {
+					instance.isKnownToCluster(job, launchResult)
+				} catch (t: Throwable) {
+					Backend.log.warn("Failed to query cluster for job $clusterJobId", t.cleanupStackTrace())
+					continue
+				}
+				if (known != false) {
+					continue
+				}
+				Backend.log.warn(
+					"Cluster no longer knows job {} ({}); synthesizing end after missed webrpc",
+					clusterJobId, job.webName
+				)
+				synthesizeLostEnd(job)
+			}
+		}
+
+		private suspend fun synthesizeLostEnd(job: ClusterJob) {
+			val id = job.idOrThrow
+			val arraySize = job.commands.arraySize
+			if (arraySize != null) {
+				for (i in 1..arraySize) {
+					ended(id, i, 1)
+				}
+			}
+			if (job.getLog()?.isTerminal() != true) {
+				ended(id, null, 1)
+			}
+		}
 
 		suspend fun waitingReason(clusterJob: ClusterJob): String {
 
@@ -303,6 +378,20 @@ interface Cluster {
 			// get the job, if any
 			val job = ClusterJob.get(clusterJobId) ?: return
 
+			val existing = job.getLog()?.status()
+			if (existing in listOf(
+					ClusterJob.Status.Canceling,
+					ClusterJob.Status.Ended,
+					ClusterJob.Status.Abandoned
+				)
+			) {
+				Backend.log.warn(
+					"Ignoring slurm_started for cluster job {} (array {}) in status {}",
+					clusterJobId, arrayId, existing
+				)
+				return
+			}
+
 			// DEBUG
 			//println("SBatch.started() ${job.name}($dbid), $arrayId")
 
@@ -344,6 +433,10 @@ interface Cluster {
 
 			// get the job, if any
 			val clusterJob = ClusterJob.get(clusterJobId) ?: return
+
+			if (clusterJob.getLog(arrayId)?.isTerminal() == true) {
+				return
+			}
 
 			// DEBUG
 			//println("Cluster.ended() ${clusterJob.webName}(${clusterJob.id}), $arrayId, exitCode=$exitCode")
@@ -638,7 +731,10 @@ interface Cluster {
 			} else {
 
 				// no job ended signals will show up later, so tell the owner listener we've ended now, if needed
-				ClusterJob.ownerListeners.find(ownerId)
+				// Look up by the listener id stored on the jobs (`job`, `spr-session`, …), not by ownerId
+				// (a session/job id), which never matches OwnerListener.id.
+				clusterJobs
+					.firstNotNullOfOrNull { it.ownerListener }
 					?.ended(ownerId, ClusterJobResultType.Canceled)
 
 				CancelResult.AllCanceled

@@ -162,6 +162,16 @@ class ClusterJobs(db: MongoDatabase) {
 			}
 		}
 
+		fun findParentsWithoutResult(): List<Document> =
+			collection.find(
+				Filters.and(
+					Filters.exists("result", false),
+					Filters.not(Filters.regex("_id", "/"))
+				)
+			).useCursor { cursor ->
+				cursor.toList()
+			}
+
 		/**
 		 * Creates a new log record.
 		 */

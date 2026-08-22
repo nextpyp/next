@@ -291,6 +291,8 @@ actual class AdminService : IAdminService {
 
 	override suspend fun perf(): PerfData = sanitizeExceptions {
 
+		call.authOrThrow().adminOrThrow()
+
 		val bytesPerMiB = 1024L*1024L
 
 

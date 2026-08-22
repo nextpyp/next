@@ -345,7 +345,9 @@ class JobRunner(val project: Project) {
 
 		// only finish running jobs
 		if (jobRun.status != RunStatus.Running) {
-			Backend.log.warn("tried to finish a job that wasn't running: $runId, $jobId, $status")
+			if (jobRun.status != status) {
+				Backend.log.warn("tried to finish a job that wasn't running: $runId, $jobId, $status")
+			}
 			return
 		}
 

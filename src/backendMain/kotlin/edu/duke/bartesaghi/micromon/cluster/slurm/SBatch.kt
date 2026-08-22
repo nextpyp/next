@@ -196,6 +196,12 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			?.let { SQueue(commandExecutor, config, clusterJob.osUsername).reason(it) }
 			?.let { "Job has been submitted to SLURM. The SLURM status is: ${it.name}: ${it.description}" }
 
+	override suspend fun isKnownToCluster(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): Boolean? {
+		val jobId = launchResult.jobId
+			?: return false
+		return SQueue(commandExecutor, config, clusterJob.osUsername).isActive(jobId)
+	}
+
 	override suspend fun cancel(clusterJobs: List<ClusterJob>) {
 
 		// short circuit, just in case

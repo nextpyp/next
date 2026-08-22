@@ -240,6 +240,7 @@ actual class SessionsService : ISessionsService, Service {
 			seenSessionIds.add(sessionId)
 			Database.instance.sessions.get(sessionId)
 				?.let { Session.fromDoc(it) }
+				?.takeIf { it.isReadableBy(user) }
 				?.data(user)
 		}
 
