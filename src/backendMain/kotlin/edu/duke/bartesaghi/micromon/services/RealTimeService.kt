@@ -42,7 +42,9 @@ object RealTimeService {
 			val project = user.authProjectOrThrow(ProjectPermission.Read, msg.userId, msg.projectId)
 
 			// respond with current status of jobs
-			val (olderRuns, recentRuns) = project.getRunsPartition()
+			val (olderRuns, recentRuns) = slowIOs {
+				project.getRunsPartition()
+			}
 			outgoing.sendMessage(RealTimeS2C.ProjectStatus(
 				recentRuns = recentRuns.map { it.toData() },
 				hasOlderRuns = olderRuns.isNotEmpty(),
@@ -402,13 +404,15 @@ object RealTimeService {
 			outgoing.sendSessionStatus(session)
 
 			// send the large data (can take a while, so send it after the session status)
-			outgoing.sendSessionLargeData(
-				autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-				twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
-			) { chunks ->
-				Micrograph.getAllAsync(session.idOrThrow) { cursor ->
-					for (micrograph in cursor) {
-						chunks.addMicrograph(micrograph.getMetadata())
+			slowIOs {
+				outgoing.sendSessionLargeData(
+					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
+					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+				) { chunks ->
+					Micrograph.getAllAsync(session.idOrThrow) { cursor ->
+						for (micrograph in cursor) {
+							chunks.addMicrograph(micrograph.getMetadata())
+						}
 					}
 				}
 			}
@@ -483,14 +487,16 @@ object RealTimeService {
 
 			// send the large data (can take a while, so send it after the session status)
 			val sessionPypValues = session.pypParameters()
-			outgoing.sendSessionLargeData(
-				autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
-				autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-				twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
-			) { chunks ->
-				TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
-					for (tiltSeries in cursor) {
-						chunks.addTiltSeries(tiltSeries.getMetadata(sessionPypValues))
+			slowIOs {
+				outgoing.sendSessionLargeData(
+					autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
+					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
+					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+				) { chunks ->
+					TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
+						for (tiltSeries in cursor) {
+							chunks.addTiltSeries(tiltSeries.getMetadata(sessionPypValues))
+						}
 					}
 				}
 			}
@@ -594,9 +600,10 @@ object RealTimeService {
 
 	private suspend fun SendChannel<Frame>.sendSessionStatus(session: Session) {
 
-		// send the initial status
-		// NOTE: this should be FAST so the UI feels responsive
-		sendMessage(RealTimeS2C.SessionStatus(
+		slowIOs {
+			// send the initial status
+			// NOTE: this should be FAST so the UI feels responsive
+			sendMessage(RealTimeS2C.SessionStatus(
 
 			daemonsRunning = SessionDaemon.values()
 				.map { daemon -> session.isRunning(daemon) },
@@ -631,6 +638,7 @@ object RealTimeService {
 			exports = SessionExport.getAll(session.idOrThrow)
 				.map { it.toData() }
 		))
+		}
 	}
 
 	/**
@@ -641,38 +649,40 @@ object RealTimeService {
 	 */
 	private suspend fun ClusterJob.sendStreamLogInit(outgoing: SendChannel<Frame>, arrayId: Int?) {
 
-		val result = streamLogResult(arrayId)
-		val failedArrayIds = if (arrayId != null) {
-			Database.instance.cluster.log
-				.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
-				.sorted()
-		} else {
-			emptyList()
-		}
-		val elementsAreNamed = arrayId != null && commands.arrayElementsAreNamed()
-		val chunk = ArrayList<StreamLogMsg>(STREAM_LOG_INIT_CHUNK)
-
-		suspend fun flush(last: Boolean) {
-			outgoing.sendMessage(RealTimeS2C.StreamLogInit(
-				messages = ArrayList(chunk),
-				resultType = result?.type,
-				exitCode = result?.exitCode,
-				arrayId = arrayId,
-				arraySize = if (arrayId != null) commands.arraySize else null,
-				failedArrayIds = failedArrayIds,
-				elementsAreNamed = elementsAreNamed,
-				last = last
-			))
-			chunk.clear()
-		}
-
-		StreamLog.forEachCollapsed(idOrThrow, arrayId) { msg ->
-			chunk.add(msg)
-			if (chunk.size >= STREAM_LOG_INIT_CHUNK) {
-				flush(last = false)
+		slowIOs {
+			val result = streamLogResult(arrayId)
+			val failedArrayIds = if (arrayId != null) {
+				Database.instance.cluster.log
+					.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
+					.sorted()
+			} else {
+				emptyList()
 			}
+			val elementsAreNamed = arrayId != null && commands.arrayElementsAreNamed()
+			val chunk = ArrayList<StreamLogMsg>(STREAM_LOG_INIT_CHUNK)
+
+			suspend fun flush(last: Boolean) {
+				outgoing.sendMessage(RealTimeS2C.StreamLogInit(
+					messages = ArrayList(chunk),
+					resultType = result?.type,
+					exitCode = result?.exitCode,
+					arrayId = arrayId,
+					arraySize = if (arrayId != null) commands.arraySize else null,
+					failedArrayIds = failedArrayIds,
+					elementsAreNamed = elementsAreNamed,
+					last = last
+				))
+				chunk.clear()
+			}
+
+			StreamLog.forEachCollapsed(idOrThrow, arrayId) { msg ->
+				chunk.add(msg)
+				if (chunk.size >= STREAM_LOG_INIT_CHUNK) {
+					flush(last = false)
+				}
+			}
+			flush(last = true)
 		}
-		flush(last = true)
 	}
 
 	private fun makeSessionListener(session: Session, outgoing: SendChannel<Frame>): SessionEvents.Listener {

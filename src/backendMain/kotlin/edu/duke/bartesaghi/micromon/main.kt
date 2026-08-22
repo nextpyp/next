@@ -26,6 +26,8 @@ import io.ktor.util.*
 import io.ktor.util.pipeline.PipelineContext
 import io.ktor.websocket.*
 import io.kvision.remote.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
@@ -89,6 +91,20 @@ fun startWebServer(config: Config.Web, wait: Boolean): NettyApplicationEngine {
 
 
 fun Application.main(config: Config.Web) {
+
+	// HTTP/RPC handlers (KVision, PYP webrpc, image routes) run on Dispatchers.IO so the
+	// sync Mongo driver and NFS reads do not pin Netty call threads. Websocket routes stay
+	// on the call pool for the life of the connection; those handlers use slowIOs around
+	// Mongo themselves so a live session does not occupy an IO worker for hours.
+	intercept(ApplicationCallPipeline.Call) {
+		if (call.request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)) {
+			proceed()
+		} else {
+			withContext(Dispatchers.IO) {
+				proceed()
+			}
+		}
+	}
 
 	install(Compression)
 	// listen to headers forwarded from the Apache reverse-proxy
