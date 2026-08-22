@@ -9757,6 +9757,36 @@ div.block-page-view > .import-data-image-content {
 	min-width: 0;
 }
 
+/* walking the array one element at a time, built like the error and warning counters */
+.log-view .controls .array-id-nav {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.log-view .controls .array-id-nav-label {
+	font-size: 0.86em;
+	font-weight: 600;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	color: #2c3043;
+}
+
+.log-view .controls .array-id-nav-btn {
+	padding: 1px 5px;
+	font-size: 0.72em;
+	line-height: 1.4;
+}
+
+/* at either end of the array, so the arrow reads as spent rather than merely dimmed */
+.log-view .controls .array-id-nav-btn:disabled {
+	background: #eef1f5;
+	color: #a7adbd;
+	border-color: transparent;
+	opacity: 1;
+}
+
 .log-view .controls .array-id-picker {
 	display: inline-flex;
 	align-items: center;
@@ -9773,50 +9803,103 @@ div.block-page-view > .import-data-image-content {
 	min-width: 0;
 }
 
-.log-view .controls .array-id-picker .input-group {
-	width: 100%;
-	flex-wrap: nowrap;
-	height: var(--log-control-height);
-}
-
-.log-view .controls .array-id-picker .input-group > .form-control {
-	width: 3.25rem;
-	min-width: 3.25rem;
-	max-width: 3.25rem;
-	flex: 0 0 3.25rem;
-	height: var(--log-control-height);
-	padding: 0 4px;
-	text-align: center;
-	color-scheme: light;
-	background-color: #ffffff;
-	color: #2c3043;
-	font-size: 13px;
-	line-height: 1.5;
-	box-sizing: border-box;
-}
-
-.log-view .controls .array-id-picker .input-group-append {
-	flex-shrink: 0;
-}
-
-.log-view .controls .array-id-picker .input-group-append .btn {
-	height: var(--log-control-height);
-	width: 1.625rem;
-	padding: 0;
-	min-width: 1.625rem;
-	font-size: 12px;
-	line-height: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-}
-
 .log-view .controls .array-id-total {
 	font-size: 13px;
 	color: #767b90;
 	white-space: nowrap;
 	user-select: none;
 	flex-shrink: 0;
+}
+
+/* finding the element that worked on a named micrograph or tilt-series */
+.log-view .controls .array-name-search {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.log-view .controls .array-name-search-btn {
+	padding: 1px 5px;
+	font-size: 0.72em;
+	line-height: 1.4;
+}
+
+/* hangs below the controls row, and off its right edge, where there is room for a list */
+.log-view .controls .array-name-search-panel {
+	position: absolute;
+	top: calc(100% + 4px);
+	right: 0;
+	z-index: 1050;
+	width: 20rem;
+	max-width: 80vw;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 6px;
+	box-sizing: border-box;
+	background-color: #ffffff;
+	border: 1px solid #bdc1da;
+	border-radius: 4px;
+	box-shadow: 0 4px 12px rgba(49, 52, 72, 0.12);
+}
+
+.log-view .controls .array-name-search-input {
+	width: 100%;
+	height: var(--log-control-height);
+	padding: 0 6px;
+	box-sizing: border-box;
+	color-scheme: light;
+	background-color: #ffffff;
+	color: #2c3043;
+	font-size: 13px;
+	line-height: 1.5;
+	border: 1px solid #bdc1da;
+	border-radius: 4px;
+}
+
+.log-view .controls .array-name-search-input:focus {
+	outline: none;
+	border-color: #2563d4;
+	box-shadow: 0 0 0 2px #e9f1fc;
+}
+
+.log-view .controls .array-name-search-results {
+	display: flex;
+	flex-direction: column;
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.log-view .controls .array-name-search-result {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: 5px 6px;
+	border: none;
+	border-radius: 3px;
+	background: transparent;
+	color: #2c3043;
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: left;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	box-shadow: none;
+}
+
+.log-view .controls .array-name-search-result:hover,
+.log-view .controls .array-name-search-result:focus {
+	outline: none;
+	background-color: #f1f3fa;
+	color: #2c3043;
+}
+
+.log-view .controls .array-name-search-hint {
+	padding: 4px 6px;
+	font-size: 12px;
+	color: #767b90;
 }
 
 .log-view .controls .array-log-result {
@@ -16732,6 +16815,17 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
  */
 .log-view.has-problem-strip {
 	padding-right: var(--log-problem-strip-width);
+}
+
+/*
+ * The gutter belongs to the lines, not to the controls row, which keeps the full width and takes the
+ * padding back. Otherwise the row narrows and widens as the strip comes and goes, and everything on its
+ * right - the array element arrows among them - slides across: twice per element switch, since the log
+ * is cleared before the next element's output arrives. It also keeps the row's bottom border running the
+ * whole way across, rather than stopping short of the panel edge only in logs that have problems.
+ */
+.log-view.has-problem-strip .controls {
+	margin-right: calc(-1 * var(--log-problem-strip-width));
 }
 
 /* top and height are set inline: a tick spans the lines of the problem it marks */

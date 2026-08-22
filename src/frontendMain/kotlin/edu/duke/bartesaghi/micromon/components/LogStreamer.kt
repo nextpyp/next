@@ -330,7 +330,16 @@ class LogStreamer(
 		val elementArrayId = msgInit.arrayId
 		if (arraySize != null && elementArrayId != null) {
 			val picker = elementPicker
-				?: LogArrayElementPicker(arraySize, msgInit.failedArrayIds, elementArrayId)
+				?: LogArrayElementPicker(
+					arraySize = arraySize,
+					failedArrayIds = msgInit.failedArrayIds,
+					initialArrayId = elementArrayId,
+					loadNames = if (msgInit.elementsAreNamed) {
+						{ Services.clusterJobs.arrayElementNames(this@LogStreamer.clusterJobId).names }
+					} else {
+						null
+					},
+				)
 					.also { made ->
 						made.onChange = { arrayId -> this@LogStreamer.switchElement(arrayId) }
 						elementPicker = made

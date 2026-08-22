@@ -13,6 +13,7 @@ import io.ktor.utils.io.*
 import io.kvision.remote.DummyWsSessionModule
 import io.kvision.remote.injector
 import java.nio.file.Path
+import java.security.MessageDigest
 import kotlin.io.path.fileSize
 
 
@@ -115,6 +116,14 @@ fun Path.timestampEtag(): String? =
 	mtime()
 		?.toMillis()
 		?.toString()
+
+
+/** For resources served out of memory, which have no timestamp of their own to be tagged with. */
+fun ByteArray.contentHashEtag(): String =
+	MessageDigest.getInstance("SHA-256")
+		.digest(this)
+		.take(8)
+		.joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
 
 
 fun ApplicationCall.disableDefaultCompression() {

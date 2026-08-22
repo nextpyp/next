@@ -189,10 +189,10 @@ private val shellDiagnostic = Regex("""^\S+: line \d+: """)
  * 	System.Runtime.InteropServices.ExternalException (0x80004005): Command execution failed
  * 	{"status":500,"detail":"System.Exception: Could not successfully read exposure ...
  *
- * pyp hands the tail of a failed Warp/M command to its logger as the message of a single record, and
- * whatever escaped the newlines on the way - the JSON the .NET side reports its errors in - leaves the
- * entire dump inline on one line. None of the shapes [LogBlockSeverity] knows can see that: they all key
- * on where a line starts, and this one starts with the JSON.
+ * The .NET side reports its errors in JSON, with the newlines escaped, so a whole dump can arrive inline
+ * on a single line. None of the shapes [LogBlockSeverity] knows can see that: they all key on where a
+ * line starts, and this one starts with the JSON. Older logs have it worse, from when pyp handed the tail
+ * of a failed Warp/M command to its logger as the message of one record.
  *
  * Requiring the type name to be followed by `: ` or ` (0x` is what separates a thrown exception from
  * prose mentioning one, eg `Handling an ArgumentException here is expected`. The prefix is optional so a
@@ -272,10 +272,10 @@ class LogBlockSeverity {
 	/**
 	 * Whether the line just classified was part of a failure at all, a log record included.
 	 *
-	 * Separate from [describingProblem] because a record can be followed by its own payload: pyp logs
-	 * `Warp/M command failed (exit 134). Output tail:` and then the tail, which is the same failure said
-	 * at greater length and should count once. A blank line below a record is only a blank line, though,
-	 * which is why the two questions are not one flag.
+	 * Separate from [describingProblem] because a record can be followed by its own payload: the
+	 * traceback under `ERROR: pyp exiting` is the same failure said at greater length, and should count
+	 * once. A blank line below a record is only a blank line, though, which is why the two questions are
+	 * not one flag.
 	 */
 	private var problemAbove = false
 
@@ -285,7 +285,7 @@ class LogBlockSeverity {
 	 * Tracks the two flags around the decision, so no branch below has to remember to.
 	 */
 	fun of(line: String, base: LogSeverity): ClassifiedLine {
-		val classified = classifyInDump(line, base)
+		val classified = classifyInDump(line, line.recordMessage(), base)
 		// only Error lines can extend a problem, and only Error lines pay for the record test
 		val severe = classified.severity == LogSeverity.Error
 		problemAbove = severe
@@ -293,7 +293,20 @@ class LogBlockSeverity {
 		return classified
 	}
 
-	private fun classifyInDump(line: String, base: LogSeverity): ClassifiedLine {
+	/**
+	 * The shapes below are read from [content], the message of a log record rather than the whole line,
+	 * because a subprocess's output reaches the log one line per record: pyp reads the pipes of the
+	 * programs it runs and logs each line as it arrives. So the frames of a crash turn up as
+	 *
+	 * 	2026-08-20 10:18:16 [WARNING] pyp/system/local_run.py:198 |    at Warp.WorkerWrapper.SendCommand
+	 *
+	 * whose indentation - the whole of what marks it as part of the dump above - is behind the record's
+	 * own timestamp. Read as whole lines, every frame of a dump looked like a fresh line at column zero,
+	 * which ended the block at its first frame and counted the rest one by one.
+	 *
+	 * Whether a line *is* a record is still asked of the whole line, since that is where the answer is.
+	 */
+	private fun classifyInDump(line: String, content: String, base: LogSeverity): ClassifiedLine {
 
 		// A blank line does not end a dump. Python 3.13 writes one after a frame whose source snippet
 		// it broke across lines, and the frames below it are still the same traceback - which is what
@@ -304,7 +317,7 @@ class LogBlockSeverity {
 		// rather than as several with gaps where python happened to write a blank. Keyed on the failure
 		// still being described rather than on a dump being open, because the blanks python puts either
 		// side of `During handling of the above exception` fall between two dumps and not inside one.
-		if (line.isBlank()) {
+		if (content.isBlank()) {
 			return if (describingProblem) {
 				ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 			} else {
@@ -312,7 +325,7 @@ class LogBlockSeverity {
 			}
 		}
 
-		if (line.contains(tracebackHeader)) {
+		if (content.contains(tracebackHeader)) {
 			val continues = chained
 			dump = Dump.Traceback
 			chained = false
@@ -321,14 +334,14 @@ class LogBlockSeverity {
 
 		// links the traceback that just ended to the one about to start, so a chained failure counts
 		// and navigates as one problem rather than as three
-		if (line.contains(chainedExceptionPhrase)) {
+		if (content.contains(chainedExceptionPhrase)) {
 			dump = null
 			chained = true
 			return ClassifiedLine(base, continuesProblem = true)
 		}
 
 		// the header the runtime writes above a .NET exception's type, message and stack
-		if (line.contains("Unhandled") && unhandledException.containsMatchIn(line)) {
+		if (content.contains("Unhandled") && unhandledException.containsMatchIn(content)) {
 			dump = Dump.DotnetException
 			chained = false
 			return ClassifiedLine(base, continuesProblem = false)
@@ -339,8 +352,8 @@ class LogBlockSeverity {
 				chained = false
 				ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
 			}
-			Dump.Traceback -> tracebackLine(line, base)
-			Dump.DotnetException -> dotnetExceptionLine(line, base)
+			Dump.Traceback -> tracebackLine(line, content, base)
+			Dump.DotnetException -> dotnetExceptionLine(content, base)
 		}
 	}
 
@@ -354,24 +367,26 @@ class LogBlockSeverity {
 	private fun continuesDescription(line: String, base: LogSeverity): Boolean =
 		problemAbove && base == LogSeverity.Error && !line.startsLogRecord()
 
-	private fun tracebackLine(line: String, base: LogSeverity): ClassifiedLine {
+	private fun tracebackLine(line: String, content: String, base: LogSeverity): ClassifiedLine {
 
 		// the stack frames and the source line under each one are indented
-		if (line.isIndented()) {
+		if (content.isIndented()) {
 			return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 		}
 
 		// back at column zero, so the traceback is over either way
 		dump = null
 
-		// Normally this is the exception itself, which is the single most useful line in the block.
-		// But output from elsewhere can interleave into the middle of a traceback, so a line that
-		// already classified on its own, or that starts a new log record, keeps its own severity.
-		return if (base != LogSeverity.Normal || line.startsLogRecord()) {
-			ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
-		} else {
-			ClassifiedLine(LogSeverity.Error, continuesProblem = true)
+		// Output from elsewhere can interleave into the middle of a traceback, and a record saying
+		// something unremarkable is exactly that: it keeps its own severity and closes the block.
+		if (base == LogSeverity.Normal && line.startsLogRecord()) {
+			return ClassifiedLine(base, continuesProblem = false)
 		}
+
+		// Otherwise this is the exception itself, the single most useful line in the block - either
+		// bare, or as the last of the records a subprocess's crash arrives as, in which case its own
+		// severity is only the pipe it came from and says nothing this does not already know.
+		return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 	}
 
 	/**
@@ -389,16 +404,18 @@ class LogBlockSeverity {
 	 *
 	 * so a line at column zero only ends it once it stops naming an exception.
 	 */
-	private fun dotnetExceptionLine(line: String, base: LogSeverity): ClassifiedLine {
+	private fun dotnetExceptionLine(content: String, base: LogSeverity): ClassifiedLine {
 
-		if (line.isIndented() || dotnetExceptionType.containsMatchIn(line)) {
+		if (content.isIndented() || dotnetExceptionType.containsMatchIn(content)) {
 			return ClassifiedLine(LogSeverity.Error, continuesProblem = true)
 		}
 
 		// whatever this line turns out to be, there is no more dump. `Aborted (core dumped)` is the end
-		// of this same crash rather than a second problem, and joins the dump above it that way.
+		// of this same crash rather than a second problem, and joins the dump above it that way - which
+		// it must do on its own severity, since arriving as a record of its own is no longer a sign that
+		// a line is a statement in its own right.
 		dump = null
-		return ClassifiedLine(base, continuesProblem = continuesDescription(line, base))
+		return ClassifiedLine(base, continuesProblem = base == LogSeverity.Error)
 	}
 }
 
@@ -424,3 +441,22 @@ private fun String.startsLogRecord(): Boolean =
 	recordStart.containsMatchIn(stripAnsiControls())
 
 private val recordStart = Regex("""^\d{4}-\d{2}-\d{2}[ T]""")
+
+/**
+ * What a record actually says, with the timestamp, level and source position it was logged from taken
+ * off the front. Lines that are not records are already only what they say.
+ *
+ * Only the one space the format puts after the bar is removed, so the indentation that tells a stack
+ * frame from the line that threw survives. Nothing else about the message is touched, and a message
+ * containing bars keeps all of them: the first one is the separator.
+ */
+private fun String.recordMessage(): String {
+	if (!startsLogRecord()) {
+		return this
+	}
+	val bar = indexOf('|')
+	if (bar < 0) {
+		return this
+	}
+	return substring(bar + 1).removePrefix(" ")
+}

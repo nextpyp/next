@@ -17,6 +17,9 @@ interface IClusterJobsService {
 	@KVBindingRoute("clusterJobs/arrayLog")
 	suspend fun arrayLog(clusterJobId: String, arrayId: Int): ClusterJobArrayLog
 
+	@KVBindingRoute("clusterJobs/arrayElementNames")
+	suspend fun arrayElementNames(clusterJobId: String): ClusterJobArrayElementNames
+
 	@KVBindingRoute("clusterJobs/waitingReason")
 	suspend fun waitingReason(clusterJobId: String): String
 }
@@ -43,6 +46,24 @@ class ClusterJobLaunchResultData(
 	val command: String?,
 	val out: String,
 	val success: Boolean
+)
+
+
+/**
+ * The micrograph or tilt-series each element of an array job works on, for finding an element by name.
+ *
+ * Fetched only when someone searches, since a big array's worth of names is not worth sending to
+ * everyone who opens a log.
+ */
+@Serializable
+class ClusterJobArrayElementNames(
+	/**
+	 * Element 1's names first, and several for one element when the array was bundled.
+	 *
+	 * Empty when this job's elements have no names, eg when they are refinement iterations rather than
+	 * files, so nothing can be found this way.
+	 */
+	val names: List<List<String>>
 )
 
 

@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.ClusterJobPermission
+import edu.duke.bartesaghi.micromon.cluster.arrayElementsAreNamed
 import edu.duke.bartesaghi.micromon.cluster.authClusterJobOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.DF
@@ -661,6 +662,7 @@ object RealTimeService {
 			failedArrayIds = Database.instance.cluster.log
 				.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
 				.sorted(),
+			elementsAreNamed = commands.arrayElementsAreNamed(),
 		)
 	}
 

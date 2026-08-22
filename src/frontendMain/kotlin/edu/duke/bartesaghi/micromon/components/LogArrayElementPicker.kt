@@ -1,21 +1,27 @@
 package edu.duke.bartesaghi.micromon.components
 
-import io.kvision.core.onEvent
-import io.kvision.form.spinner.SpinnerInput
+import edu.duke.bartesaghi.micromon.onClick
+import io.kvision.html.Button
 import io.kvision.html.Span
+import io.kvision.html.span
 
 
 /**
- * Chooses which element of an array job to show the log for: a spinner over the whole array, or a
- * dropdown over just the elements that failed when `Failed only` is on.
+ * Chooses which element of an array job to show the log for: a pair of arrows over the whole array, or
+ * a dropdown over just the elements that failed when `Failed only` is on.
  *
- * Both controls stay mounted and are shown or hidden rather than swapped into a shared slot, because
- * detaching the spinner leaves TouchSpin's up/down buttons behind in the DOM (see js/touchspin.kt).
+ * The arrows are the same control the error and warning counters use, since they do the same job of
+ * walking a list one at a time, and the label likewise reads position over total.
+ *
+ * The dropdown is rebuilt whenever the failed set changes, because it builds its menu items up front,
+ * so it lives in a slot of its own that is shown or hidden rather than filled and emptied.
  */
 class LogArrayElementPicker(
 	private val arraySize: Int,
 	failedArrayIds: List<Int>,
 	initialArrayId: Int,
+	/** How to look up what each element works on, or null for an array whose elements are not named. */
+	loadNames: (suspend () -> List<List<String>>)? = null,
 ) : Span(classes = setOf("array-id-control")) {
 
 	/** Fired when the user picks a different element, never for a re-pick of the current one. */
@@ -32,19 +38,52 @@ class LogArrayElementPicker(
 		title = failedOnlyTitle(failedArrayIds),
 	)
 
-	private val spinner = SpinnerInput(
-		value = arrayId,
-		min = 1,
-		max = arraySize,
-	)
+	/** Which element is on screen, out of how many, eg `37/240`. */
+	private val positionLabel = Span(classes = setOf("array-id-nav-label"))
 
-	private val spinnerSlot = Span(classes = setOf("array-id-picker"))
+	private val prevButton = Button(
+		"",
+		classes = setOf("array-id-nav-btn", "btn-primary-chip"),
+	).apply {
+		title = "Show the previous element"
+		span(classes = setOf("fas", "fa-chevron-up")) {}
+		onClick {
+			this@LogArrayElementPicker.step(-1)
+		}
+	}
 
-	/** Rebuilt when the failed set changes, since the dropdown builds its menu items up front. */
+	private val nextButton = Button(
+		"",
+		classes = setOf("array-id-nav-btn", "btn-primary-chip"),
+	).apply {
+		title = "Show the next element"
+		span(classes = setOf("fas", "fa-chevron-down")) {}
+		onClick {
+			this@LogArrayElementPicker.step(1)
+		}
+	}
+
+	private val navSlot = Span(classes = setOf("array-id-nav")).apply {
+		add(this@LogArrayElementPicker.positionLabel)
+		add(this@LogArrayElementPicker.prevButton)
+		add(this@LogArrayElementPicker.nextButton)
+	}
+
 	private val dropdownSlot = Span(classes = setOf("array-id-picker"))
 	private var dropdown: LogArrayIdDropdown? = null
 
 	private val totalLabel = Span(classes = setOf("array-id-total"))
+
+	private val nameSearch = loadNames?.let { load ->
+		LogArrayNameSearch(arraySize, load).apply {
+			onPick = { arrayId ->
+				// naming an element is a request for that one, so don't leave it hidden behind a filter
+				this@LogArrayElementPicker.failedOnly.value = false
+				this@LogArrayElementPicker.select(arrayId)
+				this@LogArrayElementPicker.syncControls()
+			}
+		}
+	}
 
 	init {
 
@@ -54,21 +93,11 @@ class LogArrayElementPicker(
 			select(selectedInVisibleControl())
 		}
 
-		spinner.onEvent {
-			change = {
-				if (!this@LogArrayElementPicker.failedOnly.value) {
-					this@LogArrayElementPicker.spinner.value
-						?.toInt()
-						?.let { this@LogArrayElementPicker.select(it) }
-				}
-			}
-		}
-
-		spinnerSlot.add(spinner)
 		add(failedOnly)
-		add(spinnerSlot)
+		add(navSlot)
 		add(dropdownSlot)
 		add(totalLabel)
+		nameSearch?.let { add(it) }
 
 		rebuildDropdown()
 		syncControls()
@@ -98,8 +127,12 @@ class LogArrayElementPicker(
 	 */
 	fun showArrayId(arrayId: Int) {
 		this.arrayId = arrayId.coerceIn(1, arraySize)
-		spinner.value = this.arrayId
 		syncControls()
+	}
+
+	/** Walks to the neighbouring element, stopping at either end of the array rather than wrapping. */
+	private fun step(delta: Int) {
+		select((arrayId + delta).coerceIn(1, arraySize))
 	}
 
 	private fun select(arrayId: Int?) {
@@ -108,7 +141,7 @@ class LogArrayElementPicker(
 			return
 		}
 		this.arrayId = next
-		spinner.value = next
+		syncControls()
 		onChange?.invoke(next)
 	}
 
@@ -116,7 +149,7 @@ class LogArrayElementPicker(
 		if (failedOnly.value) {
 			dropdown?.value
 		} else {
-			spinner.value?.toInt()
+			arrayId
 		}
 
 	private fun rebuildDropdown() {
@@ -130,14 +163,14 @@ class LogArrayElementPicker(
 
 	private fun syncControls() {
 		val onlyFailed = failedOnly.value
-		spinnerSlot.visible = !onlyFailed
+		navSlot.visible = !onlyFailed
 		dropdownSlot.visible = onlyFailed
-		totalLabel.content =
-			if (onlyFailed) {
-				"of ${failedArrayIds.size}"
-			} else {
-				"of $arraySize"
-			}
+		positionLabel.content = "$arrayId/$arraySize"
+		prevButton.disabled = arrayId <= 1
+		nextButton.disabled = arrayId >= arraySize
+		// the arrows already say how many there are, so a total is only needed beside the dropdown
+		totalLabel.visible = onlyFailed
+		totalLabel.content = "of ${failedArrayIds.size}"
 	}
 
 	private fun failedOnlyTitle(ids: List<Int>): String {

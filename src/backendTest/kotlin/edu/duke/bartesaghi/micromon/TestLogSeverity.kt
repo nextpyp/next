@@ -109,6 +109,15 @@ class TestLogSeverity : DescribeSpec({
 		"""of attempts.\n    at Warp.Image.FromFilePatient(Int32 attempts, Int32 mswait, String path)\n""" +
 		"""    at Warp.WorkerWrapper.SendCommand(NamedSerializableObject command)"}"""
 
+	/*
+	The same crash as it arrives from a running subprocess: pyp reads the pipes of the programs it runs
+	and logs each line as its own record, at WARNING for the error channel. Every frame therefore sits
+	behind a timestamp, and the indentation that says it belongs to the dump is no longer at the start
+	of the line.
+	*/
+	val dotnetDumpAsRecords = dotnetDump.map { pyp("WARNING", 33, it) }
+	val tracebackAsRecords = traceback.map { pyp("WARNING", 33, it) }
+
 	describe("ANSI stripping") {
 
 		it("removes the escape byte, not just the bracket") {
@@ -361,6 +370,40 @@ class TestLogSeverity : DescribeSpec({
 			// a record's payload joins it, but a blank line below one is only a blank line
 			val log = listOf(pyp("ERROR", 31, "PYP (cspswarm) failed"), "", "")
 			classify(log).takeLast(2) shouldBe List(2) { LogSeverity.Normal }
+		}
+
+		it("spans a dump that arrives one record per line") {
+			// which is how a running subprocess's crash arrives: read from its pipes line by line and
+			// logged as it comes, so the shape is in the messages rather than in the lines
+			classify(dotnetDumpAsRecords) shouldBe dotnetDumpAsRecords.map { LogSeverity.Error }
+			countProblems(dotnetDumpAsRecords) shouldBe 1
+		}
+
+		it("spans a traceback that arrives one record per line") {
+			classify(tracebackAsRecords) shouldBe tracebackAsRecords.map { LogSeverity.Error }
+			countProblems(tracebackAsRecords) shouldBe 1
+		}
+
+		it("reads the exception line of one, though its record only says WARNING") {
+			// it came from the error channel, which is all its level ever said; the block knows better
+			classifyLogSeverity(tracebackAsRecords.last()) shouldBe LogSeverity.Warning
+			classify(tracebackAsRecords).last() shouldBe LogSeverity.Error
+		}
+
+		it("ends a dump of records at the next record that is not part of it") {
+			val log = dotnetDumpAsRecords + listOf(
+				pyp("ERROR", 31, "Command failed (exit code 134): WarpTools ts_export_particles"),
+				pyp("INFO", 32, "Loading results took: 00h 00m 00s"),
+			)
+			classify(log).takeLast(2) shouldBe listOf(LogSeverity.Error, LogSeverity.Normal)
+			// pyp's own account of the failure is its own statement, and counts as one
+			countProblems(log) shouldBe 2
+		}
+
+		it("keeps a bar in a record's message out of it") {
+			// the first bar separates the message from what was logged; the rest are the message
+			val log = listOf(pyp("INFO", 32, "columns: a | b | c"))
+			classify(log) shouldBe listOf(LogSeverity.Normal)
 		}
 
 		it("does not take prose about an exception for a dump") {

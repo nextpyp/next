@@ -783,11 +783,11 @@ class LogView : Div(classes = setOf("log-view")) {
 	 * than as a token inside it.
 	 *
 	 * Routed through the same signals and the same state machine as [classify], so a line reads the same
-	 * whichever way it reached the screen. The level alone is not enough: pyp streams a subprocess's
-	 * output through its own logger at INFO, so a crash - `Aborted (core dumped)`, a .NET dump, the
-	 * shell's complaints - is a record of level 20 carrying text that is plainly a failure, and taking
-	 * the level's word for it left those unmarked until the element finished and the view swapped to the
-	 * output file.
+	 * whichever way it reached the screen. The level alone is not enough: a subprocess's output reaches
+	 * pyp's logger a line at a time, at a level that is only the pipe it arrived on, so a crash -
+	 * `Aborted (core dumped)`, a .NET dump, the shell's complaints - is a record carrying text that is
+	 * plainly a failure. Taking the level's word for it left those unmarked, or marked as warnings,
+	 * until the element finished and the view swapped to the output file.
 	 *
 	 * Must be called exactly once per line, in order, since [blockSeverity] is a state machine.
 	 */

@@ -106,6 +106,10 @@ fun Application.main(config: Config.Web) {
 	Resources.init(javaClass)
 	val jsBundleBytes = lazy { Resources.readBytes("/assets/main.bundle.js") }
 	val jsBundleBytesGzip = lazy { gzip(jsBundleBytes.value) }
+	// the bundle is served from memory with no filesystem timestamp behind it, so its own contents are
+	// the only honest version to give browsers. Without one they are free to keep an old bundle after an
+	// upgrade, which shows up as a website that talks to the server it was not built against.
+	val jsBundleEtag = lazy { jsBundleBytes.value.contentHashEtag() }
 
 	routing {
 
@@ -117,16 +121,24 @@ fun Application.main(config: Config.Web) {
 			call.respondText(Resources.readText("/assets/index.html"), ContentType.Text.Html)
 		}
 
-		// serve the bundle js pre-compressed and directly out of memory, since it's large and gets hit a lot
+		// serve the bundle js pre-compressed and directly out of memory, since it's large and gets hit a
+		// lot, but tagged, so a browser holding the previous one is told to fetch this one
 		get("/main.bundle.js") {
-			if (call.request.supportsGzip()) {
-				// serve the compressed bundle
-				call.attributes.put(Compression.SuppressionAttribute, true)
-				call.response.headers.append(HttpHeaders.ContentEncoding, "gzip")
-				call.respondBytes(jsBundleBytesGzip.value, ContentType.Application.OctetStream)
-			} else {
-				// serve the uncompressed bundle
-				call.respondBytes(jsBundleBytes.value, ContentType.Application.OctetStream)
+			// the two encodings are different bytes, so they cannot share a tag
+			val etag = when (call.request.supportsGzip()) {
+				true -> "${jsBundleEtag.value}-gzip"
+				false -> jsBundleEtag.value
+			}
+			call.respondCacheControlled(etag) {
+				if (call.request.supportsGzip()) {
+					// serve the compressed bundle
+					call.attributes.put(Compression.SuppressionAttribute, true)
+					call.response.headers.append(HttpHeaders.ContentEncoding, "gzip")
+					call.respondBytes(jsBundleBytesGzip.value, ContentType.Application.OctetStream)
+				} else {
+					// serve the uncompressed bundle
+					call.respondBytes(jsBundleBytes.value, ContentType.Application.OctetStream)
+				}
 			}
 		}
 

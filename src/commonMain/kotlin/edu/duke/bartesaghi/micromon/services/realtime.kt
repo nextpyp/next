@@ -9,6 +9,19 @@ import kotlin.reflect.KProperty
 
 
 /**
+ * Reading is lenient about fields it does not know, writing is not: a website left open across a server
+ * upgrade would otherwise drop its connection on the first message carrying a field added since it
+ * loaded, taking with it whatever the message was for, eg an array job's element picker.
+ *
+ * Only fields, not messages. A message type the reader has never heard of still throws, since there is
+ * nothing sensible to do with one.
+ */
+private val realTimeJson = Json {
+	ignoreUnknownKeys = true
+}
+
+
+/**
  * URL paths for the real-time services
  *
  * NOTE: these services no longer use KVision's websocket framework due to extreme performance issues with serialization
@@ -151,7 +164,7 @@ sealed class RealTimeC2S {
 
 	companion object {
 		fun fromJson(json: String): RealTimeC2S =
-			Json.decodeFromString(json)
+			realTimeJson.decodeFromString(json)
 	}
 
 
@@ -231,7 +244,7 @@ sealed class RealTimeS2C {
 
 	companion object {
 		fun fromJson(json: String): RealTimeS2C =
-			Json.decodeFromString(json)
+			realTimeJson.decodeFromString(json)
 	}
 
 
@@ -413,6 +426,11 @@ sealed class RealTimeS2C {
 		/** null when the job is not an array */
 		val arraySize: Int? = null,
 		val failedArrayIds: List<Int> = emptyList(),
+		/**
+		 * Whether this array's elements are named after the file they work on, ie whether searching
+		 * them by micrograph or tilt-series name can find anything.
+		 */
+		val elementsAreNamed: Boolean = false,
 	) : RealTimeS2C()
 
 	@Serializable
