@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.launch
 import java.time.Instant
 
 
@@ -353,11 +354,42 @@ object RealTimeService {
 			// route log entries to the client
 			// registered before the history is read, so a record arriving during that read is not lost
 			val listener = StreamLog.addListener(job.idOrThrow, initialArrayId)
-			listener.onMsg = { msg ->
-				outgoing.trySendMessage(RealTimeS2C.StreamLogMsgs(listOf(msg), listener.arrayId))
-			}
-			listener.onEnd = { result ->
-				outgoing.trySendMessage(RealTimeS2C.StreamLogEnd(result.type,  result.exitCode))
+
+			// Drain the mailbox on this connection, not on pyp's JSON-RPC coroutine. add() offers
+			// without waiting, so a slow tab cannot stall slurm_ended on the shared IO pool.
+			val pump = launch {
+				val batch = ArrayList<StreamLogMsg>(STREAM_LOG_LIVE_BATCH)
+				suspend fun flush() {
+					if (batch.isNotEmpty()) {
+						outgoing.trySendMessage(RealTimeS2C.StreamLogMsgs(ArrayList(batch), listener.arrayId))
+						batch.clear()
+					}
+				}
+				suspend fun sendEnd(result: ClusterJob.Result) {
+					flush()
+					outgoing.trySendMessage(RealTimeS2C.StreamLogEnd(result.type, result.exitCode))
+				}
+				listener.deliver { first ->
+					// drain whatever else is already waiting so a burst shares a frame, then send:
+					// a lone line is not held until the batch fills
+					var event: StreamLog.Event? = first
+					while (event != null) {
+						when (val e = event) {
+							is StreamLog.Event.Msg -> {
+								batch.add(e.msg)
+								if (batch.size >= STREAM_LOG_LIVE_BATCH) {
+									flush()
+								}
+								event = listener.poll()
+							}
+							is StreamLog.Event.End -> {
+								sendEnd(e.result)
+								event = listener.poll()
+							}
+						}
+					}
+					flush()
+				}
 			}
 
 			suspend fun sendInit(arrayId: Int?) {
@@ -387,6 +419,7 @@ object RealTimeService {
 
 			} finally {
 				listener.close()
+				pump.cancel()
 			}
 		}
 
@@ -828,6 +861,7 @@ object RealTimeService {
 
 private const val SESSION_LARGE_DATA_CHUNK = 500
 private const val STREAM_LOG_INIT_CHUNK = 250
+private const val STREAM_LOG_LIVE_BATCH = 32
 
 private class SessionLargeDataChunks {
 
@@ -970,10 +1004,13 @@ private suspend inline fun <reified M:RealTimeS2C> SendChannel<Frame>.trySendMes
 		if (!isClosedForSend) {
 			sendMessage(msg)
 		}
-	} catch (ex: ClosedSendChannelException) {
-		// user disconnected, ignore the exception
+			} catch (ex: ClosedSendChannelException) {
+				// user disconnected, ignore the exception
 
-	} catch (ex: Throwable) {
-		ex.printStackTrace(System.err)
-	}
+			} catch (ex: CancellationException) {
+				throw ex
+
+			} catch (ex: Throwable) {
+				ex.printStackTrace(System.err)
+			}
 }
