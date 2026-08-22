@@ -76,6 +76,22 @@ class LogStreamer(
 	 */
 	private var output: SendChannel<String>? = null
 
+	/** True while a multi-frame [RealTimeS2C.StreamLogInit] is still arriving. */
+	private var historyPending = false
+
+	/** History for this handshake, kept so a missing cluster log file can fall back to the stream. */
+	private val initHistory = mutableListOf<StreamLogMsg>()
+
+	/** Live lines that arrived while history frames were still in flight. */
+	private val pendingLive = mutableListOf<StreamLogMsg>()
+
+	/** End that arrived before history finished; applied once [last] is true. */
+	private var pendingEnd: RealTimeS2C.StreamLogEnd? = null
+
+	/** Formatting budget across history chunks; live lines after [last] are always formatted. */
+	private var lumpOrdinary = false
+	private var formattedLineCount = 0
+
 	private fun updateStreamStatus() {
 		onStreamLiveChange?.invoke(!streamEnded)
 	}
@@ -151,7 +167,7 @@ class LogStreamer(
 				}
 			}
 
-			var numFormattedLines = 0
+			var numFormattedLines = formattedLineCount
 			for (msg in messages) {
 
 				// every line goes through the classifier, in order and exactly once, so that a dump
@@ -163,7 +179,8 @@ class LogStreamer(
 				// messages, the way the file view does. This used to join every remaining message into
 				// one unformatted block, problems included, and in a long failing log the crash is
 				// usually right at the end of it: past the cutoff, and the reason the log was opened.
-				if (numFormattedLines > LogView.maxNumFormattedLines
+				if (lumpOrdinary
+					&& numFormattedLines > LogView.maxNumFormattedLines
 					&& classified.all { it.severity == LogSeverity.Normal }
 				) {
 					if (plain.isNotEmpty()) {
@@ -187,6 +204,7 @@ class LogStreamer(
 				numFormattedLines += 1
 			}
 			flushPlain()
+			formattedLineCount = numFormattedLines
 		}
 
 		// apply auto scroll if needed
@@ -318,50 +336,81 @@ class LogStreamer(
 	 * Applies one element's state: its output, its result, and the picker's bounds.
 	 *
 	 * Sent on connect and again after each switch, so this both starts and restarts the view.
+	 * History may arrive as several [RealTimeS2C.StreamLogInit] frames; only the first of a
+	 * handshake rebuilds the pane, and only [RealTimeS2C.StreamLogInit.last] finishes it.
 	 */
 	private fun applyInit(msgInit: RealTimeS2C.StreamLogInit) {
 
-		arrayId = msgInit.arrayId
-		viewGeneration += 1
-		onElementChange?.invoke(msgInit.arrayId)
+		if (!historyPending) {
+			arrayId = msgInit.arrayId
+			viewGeneration += 1
+			onElementChange?.invoke(msgInit.arrayId)
 
-		// the picker can only be built once the server has told us the array size
-		val arraySize = msgInit.arraySize
-		val elementArrayId = msgInit.arrayId
-		if (arraySize != null && elementArrayId != null) {
-			val picker = elementPicker
-				?: LogArrayElementPicker(
-					arraySize = arraySize,
-					failedArrayIds = msgInit.failedArrayIds,
-					initialArrayId = elementArrayId,
-					loadNames = if (msgInit.elementsAreNamed) {
-						{ Services.clusterJobs.arrayElementNames(this@LogStreamer.clusterJobId).names }
-					} else {
-						null
-					},
-				)
-					.also { made ->
-						made.onChange = { arrayId -> this@LogStreamer.switchElement(arrayId) }
-						elementPicker = made
-						logView.addTrailingControl(made)
-					}
-			picker.showArrayId(elementArrayId)
-			picker.setFailedArrayIds(msgInit.failedArrayIds)
+			// the picker can only be built once the server has told us the array size
+			val arraySize = msgInit.arraySize
+			val elementArrayId = msgInit.arrayId
+			if (arraySize != null && elementArrayId != null) {
+				val picker = elementPicker
+					?: LogArrayElementPicker(
+						arraySize = arraySize,
+						failedArrayIds = msgInit.failedArrayIds,
+						initialArrayId = elementArrayId,
+						loadNames = if (msgInit.elementsAreNamed) {
+							{ Services.clusterJobs.arrayElementNames(this@LogStreamer.clusterJobId).names }
+						} else {
+							null
+						},
+					)
+						.also { made ->
+							made.onChange = { arrayId -> this@LogStreamer.switchElement(arrayId) }
+							elementPicker = made
+							logView.addTrailingControl(made)
+						}
+				picker.showArrayId(elementArrayId)
+				picker.setFailedArrayIds(msgInit.failedArrayIds)
+			}
+
+			progressBar = null
+			updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
+			logView.clearLog()
+			initHistory.clear()
+			pendingLive.clear()
+			pendingEnd = null
+			formattedLineCount = 0
+			lumpOrdinary = true
+			if (msgInit.resultType == null) {
+				beginLive()
+			}
 		}
 
-		progressBar = null
-		updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
+		initHistory.addAll(msgInit.messages)
+		addMsgs(msgInit.messages)
+		historyPending = !msgInit.last
+
+		if (!msgInit.last) {
+			return
+		}
+
+		lumpOrdinary = false
+		if (pendingLive.isNotEmpty()) {
+			addMsgs(pendingLive)
+			pendingLive.clear()
+		}
+
+		val endedEarly = pendingEnd
+		pendingEnd = null
 
 		// an element that already finished is not live, but its siblings may still be, so the stream is
 		// only over for good when there is no other element to switch to
-		if (msgInit.resultType == null) {
-			// this element's history replaces whatever was on screen, and the rest of it arrives live
-			logView.clearLog()
-			addMsgs(msgInit.messages)
+		if (endedEarly != null) {
+			updateClusterJobResultGlyph(resultGlyphElem, endedEarly.resultType, endedEarly.exitCode)
+			end(connectionClosing = elementPicker == null)
+			showCompleteOutput(streamedHistory = initHistory.toList())
+		} else if (msgInit.resultType == null) {
 			beginLive()
 		} else {
 			end(connectionClosing = elementPicker == null)
-			showCompleteOutput(streamedHistory = msgInit.messages)
+			showCompleteOutput(streamedHistory = initHistory.toList())
 		}
 	}
 
@@ -446,6 +495,9 @@ class LogStreamer(
 	val connector = WebsocketConnector(RealTimeServices.streamLog) { signaler, input, output ->
 
 		this@LogStreamer.output = output
+		historyPending = false
+		pendingLive.clear()
+		pendingEnd = null
 
 		// tell the server we want to listen to this log, resuming the element we were on if we are
 		// reconnecting, and letting the server choose if this is the first connect
@@ -464,6 +516,9 @@ class LogStreamer(
 				// sent on connect, and again as the answer to each element switch
 				is RealTimeS2C.StreamLogInit -> {
 					applyInit(msg)
+					if (historyPending) {
+						continue
+					}
 					if (!initialized) {
 						initialized = true
 						signaler.connected()
@@ -478,13 +533,19 @@ class LogStreamer(
 				is RealTimeS2C.StreamLogMsgs ->
 					// before the init, these are already covered by the history it replays, and after a
 					// switch they may belong to the element we just left
-					if (initialized && msg.arrayId == arrayId) {
-						addMsgs(msg.messages)
+					if (msg.arrayId == arrayId) {
+						if (historyPending || !initialized) {
+							pendingLive.addAll(msg.messages)
+						} else {
+							addMsgs(msg.messages)
+						}
 					}
 
 				is RealTimeS2C.StreamLogEnd ->
 					// before the init, the init itself will report the result
-					if (initialized) {
+					if (historyPending || !initialized) {
+						pendingEnd = msg
+					} else if (initialized) {
 						updateClusterJobResultGlyph(resultGlyphElem, msg.resultType, msg.exitCode)
 						val isArray = elementPicker != null
 						end(connectionClosing = !isArray)

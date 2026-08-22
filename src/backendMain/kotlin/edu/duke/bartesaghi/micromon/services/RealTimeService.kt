@@ -359,7 +359,7 @@ object RealTimeService {
 			}
 
 			suspend fun sendInit(arrayId: Int?) {
-				outgoing.sendMessage(job.streamLogInit(arrayId))
+				job.sendStreamLogInit(outgoing, arrayId)
 			}
 
 			try {
@@ -639,31 +639,40 @@ object RealTimeService {
 	 * Sent on connect and again after each element switch, so a switch replays that element's history
 	 * instead of leaving an empty pane waiting for the next record.
 	 */
-	private fun ClusterJob.streamLogInit(arrayId: Int?): RealTimeS2C.StreamLogInit {
-
-		if (arrayId == null) {
-			// not an array, so the job is the stream and the whole-job result is this stream's result
-			val result = streamLogResult(null)
-			return RealTimeS2C.StreamLogInit(
-				messages = StreamLog.getAll(idOrThrow),
-				resultType = result?.type,
-				exitCode = result?.exitCode,
-			)
-		}
+	private suspend fun ClusterJob.sendStreamLogInit(outgoing: SendChannel<Frame>, arrayId: Int?) {
 
 		val result = streamLogResult(arrayId)
-		return RealTimeS2C.StreamLogInit(
-			messages = StreamLog.getElement(idOrThrow, arrayId),
-			resultType = result?.type,
-			exitCode = result?.exitCode,
-			arrayId = arrayId,
-			arraySize = commands.arraySize,
-			// resent each time, since elements keep failing while someone is watching
-			failedArrayIds = Database.instance.cluster.log
+		val failedArrayIds = if (arrayId != null) {
+			Database.instance.cluster.log
 				.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
-				.sorted(),
-			elementsAreNamed = commands.arrayElementsAreNamed(),
-		)
+				.sorted()
+		} else {
+			emptyList()
+		}
+		val elementsAreNamed = arrayId != null && commands.arrayElementsAreNamed()
+		val chunk = ArrayList<StreamLogMsg>(STREAM_LOG_INIT_CHUNK)
+
+		suspend fun flush(last: Boolean) {
+			outgoing.sendMessage(RealTimeS2C.StreamLogInit(
+				messages = ArrayList(chunk),
+				resultType = result?.type,
+				exitCode = result?.exitCode,
+				arrayId = arrayId,
+				arraySize = if (arrayId != null) commands.arraySize else null,
+				failedArrayIds = failedArrayIds,
+				elementsAreNamed = elementsAreNamed,
+				last = last
+			))
+			chunk.clear()
+		}
+
+		StreamLog.forEachCollapsed(idOrThrow, arrayId) { msg ->
+			chunk.add(msg)
+			if (chunk.size >= STREAM_LOG_INIT_CHUNK) {
+				flush(last = false)
+			}
+		}
+		flush(last = true)
 	}
 
 	private fun makeSessionListener(session: Session, outgoing: SendChannel<Frame>): SessionEvents.Listener {
@@ -808,6 +817,7 @@ object RealTimeService {
 
 
 private const val SESSION_LARGE_DATA_CHUNK = 500
+private const val STREAM_LOG_INIT_CHUNK = 250
 
 private class SessionLargeDataChunks {
 

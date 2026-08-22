@@ -2,10 +2,21 @@ package edu.duke.bartesaghi.micromon.mongo
 
 import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.Filters
+import com.mongodb.client.model.IndexOptions
 import org.bson.Document
+import java.util.Date
+import java.util.concurrent.TimeUnit
 
 
 class PypLog(db: MongoDatabase) {
+
+	companion object {
+		/**
+		 * Live-stream copies older than this are dropped. Finished jobs still have their
+		 * cluster `.log` files, which the log panel loads once the job has ended.
+		 */
+		private const val EXPIRE_AFTER_DAYS = 90L
+	}
 
 	private val collection = db.getCollection("pypLog")
 
@@ -20,12 +31,17 @@ class PypLog(db: MongoDatabase) {
 			this["jobId"] = 1
 			this["arrayId"] = 1
 		})
+		collection.createIndex(
+			Document().apply { this["created"] = 1 },
+			IndexOptions().expireAfter(EXPIRE_AFTER_DAYS, TimeUnit.DAYS)
+		)
 	}
 
 	fun add(jobId: String, doccer: Document.() -> Unit) {
 		collection.insertOne(
 			Document().apply {
 				set("jobId", jobId)
+				set("created", Date())
 				doccer()
 			}
 		)
@@ -45,6 +61,31 @@ class PypLog(db: MongoDatabase) {
 	 * rather than making it disappear from every element.
 	 */
 	fun <R> getElement(jobId: String, arrayId: Int, alsoUntagged: Boolean, block: (Sequence<Document>) -> R): R {
+		val element =
+			if (alsoUntagged) {
+				Filters.or(
+					Filters.eq("arrayId", arrayId),
+					Filters.exists("arrayId", false),
+				)
+			} else {
+				Filters.eq("arrayId", arrayId)
+			}
+		return collection.find(Filters.and(Filters.eq("jobId", jobId), element)).useCursor {
+			block(it)
+		}
+	}
+
+	suspend fun <R> getAllAsync(jobId: String, block: suspend (Sequence<Document>) -> R): R =
+		collection.find(Filters.eq("jobId", jobId)).useCursor {
+			block(it)
+		}
+
+	suspend fun <R> getElementAsync(
+		jobId: String,
+		arrayId: Int,
+		alsoUntagged: Boolean,
+		block: suspend (Sequence<Document>) -> R
+	): R {
 		val element =
 			if (alsoUntagged) {
 				Filters.or(

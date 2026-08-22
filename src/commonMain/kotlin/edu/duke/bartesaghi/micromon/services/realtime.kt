@@ -417,7 +417,11 @@ sealed class RealTimeS2C {
 	 *
 	 * [resultType] and [exitCode] describe the element in [arrayId], not the whole array, so an element
 	 * that has finished stops looking live while its siblings are still running.
+	 *
+	 * History is sent in successive [StreamLogInit] frames so a long array element does not encode
+	 * tens of thousands of lines in one websocket message. Read until [last] is true.
 	 */
+	@OptIn(ExperimentalSerializationApi::class)
 	@Serializable
 	data class StreamLogInit(
 		val messages: List<StreamLogMsg>,
@@ -433,6 +437,8 @@ sealed class RealTimeS2C {
 		 * them by micrograph or tilt-series name can find anything.
 		 */
 		val elementsAreNamed: Boolean = false,
+		@EncodeDefault
+		val last: Boolean = true,
 	) : RealTimeS2C()
 
 	@Serializable
