@@ -250,7 +250,7 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 
 		private val tiltSeriesesElem = Div()
 
-		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
 			tiltSeriesesElem.removeAll()
@@ -268,11 +268,17 @@ class TomographyImportDataPureView(override val project: ProjectData, val job: T
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries)
+			tomoPanel.onLeaveGridAt = ::showFromGrid
+			tomoPanel.seriesInclusion = inclusion
 			tiltSeriesesElem.add(tomoPanel)
 			inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 			AppScope.launch {
 				tomoPanel.load()
 			}
+		}
+
+		private fun showFromGrid(index: Int) {
+			listNav.showItem(index, true)
 		}
 
 		fun show(elem: Container) {

@@ -143,6 +143,17 @@ class DriftMetadata(db: MongoDatabase, collectionName: String) {
 
 	fun deleteAll(ownerId: String) =
 		collection.deleteAll(ownerId)
+
+	fun getTiltsByDataId(ownerId: String): Map<String, List<Double>> =
+		collection.collection.find(collection.filterAll(ownerId))
+			.projection(Projections.include("dataId", "driftMetadata.tilts"))
+			.useCursor { cursor ->
+				cursor.mapNotNull { doc ->
+					val id = doc.getString("dataId") ?: return@mapNotNull null
+					val tilts = doc.getDocument(key)?.getListOfDoubles("tilts") ?: emptyList()
+					id to tilts
+				}.toMap()
+			}
 }
 
 class Parameters(db: MongoDatabase) {
@@ -768,16 +779,30 @@ class TiltExclusions(db: MongoDatabase) {
 			?.mapKeys { (key, _) -> key.keyToIndex() }
 
 	fun setForTilt(jobId: String, tiltSeriesId: String, tiltIndex: Int, value: Boolean) =
-		update(
-			jobId,
-			"${tiltSeriesId.toMongoSafeKey()}.${tiltIndex.indexToKey()}".let { key ->
-				if (value) {
-					Updates.set(key, value)
-				} else {
-					Updates.unset(key)
+		setForTilts(jobId, tiltSeriesId, listOf(tiltIndex), value)
+
+	fun setForTilts(jobId: String, tiltSeriesId: String, tiltIndexes: List<Int>, value: Boolean) =
+		setForTiltsOnSerieses(jobId, listOf(tiltSeriesId), tiltIndexes, value)
+
+	fun setForTiltsOnSerieses(jobId: String, tiltSeriesIds: List<String>, tiltIndexes: List<Int>, value: Boolean) {
+		if (tiltIndexes.isEmpty() || tiltSeriesIds.isEmpty()) return
+		setForTiltsBySeries(jobId, tiltSeriesIds.associateWith { tiltIndexes }, value)
+	}
+
+	fun setForTiltsBySeries(jobId: String, indexesBySeriesId: Map<String, List<Int>>, value: Boolean) {
+		val entries = indexesBySeriesId.filter { it.value.isNotEmpty() }
+		if (entries.isEmpty()) return
+		for (chunk in entries.entries.chunked(50)) {
+			val updates = chunk.flatMap { (tiltSeriesId, tiltIndexes) ->
+				val prefix = tiltSeriesId.toMongoSafeKey()
+				tiltIndexes.map { tiltIndex ->
+					val key = "$prefix.${tiltIndex.indexToKey()}"
+					if (value) Updates.set(key, value) else Updates.unset(key)
 				}
 			}
-		)
+			update(jobId, *updates.toTypedArray())
+		}
+	}
 }
 
 

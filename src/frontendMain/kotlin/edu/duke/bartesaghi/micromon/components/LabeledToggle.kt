@@ -4,8 +4,6 @@ import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.Container
 import io.kvision.core.Display
-import io.kvision.core.Widget
-import io.kvision.core.onEvent
 import io.kvision.form.*
 import io.kvision.html.Div
 import io.kvision.html.span
@@ -129,7 +127,6 @@ open class LabeledToggle(
 
 		wireSwitchOnChange()
 		syncDisabledClass()
-		forwardChangeEventsFrom(switch)
 	}
 
 	private fun wireSwitchOnChange() {
@@ -171,14 +168,6 @@ open class LabeledToggle(
 
 	private fun dispatchChangeEvent() {
 		dispatchEvent("change", obj<CustomEventInit> { detail = value })
-	}
-
-	private fun forwardChangeEventsFrom(src: Widget) {
-		src.onEvent {
-			change = { event ->
-				getSnOn()?.change?.invoke(event)
-			}
-		}
 	}
 
 	override fun blur() = input.blur()

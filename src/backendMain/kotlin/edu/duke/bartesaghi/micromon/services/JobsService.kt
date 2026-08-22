@@ -833,6 +833,28 @@ actual class JobsService : IJobsService, Service {
 		Database.instance.tiltExclusions.setForTilt(jobId, tiltSeriesId, tiltIndex, value)
 	}
 
+	override suspend fun setTiltExclusions(jobId: String, tiltSeriesId: String, tiltIndexes: List<Int>, value: Boolean) = sanitizeExceptions {
+		jobId.authJob(ProjectPermission.Write).job
+		Database.instance.tiltExclusions.setForTilts(jobId, tiltSeriesId, tiltIndexes, value)
+	}
+
+	override suspend fun setTiltExclusionsForJob(jobId: String, tiltSeriesIds: List<String>, tiltIndexes: List<Int>, value: Boolean) = sanitizeExceptions {
+		jobId.authJob(ProjectPermission.Write).job
+		Database.instance.tiltExclusions.setForTiltsOnSerieses(jobId, tiltSeriesIds, tiltIndexes, value)
+	}
+
+	override suspend fun setTiltExclusionsForJobByAngle(jobId: String, tiltSeriesIds: List<String>, angle: Double, match: TiltAngleMatch, value: Boolean) = sanitizeExceptions {
+		jobId.authJob(ProjectPermission.Write).job
+		if (tiltSeriesIds.isNotEmpty()) {
+			val tiltsById = Database.instance.tiltSeriesDriftMetadata.getTiltsByDataId(jobId)
+			val indexesBySeries = tiltSeriesIds.associateWith { id ->
+				val tilts = tiltsById[id] ?: emptyList()
+				tilts.indices.filter { match.matches(tilts[it], angle) }
+			}
+			Database.instance.tiltExclusions.setForTiltsBySeries(jobId, indexesBySeries, value)
+		}
+	}
+
 	override suspend fun pypStats(jobId: String): PypStats = sanitizeExceptions {
 		jobId.authJob(ProjectPermission.Read).job
 		val argsValues = Database.instance.parameters.getParams(jobId)

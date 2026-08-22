@@ -10867,6 +10867,100 @@ div.full-height-dialog div.modal-dialog div.modal-content div.modal-body {
 	overflow-y: auto;
 }
 
+div.full-height-dialog.tilt-grid-selector-dialog div.modal-dialog div.modal-content div.modal-body {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.tilt-grid-selector-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 12px 16px;
+	flex: 0 0 auto;
+	margin-bottom: 12px;
+	width: 100%;
+}
+
+.tilt-grid-selector-toolbar .big-list-nav {
+	margin-top: 0;
+	flex: 0 0 auto;
+}
+
+.tilt-grid-selector-series-meta {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 2px;
+	min-width: 0;
+	margin-left: auto;
+}
+
+.tilt-grid-selector-series-row {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.tilt-grid-selector-series {
+	font-weight: 600;
+	color: #2b3444;
+	white-space: nowrap;
+}
+
+.tilt-grid-selector-summary {
+	color: var(--text-secondary, #5e656e);
+	font-size: 0.875rem;
+	line-height: 1.35;
+	white-space: nowrap;
+	text-align: right;
+}
+
+.tilt-grid-selector-dialog .tilt-grid-series-inclusion {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 2px 10px;
+	border-radius: 999px;
+	border: none;
+	font-size: 0.78rem;
+	font-weight: 600;
+	line-height: 1.5;
+	user-select: none;
+	cursor: default;
+	pointer-events: none;
+	flex-shrink: 0;
+}
+
+.tilt-grid-selector-dialog .tilt-grid-series-inclusion.clickable {
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.tilt-grid-selector-dialog .tilt-grid-series-inclusion.clickable:hover {
+	filter: brightness(0.96);
+}
+
+.tilt-grid-selector-dialog .tilt-grid-series-inclusion.included {
+	background: #e9f7ef;
+	color: #1e7a46;
+}
+
+.tilt-grid-selector-dialog .tilt-grid-series-inclusion.excluded {
+	background: #fdecea;
+	color: #a1281f;
+}
+
+.tilt-grid-selector-dialog.series-excluded .modal-selection-container {
+	opacity: 0.72;
+}
+
+.tilt-grid-selector-dialog .modal-selection-container {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
 div.full-width-dialog div.modal-dialog {
 	max-width: 100%;
 	margin-left: 40px;
@@ -10995,24 +11089,55 @@ div.sized-panel > .particles-toggle {
 	margin-left: 4px;
 }
 
-.modal-selection-container .filter-check {
+.modal-selection-container .class-status {
+	position: absolute;
+	top: 9px;
+	right: 9px;
+	z-index: 3;
 	display: inline-flex;
 	align-items: center;
-	position: absolute;
-	border-radius: 999px;
-	background-color: rgba(255, 255, 255, 0.82);
-	backdrop-filter: blur(3px);
-	-webkit-backdrop-filter: blur(3px);
-	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
-	padding: 4px 10px;
-	margin-bottom: 9px;
-	margin-right: 9px;
-	transition: background-color 0.15s ease, box-shadow 0.15s ease;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 50%;
+	font-size: 11px;
+	line-height: 1;
+	cursor: pointer;
+	pointer-events: auto;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
-.modal-selection-container .filter-check:hover {
-	background-color: rgba(255, 255, 255, 0.95);
+.modal-selection-container .class-status .icon {
+	margin: 0;
+	width: auto;
+	font-size: 11px;
+	line-height: 1;
+	pointer-events: none;
+}
+
+.modal-selection-container .class-status.included {
+	background: #e9f7ef;
+	color: #1e7a46;
+}
+
+.modal-selection-container .class-status.excluded {
+	background: #fdecea;
+	color: #a1281f;
+}
+
+.modal-selection-container .class-status:hover {
+	filter: brightness(0.96);
 	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24);
+}
+
+div.modal-selection-div.excluded {
+	opacity: 0.72;
+}
+
+div.modal-selection-div.excluded:hover {
+	filter: brightness(1);
+	opacity: 0.88;
 }
 
 
@@ -13606,6 +13731,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	border-radius: 8px;
 	background: #fff;
 	box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+	z-index: 2000;
 }
 .row-actions-menu .dropdown-item {
 	display: flex;
@@ -13660,7 +13786,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	font-size: 85%;
 }
 .row-actions-menu.row-actions-submenu {
-	min-width: 14rem;
+	min-width: 18rem;
 	/* Show the full "Add Block" list without a scroll bar; showSubmenu() repositions
 	   it to stay within the viewport. */
 	overflow-y: visible;

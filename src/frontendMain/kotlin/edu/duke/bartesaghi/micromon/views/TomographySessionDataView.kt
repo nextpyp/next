@@ -273,7 +273,7 @@ class TomographySessionDataView(override val project: ProjectData, val job: Tomo
 
 		private val tiltSeriesesElem = Div()
 
-		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
 			tiltSeriesesElem.removeAll()
@@ -291,6 +291,8 @@ class TomographySessionDataView(override val project: ProjectData, val job: Tomo
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, pickingControls)
+			tomoPanel.onLeaveGridAt = ::showFromGrid
+			tomoPanel.seriesInclusion = inclusion
 			tomoPanel.particlesImage.onParticlesChange = {
 				tiltSeriesStats.picked(data, pickingControls)
 			}
@@ -307,6 +309,10 @@ class TomographySessionDataView(override val project: ProjectData, val job: Tomo
 					}
 				} catch (_: Throwable) { }
 			}
+		}
+
+		private fun showFromGrid(index: Int) {
+			listNav.showItem(index, true)
 		}
 
 		fun show(elem: Container) {

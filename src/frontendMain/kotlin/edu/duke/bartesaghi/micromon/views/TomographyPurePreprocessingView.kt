@@ -319,7 +319,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 		private val tiltSeriesesElem = Div()
 		private var tiltSeriesPanelLoadJob: Job? = null
 
-		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			tiltSeriesPanelLoadJob?.cancel()
 
@@ -345,13 +345,22 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 				val half2Exists = Services.jobs.recDataHalf2(job.jobId, tiltSeries.id).isNotEmpty()
 				tiltSeriesesElem.remove(loadingElem)
 				val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, tomoRecGenerateHalves = tomoRecGenerateHalves, half1Exists = half1Exists, half2Exists = half2Exists)
+				tomoPanel.onLeaveGridAt = ::showFromGrid
+				tomoPanel.seriesInclusion = inclusion
 				tomoPanel.onTiltExclusionChanged = { tiltSeriesId ->
 					AppScope.launch { refreshGalleryExclusions(tiltSeriesId) }
+				}
+				tomoPanel.onTiltExclusionsAppliedToAll = {
+					AppScope.launch { loadAllExcludedViews(data.tiltSerieses) }
 				}
 				tiltSeriesesElem.add(tomoPanel)
 				inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 				tomoPanel.load()
 			}
+		}
+
+		private fun showFromGrid(index: Int) {
+			listNav.showItem(index, true)
 		}
 
 		fun show(elem: Container) {

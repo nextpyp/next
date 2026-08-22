@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.services.DriftMetadata
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.MotionData
+import edu.duke.bartesaghi.micromon.services.TiltAngleMatch
 import edu.duke.bartesaghi.micromon.services.TiltExclusions
 import edu.duke.bartesaghi.micromon.toFixed
 import io.kvision.html.button
@@ -24,7 +25,11 @@ class FrameMotionDriftPlot(
     val rawTiltSeriesImageSource: String,
     var myOnClick: (Int) -> Unit = {},
     var myOnClear: () -> Unit = {},
-	var onSaveTiltExclusion: (Int, Boolean) -> Unit = { _, _ -> }
+	var onSaveTiltExclusion: (Int, Boolean) -> Unit = { _, _ -> },
+	var onSaveTiltExclusionRange: (List<Int>, Boolean) -> Unit = { _, _ -> },
+	var onSaveTiltExclusionRangeAllSeries: (List<Int>, Boolean) -> Unit = { _, _ -> },
+	var onSaveTiltExclusionAllSeriesByAngle: (Double, TiltAngleMatch, Boolean) -> Unit = { _, _, _ -> },
+	var onPrepareGrid: () -> Unit = {}
 ): SizedPanel(
     "Drift per Tilt",
     Storage.frameMotionDriftSize) {
@@ -34,6 +39,27 @@ class FrameMotionDriftPlot(
     private var selectedIndex = -1
     private val motionPopup = MotionPlotSelectorModal()
     private val micrographPopup = ImageGridSelectorModal(rawTiltSeriesImageSource)
+	private var lastTilts: List<Double>? = null
+	private var lastExclusions: TiltExclusions? = null
+	private var lastSeriesName: String? = null
+	private var lastImageSrc: String = rawTiltSeriesImageSource
+
+	var seriesNav: BigListNav?
+		get() = micrographPopup.seriesNav
+		set(value) {
+			micrographPopup.seriesNav = value
+			lastTilts?.let { tilts ->
+				micrographPopup.load(tilts, lastExclusions, lastImageSrc, lastSeriesName)
+			}
+		}
+
+	var seriesInclusion: TiltGridSeriesInclusion?
+		get() = micrographPopup.seriesInclusion
+		set(value) { micrographPopup.seriesInclusion = value }
+
+	var onGridHidden: () -> Unit
+		get() = micrographPopup.onHidden
+		set(value) { micrographPopup.onHidden = value }
 
     init {
         onResize = { newSize: ImageSize ->
@@ -45,13 +71,25 @@ class FrameMotionDriftPlot(
         replot()
     }
 
-    fun setData(data: DriftMetadata, motionDataList: List<MotionData>, tiltExclusions: TiltExclusions?) {
+    fun setData(data: DriftMetadata, motionDataList: List<MotionData>, tiltExclusions: TiltExclusions?, seriesName: String? = null) {
         motionPopup.setData(motionDataList, data.tilts)
         this.data = data
         replot()
         if (motionDataList.isEmpty()) return // Avoid NoSuchElementException on the next line
-        micrographPopup.load(data.tilts, tiltExclusions)
+		lastTilts = data.tilts
+		lastExclusions = tiltExclusions
+		lastSeriesName = seriesName
+		lastImageSrc = rawTiltSeriesImageSource
+        micrographPopup.load(data.tilts, tiltExclusions, rawTiltSeriesImageSource, seriesName)
     }
+
+	fun loadTilts(imageSrc: String, tilts: List<Double>, tiltExclusions: TiltExclusions?, seriesName: String? = null) {
+		lastTilts = tilts
+		lastExclusions = tiltExclusions
+		lastSeriesName = seriesName
+		lastImageSrc = imageSrc
+		micrographPopup.load(tilts, tiltExclusions, imageSrc, seriesName)
+	}
 
     private fun addHeader(avgMotion: Double) {
         container.div {
@@ -128,6 +166,7 @@ class FrameMotionDriftPlot(
         }
 
         container.button("Show all raw tilts", classes = setOf("btn", "btn-primary", "with-left-margin")).onClick {
+            onPrepareGrid()
             micrographPopup.show()
         }
 
@@ -145,6 +184,9 @@ class FrameMotionDriftPlot(
         motionPopup.onSelect = { selectIndex(it) }
         micrographPopup.onSelect = { selectIndex(it) }
 		micrographPopup.onSaveTiltExclusion = { index, value -> onSaveTiltExclusion(index, value) }
+		micrographPopup.onSaveTiltExclusionRange = { indices, value -> onSaveTiltExclusionRange(indices, value) }
+		micrographPopup.onSaveTiltExclusionRangeAllSeries = { indices, value -> onSaveTiltExclusionRangeAllSeries(indices, value) }
+		micrographPopup.onSaveTiltExclusionAllSeriesByAngle = { angle, match, value -> onSaveTiltExclusionAllSeriesByAngle(angle, match, value) }
 
         plot.onHover { event ->
             if (selectedIndex != -1) return@onHover // Don't redraw the plot on the right if we've already selected something

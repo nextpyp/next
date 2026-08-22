@@ -272,7 +272,7 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 
 		private val tiltSeriesesElem = Div()
 
-		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
 			tiltSeriesesElem.removeAll()
@@ -290,6 +290,8 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, pickingControls)
+			tomoPanel.onLeaveGridAt = ::showFromGrid
+			tomoPanel.seriesInclusion = inclusion
 			tomoPanel.particlesImage.onParticlesChange = {
 				tiltSeriesStats.picked(data, pickingControls)
 			}
@@ -298,6 +300,10 @@ class TomographyImportDataView(override val project: ProjectData, val job: Tomog
 			AppScope.launch {
 				tomoPanel.load()
 			}
+		}
+
+		private fun showFromGrid(index: Int) {
+			listNav.showItem(index, true)
 		}
 
 		fun show(elem: Container) {

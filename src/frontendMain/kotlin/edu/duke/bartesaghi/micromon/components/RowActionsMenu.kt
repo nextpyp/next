@@ -72,6 +72,16 @@ object RowActionsMenu {
 	}
 
 	/**
+	 * Opens the actions menu at a viewport position, typically a right-click.
+	 */
+	fun toggleAt(clientX: Double, clientY: Double, items: List<Item>, anchor: HTMLElement) {
+		if (openMenu != null) {
+			closeOpen()
+		}
+		open(anchor, items, checkMode = false, itemsBuilder = null, atX = clientX, atY = clientY)
+	}
+
+	/**
 	 * Toggles a checkbox-style menu. The menu stays open while toggling items; call
 	 * [itemsBuilder] again after each click so checkbox state stays in sync.
 	 */
@@ -265,11 +275,35 @@ object RowActionsMenu {
 		menu.style.zIndex = "3000"
 	}
 
+	private fun positionMenuAt(menu: HTMLElement, clientX: Double, clientY: Double) {
+		val menuRect = menu.getBoundingClientRect()
+		var left = clientX
+		var top = clientY
+		if (left + menuRect.width > window.innerWidth - 4.0) {
+			left = (clientX - menuRect.width).coerceAtLeast(4.0)
+		}
+		if (top + menuRect.height > window.innerHeight - 4.0) {
+			top = (clientY - menuRect.height).coerceAtLeast(4.0)
+		}
+		if (left < 4.0) {
+			left = 4.0
+		}
+		if (top < 4.0) {
+			top = 4.0
+		}
+		menu.style.position = "fixed"
+		menu.style.top = "${top}px"
+		menu.style.left = "${left}px"
+		menu.style.zIndex = "3000"
+	}
+
 	private fun open(
 		anchor: HTMLElement,
 		items: List<Item>,
 		checkMode: Boolean,
-		itemsBuilder: (() -> List<Item>)?
+		itemsBuilder: (() -> List<Item>)?,
+		atX: Double? = null,
+		atY: Double? = null
 	) {
 		closeOpen()
 
@@ -289,7 +323,11 @@ object RowActionsMenu {
 		rebuildItems = itemsBuilder
 		checkMenuMode = checkMode
 
-		positionMenu(menu, anchor, alignStart = checkMode)
+		if (atX != null && atY != null) {
+			positionMenuAt(menu, atX, atY)
+		} else {
+			positionMenu(menu, anchor, alignStart = checkMode)
+		}
 
 		val onDocClick = EventListener { e ->
 			val target = (e as? MouseEvent)?.target

@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.pyp.*
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 
 @KVService
@@ -32,6 +33,15 @@ interface IJobsService {
 
 	@KVBindingRoute("jobs/setTiltExclusion")
 	suspend fun setTiltExclusion(jobId: String, tiltSeriesId: String, tiltIndex: Int, value: Boolean)
+
+	@KVBindingRoute("jobs/setTiltExclusions")
+	suspend fun setTiltExclusions(jobId: String, tiltSeriesId: String, tiltIndexes: List<Int>, value: Boolean)
+
+	@KVBindingRoute("jobs/setTiltExclusionsForJob")
+	suspend fun setTiltExclusionsForJob(jobId: String, tiltSeriesIds: List<String>, tiltIndexes: List<Int>, value: Boolean)
+
+	@KVBindingRoute("jobs/setTiltExclusionsForJobByAngle")
+	suspend fun setTiltExclusionsForJobByAngle(jobId: String, tiltSeriesIds: List<String>, angle: Double, match: TiltAngleMatch, value: Boolean)
 
 	@KVBindingRoute("jobs/pypStats")
 	suspend fun pypStats(jobId: String): PypStats
@@ -90,6 +100,23 @@ interface IJobsService {
 data class TiltExclusions(
 	val exclusionsByTiltIndex: Map<Int,Boolean>
 )
+
+@Serializable
+enum class TiltAngleMatch {
+	Equal,
+	Lower,
+	Higher;
+
+	fun matches(tilt: Double, target: Double): Boolean {
+		val tiltTenths = (tilt * 10.0).roundToInt()
+		val targetTenths = (target * 10.0).roundToInt()
+		return when (this) {
+			Equal -> tiltTenths == targetTenths
+			Lower -> tiltTenths < targetTenths
+			Higher -> tiltTenths > targetTenths
+		}
+	}
+}
 
 @Serializable
 data class PypStats(

@@ -302,7 +302,7 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 
 		private val tiltSeriesesElem = Div()
 
-		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
+		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
 			tiltSeriesesElem.removeAll()
@@ -320,14 +320,23 @@ class TomographyWarpPreprocessingView(override val project: ProjectData, val job
 			}
 
 			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries)
+			tomoPanel.onLeaveGridAt = ::showFromGrid
+			tomoPanel.seriesInclusion = inclusion
 			tomoPanel.onTiltExclusionChanged = { tiltSeriesId ->
 				AppScope.launch { refreshExcludedViews(tiltSeriesId) }
+			}
+			tomoPanel.onTiltExclusionsAppliedToAll = {
+				AppScope.launch { loadAllExcludedViews(data.tiltSerieses) }
 			}
 			tiltSeriesesElem.add(tomoPanel)
 			inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 			AppScope.launch {
 				tomoPanel.load()
 			}
+		}
+
+		private fun showFromGrid(index: Int) {
+			listNav.showItem(index, true)
 		}
 
 		fun show(elem: Container) {

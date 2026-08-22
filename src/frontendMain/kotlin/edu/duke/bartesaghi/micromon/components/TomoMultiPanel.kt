@@ -14,6 +14,7 @@ import io.kvision.toast.ToastOptions
 import io.kvision.toast.ToastPosition
 import kotlin.js.Date
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 
 /*
@@ -43,6 +44,29 @@ class TomoMultiPanel(
 
 	/** Called after tilt exclusions are successfully saved; parameter is tiltSeries.id. Use to refresh gallery overlay. */
 	var onTiltExclusionChanged: ((String) -> Unit)? = null
+
+	/** Called after exclusions are applied to every tilt-series. */
+	var onTiltExclusionsAppliedToAll: (() -> Unit)? = null
+
+	/** When the tilt-grid dialog closes on a different series, show that series in the Live nav. */
+	var onLeaveGridAt: ((Int) -> Unit)? = null
+
+	/** Include/exclude the current tilt-series from the raw-tilts dialog. */
+	var seriesInclusion: InclusionPropagation? = null
+		set(value) {
+			field = value
+			driftBarPlot.seriesInclusion = value?.let { inc ->
+				TiltGridSeriesInclusion(
+					isExcluded = { inc.isExcluded(exclusionTiltSeriesId) },
+					canToggle = { inc.canToggle() },
+					onToggle = { inc.toggleExcluded(exclusionTiltSeriesId) }
+				)
+			}
+		}
+
+	private var exclusionTiltSeriesId = tiltSeries.id
+	private var tiltGridLoadJob: kotlinx.coroutines.Job? = null
+	private var tiltGridNav: BigListNav? = null
 
 	private val ctfMultiTiltPlot = CTFMultiTiltPlot("/kv/jobs/${job.jobId}/data/${tiltSeries.id}/2dCtfTiltMontage")
 	private val driftBarPlot = FrameMotionDriftPlot("/kv/jobs/${job.jobId}/data/${tiltSeries.id}/rawTiltSeriesMontage")
@@ -166,6 +190,119 @@ class TomoMultiPanel(
 		sliceSync.add(segmentedTomogramImage.playableSprite)
 		if (half1Exists) sliceSync.add(particlesImageHalf1.playableSprite)
 		if (half2Exists) sliceSync.add(particlesImageHalf2.playableSprite)
+
+		driftBarPlot.onPrepareGrid = { ensureGridNav() }
+		driftBarPlot.onGridHidden = {
+			val index = tiltGridNav?.currentIndex
+			val openedIndex = tiltSerieses.tiltSerieses.indexOfFirst { it.id == tiltSeries.id }
+			if (index != null && index != openedIndex) {
+				onLeaveGridAt?.invoke(index)
+			}
+		}
+	}
+
+	private fun ensureGridNav() {
+		if (tiltGridNav != null) return
+		val currentIndex = tiltSerieses.tiltSerieses.indexOfFirst { it.id == exclusionTiltSeriesId }
+			.let { index -> if (index >= 0) index else tiltSerieses.tiltSerieses.indices.lastOrNull() }
+		val nav = BigListNav(
+			items = tiltSerieses.tiltSerieses,
+			initialIndex = currentIndex,
+			initialLive = null,
+			onSearch = tiltSerieses::searchById
+		) { index ->
+			showTiltSeriesInGrid(index)
+		}
+		tiltGridNav = nav
+		driftBarPlot.seriesNav = nav
+	}
+
+	private fun rawTiltImageSrc(tiltSeriesId: String) =
+		"/kv/jobs/${job.jobId}/data/$tiltSeriesId/rawTiltSeriesMontage"
+
+	private fun showTiltSeriesInGrid(index: Int) {
+		val ts = tiltSerieses.tiltSerieses.getOrNull(index) ?: return
+		tiltGridLoadJob?.cancel()
+		tiltGridLoadJob = AppScope.launch {
+			exclusionTiltSeriesId = ts.id
+			val metadata = Services.jobs.getDriftMetadata(job.jobId, ts.id).unwrap()
+			val tilts = metadata?.tilts ?: emptyList()
+			val exclusions = Services.jobs.getTiltExclusions(job.jobId, ts.id)
+			driftBarPlot.loadTilts(rawTiltImageSrc(ts.id), tilts, exclusions, ts.id)
+		}
+	}
+
+	private fun saveTiltExclusions(indices: List<Int>, value: Boolean, allSeries: Boolean = false) {
+		if (indices.isEmpty()) return
+		val tiltSeriesId = exclusionTiltSeriesId
+		AppScope.launch {
+			val toastOptions = ToastOptions(positionClass = ToastPosition.BOTTOMRIGHT)
+			try {
+				val action = if (value) "Ignored" else "Included"
+				val tiltPart = if (indices.size == 1) {
+					"tilt ${indices.first()}"
+				} else {
+					"${indices.size} tilts"
+				}
+				if (allSeries) {
+					val ids = tiltSerieses.tiltSerieses.map { it.id }
+					Services.jobs.setTiltExclusionsForJob(job.jobId, ids, indices, value)
+					onTiltExclusionsAppliedToAll?.invoke()
+					Toast.success(
+						message = "$action $tiltPart by image index on ${ids.size} tilt-series",
+						options = toastOptions
+					)
+				} else {
+					if (indices.size == 1) {
+						Services.jobs.setTiltExclusion(job.jobId, tiltSeriesId, indices.first(), value)
+					} else {
+						Services.jobs.setTiltExclusions(job.jobId, tiltSeriesId, indices, value)
+					}
+					onTiltExclusionChanged?.invoke(tiltSeriesId)
+					Toast.success(
+						message = "$action $tiltPart",
+						options = toastOptions
+					)
+				}
+			} catch (err: dynamic) {
+				Toast.error(
+					message = err.toString(),
+					options = toastOptions
+				)
+			}
+		}
+	}
+
+	private fun saveTiltExclusionsByAngle(angle: Double, match: TiltAngleMatch, value: Boolean) {
+		AppScope.launch {
+			val toastOptions = ToastOptions(positionClass = ToastPosition.BOTTOMRIGHT)
+			try {
+				val ids = tiltSerieses.tiltSerieses.map { it.id }
+				Services.jobs.setTiltExclusionsForJobByAngle(job.jobId, ids, angle, match, value)
+				onTiltExclusionsAppliedToAll?.invoke()
+				val action = if (value) "Ignored" else "Included"
+				val tenths = (angle * 10.0).roundToInt()
+				val angleLabel = if (tenths % 10 == 0) {
+					"${tenths / 10}\u00b0"
+				} else {
+					"${tenths / 10.0}\u00b0"
+				}
+				val target = when (match) {
+					TiltAngleMatch.Equal -> "tilt angle $angleLabel"
+					TiltAngleMatch.Lower -> "tilts below $angleLabel"
+					TiltAngleMatch.Higher -> "tilts above $angleLabel"
+				}
+				Toast.success(
+					message = "$action $target on ${ids.size} tilt-series",
+					options = toastOptions
+				)
+			} catch (err: dynamic) {
+				Toast.error(
+					message = err.toString(),
+					options = toastOptions
+				)
+			}
+		}
 	}
 
 	val tabs = flatLazyTabPanel {
@@ -327,29 +464,18 @@ class TomoMultiPanel(
 			}
 			rawTiltSeriesImage.setStatusText("Tilt axis angle ${metadata.tiltAxisAngle.toFixed(1)}\u00b0")
 
-			driftBarPlot.setData(metadata, motionData, Services.jobs.getTiltExclusions(job.jobId, tiltSeries.id))
+			driftBarPlot.setData(metadata, motionData, Services.jobs.getTiltExclusions(job.jobId, tiltSeries.id), tiltSeries.id)
 			driftBarPlot.onSaveTiltExclusion = { index, value ->
-				// save the tilt exclusion to the server
-				AppScope.launch {
-					val toastOptions = ToastOptions(positionClass = ToastPosition.BOTTOMRIGHT)
-					try {
-						Services.jobs.setTiltExclusion(job.jobId, tiltSeries.id, index, value)
-						onTiltExclusionChanged?.invoke(tiltSeries.id)
-						Toast.success(
-							message = if (value) {
-								"Excluded tilt $index"
-							} else {
-								"Included tilt $index"
-							},
-							options = toastOptions
-						)
-					} catch (err: dynamic) {
-						Toast.error(
-							message = err.toString(),
-							options = toastOptions
-						)
-					}
-				}
+				saveTiltExclusions(listOf(index), value)
+			}
+			driftBarPlot.onSaveTiltExclusionRange = { indices, value ->
+				saveTiltExclusions(indices, value)
+			}
+			driftBarPlot.onSaveTiltExclusionRangeAllSeries = { indices, value ->
+				saveTiltExclusions(indices, value, allSeries = true)
+			}
+			driftBarPlot.onSaveTiltExclusionAllSeriesByAngle = { angle, match, value ->
+				saveTiltExclusionsByAngle(angle, match, value)
 			}
 
 			// Try to find the zero-tilt data, if possible
