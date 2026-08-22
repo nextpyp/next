@@ -20,11 +20,11 @@ class RunningProject(
 	private val periods: RunningJobsPeriods,
 ) {
 
-	private val jobs = HashMap<String, JobData>()
+	private val jobs = HashMap<String, String>()
 	private val runEntries = HashMap<Int, RunEntry>()
 	private val periodSections = HashMap<JobsTimePeriod, ProjectPeriodSection>()
-	private var connector: WebsocketConnector? = null
 	private var newestRunTimestamp = 0L
+	private var attached = false
 
 	var runningJobCount: Int = 0
 		private set
@@ -32,54 +32,48 @@ class RunningProject(
 		private set
 	var onCountsChanged: (() -> Unit)? = null
 
-	init {
-
-		val connector = WebsocketConnector(RealTimeServices.project) { signaler, input, output ->
-
-			output.sendMessage(RealTimeC2S.ListenToProject(project.owner.id, project.projectId))
-
-			init(input.receiveMessage<RealTimeS2C.ProjectStatus>())
-
-			signaler.connected()
-
-			for (msg in input.messages()) {
-				when (msg) {
-					is RealTimeS2C.ProjectRunInit -> runInit(msg)
-					is RealTimeS2C.ProjectRunStart -> runStart(msg)
-					is RealTimeS2C.JobStart -> jobStart(msg)
-					is RealTimeS2C.JobFinish -> jobFinish(msg)
-					is RealTimeS2C.ProjectRunFinish -> runFinish(msg)
-					is RealTimeS2C.JobUpdate -> jobUpdate(msg)
-					else -> Unit
-				}
-			}
+	fun applySnapshot(snapshot: RunningProjectSnapshot) {
+		for (name in snapshot.jobNames) {
+			jobs[name.jobId] = name.name
 		}
-		this.connector = connector
+		init(snapshot.recentRuns)
+	}
 
-		AppScope.launch {
-
-			jobs.putAll(
-				Services.projects.getJobs(project.owner.id, project.projectId)
-					.map { JobData.deserialize(it) }
-					.associateBy { it.jobId }
-			)
-
-			connector.connect()
+	fun applyJobNames(names: List<RunningJobName>) {
+		for (name in names) {
+			jobs[name.jobId] = name.name
+			for (entry in runEntries.values) {
+				entry.jobEntries[name.jobId]?.updateName(name.name)
+			}
 		}
 	}
 
-	fun close() {
-		connector?.disconnect()
-		for (section in periodSections.values) {
-			periods.disclosedElem(section.period).remove(section.projectDisclosure)
-			periods.removeIfEmpty(section.period)
+	fun applyJobName(jobId: String, name: String?) {
+		if (name == null) {
+			return
 		}
+		applyJobNames(listOf(RunningJobName(jobId, name)))
+	}
+
+	fun close() {
+		detach()
 		periodSections.clear()
 		runEntries.clear()
 	}
 
+	fun setAttached(visible: Boolean) {
+		if (visible == attached) {
+			return
+		}
+		if (visible) {
+			attach()
+		} else {
+			detach()
+		}
+	}
+
 	private fun jobName(jobId: String) =
-		jobs[jobId]?.numberedName ?: "???"
+		jobs[jobId] ?: "???"
 
 	private fun applyStatusClass(elem: Widget, status: RunStatus) {
 		for (s in RunStatus.values()) {
@@ -94,12 +88,33 @@ class RunningProject(
 		}
 	}
 
+	private fun attach() {
+		attached = true
+		for (section in periodSections.values) {
+			periods.ensurePeriod(section.period)
+			periods.disclosedElem(section.period).add(section.projectDisclosure)
+		}
+		periods.syncOpenPeriods()
+	}
+
+	private fun detach() {
+		attached = false
+		for (section in periodSections.values) {
+			periods.disclosedElem(section.period).remove(section.projectDisclosure)
+			periods.removeIfEmpty(section.period)
+		}
+	}
+
 	private fun sectionFor(timestamp: Long): ProjectPeriodSection {
 		val period = periods.periodFor(timestamp)
-		periods.ensurePeriod(period)
 		return periodSections.getOrPut(period) {
+			if (attached) {
+				periods.ensurePeriod(period)
+			}
 			ProjectPeriodSection(period).also { section ->
-				periods.disclosedElem(period).add(section.projectDisclosure)
+				if (attached) {
+					periods.disclosedElem(period).add(section.projectDisclosure)
+				}
 			}
 		}
 	}
@@ -110,12 +125,20 @@ class RunningProject(
 		val section = sectionFor(timestamp)
 		val entry = RunEntry(runId, timestamp, section)
 		runEntries[runId] = entry
-		section.runsElem.add(entry.elem)
-		section.updateEmptyState()
-		section.projectDisclosure.open = true
-		if (timestamp >= newestRunTimestamp) {
-			newestRunTimestamp = timestamp
-			periods.syncOpenPeriods()
+		if (attached) {
+			section.runsElem.add(entry.elem)
+			section.updateEmptyState()
+			section.projectDisclosure.open = true
+			if (timestamp >= newestRunTimestamp) {
+				newestRunTimestamp = timestamp
+				periods.syncOpenPeriods()
+			}
+		} else {
+			section.runsElem.add(entry.elem)
+			section.updateEmptyState()
+			if (timestamp >= newestRunTimestamp) {
+				newestRunTimestamp = timestamp
+			}
 		}
 		return entry
 	}
@@ -169,12 +192,12 @@ class RunningProject(
 		runEntries.values.maxByOrNull { it.timestamp }?.elem?.open = true
 	}
 
-	private fun init(msg: RealTimeS2C.ProjectStatus) {
+	private fun init(recentRuns: List<ProjectRunData>) {
 
 		clearAll()
 		newestRunTimestamp = 0L
 
-		for (run in msg.recentRuns) {
+		for (run in recentRuns) {
 			if (run.status !in activeRunStatuses) {
 				continue
 			}
@@ -188,67 +211,61 @@ class RunningProject(
 		updateEmptyState()
 	}
 
-	private fun runInit(msg: RealTimeS2C.ProjectRunInit) {
+	fun runInit(runId: Int, timestamp: Long, jobIds: List<String>) {
 
-		removeRun(msg.runId)
+		removeRun(runId)
 
-		val entry = getOrCreateRunEntry(msg.runId, msg.timestamp)
+		val entry = getOrCreateRunEntry(runId, timestamp)
 		entry.setStatus(RunStatus.Waiting)
 		entry.jobsElem.removeAll()
 		entry.jobEntries.clear()
-		for (jobId in msg.jobIds) {
+		for (jobId in jobIds) {
 			entry.addJob(jobId, RunStatus.Waiting)
 		}
 		entry.elem.open = true
-		periods.syncOpenPeriods()
+		if (attached) {
+			periods.syncOpenPeriods()
+		}
 		updateCounts()
 		updateEmptyState()
 	}
 
-	private fun runStart(msg: RealTimeS2C.ProjectRunStart) {
-		runEntries[msg.runId]?.setStatus(RunStatus.Running)
+	fun runStart(runId: Int) {
+		runEntries[runId]?.setStatus(RunStatus.Running)
 		updateCounts()
 	}
 
-	private fun jobStart(msg: RealTimeS2C.JobStart) {
-		val entry = runEntries[msg.runId]
-			?: getOrCreateRunEntry(msg.runId, Date.now().toLong())
-		entry.jobEntries[msg.jobId]?.setStatus(RunStatus.Running)
-			?: entry.addJob(msg.jobId, RunStatus.Running)
+	fun jobStart(runId: Int, jobId: String) {
+		val entry = runEntries[runId]
+			?: getOrCreateRunEntry(runId, Date.now().toLong())
+		entry.jobEntries[jobId]?.setStatus(RunStatus.Running)
+			?: entry.addJob(jobId, RunStatus.Running)
 		entry.elem.open = true
 		entry.section.projectDisclosure.open = true
 		updateCounts()
 		updateEmptyState()
 	}
 
-	private fun jobFinish(msg: RealTimeS2C.JobFinish) {
-		val entry = runEntries[msg.runId] ?: return
-		if (msg.status in activeJobStatuses) {
-			entry.jobEntries[msg.jobId]?.setStatus(msg.status)
-				?: entry.addJob(msg.jobId, msg.status)
+	fun jobFinish(runId: Int, jobId: String, status: RunStatus) {
+		val entry = runEntries[runId] ?: return
+		if (status in activeJobStatuses) {
+			entry.jobEntries[jobId]?.setStatus(status)
+				?: entry.addJob(jobId, status)
 		} else {
-			entry.jobEntries.remove(msg.jobId)?.let { entry.jobsElem.remove(it.elem) }
+			entry.jobEntries.remove(jobId)?.let { entry.jobsElem.remove(it.elem) }
 		}
 		updateCounts()
 		updateEmptyState()
 	}
 
-	private fun runFinish(msg: RealTimeS2C.ProjectRunFinish) {
-		val entry = runEntries[msg.runId] ?: return
-		entry.setStatus(msg.status)
-		if (msg.status !in activeRunStatuses) {
-			removeRun(msg.runId)
+	fun runFinish(runId: Int, status: RunStatus) {
+		val entry = runEntries[runId] ?: return
+		entry.setStatus(status)
+		if (status !in activeRunStatuses) {
+			removeRun(runId)
 		}
 		updateCounts()
 		updateEmptyState()
-	}
-
-	private fun jobUpdate(msg: RealTimeS2C.JobUpdate) {
-		val job = msg.job()
-		jobs[job.jobId] = job
-		for (entry in runEntries.values) {
-			entry.jobEntries[job.jobId]?.updateName(job.numberedName)
-		}
 	}
 
 	private inner class ProjectPeriodSection(

@@ -250,29 +250,8 @@ actual class ProjectsService : IProjectsService {
 				.withInternal("for user ${user.id} to access $userId")
 		}
 
-		fun mapRunning(docs: Sequence<Document>): List<ProjectData> =
-			docs
-				.map { Project(it) }
-				.filter { ProjectPermission.Read in user.permissions(it) }
-				.map { it.toData(user) }
-				.toList()
-
-		val projects =
-			if (user.isAdmin && userId == user.id) {
-				Database.instance.projects.getAllRunningOrWaiting { docs ->
-					mapRunning(docs.asSequence())
-				}
-			} else {
-				val ownedRunning = Database.instance.projects.getAllRunningOrWaitingOwnedBy(userId) { docs ->
-					mapRunning(docs.asSequence())
-				}
-				val readableRunning = Database.instance.projects.getAllRunningOrWaitingReadableBy(userId) { docs ->
-					mapRunning(docs.asSequence())
-				}
-				ownedRunning + readableRunning
-			}
-
-		return projects
+		return listRunningProjectsFor(user, userId)
+			.map { it.toData(user) }
 			.distinctBy { "${it.owner.id}/${it.projectId}" }
 			.sortedByDescending { it.created }
 	}
@@ -777,4 +756,30 @@ actual class ProjectsService : IProjectsService {
 
 		return out
 	}
+}
+
+fun listRunningProjectsFor(user: User, userId: String): List<Project> {
+
+	fun mapRunning(docs: Sequence<Document>): List<Project> =
+		docs
+			.map { Project(it) }
+			.filter { ProjectPermission.Read in user.permissions(it) }
+			.toList()
+
+	val projects =
+		if (user.isAdmin && userId == user.id) {
+			Database.instance.projects.getAllRunningOrWaiting { docs ->
+				mapRunning(docs.asSequence())
+			}
+		} else {
+			val ownedRunning = Database.instance.projects.getAllRunningOrWaitingOwnedBy(userId) { docs ->
+				mapRunning(docs.asSequence())
+			}
+			val readableRunning = Database.instance.projects.getAllRunningOrWaitingReadableBy(userId) { docs ->
+				mapRunning(docs.asSequence())
+			}
+			ownedRunning + readableRunning
+		}
+
+	return projects.distinctBy { "${it.userId}/${it.projectId}" }
 }

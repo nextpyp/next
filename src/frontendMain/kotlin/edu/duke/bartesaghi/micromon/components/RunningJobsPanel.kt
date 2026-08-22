@@ -2,8 +2,10 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.iconStyled
-import edu.duke.bartesaghi.micromon.services.ProjectData
-import edu.duke.bartesaghi.micromon.services.RunStatus
+import edu.duke.bartesaghi.micromon.messages
+import edu.duke.bartesaghi.micromon.receiveMessage
+import edu.duke.bartesaghi.micromon.sendMessage
+import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.span
 
 
@@ -12,6 +14,10 @@ import io.kvision.html.span
  *
  * Uses the shared [RunningSidebarPanel] chrome (collapsible, resizable, styled like the
  * project Jobs/Run panel) and fills it with a date-grouped [RunningProject] tree.
+ *
+ * One websocket watches every running project, so a lab with many concurrent runs does not
+ * open a socket (and ping loop) per project. Jobs that start after the page loads appear
+ * on that same connection.
  */
 class RunningJobsPanel : RunningSidebarPanel(
 	titleText = "Running Jobs",
@@ -22,33 +28,110 @@ class RunningJobsPanel : RunningSidebarPanel(
 ) {
 
 	private val periods = RunningJobsPeriods()
-	private val widgets = mutableListOf<RunningProject>()
+	private val widgets = HashMap<String, RunningProject>()
+	private var connector: WebsocketConnector? = null
+	private var visibleKeys: Set<String> = emptySet()
+	private var hasFilter = false
+	var onProjectsChanged: ((List<ProjectData>) -> Unit)? = null
 
-	/** Replace the shown running projects. Closes any previously loaded project connections. */
-	fun load(projects: List<ProjectData>) {
+	fun start(userId: String) {
+		closeConnector()
+		val connector = WebsocketConnector(RealTimeServices.runningProjects) { signaler, input, output ->
+			output.sendMessage(RealTimeC2S.ListenToRunningProjects(userId))
+			val snapshot = input.receiveMessage<RealTimeS2C.RunningProjectsSnapshot>()
+			signaler.connected()
+			applySnapshot(snapshot)
+			for (msg in input.messages()) {
+				when (msg) {
+					is RealTimeS2C.RunningProjectAdded -> addOrReplace(msg.snapshot)
+					is RealTimeS2C.RunningProjectRunInit -> {
+						widget(msg.userId, msg.projectId)?.let { project ->
+							project.applyJobNames(msg.jobNames)
+							project.runInit(msg.runId, msg.timestamp, msg.jobIds)
+						}
+					}
+					is RealTimeS2C.RunningProjectRunStart ->
+						widget(msg.userId, msg.projectId)?.runStart(msg.runId)
+					is RealTimeS2C.RunningProjectJobStart ->
+						widget(msg.userId, msg.projectId)?.let { project ->
+							project.applyJobName(msg.jobId, msg.jobName)
+							project.jobStart(msg.runId, msg.jobId)
+						}
+					is RealTimeS2C.RunningProjectJobFinish ->
+						widget(msg.userId, msg.projectId)?.jobFinish(msg.runId, msg.jobId, msg.status)
+					is RealTimeS2C.RunningProjectRunFinish ->
+						widget(msg.userId, msg.projectId)?.runFinish(msg.runId, msg.status)
+					else -> Unit
+				}
+			}
+		}
+		this.connector = connector
+		connector.connect()
+	}
 
-		close()
-		widgets.clear()
-		periods.clear()
-
-		if (projects.isEmpty()) {
+	/** Show only these projects in the tree. Others keep receiving events off-screen. */
+	fun show(projects: List<ProjectData>) {
+		hasFilter = true
+		visibleKeys = projects.map { projectKey(it) }.toSet()
+		if (widgets.isEmpty()) {
 			showEmpty()
+			updateStats()
 			return
 		}
-
 		clearList()
 		listElem.add(periods.rootElem)
-		for (project in projects) {
-			val widget = RunningProject(project, periods)
-			widget.onCountsChanged = { updateStats() }
-			widgets.add(widget)
+		for ((key, widget) in widgets) {
+			widget.setAttached(key in visibleKeys)
+		}
+		if (visibleKeys.isEmpty()) {
+			showEmpty()
 		}
 		updateStats()
 	}
 
+	private fun applySnapshot(snapshot: RealTimeS2C.RunningProjectsSnapshot) {
+		for (widget in widgets.values) {
+			widget.close()
+		}
+		widgets.clear()
+		periods.clear()
+		for (item in snapshot.projects) {
+			addOrReplace(item, notify = false)
+		}
+		notifyProjectsChanged()
+	}
+
+	private fun addOrReplace(snapshot: RunningProjectSnapshot, notify: Boolean = true) {
+		val key = projectKey(snapshot.project)
+		widgets.remove(key)?.close()
+		val widget = RunningProject(snapshot.project, periods)
+		widget.onCountsChanged = { updateStats() }
+		widget.applySnapshot(snapshot)
+		widget.setAttached(!hasFilter || key in visibleKeys)
+		widgets[key] = widget
+		if (!hasFilter || key in visibleKeys) {
+			clearList()
+			listElem.add(periods.rootElem)
+		}
+		updateStats()
+		if (notify) {
+			notifyProjectsChanged()
+		}
+	}
+
+	private fun widget(userId: String, projectId: String): RunningProject? =
+		widgets["$userId/$projectId"]
+
+	private fun projectKey(project: ProjectData) =
+		"${project.owner.id}/${project.projectId}"
+
+	private fun notifyProjectsChanged() {
+		onProjectsChanged?.invoke(widgets.values.map { it.project })
+	}
+
 	private fun updateStats() {
-		val totalRunning = widgets.sumOf { it.runningJobCount }
-		val totalWaiting = widgets.sumOf { it.waitingJobCount }
+		val totalRunning = widgets.values.sumOf { it.runningJobCount }
+		val totalWaiting = widgets.values.sumOf { it.waitingJobCount }
 
 		statsElem.removeAll()
 		if (totalRunning <= 0 && totalWaiting <= 0) {
@@ -73,8 +156,15 @@ class RunningJobsPanel : RunningSidebarPanel(
 		}
 	}
 
+	private fun closeConnector() {
+		connector?.disconnect()
+		connector = null
+	}
+
 	override fun close() {
-		widgets.forEach { it.close() }
+		closeConnector()
+		widgets.values.forEach { it.close() }
+		widgets.clear()
 		periods.clear()
 	}
 }

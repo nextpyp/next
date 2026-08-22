@@ -994,7 +994,7 @@ class DashboardView : View {
 	}
 
 	private fun updateRunningJobsPanel() {
-		runningJobsPanel.load(
+		runningJobsPanel.show(
 			filterProjects(allRunningProjects, sharingSelect.value, searchBox.value)
 		)
 	}
@@ -1002,13 +1002,12 @@ class DashboardView : View {
 	private fun loadRunningJobs() {
 
 		val session = Session.get() ?: return
-
-		AppScope.launch {
-
+		runningJobsPanel.onProjectsChanged = { projects ->
 			allRunningProjects.clear()
-			allRunningProjects.addAll(Services.projects.listRunning(session.id))
+			allRunningProjects.addAll(projects)
 			updateRunningJobsPanel()
 		}
+		runningJobsPanel.start(session.id)
 	}
 
 	private suspend fun getProjectSizes(project: ProjectData): ProjectSizes {

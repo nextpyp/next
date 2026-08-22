@@ -12,6 +12,8 @@ import edu.duke.bartesaghi.micromon.linux.TransferWatcher
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.mongo.permissions
+import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.projects.ProjectEventListeners
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.sessions.*
@@ -26,6 +28,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 
 object RealTimeService {
@@ -112,6 +115,131 @@ object RealTimeService {
 			// wait for the connection to close, then cleanup the listeners
 			incoming.waitForClose(outgoing)
 			Backend.instance.projectEventListeners.remove(listenerId)
+		}
+
+		routing.webSocket(RealTimeServices.runningProjects) handler@{
+
+			val user = call.authOrThrow()
+			val msg = incoming.receiveMessage<RealTimeC2S.ListenToRunningProjects>(outgoing)
+				?: return@handler
+
+			if (user.id != msg.userId && !user.isAdmin) {
+				outgoing.trySendMessage(RealTimeS2C.Error("access denied", null))
+				return@handler
+			}
+
+			val listenAll = user.isAdmin && msg.userId == user.id
+			val known = ConcurrentHashMap.newKeySet<String>()
+
+			fun projectKey(ownerId: String, projectId: String) =
+				"$ownerId/$projectId"
+
+			suspend fun visible(ownerId: String, projectId: String): Boolean {
+				if (listenAll || projectKey(ownerId, projectId) in known) {
+					return true
+				}
+				return slowIOs {
+					val project = Project[ownerId, projectId] ?: return@slowIOs false
+					if (ProjectPermission.Read !in user.permissions(project)) {
+						return@slowIOs false
+					}
+					ownerId == msg.userId || msg.userId in project.readerUserIds
+				}
+			}
+
+			fun numberedJobName(job: Job): String =
+				job.jobNumber?.let { number -> "B$number-${job.name}" } ?: job.name
+
+			fun snapshotOf(project: Project): RunningProjectSnapshot {
+				val (_, recent) = project.getRunsPartition()
+				val active = recent.filter { it.status == RunStatus.Running || it.status == RunStatus.Waiting }
+				val jobIds = active.flatMap { run -> run.jobs.map { it.jobId } }.distinct()
+				val names = jobIds.mapNotNull { id ->
+					val job = Job.fromId(id) ?: return@mapNotNull null
+					RunningJobName(id, numberedJobName(job))
+				}
+				return RunningProjectSnapshot(
+					project = project.toData(user),
+					recentRuns = active.map { run ->
+						ProjectRunData(
+							run.idOrThrow,
+							run.timestamp.toEpochMilli(),
+							run.status,
+							run.jobs.map { JobRunData(it.jobId, it.status, emptyList()) }
+						)
+					},
+					jobNames = names
+				)
+			}
+
+			fun jobName(jobId: String): String? =
+				Job.fromId(jobId)?.let { numberedJobName(it) }
+
+			val initial = slowIOs {
+				listRunningProjectsFor(user, msg.userId).map { project ->
+					known.add(projectKey(project.userId, project.projectId))
+					snapshotOf(project)
+				}
+			}
+			outgoing.sendMessage(RealTimeS2C.RunningProjectsSnapshot(initial))
+
+			val runnerId = JobRunner.addListener(object : JobRunner.Listener {
+
+				override suspend fun onInit(userId: String, projectId: String, runId: Int, timestamp: Instant, jobIds: List<String>) {
+					if (!visible(userId, projectId)) {
+						return
+					}
+					val key = projectKey(userId, projectId)
+					if (key !in known) {
+						val snapshot = slowIOs {
+							val project = Project[userId, projectId] ?: return@slowIOs null
+							snapshotOf(project)
+						} ?: return
+						known.add(key)
+						outgoing.trySendMessage(RealTimeS2C.RunningProjectAdded(snapshot))
+						return
+					}
+					val names = slowIOs { jobIds.mapNotNull { id -> jobName(id)?.let { RunningJobName(id, it) } } }
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunInit(
+						userId, projectId, runId, timestamp.toEpochMilli(), jobIds, names
+					))
+				}
+
+				override suspend fun onStart(userId: String, projectId: String, runId: Int) {
+					if (!visible(userId, projectId)) {
+						return
+					}
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunStart(userId, projectId, runId))
+				}
+
+				override suspend fun onStartJob(userId: String, projectId: String, runId: Int, jobId: String) {
+					if (!visible(userId, projectId)) {
+						return
+					}
+					val name = slowIOs { jobName(jobId) }
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectJobStart(userId, projectId, runId, jobId, name))
+				}
+
+				override suspend fun onFinishJob(userId: String, projectId: String, runId: Int, job: JobData, status: RunStatus, launchError: String?) {
+					if (!visible(userId, projectId)) {
+						return
+					}
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectJobFinish(userId, projectId, runId, job.jobId, status))
+				}
+
+				override suspend fun onFinish(userId: String, projectId: String, runId: Int, status: RunStatus) {
+					if (!visible(userId, projectId)) {
+						return
+					}
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunFinish(userId, projectId, runId, status))
+				}
+			})
+
+			try {
+				incoming.waitForClose(outgoing)
+			} finally {
+				JobRunner.removeListener(runnerId)
+			}
 		}
 
 		suspend fun DefaultWebSocketServerSession.micrographsService() {

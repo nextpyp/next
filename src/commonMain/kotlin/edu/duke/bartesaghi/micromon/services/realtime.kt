@@ -56,6 +56,21 @@ object RealTimeServices {
 	)
 	val project by RealTimeService()
 
+	@ExportRealtimeService("RunningProjects",
+		AppPermission.ProjectListen,
+		messagesC2S = [RealTimeC2S.ListenToRunningProjects::class],
+		messagesS2C = [
+			RealTimeS2C.RunningProjectsSnapshot::class,
+			RealTimeS2C.RunningProjectAdded::class,
+			RealTimeS2C.RunningProjectRunInit::class,
+			RealTimeS2C.RunningProjectRunStart::class,
+			RealTimeS2C.RunningProjectJobStart::class,
+			RealTimeS2C.RunningProjectJobFinish::class,
+			RealTimeS2C.RunningProjectRunFinish::class
+		]
+	)
+	val runningProjects by RealTimeService()
+
 	val singleParticlePreprocessing by RealTimeService()
 	val singleParticlePurePreprocessing by RealTimeService()
 	val singleParticleDenoising by RealTimeService()
@@ -182,6 +197,11 @@ sealed class RealTimeC2S {
 	data class ListenToProject(
 		val userId: String,
 		val projectId: String
+	) : RealTimeC2S()
+
+	@Serializable
+	data class ListenToRunningProjects(
+		val userId: String
 	) : RealTimeC2S()
 
 	@Serializable
@@ -314,6 +334,59 @@ sealed class RealTimeS2C {
 
 	@Serializable
 	data class ProjectRunFinish(
+		val runId: Int,
+		val status: RunStatus
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectsSnapshot(
+		val projects: List<RunningProjectSnapshot>
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectAdded(
+		val snapshot: RunningProjectSnapshot
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectRunInit(
+		val userId: String,
+		val projectId: String,
+		val runId: Int,
+		val timestamp: Long,
+		val jobIds: List<String>,
+		val jobNames: List<RunningJobName> = emptyList()
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectRunStart(
+		val userId: String,
+		val projectId: String,
+		val runId: Int
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectJobStart(
+		val userId: String,
+		val projectId: String,
+		val runId: Int,
+		val jobId: String,
+		val jobName: String? = null
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectJobFinish(
+		val userId: String,
+		val projectId: String,
+		val runId: Int,
+		val jobId: String,
+		val status: RunStatus
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectRunFinish(
+		val userId: String,
+		val projectId: String,
 		val runId: Int,
 		val status: RunStatus
 	) : RealTimeS2C()
@@ -648,6 +721,19 @@ data class ProjectRunData(
 	val timestamp: Long,
 	val status: RunStatus,
 	val jobs: List<JobRunData>
+)
+
+@Serializable
+data class RunningJobName(
+	val jobId: String,
+	val name: String
+)
+
+@Serializable
+data class RunningProjectSnapshot(
+	val project: ProjectData,
+	val recentRuns: List<ProjectRunData>,
+	val jobNames: List<RunningJobName> = emptyList()
 )
 
 @Serializable
