@@ -35,13 +35,16 @@ object Database {
 
 		val instance = DatabaseConnection(MongoClients.create(
 			MongoClientSettings.builder()
-				// set a shorter timeout, so we can retry the connection faster
 				.applyToClusterSettings { settings ->
+					// Fail fast when mongod is down so startup and WatcherThread reconnect quickly.
 					settings.serverSelectionTimeout(5, TimeUnit.SECONDS)
 				}
 				.applyToSocketSettings { settings ->
-					settings.readTimeout(5, TimeUnit.SECONDS)
 					settings.connectTimeout(5, TimeUnit.SECONDS)
+					// 0 = no timeout (the driver default). Do not cap this at the connect
+					// timeout: listing tens of thousands of micrographs, replaying pyp logs,
+					// or a brief NFS stall on the dbPath would otherwise abort mid-query.
+					settings.readTimeout(0, TimeUnit.MILLISECONDS)
 				}
 				.applyConnectionString(ConnectionString(connectionString))
 				.build()
