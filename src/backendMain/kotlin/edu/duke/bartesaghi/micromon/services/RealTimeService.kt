@@ -210,7 +210,7 @@ object RealTimeService {
 					}
 
 					onTiltSeries = { tiltSeries ->
-						val fallback = tiltSeriesMotionXfFallback(job, tiltSeries.tiltSeriesId)
+						val fallback = tiltSeriesMotionXfFallbackIfMissing(job, tiltSeries)
 						outgoing.trySendMessage(RealTimeS2C.UpdatedTiltSeries(
 							tiltSeries = tiltSeries.getMetadata(job.pypParameters(), fallback)
 						))
@@ -402,16 +402,16 @@ object RealTimeService {
 			outgoing.sendSessionStatus(session)
 
 			// send the large data (can take a while, so send it after the session status)
-			outgoing.sendMessage(RealTimeS2C.SessionLargeData(
+			outgoing.sendSessionLargeData(
 				autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-				micrographs = Micrograph.getAll(session.idOrThrow) { cursor ->
-					cursor
-						.map { it.getMetadata() }
-						.toList()
-				},
-				twoDClasses = TwoDClasses.getAll(session.idOrThrow)
-					.map { it.toData() }
-			))
+				twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+			) { chunks ->
+				Micrograph.getAllAsync(session.idOrThrow) { cursor ->
+					for (micrograph in cursor) {
+						chunks.addMicrograph(micrograph.getMetadata())
+					}
+				}
+			}
 
 			// route all session events to the client
 			val listener = makeSessionListener(session, outgoing)
@@ -483,17 +483,17 @@ object RealTimeService {
 
 			// send the large data (can take a while, so send it after the session status)
 			val sessionPypValues = session.pypParameters()
-			outgoing.sendMessage(RealTimeS2C.SessionLargeData(
+			outgoing.sendSessionLargeData(
 				autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
 				autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-				tiltSerieses = TiltSeries.getAll(session.idOrThrow) { cursor ->
-					cursor
-						.map { it.getMetadata(sessionPypValues) }
-						.toList()
-				},
-				twoDClasses = TwoDClasses.getAll(session.idOrThrow)
-					.map { it.toData() }
-			))
+				twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+			) { chunks ->
+				TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
+					for (tiltSeries in cursor) {
+						chunks.addTiltSeries(tiltSeries.getMetadata(sessionPypValues))
+					}
+				}
+			}
 
 			// route all session events to the client
 			val listener = makeSessionListener(session, outgoing)
@@ -806,6 +806,78 @@ object RealTimeService {
 	}
 }
 
+
+private const val SESSION_LARGE_DATA_CHUNK = 500
+
+private class SessionLargeDataChunks {
+
+	val micrographs = ArrayList<MicrographMetadata>(SESSION_LARGE_DATA_CHUNK)
+	val tiltSerieses = ArrayList<TiltSeriesData>(SESSION_LARGE_DATA_CHUNK)
+	private var first = true
+
+	suspend fun addMicrograph(outgoing: SendChannel<Frame>, item: MicrographMetadata, header: SessionLargeDataHeader) {
+		micrographs.add(item)
+		if (micrographs.size >= SESSION_LARGE_DATA_CHUNK) {
+			flush(outgoing, header, last = false)
+		}
+	}
+
+	suspend fun addTiltSeries(outgoing: SendChannel<Frame>, item: TiltSeriesData, header: SessionLargeDataHeader) {
+		tiltSerieses.add(item)
+		if (tiltSerieses.size >= SESSION_LARGE_DATA_CHUNK) {
+			flush(outgoing, header, last = false)
+		}
+	}
+
+	suspend fun flush(outgoing: SendChannel<Frame>, header: SessionLargeDataHeader, last: Boolean) {
+		outgoing.sendMessage(RealTimeS2C.SessionLargeData(
+			autoVirionsCount = if (first) header.autoVirionsCount else 0,
+			autoParticlesCount = if (first) header.autoParticlesCount else 0,
+			micrographs = ArrayList(micrographs),
+			tiltSerieses = ArrayList(tiltSerieses),
+			twoDClasses = if (first) header.twoDClasses else emptyList(),
+			last = last
+		))
+		micrographs.clear()
+		tiltSerieses.clear()
+		first = false
+	}
+}
+
+private class SessionLargeDataHeader(
+	val autoVirionsCount: Long,
+	val autoParticlesCount: Long,
+	val twoDClasses: List<TwoDClassesData>
+)
+
+private class SessionCatalogEmitter(
+	private val outgoing: SendChannel<Frame>,
+	private val header: SessionLargeDataHeader,
+	private val chunks: SessionLargeDataChunks = SessionLargeDataChunks()
+) {
+	suspend fun addMicrograph(item: MicrographMetadata) =
+		chunks.addMicrograph(outgoing, item, header)
+
+	suspend fun addTiltSeries(item: TiltSeriesData) =
+		chunks.addTiltSeries(outgoing, item, header)
+
+	suspend fun finish() =
+		chunks.flush(outgoing, header, last = true)
+}
+
+private suspend fun SendChannel<Frame>.sendSessionLargeData(
+	autoVirionsCount: Long = 0,
+	autoParticlesCount: Long = 0,
+	twoDClasses: List<TwoDClassesData> = emptyList(),
+	fill: suspend (SessionCatalogEmitter) -> Unit
+) {
+	val emitter = SessionCatalogEmitter(
+		this,
+		SessionLargeDataHeader(autoVirionsCount, autoParticlesCount, twoDClasses)
+	)
+	fill(emitter)
+	emitter.finish()
+}
 
 fun Frame.toMessage(): RealTimeC2S {
 

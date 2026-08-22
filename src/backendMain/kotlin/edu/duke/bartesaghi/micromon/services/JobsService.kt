@@ -68,14 +68,13 @@ actual class JobsService : IJobsService, Service {
 						// NOTE: this needs to handle 10s of thousands of micrographs efficiently
 						// this needs to stay simple and optimized!!
 						call.respondTextWriter(ContentType.Application.Json) {
-							// TODO: stream this response?
-							//       might need to build the top layer of JSON manually though
-							val micrographs = Micrograph.getAll(job.idOrThrow) { cursor ->
-								cursor
-									.map { it.getMetadata() }
-									.toList()
+							streamJsonArray {
+								Micrograph.getAll(job.idOrThrow) { cursor ->
+									for (micrograph in cursor) {
+										item(Json.encodeToString(micrograph.getMetadata()))
+									}
+								}
 							}
-							write(Json.encodeToString(micrographs))
 						}
 					}
 				}
@@ -85,21 +84,19 @@ actual class JobsService : IJobsService, Service {
 
 						val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
 						val pypValues = job.pypParameters()
+						val jobCache = HashMap<String, Job?>()
 
 						// NOTE: this needs to handle 10s of thousands of tilts efficiently
 						// this needs to stay simple and optimized!!
 						call.respondTextWriter(ContentType.Application.Json) {
-							// TODO: stream this response?
-							//       might need to build the top layer of JSON manually though
-							val tiltSerieses = TiltSeries.getAll(job.idOrThrow) { cursor ->
-								cursor
-									.map {
-										val fallback = tiltSeriesMotionXfFallback(job, it.tiltSeriesId)
-										it.getMetadata(pypValues, fallback)
+							streamJsonArray {
+								TiltSeries.getAll(job.idOrThrow) { cursor ->
+									for (tiltSeries in cursor) {
+										val fallback = tiltSeriesMotionXfFallbackIfMissing(job, tiltSeries, jobCache)
+										item(Json.encodeToString(tiltSeries.getMetadata(pypValues, fallback)))
 									}
-									.toList()
+								}
 							}
-							write(Json.encodeToString(tiltSerieses))
 						}
 					}
 				}
@@ -766,7 +763,7 @@ actual class JobsService : IJobsService, Service {
 	override suspend fun getTiltSeries(jobId: String, tiltSeriesId: String): TiltSeriesData = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
 		val ts = getTiltSeriesOrThrow(job, tiltSeriesId)
-		val fallback = tiltSeriesMotionXfFallback(job, tiltSeriesId)
+		val fallback = tiltSeriesMotionXfFallbackIfMissing(job, ts)
 		return ts.getMetadata(job.pypParameters(), fallback)
 	}
 
@@ -965,4 +962,30 @@ actual class JobsService : IJobsService, Service {
 		Backend.instance.pypArgsWithMicromon
 			.toJson()
 	}
+}
+
+
+private const val JSON_ARRAY_FLUSH_EVERY = 100
+
+private class JsonArrayWriter(private val writer: java.io.Writer) {
+	private var first = true
+	private var sinceFlush = 0
+
+	fun item(json: String) {
+		if (!first) {
+			writer.write(",")
+		}
+		first = false
+		writer.write(json)
+		if (++sinceFlush >= JSON_ARRAY_FLUSH_EVERY) {
+			writer.flush()
+			sinceFlush = 0
+		}
+	}
+}
+
+private inline fun java.io.Writer.streamJsonArray(writeItems: JsonArrayWriter.() -> Unit) {
+	write("[")
+	JsonArrayWriter(this).writeItems()
+	write("]")
 }

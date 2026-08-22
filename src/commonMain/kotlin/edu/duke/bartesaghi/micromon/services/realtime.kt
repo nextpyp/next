@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.pyp.*
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -466,6 +468,7 @@ sealed class RealTimeS2C {
 		val exports: List<SessionExportData> = emptyList()
 	) : RealTimeS2C()
 
+	@OptIn(ExperimentalSerializationApi::class)
 	@Serializable
 	data class SessionLargeData(
 		val autoVirionsCount: Long = 0,
@@ -476,6 +479,13 @@ sealed class RealTimeS2C {
 		val tiltSerieses: List<TiltSeriesData> = emptyList(),
 		@ExportServiceProperty(default=DefaultValue.EmptyList)
 		val twoDClasses: List<TwoDClassesData> = emptyList(),
+		/**
+		 * Catalogs are sent in successive [SessionLargeData] messages so a live session
+		 * does not encode tens of thousands of items in one websocket frame.
+		 * Read until this is true before treating the handshake as complete.
+		 */
+		@EncodeDefault
+		val last: Boolean = true,
 	) : RealTimeS2C()
 
 	@Serializable

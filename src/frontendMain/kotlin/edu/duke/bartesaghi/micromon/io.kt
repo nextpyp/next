@@ -126,6 +126,45 @@ suspend inline fun <reified M : RealTimeS2C> ReceiveChannel<String>.receiveMessa
 		else -> throw UnexpectedMessageException(msg, M::class.simpleName)
 	}
 
+/**
+ * Handshake catalogs can arrive as several [RealTimeS2C.SessionLargeData] frames.
+ * Wait until [RealTimeS2C.SessionLargeData.last] is true before using the snapshot.
+ */
+suspend fun ReceiveChannel<String>.receiveSessionLargeData(): RealTimeS2C.SessionLargeData {
+	val first = receiveMessage<RealTimeS2C.SessionLargeData>()
+	if (first.last) {
+		return first
+	}
+	val micrographs = first.micrographs.toMutableList()
+	val tiltSerieses = first.tiltSerieses.toMutableList()
+	val twoDClasses = first.twoDClasses.toMutableList()
+	var autoVirionsCount = first.autoVirionsCount
+	var autoParticlesCount = first.autoParticlesCount
+	var chunk = first
+	while (!chunk.last) {
+		chunk = receiveMessage<RealTimeS2C.SessionLargeData>()
+		micrographs.addAll(chunk.micrographs)
+		tiltSerieses.addAll(chunk.tiltSerieses)
+		if (twoDClasses.isEmpty()) {
+			twoDClasses.addAll(chunk.twoDClasses)
+		}
+		if (chunk.autoVirionsCount != 0L) {
+			autoVirionsCount = chunk.autoVirionsCount
+		}
+		if (chunk.autoParticlesCount != 0L) {
+			autoParticlesCount = chunk.autoParticlesCount
+		}
+	}
+	return RealTimeS2C.SessionLargeData(
+		autoVirionsCount = autoVirionsCount,
+		autoParticlesCount = autoParticlesCount,
+		micrographs = micrographs,
+		tiltSerieses = tiltSerieses,
+		twoDClasses = twoDClasses,
+		last = true
+	)
+}
+
 class UnexpectedMessageException(val msg: Any, val expected: String?) :
 	IllegalArgumentException("Expected message type ${expected ?: "(unknown)"}, but got: ${msg::class.simpleName ?: "(unknown)"}")
 

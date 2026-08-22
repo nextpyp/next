@@ -15,10 +15,30 @@ private const val MotionFallbackMaxDepth = 8
  * average motion should come from the upstream job that holds the same [tiltSeriesId] with motion data.
  * Walks the chain (e.g. segmentation closed → picking → preprocessing) when intermediate jobs also omit XF.
  */
-fun tiltSeriesMotionXfFallback(job: Job, tiltSeriesId: String): XF? =
-	tiltSeriesMotionXfFallback(job, tiltSeriesId, depth = 0)
+fun tiltSeriesMotionXfFallback(
+	job: Job,
+	tiltSeriesId: String,
+	jobCache: MutableMap<String, Job?> = HashMap()
+): XF? =
+	tiltSeriesMotionXfFallback(job, tiltSeriesId, depth = 0, jobCache)
 
-private fun tiltSeriesMotionXfFallback(job: Job, tiltSeriesId: String, depth: Int): XF? {
+fun tiltSeriesMotionXfFallbackIfMissing(
+	job: Job,
+	tiltSeries: TiltSeries,
+	jobCache: MutableMap<String, Job?> = HashMap()
+): XF? =
+	if (tiltSeries.xf.samples.isEmpty()) {
+		tiltSeriesMotionXfFallback(job, tiltSeries.tiltSeriesId, jobCache)
+	} else {
+		null
+	}
+
+private fun tiltSeriesMotionXfFallback(
+	job: Job,
+	tiltSeriesId: String,
+	depth: Int,
+	jobCache: MutableMap<String, Job?>
+): XF? {
 	if (depth > MotionFallbackMaxDepth) {
 		return null
 	}
@@ -41,6 +61,7 @@ private fun tiltSeriesMotionXfFallback(job: Job, tiltSeriesId: String, depth: In
 	TiltSeries.get(upstreamJobId, tiltSeriesId)?.xf?.takeIf { it.samples.isNotEmpty() }?.let {
 		return it
 	}
-	val upstreamJob = Job.fromId(upstreamJobId) ?: return null
-	return tiltSeriesMotionXfFallback(upstreamJob, tiltSeriesId, depth + 1)
+	val upstreamJob = jobCache.getOrPut(upstreamJobId) { Job.fromId(upstreamJobId) }
+		?: return null
+	return tiltSeriesMotionXfFallback(upstreamJob, tiltSeriesId, depth + 1, jobCache)
 }
