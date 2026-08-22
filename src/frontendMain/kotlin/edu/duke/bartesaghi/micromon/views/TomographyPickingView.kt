@@ -299,12 +299,12 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						AppScope.launch {
 							refreshGalleryOverlayCount(msg.tiltSeries.id)
 							gallery?.update()
 							refreshPlotsAfterParticleCounts(msg.tiltSeries.id)
-							filterTable?.update()
+							filterTable?.update(msg.tiltSeries)
 						}
 						liveTab?.listNav?.newItem()
 					}
@@ -352,16 +352,13 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
-			// clear the previous contents
-			tiltSeriesesElem.removeAll()
-
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)
 			if (tiltSeries == null) {
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
 			}
-			tiltSeriesesElem.loading("Checking tilt-series data ...")
 			lastRequestedIndex = index
 
 			AppScope.launch {
@@ -382,8 +379,6 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 				if (lastRequestedIndex != index) {
 					return@launch
 				}
-
-				tiltSeriesesElem.removeAll()
 
 				val tomoPanel = TomoDualPanel(
 					project,
@@ -408,6 +403,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					}
 					Unit
 				}
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.add(tomoPanel)
 				tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 

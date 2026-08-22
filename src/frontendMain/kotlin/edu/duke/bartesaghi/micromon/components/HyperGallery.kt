@@ -85,6 +85,7 @@ class HyperGallery<T:HasID>(
 	var displayOrderIds: List<String>? = null
 		set(value) {
 			field = value
+			lastDataSize = -1
 			update()
 		}
 	var linker: (T, Int) -> Unit = { _, _ -> }
@@ -109,6 +110,8 @@ class HyperGallery<T:HasID>(
 	 */
 	private var visibleNewestFirst: Array<IndexedValue<T>>? = null
 	private var visibleCountCached: Int = 0
+	/** [data].size as of the last cache rebuild or incremental patch. */
+	private var lastDataSize: Int = -1
 
 	private fun rebuildVisibleCache() {
 		if (data.isEmpty()) {
@@ -164,6 +167,46 @@ class HyperGallery<T:HasID>(
 		}
 		filtered.reverse()
 		visibleNewestFirst = filtered.toTypedArray()
+	}
+
+	/**
+	 * Live acquisition appends one item (or replaces in place). Avoid scanning tens of
+	 * thousands of thumbnails on every websocket event; [rebuildVisibleCache] still runs
+	 * when filters, order, or a multi-item jump change membership.
+	 */
+	private fun tryApplyIncrementalCache(): Boolean {
+		if (lastDataSize < 0) {
+			return false
+		}
+		val prev = lastDataSize
+		val size = data.size
+		if (size == prev) {
+			return true
+		}
+		if (size != prev + 1) {
+			return false
+		}
+		val index = data.lastIndex
+		val item = data[index]
+		if (!itemVisible(item)) {
+			// Fast path indexes [data] directly; a hidden tail item means we must filter.
+			return visibleNewestFirst != null || visibleCountCached != prev
+		}
+		val orderIds = displayOrderIds
+		if (orderIds != null) {
+			val cached = visibleNewestFirst ?: return false
+			visibleNewestFirst = cached + IndexedValue(index, item)
+			visibleCountCached += 1
+			return true
+		}
+		if (visibleNewestFirst == null && visibleCountCached == prev) {
+			visibleCountCached = size
+			return true
+		}
+		val cached = visibleNewestFirst ?: return false
+		visibleNewestFirst = arrayOf(IndexedValue(index, item)) + cached
+		visibleCountCached += 1
+		return true
 	}
 
 	private fun visibleAt(displayIndex: Int): IndexedValue<T> {
@@ -302,7 +345,10 @@ class HyperGallery<T:HasID>(
 	 */
 	fun update() {
 
-		rebuildVisibleCache()
+		if (!tryApplyIncrementalCache()) {
+			rebuildVisibleCache()
+		}
+		lastDataSize = data.size
 
 		// update the empty message
 		emptyMessage.visible = visibleCountCached == 0
@@ -388,8 +434,9 @@ class HyperGallery<T:HasID>(
 		if (hostHidden) {
 			// Keep caches in sync while the Gallery tab is hidden; remount happens via
 			// the host ResizeObserver when the tab is shown again.
-			if (membershipMayChange) {
-				rebuildVisibleCache()
+		if (membershipMayChange) {
+			rebuildVisibleCache()
+			lastDataSize = data.size
 				emptyMessage.visible = visibleCountCached == 0
 				emptyMessage.content = when {
 					data.isEmpty() -> "(No items to show yet)"
@@ -414,6 +461,7 @@ class HyperGallery<T:HasID>(
 
 		val prevCount = visibleCountCached
 		rebuildVisibleCache()
+		lastDataSize = data.size
 
 		emptyMessage.visible = visibleCountCached == 0
 		emptyMessage.content = when {

@@ -186,6 +186,8 @@ class FilterTable<T:PreprocessingData>(
 	private var idQuery = ""
 	private var lastMatchedCount = 0
 	private var lastMatchedIds: List<String> = emptyList()
+	/** [data].size as of the last table publish, so a live append can add one row. */
+	private var lastPublishedSize = 0
 	private val filterElems = mutableListOf<FilterElem>()
 	/**
 	 * Persistent raw <input> for the ID-column header search. It is NOT a KVision
@@ -1340,8 +1342,78 @@ class FilterTable<T:PreprocessingData>(
 		}.observe(host)
 	}
 
-	fun update() {
+	fun update(changed: T? = null) {
+		if (changed != null && tryIncrementalLiveUpdate(changed)) {
+			return
+		}
 		updateFilter(filterElems.map { it.makeFilter() })
+	}
+
+	/**
+	 * One new or replaced preprocessing item. Avoid [updateFilter]'s full sort + Tabulator
+	 * setData, which is O(n log n) on catalogs the backend already warned can be huge.
+	 */
+	private fun tryIncrementalLiveUpdate(changed: T): Boolean {
+		val elems = elems ?: return false
+		val jsTab = elems.table.jsTabulator ?: return false
+		val index = data.indexOfFirst { it.id == changed.id }
+		if (index < 0) {
+			return false
+		}
+
+		val size = data.size
+		val isAppend = size == lastPublishedSize + 1 && index == data.lastIndex
+		val isReplace = size == lastPublishedSize
+		if (!isAppend && !isReplace) {
+			return false
+		}
+
+		if (isReplace) {
+			val rows = jsTab.asDynamic().getRows("visible")
+			val n = rows.length as Int
+			for (i in 0 until n) {
+				val row = rows[i]
+				val ptr = try {
+					toKotlinObj(row.getData(), DatumPointer::class)
+				} catch (_: Throwable) {
+					continue
+				}
+				if (ptr.i == index) {
+					row.reformat()
+					break
+				}
+			}
+			return true
+		}
+
+		val pair = changed to index
+		if (filterElems.any { !it.makeFilter()(pair) }) {
+			lastPublishedSize = size
+			return true
+		}
+		if (idQuery.isNotEmpty() && idQuery !in changed.id) {
+			lastPublishedSize = size
+			return true
+		}
+
+		val sorters = jsTab.asDynamic().getSorters()
+		val sorterCount = (sorters?.length as? Int) ?: 0
+		if (sorterCount > 0) {
+			return false
+		}
+
+		val addToTop = preferredDisplayOrder.isNullOrEmpty()
+		jsTab.asDynamic().addData(arrayOf(DatumPointer(index)), addToTop)
+		lastPublishedSize = size
+		lastMatchedCount += 1
+		lastMatchedIds = if (addToTop) {
+			listOf(changed.id) + lastMatchedIds
+		} else {
+			lastMatchedIds + changed.id
+		}
+		refreshChipsBar()
+		publishDisplayOrder(lastMatchedIds)
+		return true
 	}
 
 	private fun setViewNone() {
@@ -1685,6 +1757,7 @@ class FilterTable<T:PreprocessingData>(
 		scheduleOrphanScrub()
 		lastMatchedCount = filtered.size
 		lastMatchedIds = filtered.map { (datum, _) -> datum.id }
+		lastPublishedSize = data.size
 		refreshDirtyState()
 		refreshChipsBar()
 		elems.prop.top = (elems.table.getHTMLElement()?.clientHeight ?: 100).px

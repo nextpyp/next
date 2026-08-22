@@ -229,9 +229,10 @@ class SingleParticleSessionView(
 				opsTab?.exportsMonitor?.setData(smallDataMsg)
 
 			// wait for the large data message from the server
-			val largeDataMsg = input.receiveMessage<RealTimeS2C.SessionLargeData>()
+			val largeDataMsg = input.receiveSessionLargeData()
 			try {
 				sessionLargeDataSnapshot = largeDataMsg
+				micrographs.clear()
 				micrographs.addAll(largeDataMsg.micrographs)
 				updateStatistics()
 				plotsTab?.loader?.setData(largeDataMsg)
@@ -281,7 +282,7 @@ class SingleParticleSessionView(
 								updateStatistics()
 								micrographsTab?.listNav?.newItem()
 								plotsTab?.onMicrograph(msg)
-								tableTab?.onMicrograph()
+								tableTab?.onMicrograph(msg.micrograph)
 								galleryTab?.onMicrograph()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
@@ -694,12 +695,12 @@ class SingleParticleSessionView(
 			}
 		}
 
-		fun onMicrograph() {
+		fun onMicrograph(changed: MicrographMetadata? = null) {
 			val table = table ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
-			table.update()
+			table.update(changed)
 		}
 	}
 
@@ -769,7 +770,7 @@ class SingleParticleSessionView(
 			val session = session ?: return@e
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)

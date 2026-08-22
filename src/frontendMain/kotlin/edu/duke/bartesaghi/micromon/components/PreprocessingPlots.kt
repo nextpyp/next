@@ -81,20 +81,59 @@ class PreprocessingPlots<T:PreprocessingData>(
 		}
 	}
 
-	inner class SortedData<S:Comparable<S>>(
-		selector: (T) -> S?
+	inner class SortedData(
+		private val selector: (T) -> Double?
 	) {
 
-		val indexedValues: List<Pair<Int,S>> = data
-			.mapIndexedNotNull { index, datum ->
-				selector(datum)?.let { value ->
-					index to value
-				}
-			}
+		val indexedValues = ArrayList<Pair<Int,Double>>()
+		val indexedValuesSorted = ArrayList<Pair<Int,Double>>()
 
-		val indexedValuesSorted: List<Pair<Int,S>> = indexedValues
-			.sortedBy { (_, value) -> value }
+		init {
+			rebuild()
+		}
+
+		fun rebuild() {
+			indexedValues.clear()
+			data.forEachIndexed { index, datum ->
+				selector(datum)?.let { indexedValues.add(index to it) }
+			}
+			indexedValuesSorted.clear()
+			indexedValuesSorted.addAll(indexedValues.sortedBy { it.second })
+		}
+
+		fun append(index: Int, value: Double) {
+			indexedValues.add(index to value)
+			val pos = indexedValuesSorted.binarySearch { it.second.compareTo(value) }
+			indexedValuesSorted.add(if (pos < 0) -pos - 1 else pos, index to value)
+		}
+
+		fun replace(index: Int, value: Double?) {
+			indexedValues.removeAll { it.first == index }
+			indexedValuesSorted.removeAll { it.first == index }
+			if (value == null) {
+				return
+			}
+			val insertAt = indexedValues.indexOfFirst { it.first > index }
+			indexedValues.add(if (insertAt < 0) indexedValues.size else insertAt, index to value)
+			val pos = indexedValuesSorted.binarySearch { it.second.compareTo(value) }
+			indexedValuesSorted.add(if (pos < 0) -pos - 1 else pos, index to value)
+		}
 	}
+
+	private inner class LivePlot(
+		val plot: Plot,
+		val label: String,
+		val selector: (T) -> Double?,
+		val series: SortedData,
+		var yrange: Pair<Number,Number>?
+	)
+
+	private val livePlots = ArrayList<LivePlot>()
+	private var lastDataSize = 0
+	private var ctfFilterCached: ((Double) -> Boolean)? = null
+	private var ctfFilterAtSize = -1
+	private var resolutionMaxCached = 0.0
+	private var resolutionMaxAtSize = -1
 
 	/**
 	 * Initialize plot widgets once this component is in the real DOM.
@@ -139,6 +178,12 @@ class PreprocessingPlots<T:PreprocessingData>(
 		}
 
 		removeAll()
+		livePlots.clear()
+		lastDataSize = data.size
+		ctfFilterCached = null
+		ctfFilterAtSize = -1
+		resolutionMaxCached = 0.0
+		resolutionMaxAtSize = -1
 
 		// make the flex box for the top plots before making the plots
 		// otherwise, Plotly draws the plots at the wrong size
@@ -203,37 +248,92 @@ class PreprocessingPlots<T:PreprocessingData>(
 
 	fun update(datum: T) {
 
-		// update CTF info
-		plotCtfDist?.updateCtfDist(data, datum)
-		plotResolutionDist?.updateResolutionDist(data, datum)
+		if (closed) {
+			return
+		}
+
+		val index = data.indexOfFirst { it.id == datum.id }
+		if (index < 0) {
+			return
+		}
+
+		val prevSize = lastDataSize
+		lastDataSize = data.size
+
+		when {
+			data.size == prevSize + 1 && index == data.lastIndex -> appendLive(index, datum)
+			data.size == prevSize -> replaceLive(index, datum)
+			else -> refreshAll(datum)
+		}
+	}
+
+	private fun appendLive(index: Int, datum: T) {
+		plotCtfDist?.updateCtfDist(datum)
+		plotResolutionDist?.updateResolutionDist(datum)
 		plotDf1vsDf2?.updateDf1vsDf2(datum)
 		plotAstigmatism?.updateAstigmatism(datum)
-		plotDefocus?.let { plot ->
-			updatePlotData(plot, data, plotDefocusLabel) { avg(it.defocus1, it.defocus2) }
+		for (lp in livePlots) {
+			lp.selector(datum)?.let { lp.series.append(index, it) }
+			restyleLivePlot(lp, expandY = true)
 		}
-		plotResolution?.let { plot ->
-			updatePlotData(
-				plot,
-				data,
-				plotResolutionLabel,
-				yrange = 2.5 to (data.map { it.cccc }.median() ?: 2.0)*1.5
-			) { it.cccc }
-		}
+	}
 
-		// update motion info
-		plotAverageMotion?.let { plot ->
-			updatePlotData(
-				plot,
-				data,
-				plotAverageMotionLabel,
-				yrange = 0.0 to (data.map { it.averageMotion }.median() ?: 1.0)*5
-			) { it.averageMotion }
+	private fun replaceLive(index: Int, datum: T) {
+		// Histograms and untagged scatters would duplicate on extend; leave them until a full refresh.
+		for (lp in livePlots) {
+			lp.series.replace(index, lp.selector(datum))
+			restyleLivePlot(lp, expandY = true)
 		}
+	}
 
-		// update particles info
-		plotParticles?.let { plot ->
-			updatePlotData(plot, data, plotParticlesLabel) { datumParticleY(it) }
+	private fun refreshAll(datum: T) {
+		plotCtfDist?.updateCtfDist(datum)
+		plotResolutionDist?.updateResolutionDist(datum)
+		plotDf1vsDf2?.updateDf1vsDf2(datum)
+		plotAstigmatism?.updateAstigmatism(datum)
+		for (lp in livePlots) {
+			lp.series.rebuild()
+			lp.plot.react(
+				data = makePlotData(lp.series),
+				layout = makePlotLayout(
+					lp.label,
+					xrange = -1 to data.size,
+					yrange = lp.yrange
+				)
+			)
+			setPlotEvents(lp.plot, lp.series)
 		}
+	}
+
+	private fun restyleLivePlot(lp: LivePlot, expandY: Boolean) {
+		val yTime = lp.series.indexedValues.map { it.second }.toTypedArray()
+		val ySorted = lp.series.indexedValuesSorted.map { it.second }.toTypedArray()
+		lp.plot.restyle(
+			jsObject {
+				y = arrayOf(yTime, ySorted)
+			},
+			arrayOf(0, 1)
+		)
+		var yrange = lp.yrange
+		if (expandY && yrange != null && yTime.isNotEmpty()) {
+			val lo = yrange.first.toDouble()
+			val hi = yrange.second.toDouble()
+			val last = yTime.last()
+			if (last > hi) {
+				yrange = lo to last * 1.05
+				lp.yrange = yrange
+			}
+		}
+		lp.plot.relayout(jsObject {
+			xaxis = jsObject {
+				range = arrayOf(-1, data.size)
+			}
+			if (yrange != null) {
+				yaxis = jsObject {
+					range = arrayOf(yrange.first, yrange.second)
+				}
+			}
+		})
 	}
 
 	fun close() {
@@ -253,6 +353,23 @@ class PreprocessingPlots<T:PreprocessingData>(
 		plotResolution?.purge()
 		plotAverageMotion?.purge()
 		plotParticles?.purge()
+		livePlots.clear()
+	}
+
+	private fun ctfFilter(): (Double) -> Boolean {
+		if (ctfFilterCached == null || data.size >= ctfFilterAtSize + 32) {
+			ctfFilterCached = makeCtfFilter(data)
+			ctfFilterAtSize = data.size
+		}
+		return ctfFilterCached!!
+	}
+
+	private fun resolutionCutoff(): Double {
+		if (resolutionMaxAtSize < 0 || data.size >= resolutionMaxAtSize + 32) {
+			resolutionMaxCached = (data.map { it.cccc }.median() ?: 0.0) * 1.5
+			resolutionMaxAtSize = data.size
+		}
+		return resolutionMaxCached
 	}
 
 	private fun makeCtfFilter(data: List<T>): (Double) -> Boolean {
@@ -307,14 +424,11 @@ class PreprocessingPlots<T:PreprocessingData>(
 			classes = setOf(classname)
 		)
 
-	private fun Plot.updateCtfDist(data: List<T>, datum: T) {
-
-		val self = this@PreprocessingPlots
+	private fun Plot.updateCtfDist(datum: T) {
 
 		datum.ccc
 			.takeIf { ccc ->
-				// cut out extreme outliers
-				self.makeCtfFilter(data)(ccc)
+				ctfFilter()(ccc)
 			}
 			?.let { ccc ->
 				extend(
@@ -364,11 +478,10 @@ class PreprocessingPlots<T:PreprocessingData>(
 			classes = setOf(classname)
 		)
 
-	private fun Plot.updateResolutionDist(data: List<T>, datum: T) {
+	private fun Plot.updateResolutionDist(datum: T) {
 		datum.cccc
 			.takeIf { cccc ->
-				// cut out extreme outliers
-				val max = (data.map { it.cccc }.median() ?: 0.0)*1.5
+				val max = resolutionCutoff()
 				cccc <= max && cccc <= 100
 			}
 			?.let { cccc ->
@@ -476,7 +589,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 		)
 	}
 
-	private fun <S:Comparable<S>> makePlotData(sortedData: SortedData<S>) =
+	private fun makePlotData(sortedData: SortedData) =
 		arrayOf<Data>(
 
 			// show by time
@@ -539,15 +652,14 @@ class PreprocessingPlots<T:PreprocessingData>(
 		hovermode = "closest"
 	}
 
-	private fun <S: Comparable<S>> plotData(
+	private fun plotData(
 		data: List<T>,
 		cssClass: String,
 		label: String,
 		yrange: Pair<Number,Number>? = null,
-		selector: (T) -> S?
+		selector: (T) -> Double?
 	): Plot {
 
-		// sort the data using the selector
 		val sortedData = SortedData(selector)
 
 		val plot = plot(
@@ -564,34 +676,12 @@ class PreprocessingPlots<T:PreprocessingData>(
 		)
 
 		setPlotEvents(plot, sortedData)
+		livePlots.add(LivePlot(plot, label, selector, sortedData, yrange))
 
 		return plot
 	}
 
-	private fun <S: Comparable<S>> updatePlotData(
-		plot: Plot,
-		data: List<T>,
-		label: String,
-		yrange: Pair<Number,Number>? = null,
-		selector: (T) -> S?
-	) {
-
-		// sort the data using the selector
-		val sortedData = SortedData(selector)
-
-		plot.react(
-			data = makePlotData(sortedData),
-			layout = makePlotLayout(
-				label,
-				xrange = -1 to data.size,
-				yrange = yrange
-			)
-		)
-
-		setPlotEvents(plot, sortedData)
-	}
-
-	private fun <S:Comparable<S>> setPlotEvents(plot: Plot, sortedData: SortedData<S>) {
+	private fun setPlotEvents(plot: Plot, sortedData: SortedData) {
 
 		fun findDatumIndex(e: PlotMouseEvent): Int? {
 			val point = e.points.getOrNull(0)

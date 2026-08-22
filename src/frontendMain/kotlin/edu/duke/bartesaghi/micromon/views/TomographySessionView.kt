@@ -233,7 +233,7 @@ class TomographySessionView(
 			opsTab?.exportsMonitor?.setData(smallDataMsg)
 
 			// wait for the large data message from the server
-			val dataMsg = input.receiveMessage<RealTimeS2C.SessionLargeData>()
+			val dataMsg = input.receiveSessionLargeData()
 			try {
 				sessionLargeDataSnapshot = dataMsg
 				tiltSeriesesData.loadForSession(session, pypArgs.get(), dataMsg)
@@ -281,7 +281,7 @@ class TomographySessionView(
 								updateStatistics()
 								tiltSeriesTab?.listNav?.newItem()
 								plotsTab?.onTiltSeries(msg)
-								tableTab?.onTiltSeries()
+								tableTab?.onTiltSeries(msg.tiltSeries)
 								galleryTab?.onTiltSeries()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
@@ -699,12 +699,12 @@ class TomographySessionView(
 			}
 		}
 
-		fun onTiltSeries() {
+		fun onTiltSeries(changed: TiltSeriesData? = null) {
 			val table = table ?: return
 			if (!loader.hasLoaded) {
 				return
 			}
-			table.update()
+			table.update(changed)
 		}
 	}
 
@@ -776,32 +776,32 @@ class TomographySessionView(
 
 			tiltSeriesPanelLoadJob?.cancel()
 
-			// clear the previous contents
-			tiltSeriesElem.removeAll()
-
 			// get the indexed tilt series, if any
 			val tiltSeries = tiltSeriesesData.tiltSerieses.getOrNull(index)
 			if (tiltSeries == null) {
+				tiltSeriesElem.clearNavContent()
 				tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
 			}
 
-			// show loading while checking for denoising/segmentation/half-reconstruction data
-			val loadingElem = tiltSeriesElem.loading("Loading …")
+			if (tiltSeriesElem.getChildren().isEmpty()) {
+				tiltSeriesElem.loading("Loading …")
+			}
+
 			tiltSeriesPanelLoadJob = AppScope.launch {
 				try {
 					val hasDenoising = Services.tomographySessions.denData(session.sessionId, tiltSeries.id).isNotEmpty()
 					val hasSegmentation = Services.tomographySessions.segData(session.sessionId, tiltSeries.id).isNotEmpty()
 					val half1Exists = Services.tomographySessions.recDataHalf1(session.sessionId, tiltSeries.id).isNotEmpty()
 					val half2Exists = Services.tomographySessions.recDataHalf2(session.sessionId, tiltSeries.id).isNotEmpty()
-					tiltSeriesElem.remove(loadingElem)
 					val tomoPanel = SessionTomoMultiPanel(session, tiltSeriesesData, tiltSeries, hasDenoising, hasSegmentation, half1Exists, half2Exists)
+					tiltSeriesElem.clearNavContent()
 					tiltSeriesElem.add(tomoPanel)
 					inclusion?.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 					tomoPanel.load()
 				} catch (t: Throwable) {
 					if (t is CancellationException) throw t
-					tiltSeriesElem.remove(loadingElem)
+					tiltSeriesElem.clearNavContent()
 					tiltSeriesElem.errorMessage(t)
 				}
 			}
