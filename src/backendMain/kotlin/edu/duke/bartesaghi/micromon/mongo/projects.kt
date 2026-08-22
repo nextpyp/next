@@ -15,6 +15,7 @@ import io.kvision.remote.ServiceException
 import org.bson.Document
 import org.bson.conversions.Bson
 import java.util.NoSuchElementException
+import java.util.concurrent.ConcurrentHashMap
 
 
 class Projects(db: MongoDatabase) {
@@ -202,9 +203,14 @@ fun User?.permissions(project: Project): Set<ProjectPermission> =
 	}
 
 
-object JobNumberLock
-
 class Jobs(db: MongoDatabase) {
+
+	companion object {
+		private val jobNumberLocks = ConcurrentHashMap<String, Any>()
+
+		private fun jobNumberLock(userId: String, projectId: String): Any =
+			jobNumberLocks.getOrPut("$userId/$projectId") { Any() }
+	}
 
 	private val collection = db.getCollection("jobs")
 
@@ -243,11 +249,9 @@ class Jobs(db: MongoDatabase) {
 	fun create(userId: String, projectId: String, doccer: Document.() -> Unit): Pair<String,Int> {
 
 		// assign the job a per-project auto-incrementing number
-		synchronized(JobNumberLock) {
-			// NOTE: synchronize all job creations so we don't get data races if anything weird happens,
-			//       like a user creating two jobs at the exact same time somehow
-			// NOTE: we could use database transactions to accomplish the same goal here, but this is
-			//       much much simpler and the marginally higher performance of transactions is totally unnecessary
+		synchronized(jobNumberLock(userId, projectId)) {
+			// serialize creates in this project so two blocks cannot share a number;
+			// other projects are not blocked
 
 			// get an auto-incrementing number for the job
 			val jobNumber = getAllInProject(userId, projectId) { docs ->

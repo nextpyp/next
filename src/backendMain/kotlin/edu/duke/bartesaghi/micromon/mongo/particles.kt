@@ -248,55 +248,39 @@ class Particles(db: MongoDatabase) {
 	private fun addParticle(ownerId: String, name: String, datumId: String, doccer: Document.() -> Unit): Int {
 
 		val filter = filter(ownerId, name, datumId)
+		val particleDoc = Document().apply { doccer() }
 
-		val particleId = synchronized(ParticleIdsLock) {
-			// NOTE: this could be done using database transactions if we need (marginally) higher performance,
-			// but using a mutex accomplishes the same safety and is much much simpler!
+		// nextId is "next to assign". Both the new nextId and the particle key read the
+		// pre-update field in this $set stage, so the first particle is 1 and nextId becomes 2.
+		fun nextToAssign() =
+			Document("\$ifNull", listOf("\$${Keys.nextId}", 1))
 
-			// get the existing particle document, if any
-			val doc = collection
-				.find(filter)
-				.projection(Projections.include(Keys.nextId))
-				.firstOrNull()
+		val after = collection.findOneAndUpdate(
+			filter,
+			listOf(
+				Document("\$set", Document()
+					.append(Keys.ownerId, Document("\$ifNull", listOf("\$${Keys.ownerId}", ownerId)))
+					.append(Keys.name, Document("\$ifNull", listOf("\$${Keys.name}", name)))
+					.append(Keys.datumId, Document("\$ifNull", listOf("\$${Keys.datumId}", datumId)))
+					.append(Keys.version, Document("\$ifNull", listOf("\$${Keys.version}", ParticlesVersion.Unbinned.number)))
+					.append(Keys.nextId, Document("\$add", listOf(nextToAssign(), 1)))
+					.append(Keys.particles, Document("\$mergeObjects", listOf(
+						Document("\$ifNull", listOf("\$${Keys.particles}", Document())),
+						Document("\$arrayToObject", listOf(
+							Document("k", Document("\$toString", nextToAssign()))
+								.append("v", particleDoc)
+						))
+					)))
+				)
+			),
+			FindOneAndUpdateOptions()
+				.upsert(true)
+				.returnDocument(ReturnDocument.AFTER)
+		) ?: throw IllegalStateException("particle upsert returned no document for $ownerId/$name/$datumId")
 
-			// read the next particle id
-			val particleId = doc
-				?.getInteger(Keys.nextId)
-				?: 1
-
-			// increment it
-			val updates = mutableListOf(
-				Updates.set(Keys.nextId, particleId + 1)
-			)
-
-			if (doc == null) {
-				// create a new particles doc
-				updates.add(Updates.set(Keys.ownerId, ownerId))
-				updates.add(Updates.set(Keys.name, name))
-				updates.add(Updates.set(Keys.datumId, datumId))
-				updates.add(Updates.set(Keys.version, ParticlesVersion.Unbinned.number))
-				updates.add(Updates.set(Keys.particles, Document().apply {
-					this[particleKey(particleId)] = Document().apply {
-						doccer()
-					}
-				}))
-			} else {
-				// update the existing particles doc
-				updates.add(Updates.set(particleQualifiedKey(particleId), Document().apply {
-					doccer()
-				}))
-			}
-
-			collection.updateOne(
-				filter,
-				Updates.combine(updates),
-				UpdateOptions().upsert(true)
-			)
-
-			particleId
-		}
-
-		return particleId
+		val nextId = after.getNumberAsInt(Keys.nextId)
+			?: throw IllegalStateException("particle upsert left nextId unset for $ownerId/$name/$datumId")
+		return nextId - 1
 	}
 
 	fun addParticle2D(ownerId: String, name: String, datumId: String, particle: Particle2D) =
@@ -430,9 +414,6 @@ class Particles(db: MongoDatabase) {
 			}
 	}
 }
-
-
-private object ParticleIdsLock
 
 
 private fun Particle2D.toDoc(doc: Document) {
