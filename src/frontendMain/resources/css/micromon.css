@@ -587,8 +587,8 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	order: 0;
 }
 
-/* Off-screen but still laid out: display:none makes node width/height 0 and
-   placement then overlaps blocks when positions are saved to the real diagram. */
+/* Off-screen but still in the layout tree (not display:none). Placement no longer
+   uses measured node sizes, but the diagram still needs to exist for wiring links. */
 .project-block-context-diagram {
 	position: fixed;
 	left: -10000px;

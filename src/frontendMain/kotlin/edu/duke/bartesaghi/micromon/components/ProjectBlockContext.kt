@@ -369,8 +369,7 @@ class ProjectBlockContext(
 		node.status = Node.Status.Changed
 		diagram.addNode(node)
 		diagram.update()
-		diagram.place(node)
-		goToProject()
+		placeThenGoToProject(node)
 	}
 
 	private fun showUseDataForm(
@@ -395,9 +394,10 @@ class ProjectBlockContext(
 				val inPort = inNode.getInPortOrThrow(inData)
 				diagram.addLink(outPort.link(inPort))
 				diagram.update()
-				diagram.place(inNode)
-				if (!BlockArgsForm.navigateToBlockLogsOnSaveAndRun) {
-					goToProject()
+				if (BlockArgsForm.navigateToBlockLogsOnSaveAndRun) {
+					diagram.place(inNode)
+				} else {
+					placeThenGoToProject(inNode)
 				}
 			}
 		}
@@ -628,8 +628,12 @@ class ProjectBlockContext(
 		}
 
 		diagram.update()
-		diagram.place(inNode)
-		goToProject()
+		placeThenGoToProject(inNode)
+	}
+
+	/** Persist the layout position before opening the project page so it does not load the block at (0, 0). */
+	private fun placeThenGoToProject(node: Node) {
+		requireDiagram().place(node) { goToProject() }
 	}
 
 	private fun showUseDataFormForCreate(

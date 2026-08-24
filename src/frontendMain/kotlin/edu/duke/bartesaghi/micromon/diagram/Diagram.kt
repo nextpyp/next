@@ -301,45 +301,42 @@ class Diagram(
 		model.removeLink(link)
 	}
 
-	fun place(node: Node) {
-		awaitingPlacement.add(node)
-		node.model.onSize {
-			// NOTE: we're setting an onSize event handler here,
-			//       but the handler gets called only once at the end of the event queue.
-			//       We have to wait for the event to get the node size info though.
-
-			val upstream = node.getUpstreamNodes()
-			val newPos = DiagramLayout.place(node, settledNodes(node), upstream)
-
-			node.pos = newPos
-			node.baseJob.common.x = newPos.x
-			node.baseJob.common.y = newPos.y
-			awaitingPlacement.remove(node)
-			update()
-
-			AppScope.launch {
-				Services.projects.positionJobs(listOf(
-					JobPosition(node.jobId, node.x, node.y)
-				))
-			}
-		}
+	fun place(node: Node, onPlaced: (() -> Unit)? = null) {
+		applyPlacement(
+			node,
+			DiagramLayout.place(node, settledNodes(node), node.getUpstreamNodes()),
+			onPlaced,
+		)
 	}
 
-	fun placeNear(node: Node, preferred: Node.Pos) {
+	fun placeNear(node: Node, preferred: Node.Pos, onPlaced: (() -> Unit)? = null) {
+		applyPlacement(
+			node,
+			DiagramLayout.placeNear(node, settledNodes(node), preferred),
+			onPlaced,
+		)
+	}
+
+	/**
+	 * Layout is a pure function of saved node positions and canonical card size,
+	 * so it does not wait for DOM measurement. Waiting on `onSize` made the hidden
+	 * block-view diagram pick a different slot than the project canvas.
+	 */
+	private fun applyPlacement(node: Node, newPos: Node.Pos, onPlaced: (() -> Unit)?) {
 		awaitingPlacement.add(node)
-		node.model.onSize {
-			val newPos = DiagramLayout.placeNear(node, settledNodes(node), preferred)
+		node.pos = newPos
+		node.baseJob.common.x = newPos.x
+		node.baseJob.common.y = newPos.y
+		awaitingPlacement.remove(node)
+		update()
 
-			node.pos = newPos
-			node.baseJob.common.x = newPos.x
-			node.baseJob.common.y = newPos.y
-			awaitingPlacement.remove(node)
-			update()
-
-			AppScope.launch {
+		AppScope.launch {
+			try {
 				Services.projects.positionJobs(listOf(
 					JobPosition(node.jobId, node.x, node.y)
 				))
+			} finally {
+				onPlaced?.invoke()
 			}
 		}
 	}

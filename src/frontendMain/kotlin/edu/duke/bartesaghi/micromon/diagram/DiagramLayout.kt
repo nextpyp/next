@@ -12,6 +12,12 @@ import kotlin.math.abs
  * that ideal point — so a free cell in the next column at the preferred Y wins
  * over stacking far below in the preferred column. Connected children are never
  * placed to the left of or above their upstream block(s).
+ *
+ * Sizes are canonical card constants, not live DOM measurements. The project
+ * canvas and the off-screen block-view diagram measure different widths/heights
+ * (different CSS, unloaded thumbnails), which used to make the same graph
+ * produce different positions. Occupied and placed blocks therefore use the
+ * same card size in every view.
  */
 object DiagramLayout {
 
@@ -27,19 +33,19 @@ object DiagramLayout {
 	private const val MAX_RESOLVE_NUDGES = 200
 
 	/**
-	 * Fallback when a node has not reported dimensions (e.g. unsized hidden diagram).
+	 * Typical project-canvas card: 256px thumbnail plus padding/chrome.
+	 * Must stay independent of [Node.model] width/height so placement matches
+	 * between the visible diagram and the hidden block-view diagram.
 	 */
 	private const val DEFAULT_NODE_WIDTH = 280.0
-	private const val DEFAULT_NODE_HEIGHT = 300.0
 
 	/**
-	 * Minimum height reserved for the block being placed. onSize often fires before
-	 * status/content finish growing; without this floor, preferred Y can look free
-	 * and the final taller card overlaps the block below.
+	 * Height reserved for a full card (title, ports, thumbnail). Matches the
+	 * floor previously applied only to the block being placed.
 	 */
 	private const val MIN_PLACEMENT_HEIGHT = 320.0
 
-	/** Extra collision padding on top of measured/minimum sizes. */
+	/** Extra collision padding on top of the canonical card size. */
 	private const val SIZE_SAFETY = 12.0
 
 	/** Minimum clear gap between block edges (content coordinates). */
@@ -58,32 +64,15 @@ object DiagramLayout {
 				y + height > other.y
 	}
 
-	/** Occupied-node width: prefer measure; don't inflate past reality. */
-	private fun layoutWidth(node: Node): Double {
-		val w = node.model.width.toDouble()
-		return if (w.isFinite() && w > 1.0) w + SIZE_SAFETY else DEFAULT_NODE_WIDTH
-	}
+	private fun cardWidth(): Double =
+		DEFAULT_NODE_WIDTH + SIZE_SAFETY
 
-	/** Occupied-node height: prefer measure; don't inflate past reality. */
-	private fun layoutHeight(node: Node): Double {
-		val h = node.model.height.toDouble()
-		return if (h.isFinite() && h > 1.0) h + SIZE_SAFETY else DEFAULT_NODE_HEIGHT
-	}
-
-	/** Size for the node being placed — never shorter/narrower than the minimum card. */
-	private fun placementWidth(size: Double): Double {
-		val measured = if (size.isFinite() && size > 1.0) size else 0.0
-		return maxOf(measured, DEFAULT_NODE_WIDTH) + SIZE_SAFETY
-	}
-
-	private fun placementHeight(size: Double): Double {
-		val measured = if (size.isFinite() && size > 1.0) size else 0.0
-		return maxOf(measured, MIN_PLACEMENT_HEIGHT) + SIZE_SAFETY
-	}
+	private fun cardHeight(): Double =
+		MIN_PLACEMENT_HEIGHT + SIZE_SAFETY
 
 	private fun nodeRect(node: Node): Rect {
-		val w = layoutWidth(node)
-		val h = layoutHeight(node)
+		val w = cardWidth()
+		val h = cardHeight()
 		return Rect(
 			x = node.x - H_MARGIN,
 			y = node.y - V_MARGIN,
@@ -105,8 +94,8 @@ object DiagramLayout {
 		others: Iterable<Node>,
 		upstream: List<Node>,
 	): Node.Pos {
-		val width = placementWidth(node.model.width.toDouble())
-		val height = placementHeight(node.model.height.toDouble())
+		val width = cardWidth()
+		val height = cardHeight()
 		val occupied = others
 			.filter { it !== node }
 			.map { nodeRect(it) }
@@ -118,7 +107,7 @@ object DiagramLayout {
 		}
 
 		val minX = if (upstream.isNotEmpty()) {
-			upstream.maxOf { it.x + layoutWidth(it) } + H_GAP
+			upstream.maxOf { it.x + cardWidth() } + H_GAP
 		} else {
 			null
 		}
@@ -136,8 +125,8 @@ object DiagramLayout {
 		others: Iterable<Node>,
 		preferred: Node.Pos,
 	): Node.Pos {
-		val width = placementWidth(node.model.width.toDouble())
-		val height = placementHeight(node.model.height.toDouble())
+		val width = cardWidth()
+		val height = cardHeight()
 		val occupied = others
 			.filter { it !== node }
 			.map { nodeRect(it) }
@@ -150,13 +139,13 @@ object DiagramLayout {
 		upstream: List<Node>,
 		height: Double,
 	): Node.Pos {
-		val prefX = upstream.maxOf { it.x + layoutWidth(it) } + H_GAP
+		val prefX = upstream.maxOf { it.x + cardWidth() } + H_GAP
 
 		val baseY = if (upstream.size == 1) {
 			upstream.first().y
 		} else {
 			val minY = upstream.minOf { it.y }
-			val maxY = upstream.maxOf { it.y + layoutHeight(it) }
+			val maxY = upstream.maxOf { it.y + cardHeight() }
 			(minY + maxY - height) / 2.0
 		}
 
