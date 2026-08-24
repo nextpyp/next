@@ -7,13 +7,20 @@ import io.kvision.core.onEvent
 import io.kvision.html.*
 import io.kvision.html.div
 import io.kvision.modal.Modal
+import js.IntersectionObserver
 import js.ResizeObserver
 import js.ansicolor.addAnsiContent
+import js.ansicolor.appendAnsiContent
 import js.getHTMLElement
+import kotlinext.js.jsObject
+import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
 import org.w3c.dom.DOMRect
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.Node
+import org.w3c.dom.events.Event
 
 
 /**
@@ -31,10 +38,61 @@ class LogView : Div(classes = setOf("log-view")) {
 
 	companion object {
 
-		const val maxNumFormattedLines = 1000
+		/**
+		 * How much of a log is given the full treatment - columns, colours, a line number of its own -
+		 * before anyone has looked at it.
+		 *
+		 * Not a limit on how much of a log can be formatted. The lines past it are lumped into blocks
+		 * that format themselves when they are scrolled to (see [RestBlock]), so all this decides is
+		 * how much is ready in advance, which is why it can stay near what it always was: the reader
+		 * is a few screens into a log before it makes any difference to them at all.
+		 *
+		 * Worth keeping close, too, because the streamed view charges for it more than once. A finished
+		 * log is one render of however many lines this allows, but a stream replays its history in
+		 * chunks, and KVision renders the whole page for each of them - so the formatted lines on the
+		 * page are diffed again per chunk, and a long log has hundreds of chunks. Raising this much
+		 * further wants those chunks coalesced first.
+		 */
+		const val maxNumFormattedLines = 2000
+
+		/**
+		 * Lines per lumped block, ie how much of a log is formatted at a time by scrolling to it.
+		 *
+		 * Small enough that a reader who stops for a moment is not waiting on lines they cannot see,
+		 * and that a log is never held as fewer rows than the strip and the line numbers can say
+		 * anything useful about. The rows themselves are nearly free: even a log of a million lines is
+		 * a few thousand of them.
+		 */
+		private const val restBlockLines = 200
+
+		/**
+		 * A ceiling on the lines scrolling can format, since nothing gives those elements back.
+		 *
+		 * Reading a long log formats it as it goes, and without a ceiling reading all of one would end
+		 * up with the whole thing formatted, which is the state the cutoff exists to avoid. Past this
+		 * the blocks stay as they are, which is what the log looked like before any of this existed.
+		 */
+		private const val maxNumRestLinesFormatted = 20_000
+
+		/**
+		 * How long a block has to stay in view before it is formatted.
+		 *
+		 * A scrub through a long log has every block pass through the view, none of them looked at, so
+		 * this is the difference between formatting what is being read and formatting everything. It
+		 * also keeps the work off the moments when the log is moving.
+		 */
+		private const val restFormatDelayMs = 150
+
+		/** How far outside the scroller a block starts formatting, so it is ready when it arrives. */
+		private const val restFormatMarginPx = 400
+
+		/** Ties an element the observer reports back to the block that owns it. */
+		private const val restBlockAttr = "data-log-block"
 
 		private const val nowrapClassname = "nowrap"
-		private const val showDebugClassname = "show-debug-info"
+		private const val showPathClassname = "show-path-to-source"
+		private const val showDebugLinesClassname = "show-debug-lines"
+		private const val showTraceLinesClassname = "show-trace-lines"
 		private const val showTimestampClassname = "show-timestamp-info"
 		private const val hasProblemStripClassname = "has-problem-strip"
 
@@ -124,6 +182,23 @@ class LogView : Div(classes = setOf("log-view")) {
 				LogSeverity.Normal -> Unit
 			}
 		}
+
+		/**
+		 * Tag a DEBUG or TRACE record so the level filter can hide it.
+		 *
+		 * Problems stay visible even when they were logged at DEBUG or TRACE, so this is a no-op
+		 * unless the line is ordinary output.
+		 */
+		fun setRecordLevel(level: LogRecordLevel) {
+			if (severity != LogSeverity.Normal) {
+				return
+			}
+			when (level) {
+				LogRecordLevel.Debug -> addCssClass("log-line-debug")
+				LogRecordLevel.Trace -> addCssClass("log-line-trace")
+				LogRecordLevel.Other -> Unit
+			}
+		}
 	}
 
 
@@ -144,18 +219,33 @@ class LogView : Div(classes = setOf("log-view")) {
 	) { value ->
 		Storage.logShowTimestampInfo = value
 		applyLineDetail(showTimestampClassname, value)
+		refreshRestBlocks()
 	}
 
-	private val debugOption = LogDetailsControl.Option(
-		label = "Debug info",
-		value = Storage.logShowDebugInfo ?: false,
+	private val pathOption = LogDetailsControl.Option(
+		label = "Path to source",
+		value = Storage.logShowPathToSource ?: false,
 	) { value ->
-		Storage.logShowDebugInfo = value
-		applyLineDetail(showDebugClassname, value)
+		Storage.logShowPathToSource = value
+		applyLineDetail(showPathClassname, value)
+		refreshRestBlocks()
 	}
 
-	/** Timestamps and debug info, which are the same kind of choice, behind one control. */
-	private val detailsControl = LogDetailsControl(listOf(timestampsOption, debugOption))
+	/** Per-line columns, behind one control. */
+	private val detailsControl = LogDetailsControl(listOf(
+		timestampsOption,
+		pathOption,
+	))
+
+	/** How chatty the log is: ordinary output, or DEBUG or TRACE as well. */
+	private val levelControl = LogLevelControl(
+		value = Storage.logLevelFilter ?: LogLevelFilter.default,
+	).apply {
+		onChange = { level ->
+			Storage.logLevelFilter = level
+			this@LogView.applyLevelFilter(level)
+		}
+	}
 
 	/**
 	 * A counter and its own pair of arrows for one severity.
@@ -288,6 +378,202 @@ class LogView : Div(classes = setOf("log-view")) {
 	private val controlsSpacer = Span(classes = setOf("controls-spacer"))
 	private val controlsTrail = Span(classes = setOf("controls-trail"))
 
+	/**
+	 * The display-only classes currently on the lines table, ie which columns, rows and wrapping are
+	 * shown. Kept here because they are applied to the element directly; see [applyLineDetail].
+	 */
+	private val lineDetailClasses = HashSet<String>()
+
+	/** Which of the display-only columns a block's text was written with. */
+	private data class Columns(val timestamps: Boolean, val path: Boolean)
+
+	private fun columns() = Columns(timestampsOption.value, pathOption.value)
+
+	/**
+	 * A run of ordinary lines past [maxNumFormattedLines], held as the text of a single row rather
+	 * than as a row of columns per line. Spending four elements on [restBlockLines] lines instead of
+	 * a dozen each is what the cutoff is for.
+	 *
+	 * A block formats itself once it has been scrolled to and stayed there, so the part of a log that
+	 * is actually being read looks like the rest of the app's logs, however far into the log it is,
+	 * while the part that never gets looked at costs what it always did. Formatting is only a
+	 * presentation of text that is on the screen either way: nothing appears, disappears or moves when
+	 * it happens, and unlike a windowed list the browser's own find and copy see the whole log
+	 * throughout.
+	 *
+	 * The lines are kept in both forms because each answers a different question: [plain] is what the
+	 * block reads as before it is formatted, where a column that is turned off has to be left out of
+	 * the text (there being no element to hide), and [lines] still carries pyp's ANSI codes, which are
+	 * the colours the block is drawn in once it is.
+	 */
+	private inner class RestBlock(
+		/** Which block this is, so the observer's reports can be traced back to it. */
+		private val index: Int,
+		private val row: LineElem,
+		private val lines: List<String>,
+		private val plain: List<String>,
+	) {
+
+		/** Whether the lines are drawn as columns, rather than as the text they were lumped into. */
+		private var formatted = false
+
+		/** Pending [format], if this block is in view but has not been there long enough yet. */
+		private var timer: Int? = null
+
+		/** The element the block is watched on, since a remount replaces it with another. */
+		private var watched: HTMLElement? = null
+
+		/**
+		 * The columns the text on the element carries.
+		 *
+		 * Starts as the ones the row was built with, which is also what a remount renders again from
+		 * the widget, so that the text is only ever written when it would actually change.
+		 */
+		private val builtWith = columns()
+		private var writtenWith: Columns? = builtWith
+
+		/** Whether this block is still waiting to be formatted, ie is worth watching. */
+		val waiting: Boolean
+			get() = !formatted
+
+		/** The lumped text, carrying the columns the display options ask for. */
+		fun text(): String =
+			if (timestampsOption.value && pathOption.value) {
+				// Exactly as it arrived. Lines that are not log records - a subprocess's output, the
+				// frames of a traceback - are then never reformatted by being taken apart and put back
+				// together, since there is nothing to leave out of them.
+				plain.joinToString("\n")
+			} else {
+				plain.joinToString("\n") { columnsOf(it) }
+			}
+
+		private fun columnsOf(line: String): String {
+			val info = LineInfo.parse(line)
+				?: return line
+			return buildString {
+				if (timestampsOption.value) {
+					append(info.timestamp)
+					append(' ')
+				}
+				append(info.prefix)
+				append(' ')
+				if (pathOption.value) {
+					append(info.debug)
+					append(' ')
+				}
+				append(info.suffix)
+			}
+		}
+
+		/** Called whenever KVision has built the row, ie on the first render and on every remount. */
+		fun onInsert() {
+			// The row is built from the widget again, so the formatting on the element is gone, along
+			// with the elements it was charged for, and the text is the one the widget carries.
+			if (formatted) {
+				formatted = false
+				numRestLinesFormatted -= lines.size
+			}
+			writtenWith = builtWith
+			scheduleRestRefresh()
+		}
+
+		/** Writes the text the display options ask for, unless the block is formatted. */
+		fun applyColumns() {
+			if (formatted) {
+				// from here on the options reach these lines through the CSS, like any formatted line
+				return
+			}
+			val wanted = columns()
+			if (writtenWith == wanted) {
+				return
+			}
+			val elem = row.contentElem.getHTMLElement()
+				?: return
+			elem.textContent = text()
+			writtenWith = wanted
+		}
+
+		fun watch(observer: IntersectionObserver) {
+			val elem = row.getHTMLElement()
+				?: return
+			if (watched === elem) {
+				return
+			}
+			watched?.let { observer.unobserve(it) }
+			elem.setAttribute(restBlockAttr, index.toString())
+			observer.observe(elem)
+			watched = elem
+		}
+
+		/** Forget the element this block was watched on, eg because the observer was dropped. */
+		fun forgetWatch() {
+			watched = null
+		}
+
+		fun inView(visible: Boolean) {
+			cancelFormat()
+			if (formatted || !visible) {
+				return
+			}
+			// Past the budget the block stays as it is. Checked before the wait rather than after, so
+			// that a log which has spent it is not still doing this on every scroll.
+			if (numRestLinesFormatted + lines.size > maxNumRestLinesFormatted) {
+				return
+			}
+			timer = window.setTimeout({
+				timer = null
+				format()
+			}, restFormatDelayMs)
+		}
+
+		fun cancelFormat() {
+			timer?.let { window.clearTimeout(it) }
+			timer = null
+		}
+
+		/**
+		 * Draws the block's lines as columns, in place.
+		 *
+		 * They stay in the one row they were lumped into rather than becoming rows of their own: the
+		 * cell breaks them on the newlines between them either way, and splicing rows into the middle
+		 * of the table would have KVision diff every row after them. So a formatted block gets the
+		 * columns, the colours and the display options, and keeps the one line number of the block -
+		 * the line numbers being the one part of the full treatment that needs a row.
+		 *
+		 * Plain DOM for the reason given on [applyLineDetail], and here also because this runs while
+		 * the reader is scrolling.
+		 */
+		private fun format() {
+			val elem = row.contentElem.getHTMLElement()
+				?: return
+			val content = document.createDocumentFragment()
+			for ((i, text) in lines.withIndex()) {
+				if (i > 0) {
+					content.appendChild(document.createTextNode("\n"))
+				}
+				content.appendParsedLogLine(text)
+			}
+			elem.textContent = ""
+			elem.appendChild(content)
+			formatted = true
+			numRestLinesFormatted += lines.size
+			// nothing more to wait for, and the row's height may have changed by a hair
+			watched?.let { restObserver?.unobserve(it) }
+			watched = null
+			scheduleProblemStripRebuild()
+		}
+	}
+
+	/** The lumped blocks, in display order, which is also the order [restBlockAttr] indexes them in. */
+	private val restBlocks = ArrayList<RestBlock>()
+
+	/** How many lumped lines scrolling has formatted so far, against [maxNumRestLinesFormatted]. */
+	private var numRestLinesFormatted = 0
+
+	private var restObserver: IntersectionObserver? = null
+	private var restObserverRoot: HTMLElement? = null
+	private var restRefreshFrame: Int? = null
+
 	private var nextLineNum = 1
 	private var explainedRest = false
 	private var scrollBottomFrame: Int? = null
@@ -297,8 +583,14 @@ class LogView : Div(classes = setOf("log-view")) {
 	private var observedLinesElem: HTMLElement? = null
 	private var lastStripSignature: List<Double>? = null
 
+	/** Null until the strip has been shown or hidden once, so the first answer is never assumed. */
+	private var problemStripShown: Boolean? = null
+
 	/** Spans a multi-line error, eg a traceback, across the lines that describe it. */
 	private var blockSeverity = LogBlockSeverity()
+
+	/** Spans a multi-line record, eg a table logged at DEBUG, across the lines that make it up. */
+	private var blockRecordLevel = LogBlockRecordLevel()
 
 	/**
 	 * One error or warning, however many lines describe it: a traceback is one problem however many
@@ -389,9 +681,8 @@ class LogView : Div(classes = setOf("log-view")) {
 	private fun rebuildProblemStrip() {
 
 		if (problems.isEmpty()) {
-			removeCssClass(hasProblemStripClassname)
-			problemStrip.visible = false
-			problemStrip.removeAll()
+			showProblemStrip(false)
+			problemStrip.getHTMLElement()?.innerHTML = ""
 			lastStripSignature = null
 			return
 		}
@@ -399,6 +690,7 @@ class LogView : Div(classes = setOf("log-view")) {
 		val viewElem = getHTMLElement() ?: return
 		val scrollerElem = scroller.getHTMLElement() ?: return
 		val linesElem = lines.getHTMLElement() ?: return
+		val stripElem = problemStrip.getHTMLElement() ?: return
 
 		// Before the geometry is read, not after: a view that has no layout yet cannot be measured,
 		// and this watch is the only thing that will come back to it once it does.
@@ -427,17 +719,42 @@ class LogView : Div(classes = setOf("log-view")) {
 
 		val ticks = problemTicks(linesRect, scrollerRect.height)
 
-		problemStrip.removeAll()
-		addCssClass(hasProblemStripClassname)
-		problemStrip.visible = true
+		showProblemStrip(true)
+
+		/*
+		Built as plain DOM rather than as widgets, and for the same reason the filter classes are (see
+		[applyLineDetail]): every widget added, and every style set on one, rebuilds and diffs the
+		virtual DOM of the whole page, so a strip of two hundred ticks over a long log was two hundred
+		of those. This runs on every resize and after every chunk of a log arrives, as well as on the
+		filter changes that move the ticks.
+		*/
+		stripElem.innerHTML = ""
 
 		// the strip is an overlay rather than a flex sibling, since the elements around the scroller
 		// are load-bearing for scrolling in modals (see the note on this class)
-		problemStrip.setStyle("top", "${scrollerRect.top - viewRect.top}px")
-		problemStrip.setStyle("height", "${scrollerRect.height}px")
+		stripElem.style.top = "${scrollerRect.top - viewRect.top}px"
+		stripElem.style.height = "${scrollerRect.height}px"
 
 		for (tick in ticks) {
-			problemStrip.add(problemTick(tick))
+			stripElem.appendChild(problemTickElem(tick))
+		}
+	}
+
+	/**
+	 * Whether the strip is up at all, which is the one part of it KVision still owns: it answers
+	 * whether this log has any problems, so it changes once per log rather than per rebuild, and the
+	 * gutter it reserves is on the widget's own class set where a remount will restore it.
+	 */
+	private fun showProblemStrip(show: Boolean) {
+		if (problemStripShown == show) {
+			return
+		}
+		problemStripShown = show
+		problemStrip.visible = show
+		if (show) {
+			addCssClass(hasProblemStripClassname)
+		} else {
+			removeCssClass(hasProblemStripClassname)
 		}
 	}
 
@@ -490,7 +807,7 @@ class LogView : Div(classes = setOf("log-view")) {
 		return ticks
 	}
 
-	private fun problemTick(tick: Tick): Div {
+	private fun problemTickElem(tick: Tick): HTMLElement {
 
 		val isError = tick.severity == LogSeverity.Error
 		val severityClassname =
@@ -500,23 +817,24 @@ class LogView : Div(classes = setOf("log-view")) {
 				"log-problem-tick-warning"
 			}
 
-		return Div(classes = setOf("log-problem-tick", severityClassname)).apply {
-			setStyle("top", "${tick.top}px")
-			setStyle("height", "${maxOf(tick.bottom - tick.top, minTickHeightPx)}px")
-			title =
-				if (tick.numProblems > 1) {
-					"${tick.numProblems} problems"
-				} else if (isError) {
-					"Error"
-				} else {
-					"Warning"
-				}
-			onClick {
-				// so the label and the arrows both continue from where the click landed, rather than
-				// from wherever the cursor happened to be
-				this@LogView.goToProblem(tick.problemIndex)
+		val elem = document.createElement("div") as HTMLElement
+		elem.className = "log-problem-tick $severityClassname"
+		elem.style.top = "${tick.top}px"
+		elem.style.height = "${maxOf(tick.bottom - tick.top, minTickHeightPx)}px"
+		elem.title =
+			if (tick.numProblems > 1) {
+				"${tick.numProblems} problems"
+			} else if (isError) {
+				"Error"
+			} else {
+				"Warning"
 			}
-		}
+		elem.addEventListener("click", { _: Event ->
+			// so the label and the arrows both continue from where the click landed, rather than from
+			// wherever the cursor happened to be
+			goToProblem(tick.problemIndex)
+		})
+		return elem
 	}
 
 	/**
@@ -580,19 +898,50 @@ class LogView : Div(classes = setOf("log-view")) {
 	}
 
 	/**
-	 * Shows or hides one of the per-line detail columns.
+	 * Shows or hides one of the per-line detail columns, the DEBUG/TRACE rows, or wrapping.
 	 *
-	 * Display only: the columns are always rendered and a class on the table decides whether they are
-	 * seen, so nothing has to be re-parsed. Revealing a column reflows the lines and so moves every
-	 * problem, which is what the strip rebuild is for.
+	 * Display only: the columns and rows are always rendered and a class on the table decides whether
+	 * they are seen, so nothing has to be re-parsed. Revealing either reflows the lines and so moves
+	 * every problem, which is what the strip rebuild is for.
+	 *
+	 * The class goes straight onto the element rather than through KVision, and so is held here rather
+	 * than in the widget's own class set. `addCssClass` would rebuild and diff the virtual DOM of the
+	 * entire page, and a log of tens of thousands of lines is most of that page: switching level took
+	 * long enough to feel like the filter itself was slow, when the filtering is one class and a
+	 * reflow. Snabbdom only removes classes it put there, so a class it has never seen survives every
+	 * later render; [reapplyLineDetail] covers the one case that doesn't, a remount building the
+	 * element again from the widget.
 	 */
 	private fun applyLineDetail(classname: String, show: Boolean) {
 		if (show) {
-			lines.addCssClass(classname)
+			lineDetailClasses.add(classname)
 		} else {
-			lines.removeCssClass(classname)
+			lineDetailClasses.remove(classname)
+		}
+		lines.getHTMLElement()?.classList?.let {
+			if (show) {
+				it.add(classname)
+			} else {
+				it.remove(classname)
+			}
 		}
 		scheduleProblemStripRebuild()
+	}
+
+	/** Puts the display-only classes back on a table element that KVision has just built. */
+	private fun reapplyLineDetail() {
+		val classList = lines.getHTMLElement()
+			?.classList
+			?: return
+		for (classname in lineDetailClasses) {
+			classList.add(classname)
+		}
+	}
+
+	/** Show the DEBUG and TRACE rows [level] asks for, by the same display-only mechanism. */
+	private fun applyLevelFilter(level: LogLevelFilter) {
+		applyLineDetail(showDebugLinesClassname, level.shows(LogRecordLevel.Debug))
+		applyLineDetail(showTraceLinesClassname, level.shows(LogRecordLevel.Trace))
 	}
 
 	/**
@@ -602,12 +951,7 @@ class LogView : Div(classes = setOf("log-view")) {
 	 * around it - the Launch tab does this for the several text views it shows at once.
 	 */
 	fun setWrap(wrap: Boolean) {
-		if (wrap) {
-			lines.removeCssClass(nowrapClassname)
-		} else {
-			lines.addCssClass(nowrapClassname)
-		}
-		scheduleProblemStripRebuild()
+		applyLineDetail(nowrapClassname, !wrap)
 	}
 
 	/** Drop this view's controls row, for when the panel around it provides one covering both. */
@@ -647,19 +991,31 @@ class LogView : Div(classes = setOf("log-view")) {
 
 	init {
 
-		// the natural state (which comes from the CSS) is wrapping
-		// so if we're starting with norwap, we need to change the css here
-		if (!wrapPill.value) {
-			lines.addCssClass(nowrapClassname)
-		}
+		// the natural state (which comes from the CSS) is wrapping, so nowrap is the class to apply
+		setWrap(wrapPill.value)
 		applyLineDetail(showTimestampClassname, timestampsOption.value)
-		applyLineDetail(showDebugClassname, debugOption.value)
+		applyLineDetail(showPathClassname, pathOption.value)
+		applyLevelFilter(levelControl.value)
+
+		// The classes above are applied to the element rather than held by the widget, so they have to
+		// be put back whenever KVision builds the element - which it does again on a remount, eg when
+		// a log is moved between the dock's panes.
+		lines.addAfterInsertHook {
+			reapplyLineDetail()
+		}
+		problemStrip.addAfterInsertHook {
+			// the ticks and the strip's own geometry are on the element too, and are worked out from
+			// layout rather than remembered, so this asks for them again
+			lastStripSignature = null
+			scheduleProblemStripRebuild()
+		}
 
 		// layout the elements
 		controlsElem.apply {
 			add(this@LogView.fontSizeControl)
 			add(this@LogView.wrapPill)
 			add(this@LogView.detailsControl)
+			add(this@LogView.levelControl)
 			add(this@LogView.problemsElem)
 			add(this@LogView.controlsSpacer)
 			add(this@LogView.controlsTrail)
@@ -693,9 +1049,17 @@ class LogView : Div(classes = setOf("log-view")) {
 	 */
 	fun clearLog() {
 		lines.removeAll()
+		// the blocks' rows are about to be detached, so nothing about them is worth waiting for
+		dropRestObserver()
+		for (block in restBlocks) {
+			block.cancelFormat()
+		}
+		restBlocks.clear()
+		numRestLinesFormatted = 0
 		nextLineNum = 1
 		explainedRest = false
 		blockSeverity = LogBlockSeverity()
+		blockRecordLevel = LogBlockRecordLevel()
 		problems.clear()
 		errorNav.clear()
 		warningNav.clear()
@@ -740,12 +1104,13 @@ class LogView : Div(classes = setOf("log-view")) {
 					?.next()
 					?: break
 
-				addFormattedLine(text, classify(text))
+				addFormattedLine(text, classify(text), recordLevel(text))
 			}
 
-			// Past the cutoff, keep formatting errors and warnings individually and lump only the
-			// ordinary lines together. In a long failing log the problems are usually past the
-			// cutoff, ie exactly the lines worth spending elements on.
+			// Past the cutoff, keep formatting errors, warnings, and DEBUG/TRACE individually and
+			// lump only the ordinary lines together. DEBUG/TRACE have to stay as their own rows so
+			// the level filter can show them later; problems are the lines worth spending
+			// elements on in a long failing log.
 			val plain = StringBuilder()
 			fun flushPlain() {
 				if (plain.isNotEmpty()) {
@@ -754,15 +1119,17 @@ class LogView : Div(classes = setOf("log-view")) {
 				}
 			}
 			for (text in rest) {
+				// both classifiers see every line exactly once, whichever way the line is shown
 				val classified = classify(text)
-				if (classified.severity == LogSeverity.Normal) {
+				val recordLevel = recordLevel(text)
+				if (shouldLump(classified, recordLevel)) {
 					if (plain.isNotEmpty()) {
 						plain.append('\n')
 					}
 					plain.append(text)
 				} else {
 					flushPlain()
-					addFormattedLine(text, classified)
+					addFormattedLine(text, classified, recordLevel)
 				}
 			}
 			flushPlain()
@@ -777,6 +1144,24 @@ class LogView : Div(classes = setOf("log-view")) {
 	 */
 	private fun classify(text: String): ClassifiedLine =
 		blockSeverity.of(text, logLineSeverity(text))
+
+	/**
+	 * Which level's rows one line of the log belongs to, in order, so that the body of a multi-line
+	 * DEBUG or TRACE record is hidden and shown along with the record's first line.
+	 *
+	 * Must be called exactly once per line, in order, since [blockRecordLevel] is a state machine.
+	 */
+	private fun recordLevel(text: String): LogRecordLevel =
+		blockRecordLevel.of(text)
+
+	/**
+	 * Ordinary INFO (and unlevelled) lines can share one element past the formatting cutoff.
+	 *
+	 * DEBUG and TRACE cannot: they have to remain addressable rows so the level filter can reveal
+	 * them. Problems are formatted individually for the same reason the cutoff exists at all.
+	 */
+	private fun shouldLump(classified: ClassifiedLine, recordLevel: LogRecordLevel): Boolean =
+		classified.severity == LogSeverity.Normal && recordLevel == LogRecordLevel.Other
 
 	/**
 	 * Classifies one line of a streamed message, whose level arrives as a number beside the text rather
@@ -794,10 +1179,11 @@ class LogView : Div(classes = setOf("log-view")) {
 	fun classifyStreamed(level: Int, text: String): ClassifiedLine =
 		blockSeverity.of(text, maxOf(logSeverityOf(level), classifyLogSeverity(text)))
 
-	private fun addFormattedLine(text: String, classified: ClassifiedLine) {
+	private fun addFormattedLine(text: String, classified: ClassifiedLine, recordLevel: LogRecordLevel) {
 		val line = LineElem(nextLineNum++)
 		line.contentElem.addParsedLogLine(text)
 		line.setSeverity(classified.severity)
+		line.setRecordLevel(recordLevel)
 		trackProblem(line, classified.continuesProblem)
 		lines.add(line)
 	}
@@ -807,16 +1193,21 @@ class LogView : Div(classes = setOf("log-view")) {
 	 *
 	 * Pass `continuesProblem` for the later lines of a multi-line message, so that the message counts
 	 * as one problem rather than one per line.
+	 *
+	 * [recordLevel] tags DEBUG and TRACE records so the level filter can hide them. Pass the
+	 * message's own level on every line of it, including the ones after the header.
 	 */
 	fun addLine(
 		severity: LogSeverity = LogSeverity.Normal,
 		continuesProblem: Boolean = false,
+		recordLevel: LogRecordLevel = LogRecordLevel.Other,
 		block: (Container) -> Unit,
 	) {
 		setPlaceholder(null)
 		val line = LineElem(nextLineNum++)
 		block(line.contentElem)
 		line.setSeverity(severity)
+		line.setRecordLevel(recordLevel)
 		trackProblem(line, continuesProblem)
 		lines.add(line)
 	}
@@ -827,16 +1218,126 @@ class LogView : Div(classes = setOf("log-view")) {
 		if (!explainedRest) {
 			val explanationLine = LineElem(null)
 			explanationLine.contentElem.content =
-				"(To save resources, only the first $maxNumFormattedLines lines of the log display with formatting," +
-				" along with any errors and warnings after that.)"
+				"(To save resources, only the first $maxNumFormattedLines lines of the log are formatted up front," +
+				" along with any errors and warnings after that." +
+				" The rest is formatted as you scroll to it.)"
 			this.lines.add(explanationLine)
 			explainedRest = true
 		}
 
-		val line = LineElem(nextLineNum++)
-		line.contentElem.addAnsiContent(text, false)
-		this.lines.add(line)
+		// Held as blocks rather than as one run, so that scrolling to a line formats the lines around
+		// it rather than everything that was lumped after the cutoff.
+		val rest = text.lineSequence().toList()
+		for (start in rest.indices step restBlockLines) {
+			val chunk = rest.subList(start, minOf(start + restBlockLines, rest.size))
+			// Two forms of the same lines: pyp's ANSI codes are the colours a formatted block is drawn
+			// in, and are noise in the text an unformatted one reads as. Stripped a block at a time,
+			// rather than a line at a time, since every line of it needs it.
+			val plain = chunk.joinToString("\n")
+				.stripAnsiControls()
+				.split('\n')
+			addRestBlock(chunk, plain)
+		}
 	}
+
+	private fun addRestBlock(rawLines: List<String>, plainLines: List<String>) {
+
+		val row = LineElem(nextLineNum)
+		// The block reserves the numbers of all the lines it holds, so that the lines below it carry
+		// the numbers they have in the log rather than a count of the rows above them. It also means
+		// formatting a block later renumbers nothing.
+		nextLineNum += rawLines.size
+
+		val block = RestBlock(restBlocks.size, row, rawLines, plainLines)
+		restBlocks.add(block)
+		row.contentElem.content = block.text()
+		row.addAfterInsertHook {
+			block.onInsert()
+		}
+
+		lines.add(row)
+	}
+
+	/**
+	 * Brings the lumped blocks up to date: the columns the display options ask for, and a watch for
+	 * the ones still waiting to be formatted.
+	 *
+	 * Written to the elements rather than set as content, for the reason given on [applyLineDetail].
+	 */
+	private fun refreshRestBlocks() {
+		if (restBlocks.isEmpty()) {
+			// a log short enough to be formatted whole needs none of this
+			return
+		}
+		val observer = ensureRestObserver()
+		for (block in restBlocks) {
+			block.applyColumns()
+			if (observer != null && block.waiting) {
+				block.watch(observer)
+			}
+		}
+	}
+
+	/**
+	 * Coalesced into a frame of its own, for two reasons: a log arriving as a thousand blocks watches
+	 * them in one pass, and the elements this reads - the scroller's among them - are only certainly
+	 * the current ones once KVision has finished the render that asked for this.
+	 */
+	private fun scheduleRestRefresh() {
+		if (restRefreshFrame != null) {
+			return
+		}
+		restRefreshFrame = window.requestAnimationFrame {
+			restRefreshFrame = null
+			refreshRestBlocks()
+		}
+	}
+
+	/** Watches for blocks coming into view, against the scroller rather than the window. */
+	private fun ensureRestObserver(): IntersectionObserver? {
+
+		val rootElem = scroller.getHTMLElement()
+			?: return null
+
+		restObserver
+			?.takeIf { restObserverRoot === rootElem }
+			?.let { return it }
+
+		// An observer only ever reports against the scroller it was made for, and a remount builds
+		// another one - eg when a log is moved between the dock's panes.
+		dropRestObserver()
+
+		restObserverRoot = rootElem
+		return IntersectionObserver(
+			{ entries, _ ->
+				for (entry in entries) {
+					restBlockOf(entry.target)?.inView(entry.isIntersecting)
+				}
+			},
+			jsObject {
+				root = rootElem
+				// so a block is formatted just before it is scrolled into rather than as it lands
+				rootMargin = "${restFormatMarginPx}px"
+			}
+		).also {
+			restObserver = it
+		}
+	}
+
+	private fun dropRestObserver() {
+		restObserver?.disconnect()
+		restObserver = null
+		restObserverRoot = null
+		// disconnecting drops every target, so no block is watched anywhere any more
+		for (block in restBlocks) {
+			block.forgetWatch()
+		}
+	}
+
+	private fun restBlockOf(elem: Element): RestBlock? =
+		elem.getAttribute(restBlockAttr)
+			?.toIntOrNull()
+			?.let { restBlocks.getOrNull(it) }
 
 	fun scrollToBottom() {
 		val elem = scroller.getHTMLElement() ?: return
@@ -966,6 +1467,51 @@ fun Container.addParsedLogLine(text: String) {
 		// show the line without columns
 		addAnsiContent(text)
 	}
+}
+
+
+/**
+ * [addParsedLogLine] as plain DOM, for the lines a lumped block formats when it is scrolled to.
+ *
+ * The same columns with the same classes, so the display options and the colours reach these lines
+ * through exactly the same CSS - but built without widgets, since this runs while the reader is
+ * scrolling and every widget added has KVision rebuild and diff the virtual DOM of the whole page.
+ *
+ * A progress bar is the one thing this cannot draw, being a widget rather than markup, so a bar in a
+ * lumped block stays the text pyp logged it as. Runs of them have already been collapsed to their last
+ * line by `collapseProgress`, and a bar in the middle of a finished log is only a record of how long
+ * something took.
+ */
+fun Node.appendParsedLogLine(text: String) {
+
+	val lineInfo = LineInfo.parse(text)
+	if (lineInfo == null) {
+		appendAnsiContent(text)
+		return
+	}
+
+	appendLogColumn(lineInfo.timestamp, "timestamp")
+	appendLogColumn(lineInfo.prefix)
+	appendLogColumn(lineInfo.debug, "debug")
+	// the last column has nothing after it to be spaced from
+	appendLogColumn(lineInfo.suffix, space = false)
+}
+
+/**
+ * One column of a log line.
+ *
+ * The space after a column goes inside it, so that hiding the column takes the space with it.
+ */
+private fun Node.appendLogColumn(text: String, classname: String? = null, space: Boolean = true) {
+	val elem = document.createElement("span") as HTMLElement
+	classname?.let {
+		elem.className = it
+	}
+	elem.appendAnsiContent(text)
+	if (space) {
+		elem.appendChild(document.createTextNode(" "))
+	}
+	appendChild(elem)
 }
 
 

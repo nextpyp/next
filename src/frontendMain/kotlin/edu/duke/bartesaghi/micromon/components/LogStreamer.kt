@@ -175,13 +175,17 @@ class LogStreamer(
 				val classified = msg.classify()
 
 				// Stop formatting long logs after a few lines (when we're loading it all at once), to
-				// save browser resources - but keep formatting the problems and lump only the ordinary
-				// messages, the way the file view does. This used to join every remaining message into
-				// one unformatted block, problems included, and in a long failing log the crash is
-				// usually right at the end of it: past the cutoff, and the reason the log was opened.
+				// save browser resources - but keep formatting the problems and the DEBUG/TRACE
+				// records, and lump only the ordinary messages, the way the file view does. This used
+				// to join every remaining message into one unformatted block, problems included, and
+				// in a long failing log the crash is usually right at the end of it: past the cutoff,
+				// and the reason the log was opened. DEBUG/TRACE have to stay as their own rows so the
+				// level filter can show them later. The lumped ones are not plain for good: a block
+				// formats itself once it has been scrolled to (see LogView.RestBlock).
 				if (lumpOrdinary
 					&& numFormattedLines > LogView.maxNumFormattedLines
 					&& classified.all { it.severity == LogSeverity.Normal }
+					&& logRecordLevelOf(msg.level) == LogRecordLevel.Other
 				) {
 					if (plain.isNotEmpty()) {
 						plain.append('\n')
@@ -219,9 +223,14 @@ class LogStreamer(
 			.map { logView.classifyStreamed(level, it) }
 			.toList()
 
-	/** The message as one line of plain text, for the lines past the cutoff that are lumped together. */
+	/**
+	 * The message as one line of plain text, for the lines past the cutoff that are lumped together.
+	 *
+	 * Written in the shape pyp's own log files use, pipe and all, so that the log view can find the
+	 * columns in it again and leave out the ones the display options have turned off.
+	 */
 	private fun StreamLogMsg.plainText(): String =
-		"${timestamp.timestampToString()} [${Level[level].name.uppercase()}] ${path.stripAnsi()}:$line $msg"
+		"${timestamp.timestampToString()} [${Level[level].name.uppercase()}] ${path.stripAnsi()}:$line | $msg"
 
 	private fun renderLine(msg: StreamLogMsg, classified: List<ClassifiedLine>) {
 
@@ -234,7 +243,9 @@ class LogStreamer(
 
 		val level = Level[msg.level]
 
-		logView.addLine(first.severity, first.continuesProblem) { lineElem ->
+		val recordLevel = logRecordLevelOf(msg.level)
+
+		logView.addLine(first.severity, first.continuesProblem, recordLevel) { lineElem ->
 			val timeStampText = msg.timestamp.timestampToString()
 			lineElem.span(classes = setOf("timestamp")) {
 				span(timeStampText)
@@ -267,7 +278,7 @@ class LogStreamer(
 		// traceback highlights as one block and counts as one error rather than one per line
 		for (i in 1 until lines.size) {
 			val line = classified.getOrElse(i) { first }
-			logView.addLine(line.severity, line.continuesProblem) { lineElem ->
+			logView.addLine(line.severity, line.continuesProblem, recordLevel) { lineElem ->
 				lineElem.span(lines[i])
 			}
 		}
@@ -294,7 +305,9 @@ class LogStreamer(
 			// nope, need to make a new one
 			val newBar = LogProgressBar(info)
 			this.progressBar = newBar
-			logView.addLine { lineElem ->
+			// pyp's own bars arrive on the made-up Progress level and so are never filtered, but a bar
+			// this recognised in the text of an ordinary record belongs to that record's level
+			logView.addLine(recordLevel = logRecordLevelOf(msg.level)) { lineElem ->
 				val timeStampText = msg.timestamp.timestampToString()
 				lineElem.span(classes = setOf("timestamp")) {
 					span(timeStampText)

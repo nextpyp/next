@@ -9,12 +9,15 @@ import js.getHTMLElement
 /**
  * The per-line detail toggles, collapsed behind one expandable control.
  *
- * Timestamps and debug info were two switches on a controls row that is already crowded, and they
- * answer the same question - how much of each line to show - so they belong together. Built as the
- * same layers-style check menu as the overlay pickers elsewhere in the app.
+ * Timestamps and the source path were separate switches on a controls row that is already crowded,
+ * and they both answer which columns of a line to show, so they belong together. Built as the same
+ * layers-style check menu as the overlay pickers elsewhere in the app.
  *
- * Nothing on the button reports what is on, deliberately: unlike a filter, these options are legible
- * in the log itself, since a line either carries a timestamp or it does not.
+ * Which records to show at all is a scale rather than a set of independent switches, so that lives
+ * next door in [LogLevelControl] instead of here.
+ *
+ * Nothing on the button reports what is on, deliberately: the column options are legible in the
+ * log itself, since a line either carries a timestamp or it does not.
  */
 class LogDetailsControl(
 	private val options: List<Option>,
@@ -32,7 +35,7 @@ class LogDetailsControl(
 		icon = "fas fa-layer-group",
 		classes = setOf("log-details-btn", "btn-primary-chip"),
 	).apply {
-		title = "Choose what to show on each line"
+		title = "Choose what to show"
 	}
 
 	init {
