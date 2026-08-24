@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon
 
+import edu.duke.bartesaghi.micromon.pyp.ImageDims
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.RealTimeC2S
 import edu.duke.bartesaghi.micromon.services.RealTimeS2C
@@ -178,6 +179,20 @@ data class ImageSizes(
 
 		fun from(size: ImageSize): ImageSizes =
 			ImageSizes(size.approxWidth, size.approxWidth)
+
+		/**
+		 * Thumbnail pixel size after a width-capped resize that keeps aspect ratio
+		 * (same formula the image cache uses: height = width * srcH / srcW).
+		 */
+		fun matchingAspect(width: Int, dims: ImageDims): ImageSizes {
+			val srcW = dims.width.v
+			val srcH = dims.height.v
+			if (width <= 0 || srcW <= 0 || srcH <= 0) {
+				val fallback = width.coerceAtLeast(1)
+				return ImageSizes(fallback, fallback)
+			}
+			return ImageSizes(width, (width * srcH / srcW).coerceAtLeast(1))
+		}
 	}
 }
 
