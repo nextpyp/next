@@ -9,6 +9,7 @@ object TomographyWarpPreprocessingNodeConfig : NodeConfig {
 	override val configId = "tomo_warp_preprocess"
 	override val name = "Pre-processing (warp)"
 	override val hasFiles = true
+	override val enabled = false
 	override val status = NodeConfig.NodeStatus.Preview
 
 	val tiltSeries = NodeConfig.Data("tilt-series", NodeConfig.Data.Type.TiltSeries)
