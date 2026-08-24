@@ -24,6 +24,22 @@ import kotlin.reflect.KMutableProperty0
 
 private const val DEFAULT_FRAME_LENGTH = 100 // ms per frame (larger = slower)
 private val SPEEDS = listOf(4.0, 2.0, 1.0, 0.5, 0.25)
+private const val SPRITE_MOVIE_LOADING_LABEL = "Loading movie"
+private const val SPRITE_IMAGE_LOADING_LABEL = "Loading image"
+private const val SPRITE_CUE_ON_IMAGE_CLASS = "on-image"
+
+private fun Container.movieLoadingCue(): Div =
+	div(classes = setOf("sprite-download-cue")) {
+		span(SPRITE_MOVIE_LOADING_LABEL, classes = setOf("loading-label"))
+	}
+
+private fun Container.placeMovieCueOnImage(cue: Container) {
+	cue.addCssClass(SPRITE_CUE_ON_IMAGE_CLASS)
+	if (cue.parent != this) {
+		(cue.parent as? Container)?.remove(cue)
+		add(cue)
+	}
+}
 
 
 class SpriteImage(
@@ -417,15 +433,39 @@ class PlayableSprite(
 }
 
 
-private fun SizedPanel.attachMeasureAndScaleBar(sprite: SpriteImage, scaleBar: ScaleBar?, dims: ImageDims?) {
+internal fun SizedPanel.measureButton(): MeasureTool.ActivateButton? =
+    measureSlot.getChildren()
+        .firstOrNull { MeasureTool.isButton(it) }
+        as? MeasureTool.ActivateButton
+
+/** Put the ruler in the header slot once. Panels without a scale bar or dims keep an empty slot. */
+internal fun SizedPanel.installMeasureButton(container: Div, scaleBar: ScaleBar?, dims: ImageDims?) {
     val bar = scaleBar ?: return
     val measureDims = dims ?: return
-    sprite.add(bar)
+    if (measureButton() != null) {
+        return
+    }
+    measureSlot.add(MeasureTool.ActivateButton(container, measureDims, MeasureTool.showIn(bar)))
+}
+
+/** Put the bar on [host] now. The host is a positioned tile (preview or sprite) so the bar sizes correctly. */
+private fun attachScaleBarTo(host: Container, scaleBar: ScaleBar?) {
+    val bar = scaleBar ?: return
+    if (bar.parent != host) {
+        host.add(bar)
+    }
     bar.relayout()
-    rightDiv.getChildren()
-        .filter { MeasureTool.isButton(it) }
-        .forEach { rightDiv.remove(it) }
-    rightDiv.add(0, MeasureTool.ActivateButton(sprite, measureDims, MeasureTool.showIn(bar)))
+}
+
+private fun SizedPanel.attachMeasureAndScaleBar(sprite: SpriteImage, scaleBar: ScaleBar?, dims: ImageDims?) {
+    val measureDims = dims ?: return
+    attachScaleBarTo(sprite, scaleBar)
+    val button = measureButton()
+    if (button != null) {
+        button.retarget(sprite, measureDims)
+    } else {
+        installMeasureButton(sprite, scaleBar, measureDims)
+    }
 }
 
 class SpritePanel (
@@ -455,11 +495,12 @@ class SpritePanel (
         val imageFrame = Div(classes = setOf("sized-panel-image-frame"))
         imageArea = Div(classes = setOf("sprite-image-area")).apply {
             applyReservedSpriteBox(this@SpritePanel.aspectCacheKey, this@SpritePanel.reserveAspectDims)
-            loading("Loading…")
+            loading(SPRITE_IMAGE_LOADING_LABEL)
         }
         imageFrame.add(imageArea)
         add(captionArea)
         add(imageFrame)
+        installMeasureButton(imageArea, scaleBar, measureDims)
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
             imageArea.clearReservedSpriteMinHeight()
@@ -479,7 +520,7 @@ class SpritePanel (
         val mySprite = SpriteImage(imageSrc, length, index, aspectCacheKey = aspectCacheKey)
         imageArea.removeAll()
         applyReservedAspectToArea()
-        val loadingElem = imageArea.loading("Loading…")
+        val loadingElem = imageArea.loading(SPRITE_IMAGE_LOADING_LABEL)
         var errorMessage: Container? = null
         mySprite.onMontageReady = {
             if (loadingElem.parent != null) {
@@ -542,12 +583,19 @@ class PlayableSpritePanel (
     private val placeholderOnError: Boolean = false,
     private val reserveAspectDims: ImageDims? = null,
     private val aspectCacheKey: String? = null,
-    private val measureDims: ImageDims? = null
+    private val measureDims: ImageDims? = null,
+    private val previewSrc: String? = null
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
     var playable: PlayableSprite? = null
     private val scaleBar = measureDims?.let { ScaleBar(it) }
+
+    /**
+     * Fires once the mid-frame preview is on screen, while the full montage may still
+     * be downloading. Used to overlay things that only need the still image, e.g. the scale bar.
+     */
+    var onPreviewReady: () -> Unit = {}
 
     /**
      * Index to apply to the playable sprite once it's been created by [load].
@@ -639,7 +687,7 @@ class PlayableSpritePanel (
         imageFrame = Div(classes = setOf("sized-panel-image-frame"))
         imageArea = Div(classes = setOf("sprite-image-area")).apply {
             applyReservedSpriteBox(this@PlayableSpritePanel.aspectCacheKey, this@PlayableSpritePanel.reserveAspectDims)
-            loading("Loading…")
+            this.movieLoadingCue()
         }
         imageFrame.add(imageArea)
         controlsArea = Div(classes = setOf("sprite-controls-area"))
@@ -647,6 +695,7 @@ class PlayableSpritePanel (
         controlsArea.div(classes = setOf("sprite-controls-container"))
         add(imageFrame)
         add(controlsArea)
+        installMeasureButton(imageArea, scaleBar, measureDims)
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
             imageArea.clearReservedSpriteMinHeight()
@@ -672,16 +721,74 @@ class PlayableSpritePanel (
         // Re-apply the reserved aspect so the image area holds its size while the new montage loads.
         imageArea.applyReservedSpriteBox(aspectCacheKey, reserveAspectDims)
 
-        val loadingElem = imageArea.loading("Loading…")
+        var previewElem: Widget? = null
+        var downloadCue: Container? = null
+        var overlaysActive = true
         var errorMessage: Container? = null
+
+        fun removeCue() {
+            downloadCue?.let { cue ->
+                (cue.parent as? Container)?.remove(cue)
+            }
+            downloadCue = null
+        }
+
+        fun clearOverlays(keepPreview: Boolean = false) {
+            if (!overlaysActive) return
+            overlaysActive = false
+            removeCue()
+            if (!keepPreview) {
+                previewElem?.let { if (it.parent != null) imageArea.remove(it) }
+                previewElem = null
+            }
+        }
+
+        val midSrc = previewSrc
+        // Black cue on the empty (white) canvas until a mid-frame is actually on screen.
+        downloadCue = imageArea.movieLoadingCue()
+        if (midSrc != null) {
+            // Class lives on a wrapper so the preview is always a positioned tile,
+            // even if KVision puts extra classes on the <img> itself.
+            val previewBox = imageArea.div(classes = setOf("sprite-preview"))
+            val preview = previewBox.image(midSrc)
+            previewElem = previewBox
+            var previewNotified = false
+            fun notifyPreviewReady() {
+                if (previewNotified || !overlaysActive) return
+                previewNotified = true
+                downloadCue?.let { previewBox.placeMovieCueOnImage(it) }
+                previewBox.addCssClass("ready")
+                // The still is enough to size the bar; don't wait for the montage.
+                attachScaleBarTo(imageArea, scaleBar)
+                this@PlayableSpritePanel.onPreviewReady()
+            }
+            preview.onEvent {
+                load = { notifyPreviewReady() }
+                error = {
+                    if (overlaysActive && previewBox.parent != null) {
+                        imageArea.remove(previewBox)
+                        if (previewElem === previewBox) previewElem = null
+                    }
+                }
+            }
+            fun checkPreviewAlreadyLoaded() {
+                val el = preview.getHTMLElement() as? HTMLImageElement
+                if (el != null && el.complete && el.naturalWidth > 0) {
+                    notifyPreviewReady()
+                }
+            }
+            checkPreviewAlreadyLoaded()
+            window.setTimeout({ checkPreviewAlreadyLoaded() }, 0)
+        }
+
         mySprite.onMontageReady = {
 			// NOTE: the HTML load event apparently gets called every time the <img> element enters the DOM,
 			// (even after changing tabs containing the image) because the snabbdom shadow dom is a stupid idea
 			// and does incredibly non-intuitive stuff that we have to work around all the time! Arg.
 			// So only run the post-image-load code once after the image actually loads,
 			// not every time the shadow DOM sneezes.
-			if (loadingElem.parent != null) {
-				imageArea.remove(loadingElem)
+			if (overlaysActive) {
+				clearOverlays()
 				errorMessage?.let { imageArea.remove(it) }
 				imageArea.rememberSpriteBoxHeight(aspectCacheKey)
 				attachMeasureAndScaleBar(mySprite, scaleBar, measureDims)
@@ -689,10 +796,10 @@ class PlayableSpritePanel (
 			}
         }
         mySprite.onLoadError = err@ {
-            if (loadingElem.parent != null) {
-                imageArea.remove(loadingElem)
-            }
+            val hadPreview = previewElem?.parent != null
+            clearOverlays(keepPreview = hadPreview)
             errorMessage?.let { imageArea.remove(it) }
+            if (hadPreview) return@err
             if (placeholderOnError) {
                 // Only add placeholder once; error can re-fire when tab is re-shown
                 if (placeholderElem != null) return@err
@@ -730,6 +837,14 @@ class PlayableSpritePanel (
         // _after_ [load] still get notified.
         newPlayable.onPlayStateChange = { state -> this@PlayableSpritePanel.onPlayStateChange(state) }
         playable = newPlayable
+
+        // Sprite is appended after the cue; put a non-preview cue back on top of the tile.
+        downloadCue?.let { cue ->
+            if (cue.parent == imageArea) {
+                imageArea.remove(cue)
+                imageArea.add(cue)
+            }
+        }
 
         // Same for any pending UI play state.
         pendingPlayingUi?.let { state ->

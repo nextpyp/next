@@ -20,36 +20,44 @@ class MeasureTool private constructor(
 	class ActivateButton(
 		imageContainerElem: Div,
 		dims: ImageDims,
-		init: (MeasureTool) -> Unit = {}
+		private val init: (MeasureTool) -> Unit = {}
 	) : Button("", icon = ICON_RULER, classes = setOf("btn-primary-chip", "panel-control-btn")) {
 
+		private var imageContainerElem = imageContainerElem
+		private var dims = dims
 		private var tool: MeasureTool? = null
 
 		val isActive: Boolean get() = tool != null
 
 		init {
-			val titleStart = "Turn on Measurement Tool"
-			val titleEnd = "Turn off Measurement Tool"
-			title = titleStart
-
+			title = TITLE_START
 			setAttribute("isMeasureButton", "yup")
 
 			onClick {
 				if (tool == null) {
-					// start measuring
 					icon = ICON_POINTER
-					title = titleEnd
+					title = TITLE_END
 					addCssClass("active")
 					tool = MeasureTool(imageContainerElem, dims, init)
 				} else {
-					// end measuring
-					tool?.end()
-					tool = null
-					icon = ICON_RULER
-					title = titleStart
-					removeCssClass("active")
+					deactivate()
 				}
 			}
+		}
+
+		/** Point the tool at a new image without replacing the header button. */
+		fun retarget(imageContainerElem: Div, dims: ImageDims) {
+			deactivate()
+			this.imageContainerElem = imageContainerElem
+			this.dims = dims
+		}
+
+		private fun deactivate() {
+			tool?.end()
+			tool = null
+			icon = ICON_RULER
+			title = TITLE_START
+			removeCssClass("active")
 		}
 	}
 
@@ -60,6 +68,9 @@ class MeasureTool private constructor(
 
 		fun isButton(comp: Component): Boolean =
 			comp.getAttribute("isMeasureButton") == "yup"
+
+		private const val TITLE_START = "Turn on Measurement Tool"
+		private const val TITLE_END = "Turn off Measurement Tool"
 
 
 		fun showIn(scaleBar: ScaleBar): ((MeasureTool) -> Unit) = { measure ->

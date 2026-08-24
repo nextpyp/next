@@ -44,6 +44,7 @@ import js.values
 import kotlin.js.Date
 import kotlinx.browser.document
 import org.w3c.dom.events.MouseEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -308,7 +309,12 @@ class ProjectView(val project: ProjectData) : View {
 			output.sendMessage(RealTimeC2S.ListenToProject(project.owner.id, project.projectId))
 
 			// wait for the initial status
-			driver.init(input.receiveMessage<RealTimeS2C.ProjectStatus>())
+			val status = input.receiveMessage<RealTimeS2C.ProjectStatus>()
+
+			// this status describes the diagram's nodes, which load in parallel with this
+			// connection, so don't apply it until they're actually there
+			driver.awaitJobsReady()
+			driver.init(status)
 
 			signaler.connected()
 
@@ -338,73 +344,82 @@ class ProjectView(val project: ProjectData) : View {
 				BlockArgsForm.closeCurrent()
 		}
 
+		// Start the realtime connection now rather than after the jobs arrive, so the server's
+		// run-history lookup overlaps the job load instead of queueing behind it.
+		connector.connect()
+
 		// load the jobs for this project
 		AppScope.launch {
 
-			val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
-				.map { JobData.deserialize(it) }
+			try {
 
-			// make nodes and links in one paint — each node constructor otherwise
-			// triggers a full canvas + minimap refresh
-			diagram.batch {
-				val nodesByJobId = jobs.associate { job ->
-					val node = job.clientInfo.makeNode(viewport, diagram, project, job)
-					driver.wireEvents(node)
-					diagram.addNode(node)
-					job.jobId to node
-				}
+				val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
+					.map { JobData.deserialize(it) }
 
-				for (job in jobs) {
-					val inNode = nodesByJobId[job.jobId] ?: continue
-
-					for (inputData in job.clientInfo.config.inputs) {
-						val inPort = inNode.getInPortOrThrow(inputData)
-						val inputId = job.common.inputs[inputData.id] ?: continue
-
-						val outNode = nodesByJobId[inputId.jobId] ?: continue
-						val outData = outNode.config.getOutputOrThrow(inputId.dataId)
-						val outPort = outNode.getOutPortOrThrow(outData)
-
-						diagram.addLink(outPort.link(inPort))
+				// make nodes and links in one paint — each node constructor otherwise
+				// triggers a full canvas + minimap refresh
+				diagram.batch {
+					val nodesByJobId = jobs.associate { job ->
+						val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+						driver.wireEvents(node)
+						diagram.addNode(node)
+						job.jobId to node
 					}
-				}
-			}
 
-			if (project.canWrite()) {
-				// save the node positions after drag'n'drop operations
-				diagram.onDragged = { moved ->
-					AppScope.launch {
+					for (job in jobs) {
+						val inNode = nodesByJobId[job.jobId] ?: continue
 
-						// save the new position on the server
-						Services.projects.positionJobs(moved.map {
-							JobPosition(
-								it.node.jobId,
-								it.newPos.x,
-								it.newPos.y
-							)
-						})
+						for (inputData in job.clientInfo.config.inputs) {
+							val inPort = inNode.getInPortOrThrow(inputData)
+							val inputId = job.common.inputs[inputData.id] ?: continue
 
-						// update the job data locally too
-						for (m in moved) {
-							m.node.baseJob.common.x = m.newPos.x
-							m.node.baseJob.common.y = m.newPos.y
+							val outNode = nodesByJobId[inputId.jobId] ?: continue
+							val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+							val outPort = outNode.getOutPortOrThrow(outData)
+
+							diagram.addLink(outPort.link(inPort))
 						}
 					}
-					Unit
 				}
+
+				if (project.canWrite()) {
+					// save the node positions after drag'n'drop operations
+					diagram.onDragged = { moved ->
+						AppScope.launch {
+
+							// save the new position on the server
+							Services.projects.positionJobs(moved.map {
+								JobPosition(
+									it.node.jobId,
+									it.newPos.x,
+									it.newPos.y
+								)
+							})
+
+							// update the job data locally too
+							for (m in moved) {
+								m.node.baseJob.common.x = m.newPos.x
+								m.node.baseJob.common.y = m.newPos.y
+							}
+						}
+						Unit
+					}
+				}
+
+				// zoom the stage to we can see all the nodes
+				// but wait for the nodes to get size info first
+				diagram.nodes()
+					.toList()
+					.map { it.model }
+					.allSized { diagram.zoomOutToFitNodes() }
+
+			} finally {
+				// Release the realtime handler even if the load failed, so a failed load
+				// can't leave it waiting on nodes that will never arrive.
+				driver.markJobsReady()
 			}
 
-			// zoom the stage to we can see all the nodes
-			// but wait for the nodes to get size info first
-			diagram.nodes()
-				.toList()
-				.map { it.model }
-				.allSized { diagram.zoomOutToFitNodes() }
-
-			driver.markJobsReady()
 			driver.showActiveSecondaryView()
-
-			connector.connect()
 
 			loadDisplayCounts(diagram)
 		}
@@ -466,7 +481,16 @@ class ProjectView(val project: ProjectData) : View {
 		private var runPanelGeneration = 0
 		/** Content fingerprint of the last successfully built Run panel; skip rebuild when unchanged. */
 		private var runPanelBuiltKey: String? = null
-		private var projectJobsReady = false
+		/**
+		 * Completes once the diagram's nodes exist.
+		 * The realtime connection is opened in parallel with the job load, so status updates
+		 * can arrive before there are any nodes to apply them to.
+		 */
+		private val jobsReady = CompletableDeferred<Unit>()
+
+		private val projectJobsReady: Boolean get() =
+			jobsReady.isCompleted
+
 		private var tableViewDirty = true
 		private var galleryViewDirty = true
 
@@ -592,7 +616,12 @@ class ProjectView(val project: ProjectData) : View {
 			Storage.projectViewTabIndex ?: 0
 
 		fun markJobsReady() {
-			projectJobsReady = true
+			jobsReady.complete(Unit)
+		}
+
+		/** Waits for the diagram nodes, so realtime status never lands on an empty diagram. */
+		suspend fun awaitJobsReady() {
+			jobsReady.await()
 		}
 
 		fun showActiveSecondaryView() {

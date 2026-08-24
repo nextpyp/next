@@ -26,12 +26,31 @@ import kotlin.math.min
 class HyperGallery<T:HasID>(
 	val data: List<T>,
 	/** a fallback to use when the true image size isn't known */
-	val defaultImageSizes: ImageSizes = ImageSizes(128, 128)
+	val defaultImageSizes: ImageSizes = ImageSizes(128, 128),
+	/** Shares measured thumbnail sizes across galleries of the same kind. */
+	private val layoutCacheKey: String = DEFAULT_LAYOUT_CACHE_KEY
 ) : Div(classes = setOf("hyper-gallery")) {
 
 	companion object {
 
 		private var nextGalleryId = 1
+
+		/**
+		 * Last decoded thumbnail pixel size, keyed so later galleries in the same
+		 * session can reserve the box before the first image loads.
+		 */
+		private val cachedImageSizes = HashMap<String, ImageSizes>()
+
+		private const val DEFAULT_LAYOUT_CACHE_KEY = "thumb"
+
+		private fun rememberedImageSizes(key: String): ImageSizes? =
+			cachedImageSizes[key]
+
+		private fun rememberImageSizes(key: String, sizes: ImageSizes) {
+			if (sizes.width > 0 && sizes.height > 0) {
+				cachedImageSizes[key] = sizes
+			}
+		}
 
 		/**
 		 * Remove fixed gallery DOM that escaped its host after a tab switch
@@ -92,9 +111,30 @@ class HyperGallery<T:HasID>(
 
 	var imageSizes: ImageSizes? = null
 		set(value) {
+			if (field == value) return
+			val prev = layoutImageSizes()
 			field = value
-			update()
+			if (value != null) {
+				rememberImageSizes(layoutCacheKey, value)
+			}
+			if (prev != layoutImageSizes()) {
+				update()
+			}
 		}
+
+	/** Pixel size used for HyperList geometry and reserved thumbnail boxes. */
+	private fun layoutImageSizes(): ImageSizes =
+		imageSizes
+			?: sizesFromData()
+			?: rememberedImageSizes(layoutCacheKey)
+			?: defaultImageSizes
+
+	private fun sizesFromData(): ImageSizes? {
+		val dims = (data.firstOrNull() as? PreprocessingData)?.imageDims
+			?: return null
+		if (dims.width.v <= 0 || dims.height.v <= 0) return null
+		return ImageSizes.matchingAspect(defaultImageSizes.width, dims)
+	}
 
 	var itemPadding: Int = 20
 		set(value) {
@@ -241,6 +281,12 @@ class HyperGallery<T:HasID>(
 				id = entryId(index)
 				setAttribute("data-datum-id", datum.id)
 
+				// Reserve the thumbnail box before the image decodes so rows
+				// don't collapse-then-grow. Sizes are stable within a dataset.
+				val thumbSize = layoutImageSizes()
+				style.width = "${thumbSize.width}px"
+				style.height = "${thumbSize.height}px"
+
 				// get the item HTML from the caller
 				html(datum)
 					?.let { append(it) }
@@ -321,18 +367,24 @@ class HyperGallery<T:HasID>(
 
 		img.ifNonExistentUsePlaceholder(ImageSize.Small)
 
-		// attach the listner if we still need image sizes
+		// Size the img to the reserved box immediately (attributes also help
+		// the browser skip intrinsic-size layout once the file arrives).
+		val thumbSize = layoutImageSizes()
+		img.width = thumbSize.width
+		img.height = thumbSize.height
+
+		// Measure once so a non-square dataset can correct the reserved box.
 		if (imageSizes == null) {
 			img.onload = {
 
-				// update the image size, if we still need it
 				if (imageSizes == null) {
-					// leave this one in, might make debugging easier someday, and it won't generate much log spam
-					console.log("HyperGallery: img load", img.src, img.naturalWidth, img.naturalHeight)
-					imageSizes = ImageSizes(
-						img.naturalWidth,
-						img.naturalHeight
-					)
+					val w = img.naturalWidth
+					val h = img.naturalHeight
+					if (w > 0 && h > 0) {
+						// leave this one in, might make debugging easier someday, and it won't generate much log spam
+						console.log("HyperGallery: img load", img.src, w, h)
+						imageSizes = ImageSizes(w, h)
+					}
 				}
 			}
 		}
@@ -357,8 +409,7 @@ class HyperGallery<T:HasID>(
 			else -> "(No items match visibility filters)"
 		}
 
-		val imageSizes = imageSizes
-			?: defaultImageSizes
+		val imageSizes = layoutImageSizes()
 
 		// get the new client area, if any
 		val elem = getHTMLElement()
@@ -476,7 +527,7 @@ class HyperGallery<T:HasID>(
 		}
 
 		// An item was shown/hidden — refresh list content (keep current layout geometry).
-		val imageSizes = imageSizes ?: defaultImageSizes
+		val imageSizes = layoutImageSizes()
 		hyperlist.config.total = visibleCountCached.divideUp(itemsPerRow).coerceAtLeast(1)
 		hyperlist.config.itemHeight = imageSizes.height + itemPadding
 		hyperlist.refreshHyperList()

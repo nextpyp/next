@@ -40,6 +40,9 @@ open class SizedPanel(
 
 	val rightDiv = Div(classes = setOf("right"))
 
+	/** Fixed-size home for the ruler; stays empty (and collapsed) on panels without a measure tool. */
+	val measureSlot = Div(classes = setOf("measure-slot"))
+
 	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
 
 	private val moveLeftButton = Button("", icon = "fas fa-chevron-left", classes = controlBtnClasses)
@@ -180,6 +183,7 @@ open class SizedPanel(
 			add(this@SizedPanel.titleElem)
 			add(this@SizedPanel.headerExtras)
 			add(this@SizedPanel.rightDiv)
+			this@SizedPanel.rightDiv.add(this@SizedPanel.measureSlot)
 			this@SizedPanel.rightDiv.add(this@SizedPanel.moveStepper)
 			this@SizedPanel.rightDiv.div(classes = setOf("resize-stepper")) {
 				add(this@SizedPanel.minusButton)

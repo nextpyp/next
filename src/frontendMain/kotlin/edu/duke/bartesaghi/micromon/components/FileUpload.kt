@@ -82,14 +82,13 @@ class FileUpload(
 
 	private suspend fun load() {
 
-		link.rightElem.loading()
-
 		try {
 			val info = Services.Raw.get<Option<FileUploadData>>(FileUploadOperation.Data.url())
 				.unwrap()
 			show(info)
 		} catch (t: Throwable) {
 			t.reportError("Failed to get file upload data")
+			link.rightElem.removeAll()
 			link.rightElem.content = "error"
 			link.rightColor = LinkBadge.Color.Red
 			return

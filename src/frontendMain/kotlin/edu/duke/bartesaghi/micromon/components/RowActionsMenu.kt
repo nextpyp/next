@@ -35,6 +35,8 @@ object RowActionsMenu {
 		val isSeparator: Boolean = false,
 		/** When non-null, rendered as a checkbox item (checked = true). */
 		val checked: Boolean? = null,
+		/** Extra classes on a checkbox item's label, eg to colour it. Ignored by the other item kinds. */
+		val labelClass: String = "",
 		val onClick: () -> Unit = {},
 	)
 
@@ -157,7 +159,8 @@ object RowActionsMenu {
 						link.setAttribute("aria-disabled", "true")
 						link.setAttribute("disabled", "true")
 					}
-					link.innerHTML = checkboxHtml(item.checked) + "<span class=\"ft-check-label\">${item.label}</span>"
+					val labelClasses = "ft-check-label ${item.labelClass}".trimEnd()
+					link.innerHTML = checkboxHtml(item.checked) + "<span class=\"$labelClasses\">${item.label}</span>"
 					if (item.enabled) {
 						link.addEventListener("click", { e: Event ->
 							e.stopPropagation()

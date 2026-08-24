@@ -34,9 +34,6 @@ class FileDownloadBadge(
 
 	fun load() {
 
-		link.rightElem.removeAll()
-		link.rightElem.loading()
-
 		val loader = loader
 			?: run {
 				showEmpty()
@@ -50,6 +47,7 @@ class FileDownloadBadge(
 				show(data)
 			} catch (t: Throwable) {
 				t.reportError("Failed to get file download data")
+				link.rightElem.removeAll()
 				link.rightElem.content = "error"
 				link.rightColor = LinkBadge.Color.Red
 			}
@@ -57,22 +55,27 @@ class FileDownloadBadge(
 	}
 
 	fun show(data: FileDownloadData?) {
-		link.rightElem.removeAll()
-		if (data != null) {
-			link.rightElem.content = data.bytes.toBytesString()
-			link.rightColor = LinkBadge.Color.Green
-			link.href = url
-			filename?.let { link.download = it }
-		} else {
-			link.rightElem.content = "none"
-			link.rightColor = LinkBadge.Color.Grey
+		if (data == null) {
+			showEmpty()
+			return
 		}
+		link.rightElem.removeAll()
+		link.rightElem.content = data.bytes.toBytesString()
+		link.rightColor = LinkBadge.Color.Green
+		link.href = url
+		filename?.let { link.download = it }
 	}
 
 	fun showEmpty() {
 		link.rightElem.removeAll()
-		link.rightElem.content = "not available"
+		link.rightElem.content = LABEL_UNAVAILABLE
+		link.rightColor = LinkBadge.Color.Grey
 		link.href = null
 		link.download = null
+	}
+
+	companion object {
+		/** Shown both before loading and when there's nothing to download, so the label never flips. */
+		private const val LABEL_UNAVAILABLE = "not available"
 	}
 }

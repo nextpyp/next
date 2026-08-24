@@ -122,7 +122,7 @@ private fun SizedPanel.addSideViewContent(imageUrl: String, imageDims: ImageDims
     val imageContainerElem = Div(classes = setOf("sized-panel-image-content")).apply {
         position = Position.RELATIVE
         applyReservedAspect(PanelLayoutCache.resolve(PanelLayoutCache.SIDE_VIEW, imageDims))
-        loadingElem = loading("Loading…")
+        loadingElem = loading("Loading image")
         add(imageElem)
         if (scaleBar != null) add(scaleBar)
     }
@@ -163,10 +163,7 @@ private fun SizedPanel.addSideViewContent(imageUrl: String, imageDims: ImageDims
     imageElem.src = imageUrl
 
     scaleBar?.relayout()
-    if (imageDims != null && scaleBar != null) {
-        val measureTool = MeasureTool.ActivateButton(imageContainerElem, imageDims, MeasureTool.showIn(scaleBar))
-        rightDiv.add(0, measureTool)
-    }
+    installMeasureButton(imageContainerElem, scaleBar, imageDims)
 
     onResize = { newSize: ImageSize ->
         Storage.tomographyPreprocessingSideViewSize = newSize

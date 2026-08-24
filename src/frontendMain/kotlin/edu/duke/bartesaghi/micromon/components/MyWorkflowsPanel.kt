@@ -98,8 +98,7 @@ class MyWorkflowsPanel : Div(classes = setOf("my-workflows-panel")) {
 		refreshButton.disabled = true
 		if (showSpinner) {
 			statusElem.removeAll()
-			statusElem.span(classes = setOf("icon")) { iconStyled("fas fa-spinner fa-pulse") }
-			statusElem.span("Refreshing ...")
+			statusElem.loading("Refreshing", inline = true)
 		}
 		listHost.removeAll()
 		val loading = listHost.loading("Loading workflows ...")

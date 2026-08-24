@@ -85,7 +85,7 @@ open class ParticlesImage(
 			// so the layout does not collapse while each webp decodes.
 			if (this@ParticlesImage.reserveAspectRatio) {
 				applyReservedAspect(PanelLayoutCache.resolve(this@ParticlesImage.aspectCacheKey, this@ParticlesImage.imageDims))
-				this@ParticlesImage.loadingElem = loading("Loading…")
+				this@ParticlesImage.loadingElem = loading("Loading image")
 			}
 			setStyle("width", "100%")
 
@@ -175,11 +175,9 @@ open class ParticlesImage(
 
 		scaleBar.relayout()
 
-		// add the measure tool
 		if (showMeasureTool) {
-			val measureTool = MeasureTool.ActivateButton(imageContainerElem, scaleAndMeasureDims, MeasureTool.showIn(scaleBar))
-			rightDiv.add(0, measureTool)
-			this.measureTool = measureTool
+			installMeasureButton(imageContainerElem, scaleBar, scaleAndMeasureDims)
+			this.measureTool = measureButton()
 		}
 	}
 

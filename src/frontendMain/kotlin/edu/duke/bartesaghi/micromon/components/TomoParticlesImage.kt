@@ -147,8 +147,15 @@ class TomoParticlesImage(
 		},
 		placeholderOnError = placeholderOnError,
         reserveAspectDims = tiltSeries.imageDims,
-        aspectCacheKey = PanelLayoutCache.TOMOGRAM_SLICES
-    )
+        aspectCacheKey = PanelLayoutCache.TOMOGRAM_SLICES,
+        previewSrc = "${spriteUrl}Mid"
+    ).apply {
+        onPreviewReady = {
+            // Show the bar on the mid-frame still; the movie load callback moves it onto the sprite.
+            imageArea.add(this@TomoParticlesImage.scaleBar)
+            this@TomoParticlesImage.scaleBar.relayout()
+        }
+    }
 
 	fun addHeaderDownload(badge: FileDownloadBadge) {
 		playableSprite.addHeaderDownload(badge)
@@ -171,6 +178,13 @@ class TomoParticlesImage(
 
         add(playableSprite)
 
+		playableSprite.installMeasureButton(
+			playableSprite.imageArea,
+			scaleBar,
+			tiltSeries.imageDimsForMeasure(),
+		)
+		measureTool = playableSprite.measureButton()
+
 		// add the checkboxes inside the sized panel frame, like single-particle blocks
 		if (particleControls != null) {
 			val particles = tiltSerieses.particles
@@ -184,8 +198,8 @@ class TomoParticlesImage(
 			}
 		}
 
-        // add keyboard shortcuts to control the slice selection
-        onEvent {
+        // Keyboard focus lives on the inner card: this wrapper is `display: contents`.
+        playableSprite.onEvent {
             keydown = e@{ event ->
                 val controls = playableSprite.playable ?: return@e
                 when (event.key) {
@@ -204,7 +218,7 @@ class TomoParticlesImage(
         }
 
         // give the div a tab index, so it can accept keyboard focus
-        tabindex = 5 // chosen by fair die roll, guaranteed to be random
+        playableSprite.tabindex = 5 // chosen by fair die roll, guaranteed to be random
     }
 
     fun load() {
@@ -218,19 +232,9 @@ class TomoParticlesImage(
 		}
 		playableSprite.load(numSlices, numSlices/2 - 1) { sprite ->
 
-			// show the scale bar
 			sprite.add(scaleBar)
 			scaleBar.relayout()
-
-			// add the measure tool
-			// cleanup any previous measure buttons
-			playableSprite.rightDiv.getChildren()
-				.filter { MeasureTool.isButton(it) }
-				.forEach { remove(it) }
-			// add the new one
-			val measureTool = MeasureTool.ActivateButton(sprite, tiltSeries.imageDimsForMeasure(), MeasureTool.showIn(scaleBar))
-			playableSprite.rightDiv.add(0, measureTool)
-			this.measureTool = measureTool
+			measureTool?.retarget(sprite, tiltSeries.imageDimsForMeasure())
 
 			// attach the click handler to the sprite image
 			sprite.onClick { event ->

@@ -898,18 +898,20 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	box-sizing: border-box;
 }
 
-/* Left gutter for the Table, Gallery and Micrographs/Tilt-Series tab contents so they
-   line up with the (visually inset) Plots tab. Applies to both the single-particle and
-   tomography sides (they share the same tab structure). The gutter is placed on the
-   wrapper that directly holds each tab root — not the root itself — so the Gallery's
-   position:fixed hyperlist (positioned from its host's left edge) shifts along with
-   everything else. Using a descendant match under the tab pane (rather than a rigid
-   direct-child chain) keeps this working regardless of any intermediate wrapper div.
-   The `:has(> …)` / `div.live` anchors match exactly one element per root, so the
-   padding never stacks. The Plots pane (`.preprocessing-plots`) is intentionally excluded. */
+/* Left gutter for the Table, Gallery, Micrographs/Tilt-Series, and 2D Classes tab
+   contents so they line up with the (visually inset) Plots tab. Applies to both the
+   single-particle and tomography sides (they share the same tab structure). The gutter
+   is placed on the wrapper that directly holds each tab root — not the root itself —
+   so the Gallery's position:fixed hyperlist (positioned from its host's left edge)
+   shifts along with everything else. Using a descendant match under the tab pane
+   (rather than a rigid direct-child chain) keeps this working regardless of any
+   intermediate wrapper div. The `:has(> …)` / `div.live` / `div.twod-classes`
+   anchors match exactly one element per root, so the padding never stacks. The
+   Plots pane (`.preprocessing-plots`) is intentionally excluded. */
 .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div div:has(> .filter-table:not(.blocks-table)),
 .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div div:has(> .hyper-gallery),
-.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div div.live {
+.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div div.live,
+.tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div div.twod-classes {
 	padding-left: 16px;
 	box-sizing: border-box;
 }
@@ -1572,14 +1574,14 @@ div.dock-window {
 }
 
 
-/* SPINNERS */
+/* LOADING */
 
 div.loading,
 span.loading {
 	display: flex;
 	flex-direction: row;
-	align-items: center;
-	gap: 8px;
+	align-items: baseline;
+	gap: 0;
 }
 
 div.loading span.icon,
@@ -1596,6 +1598,12 @@ span.loading > span:not(.icon) {
 	font-style: normal;
 }
 
+/* Trailing dots signal "please wait" without any motion to distract from the content.
+   Added here (not in the label text) so every loading message gets them the same way. */
+.loading-label::after {
+	content: "...";
+}
+
 div.loading.no-height {
     position: absolute;
     transform: translateY(70px);
@@ -1607,10 +1615,10 @@ div.loading.no-height {
 	flex-grow: 1;
 	display: flex;
 	flex-direction: row;
-	align-items: center;
+	align-items: baseline;
 	justify-content: center;
-	gap: 8px;
-	opacity: 0.4;
+	gap: 0;
+	opacity: 0.7;
 }
 .block-view-content > .loading span.icon,
 .block-view-content > .loading > span:not(.icon) {
@@ -2895,6 +2903,72 @@ div.new-delete-load input {
 	pointer-events: none;
 }
 
+/* Still-image canvases are white; darken the label so it stays readable. */
+.sprite-image-area > .loading > span:not(.icon),
+.sized-panel-image-content > .loading > span:not(.icon) {
+	color: rgba(0, 0, 0, 0.75);
+}
+
+/* Keep the full-tile overlay off sprite movies; they use a corner cue instead. */
+.sprite-image-area:has(.sprite-download-cue) > .loading {
+	display: none;
+}
+
+/* Single-tile preview while the full montage downloads. Hidden until decode
+   so the white canvas (and black cue) stay visible until then. */
+.sprite-image-area > .sprite-preview {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	overflow: hidden;
+	pointer-events: none;
+	visibility: hidden;
+}
+
+.sprite-image-area > .sprite-preview.ready {
+	visibility: visible;
+}
+
+/* Sit above the mid-frame still (z-index 2) so the bar is visible before the montage arrives. */
+.sprite-image-area > .scale-bar {
+	z-index: 4;
+}
+
+.sprite-image-area > .sprite-preview img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+
+.sprite-image-area > .sprite-download-cue,
+.sprite-preview > .sprite-download-cue {
+	position: absolute;
+	left: 10px;
+	bottom: 10px;
+	right: auto;
+	top: auto;
+	width: max-content;
+	z-index: 5;
+	display: flex;
+	flex-direction: row;
+	align-items: baseline;
+	padding: 0;
+	background: none;
+	border: none;
+	box-shadow: none;
+	pointer-events: none;
+	color: #111111;
+	font-size: 13px;
+	line-height: 1.2;
+	text-shadow: none;
+}
+
+.sprite-download-cue.on-image {
+	color: #ffffff;
+	text-shadow: 0 0 4px rgba(0, 0, 0, 0.85), 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
 /* Reserved Plotly host: keep height while traces paint, overlay empty/error/loading. */
 .sized-panel .plot-body {
 	position: relative;
@@ -3109,8 +3183,18 @@ div.modal-selection-div.holds-image {
 }
 
 div.modal-selection-div.holds-image .modal-selection-image {
+	position: relative;
+	width: 100%;
+	height: 100%;
 	border-radius: 6px;
 	overflow: hidden;
+}
+
+div.modal-selection-div.holds-image .modal-selection-image > .controllable-sprite {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
 }
 
 div.modal-selection-div:hover {
@@ -3134,6 +3218,27 @@ div.modal-selection-image > div {
 	max-height: 100%;
 }
 
+.tilt-grid-selector-dialog .modal-selection-div > .loading.tile-loading {
+	position: absolute;
+	left: 9px;
+	bottom: 9px;
+	top: auto;
+	right: auto;
+	z-index: 2;
+	margin: 0;
+	padding: 2px 8px;
+	border-radius: 6px;
+	background-color: rgba(255, 255, 255, 0.82);
+	backdrop-filter: blur(3px);
+	-webkit-backdrop-filter: blur(3px);
+	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+	pointer-events: none;
+	white-space: nowrap;
+	font-size: 13px;
+	line-height: 1.2;
+	transform: none;
+}
+
 .modal-selection-div * {
     cursor: pointer;
 }
@@ -3154,11 +3259,30 @@ div.modal-selection-image > div {
     pointer-events: none;
 }
 
-.modal-selection-div:hover:before {
-    content: attr(data-tilt-angle) "\00b0  (click to view)";
+.modal-selection-div:hover:after {
+    content: "click to view";
+    position: absolute;
+    left: 9px;
+    bottom: 9px;
+    top: auto;
+    right: auto;
+    display: block;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.2;
+    color: #2b3444;
+    padding: 2px 8px;
+    border-radius: 6px;
+    z-index: 2;
+    pointer-events: none;
 }
 
-.modal-selection-div.holds-image:before {
+.modal-selection-div:has(> .loading):hover:after {
+    content: none;
+}
+
+.modal-selection-div.holds-image:before,
+.modal-selection-div.holds-image:hover:after {
     background-color: rgba(255, 255, 255, 0.82);
     backdrop-filter: blur(3px);
     -webkit-backdrop-filter: blur(3px);
@@ -3218,12 +3342,10 @@ div.sized-panel > .sized-panel-image-frame {
 	padding: 8px 16px;
 }
 
+/* Transparent wrapper around TomoParticlesImage so the inner .sized-panel
+   uses the same 10px / 96% card metrics as Alignment, Tilts, and CTF. */
 div.tomo-sized-panel {
-	vertical-align: top;
-	display: inline-block;
-	margin: 10px;
-	max-width: 96%;
-	margin-top: 0px;
+	display: contents;
 }
 
 div.sized-panel div.buttons {
@@ -3302,6 +3424,29 @@ div.sized-panel div.buttons .file-download-badge .link-badge-container .right {
 	border-top-right-radius: 5px;
 	border-bottom-right-radius: 5px;
 	min-height: 22px;
+}
+
+div.sized-panel div.buttons div.right .measure-slot {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+div.sized-panel div.buttons div.right .measure-slot:empty {
+	display: none;
+}
+
+div.sized-panel div.buttons div.right .measure-slot .panel-control-btn {
+	height: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
 }
 
 div.sized-panel div.buttons div.right .panel-control-btn {
@@ -13990,11 +14135,23 @@ body > .vrow,
 .hyper-gallery .thumbnails-hyperlist .thumbnail {
 	margin: 10px 10px 10px 0;
 	display: inline-block;
+	flex-shrink: 0;
 	text-align: center;
 	position: relative;
 	border: solid #5e656e 3px;
-    border-radius: 4px;
-    cursor: pointer;
+	border-radius: 4px;
+	cursor: pointer;
+	overflow: hidden;
+	background: #111;
+	/* width/height are set in JS from the known/cached thumbnail size so
+	   the box does not collapse while the image decodes */
+}
+
+.hyper-gallery .thumbnails-hyperlist .thumbnail > img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
 }
 
 .hyper-gallery .thumbnails-hyperlist .thumbnail .label {
@@ -16016,12 +16173,20 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .session .twod-classes .controls {
 	display: flex;
-	flex-direction: column;
-	gap: 10px;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 16px;
+	margin-top: 10px;
+	padding-bottom: 16px;
+}
+
+.session .twod-classes .controls .big-list-nav {
+	margin-top: 0;
 }
 
 .session .twod-classes .controls .description {
-	margin-left: 10px;
+	margin-left: 0;
 }
 
 .class2d-view .controls,

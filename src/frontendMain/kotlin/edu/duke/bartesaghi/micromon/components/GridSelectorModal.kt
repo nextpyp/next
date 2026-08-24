@@ -24,6 +24,7 @@ import kotlinext.js.jsObject
 import kotlinx.browser.window
 import kotlinx.coroutines.delay
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
 import kotlin.math.abs
@@ -176,15 +177,23 @@ class ImageGridSelectorModal(
 			return
 		}
 
+		val tileLoadings = mutableListOf<Container>()
+		val tileSprites = mutableListOf<SpriteImage>()
+		var tilesImageReady = false
+		fun dismissTileLoadings() {
+			tilesImageReady = true
+			for (loading in tileLoadings) {
+				(loading.parent as? Container)?.remove(loading)
+			}
+			tileLoadings.clear()
+		}
+
 		val divs = (tilts.indices).map { index ->
 			val imageDiv = ImageDiv(100.0, 100.0)
-			val loading = imageDiv.loading("Loading image...")
 			val sprite = SpriteImage(imageSrc, tileCount, index)
-			sprite.img.onEvent {
-				load = {
-					imageDiv.remove(loading)
-				}
-			}
+			tileSprites.add(sprite)
+			sprite.onMontageReady = { dismissTileLoadings() }
+			sprite.onLoadError = { dismissTileLoadings() }
 			imageDiv.add(sprite)
 
 			val hoverDiv = HoverSelectorDiv().apply {
@@ -202,8 +211,18 @@ class ImageGridSelectorModal(
 
 			grid.add(hoverDiv)
 			hoverDiv.add(imageDiv)
+			if (!tilesImageReady) {
+				tileLoadings.add(hoverDiv.loading("Loading…", classes = setOf("tile-loading")))
+			}
 
 			hoverDiv
+		}
+
+		if (tileSprites.any { sprite ->
+			val img = sprite.img.getHTMLElement() as? HTMLImageElement
+			img != null && img.complete && img.naturalWidth > 0
+		}) {
+			dismissTileLoadings()
 		}
 
 		statusPills = tilts.indices

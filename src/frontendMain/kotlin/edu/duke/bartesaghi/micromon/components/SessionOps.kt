@@ -1014,7 +1014,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		addCssClass("jobs-panel-v2")
 
 		emptyIcon = iconStyled("fas fa-inbox")
-		emptyTextElem = span("Loading jobs ...")
+		emptyTextElem = span("Loading jobs", classes = setOf("loading-label"))
 		emptyElem = Div(classes = setOf("empty", "jobs-empty-state")) {
 			add(this@SessionJobsMonitor.emptyIcon)
 			add(this@SessionJobsMonitor.emptyTextElem)
@@ -1315,9 +1315,14 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 	private fun jobMatchesFilter(status: RunStatus): Boolean =
 		statusFilters.isEmpty() || status in statusFilters
 
-	private fun setEmptyState(icon: String, text: String) {
+	private fun setEmptyState(icon: String, text: String, loading: Boolean = false) {
 		emptyIcon.icon = icon
 		emptyTextElem.content = text
+		if (loading) {
+			emptyTextElem.addCssClass("loading-label")
+		} else {
+			emptyTextElem.removeCssClass("loading-label")
+		}
 	}
 
 	private fun addInfo(info: Info, prepend: Boolean = false) {
@@ -1442,7 +1447,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		jobsLoading = true
 		statsElem.visible = false
 		updateFilterAvailability()
-		setEmptyState("fas fa-inbox", "Loading jobs ...")
+		setEmptyState("fas fa-inbox", "Loading jobs", loading = true)
 		showEmptyElem()
 		rebuildJobs(jobs)
 	}
@@ -1550,7 +1555,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		val showEmpty = jobsLoading || infos.isEmpty()
 		if (showEmpty) {
 			when {
-				jobsLoading -> setEmptyState("fas fa-inbox", "Loading jobs ...")
+				jobsLoading -> setEmptyState("fas fa-inbox", "Loading jobs", loading = true)
 				infos.isEmpty() -> setEmptyState("fas fa-inbox", "No jobs yet")
 			}
 			showEmptyElem()
@@ -2196,7 +2201,9 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 						}
 					}
 				} else {
-					iconStyled("fas fa-spinner fa-pulse", classes = setOf("icon"))
+					loading("Waiting", inline = true).apply {
+						title = "Waiting for job"
+					}
 				}
 			}
 		}
@@ -2213,7 +2220,6 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 
 				// disable the button
 				button.enabled = false
-				button.icon = "fas fa-spinner fa-pulse"
 
 				AppScope.launch {
 					Services.sessions.cancelExport(export.exportId)

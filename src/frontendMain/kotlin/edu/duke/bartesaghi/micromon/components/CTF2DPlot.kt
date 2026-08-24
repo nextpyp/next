@@ -31,7 +31,7 @@ open class CTF2DPlot(
 		imageContainer.apply {
 			position = Position.RELATIVE
 			applyReservedAspect(PanelLayoutCache.resolve(PanelLayoutCache.CTF_2D_PLOT, null))
-			this@CTF2DPlot.loadingElem = loading("Loading…")
+			this@CTF2DPlot.loadingElem = loading("Loading image")
 			add(this@CTF2DPlot.image)
 		}
 		image.setStyle("position", "absolute")

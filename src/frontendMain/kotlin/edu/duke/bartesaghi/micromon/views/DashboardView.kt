@@ -22,6 +22,7 @@ import kotlinext.js.jsObject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.w3c.dom.HTMLElement
 import kotlin.js.Date
 
@@ -29,6 +30,13 @@ import kotlin.js.Date
 fun Widget.onGoToDashboard() {
 	onGo(DashboardView.path())
 }
+
+/**
+ * How long a selection waits before asking the server for a project's size.
+ * Covers the browser's double-click window, since opening a project fires the click handler first
+ * and the size scan is a `du` over the whole project folder.
+ */
+private const val SIZE_REQUEST_DELAY_MS = 250L
 
 class DashboardView : View {
 
@@ -54,11 +62,11 @@ class DashboardView : View {
 	) : Identified {
 
 		Mine("my", "My Projects", { user, project ->
-			user.id === project.owner.id
+			user.id == project.owner.id
 		}),
 
 		Shared("shared", "Shared Projects", { user, project ->
-			user.id !== project.owner.id
+			user.id != project.owner.id
 		}),
 
 		All("all", "All Projects", { _, _ ->
@@ -68,7 +76,7 @@ class DashboardView : View {
 		companion object {
 
 			operator fun get(id: String?): SharingOption? =
-				values().find { it.id === id }
+				values().find { it.id == id }
 		}
 	}
 
@@ -479,10 +487,15 @@ class DashboardView : View {
 		win.show()
 	}
 
+	/** Drops any size request that hasn't been sent yet, eg when a click turns out to be a double-click. */
+	private fun cancelPendingSizeRequest() {
+		sizeRequestId += 1
+	}
+
 	private fun selectNothing() {
 
 		selectedProject = null
-		sizeRequestId += 1
+		cancelPendingSizeRequest()
 
 		for (elem in projectElems.values) {
 			elem.removeCssClass("selected")
@@ -512,6 +525,17 @@ class DashboardView : View {
 		valueElem.span("Calculating…", classes = setOf("project-size-calculating"))
 
 		AppScope.launch {
+
+			// Opening a project double-clicks the card, which fires the click handler first.
+			// Hold off until the double-click window passes so we don't start a project-wide
+			// size scan that the server can't cancel and nobody will read.
+			if (projectSizes[project.projectId] == null) {
+				delay(SIZE_REQUEST_DELAY_MS)
+				if (requestId != sizeRequestId) {
+					return@launch
+				}
+			}
+
 			val sizes = getProjectSizes(project)
 			if (requestId != sizeRequestId || selectedProject?.projectId != project.projectId) {
 				return@launch
@@ -558,8 +582,7 @@ class DashboardView : View {
 				// cards are not shown in a placeholder order and then reshuffled as stats arrive.
 				if (projects.isNotEmpty()) {
 					loadingElem.removeAll()
-					loadingElem.spinnerIcon()
-					loadingElem.span("Loading project details …")
+					loadingElem.span("Loading project details", classes = setOf("loading-label"))
 					awaitProjectStats(projects)
 				}
 
@@ -630,6 +653,7 @@ class DashboardView : View {
 	private fun projectActionItems(project: ProjectData): List<RowActionsMenu.Item> =
 		buildList {
 			add(RowActionsMenu.Item("Open", "far fa-eye") {
+				cancelPendingSizeRequest()
 				routing.go(ProjectView.path(project))
 			})
 			if (project.canWrite()) {
@@ -725,6 +749,7 @@ class DashboardView : View {
 		widget.onEvent {
 			dblclick = { event ->
 				event.stopPropagation()
+				cancelPendingSizeRequest()
 				routing.go(ProjectView.path(project))
 			}
 		}
