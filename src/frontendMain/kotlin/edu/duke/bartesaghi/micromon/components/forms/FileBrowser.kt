@@ -144,6 +144,7 @@ open class FileBrowser(
 				loadUp()
 			}
 			okButton.onClick {
+				commitSelection()
 				win.hide()
 				callback()
 			}
@@ -301,7 +302,7 @@ open class FileBrowser(
 			content.removeAll()
 			currentFolder?.elem?.remove()
 
-			location.value = elem.folder.path
+			location.value = elem.path
 
 			// load the next folder
 			val loading = content.loading("Loading folder ...")
@@ -387,6 +388,7 @@ open class FileBrowser(
 		}
 
 		abstract fun launch(initialFolder: String?)
+		open fun commitSelection() {}
 		open fun onEmptyClick(folder: Folder?) {}
 		open fun onEntryClick(elem: EntryElement) {}
 		open fun onEntryDblClick(elem: EntryElement) {}
@@ -602,15 +604,38 @@ open class FileBrowser(
 			// wire up events
 			button.onClick {
 				currentFolder?.applyGlob()
+				syncTaskGlob()
 			}
 			globText.onEvent {
 				change = {
-					// update the glob in the task
-					task.glob = currentFolder?.path?.div(currentGlob)
+					syncTaskGlob()
 				}
 			}
 			onFolder = { folder ->
+				// keep the committed glob in sync with the folder actually on screen
+				syncTaskGlob()
 				folder.applyGlob()
+			}
+		}
+
+		private fun syncTaskGlob() {
+			task.glob = currentFolder?.path?.div(currentGlob)
+		}
+
+		override fun commitSelection() {
+			val path = locationPath()
+			if (path == null) {
+				syncTaskGlob()
+				return
+			}
+
+			// Honor the location bar so cut/paste of a path is saved even
+			// when the glob text input never fired a change event.
+			val (first, last) = Paths.pop(path)
+			task.glob = if ('*' in last) {
+				first?.div(last) ?: last
+			} else {
+				path.div(currentGlob)
 			}
 		}
 
