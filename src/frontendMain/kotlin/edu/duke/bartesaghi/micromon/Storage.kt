@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon
 
 import edu.duke.bartesaghi.micromon.components.BlocksTable
+import edu.duke.bartesaghi.micromon.components.LogLevelFilter
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.MicrographProp
 import edu.duke.bartesaghi.micromon.services.TiltSeriesProp
@@ -242,7 +243,10 @@ object Storage {
 	var micrographSort by MicrographPropStorageItem("micrographSort")
 	var tiltSeriesSort by TiltSeriesPropStorageItem("tiltSeriesSort")
 	var logWrapLines by BoolStorageItem("logWrapLines")
-	var logShowDebugInfo by BoolStorageItem("logShowDebugInfo")
+	/** Source path column (`file.py:17 |`). Kept the storage id so an existing "debug info" preference still applies. */
+	var logShowPathToSource by BoolStorageItem("logShowDebugInfo")
+	/** How chatty the log view is: Info, Debug or Trace. Replaces the separate DEBUG/TRACE switches. */
+	var logLevelFilter by EnumStorageItem("logLevelFilter", LogLevelFilter.values())
 	var logShowTimestampInfo by BoolStorageItem("logShowTimestampInfo")
 	var logFontSizePx by IntStorageItem("logFontSizePx")
 	var projectSharingFilter by StringStorageItem("projectSharingFilter")

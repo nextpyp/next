@@ -5,6 +5,9 @@ import edu.duke.bartesaghi.micromon.stripAnsiControls
 import io.kvision.core.Container
 import io.kvision.html.Span
 import js.JsIterator
+import kotlinx.browser.document
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.Node
 
 
 fun Container.addAnsiContent(text: String, format: Boolean = true) {
@@ -28,16 +31,47 @@ fun SegmentInfo.toSpan(): Span {
 
 	// attempt to parse the CSS string into something KVision can understand
 	// (just so it can render it back into the original CSS string again ... *sigh*)
+	forEachStyle { name, value ->
+		span.setStyle(name, value)
+	}
+
+	return span
+}
+
+/**
+ * The segments of [text] as plain DOM, for log content that is built without widgets.
+ *
+ * The KVision counterpart is [addAnsiContent], which this is otherwise the same as; see
+ * `LogView.appendParsedLogLine` for why some of the log is drawn this way.
+ */
+fun Node.appendAnsiContent(text: String) {
+	JsIterator<SegmentInfo>(Ansicolor.parse(text))
+		.asSequence()
+		.forEach { appendChild(it.toElem()) }
+}
+
+fun SegmentInfo.toElem(): HTMLElement {
+
+	val elem = document.createElement("span") as HTMLElement
+	elem.textContent = text
+
+	forEachStyle { name, value ->
+		elem.style.setProperty(name, value)
+	}
+
+	return elem
+}
+
+/** The library's CSS string for this segment, one property at a time, in the app's colours. */
+private inline fun SegmentInfo.forEachStyle(block: (String, String) -> Unit) {
 	for (nameValue in css.split(';')) {
 		val parts = nameValue.split(':')
 			.map { it.trim() }
 		if (parts.size < 2) {
 			continue
 		}
-		span.setStyle(parts[0], parts[1].recoloredForApp())
+		block(parts[0], parts[1].recoloredForApp())
 	}
-
-	return span
 }
 
 /**

@@ -12,6 +12,19 @@ enum class LogSeverity {
 
 
 /**
+ * How chatty a log record is, for showing or hiding DEBUG and TRACE lines.
+ *
+ * Separate from [LogSeverity], which is about problems. A DEBUG line can still be an error
+ * (a failure signal), and those stay visible either way.
+ */
+enum class LogRecordLevel {
+	Trace,
+	Debug,
+	Other,
+}
+
+
+/**
  * Strip ANSI SGR sequences, eg the colors pyp's `decorate_emit` wraps around the level token.
  *
  * Lives here rather than beside the frontend's ANSI rendering so the severity classifier and the
@@ -31,14 +44,17 @@ private val ansiControlPattern = Regex("\u001b?\\[[0-9;]*m")
 // Python logging levels, which is what pyp reports. Note pyp also uses -10 for progress records.
 private const val warningLevel = 30
 private const val errorLevel = 40
+private const val infoLevel = 20
+private const val debugLevel = 10
+private const val traceLevel = 5
 
 private val levelNumbersByToken = mapOf(
 	"CRITICAL" to 50,
 	"ERROR" to errorLevel,
 	"WARNING" to warningLevel,
-	"INFO" to 20,
-	"DEBUG" to 10,
-	"TRACE" to 5,
+	"INFO" to infoLevel,
+	"DEBUG" to debugLevel,
+	"TRACE" to traceLevel,
 )
 
 // NOTE: the closing bracket must be escaped. Kotlin/JS compiles every Regex with the unicode flag
@@ -56,6 +72,77 @@ fun logSeverityOf(level: Int): LogSeverity = when {
 	level >= warningLevel -> LogSeverity.Warning
 	else -> LogSeverity.Normal
 }
+
+
+/**
+ * Whether a streamed record is DEBUG or TRACE, from the numeric level pyp reports.
+ *
+ * INFO and above, and the made-up progress level, are [LogRecordLevel.Other]: they are always shown.
+ * The bands match python's logging scale, which is also how a streamed number is bucketed.
+ */
+fun logRecordLevelOf(level: Int): LogRecordLevel = when {
+	level >= infoLevel -> LogRecordLevel.Other
+	level >= debugLevel -> LogRecordLevel.Debug
+	level >= traceLevel -> LogRecordLevel.Trace
+	else -> LogRecordLevel.Other
+}
+
+
+/**
+ * Whether a raw log line is DEBUG or TRACE, from the `[LEVEL]` token in the text.
+ *
+ * Pass [levelPrefix] when the line has already been split into columns, eg [LineInfo.prefix].
+ */
+fun logRecordLevelOf(line: String, levelPrefix: String? = null): LogRecordLevel =
+	when (logLevelToken(line, levelPrefix)) {
+		"DEBUG" -> LogRecordLevel.Debug
+		"TRACE" -> LogRecordLevel.Trace
+		else -> LogRecordLevel.Other
+	}
+
+
+/**
+ * Carries a record's level onto the lines below it that are part of the same record.
+ *
+ * A record's level is written once, on its first line, so a multi-line message - a dataframe, a
+ * table, the output pyp collected from a command it ran - reaches a log file as a header followed by
+ * lines that say nothing about themselves at all:
+ *
+ * 	2026-08-20 10:18:16 [DEBUG] pyp/refine/frealign/frealign.py:3101 | Reconstruction summary
+ * 	  class  particles  score
+ * 	      1      12043  0.812
+ *
+ * Read one at a time those lines are [LogRecordLevel.Other] and stay on screen when the record they
+ * belong to is hidden, which is a section with its heading cut off rather than a section hidden.
+ *
+ * A line that opens a record sets the level; anything else continues the record above it, which in a
+ * log file is the only thing it can be - a subprocess's output arrives as records of its own, one per
+ * line, rather than as loose text. Nothing else about a continuation line is read, so a body line
+ * quoting `[INFO]` stays part of whatever record it sits under.
+ *
+ * The streamed view needs none of this: a record arrives there as one message, newlines included, and
+ * carries its level as a number beside the text.
+ *
+ * Stateful and order dependent: feed it every line of a log, in order, exactly once.
+ */
+class LogBlockRecordLevel {
+
+	private var level = LogRecordLevel.Other
+
+	fun of(line: String): LogRecordLevel {
+		if (line.startsLogRecord()) {
+			level = logRecordLevelOf(line)
+		}
+		return level
+	}
+}
+
+
+private fun logLevelToken(line: String, levelPrefix: String? = null): String? =
+	levelToken.find((levelPrefix ?: line).stripAnsiControls())
+		?.groupValues
+		?.get(1)
+		?.uppercase()
 
 
 /**
@@ -77,11 +164,7 @@ fun classifyLogSeverity(line: String, levelPrefix: String? = null): LogSeverity 
 		return LogSeverity.Error
 	}
 
-	val token = levelToken.find((levelPrefix ?: line).stripAnsiControls())
-		?.groupValues
-		?.get(1)
-		?.uppercase()
-	val level = levelNumbersByToken[token]
+	val level = levelNumbersByToken[logLevelToken(line, levelPrefix)]
 		?: return LogSeverity.Normal
 	return logSeverityOf(level)
 }

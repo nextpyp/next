@@ -24,6 +24,12 @@ class TestLogSeverity : DescribeSpec({
 	fun classify(log: List<String>): List<LogSeverity> =
 		classifyAll(log).map { it.severity }
 
+	/** Which rows a log's lines belong to, the way LogView reads a log file: in order, once each. */
+	fun recordLevels(log: List<String>): List<LogRecordLevel> {
+		val blocks = LogBlockRecordLevel()
+		return log.map { blocks.of(it) }
+	}
+
 	/** How many problems LogView counts for this log, ie what the count chip shows. */
 	fun countProblems(log: List<String>): Int {
 		var count = 0
@@ -160,8 +166,80 @@ class TestLogSeverity : DescribeSpec({
 			logSeverityOf(50) shouldBe classifyLogSeverity(pyp("CRITICAL", 31, "x"))
 		}
 
-		it("treats pyp's progress level as ordinary") {
+		it("does not treat nonsense or missing levels as problems") {
 			logSeverityOf(-10) shouldBe LogSeverity.Normal
+		}
+	}
+
+	describe("record level") {
+
+		it("reads DEBUG and TRACE from the token, through the ANSI colors") {
+			logRecordLevelOf(pyp("DEBUG", 36, "x")) shouldBe LogRecordLevel.Debug
+			logRecordLevelOf(pyp("TRACE", 35, "x")) shouldBe LogRecordLevel.Trace
+			logRecordLevelOf(pyp("INFO", 32, "x")) shouldBe LogRecordLevel.Other
+			logRecordLevelOf(pyp("WARNING", 33, "x")) shouldBe LogRecordLevel.Other
+		}
+
+		it("agrees with the numeric entry point used for streamed messages") {
+			logRecordLevelOf(10) shouldBe logRecordLevelOf(pyp("DEBUG", 36, "x"))
+			logRecordLevelOf(5) shouldBe logRecordLevelOf(pyp("TRACE", 35, "x"))
+			logRecordLevelOf(20) shouldBe LogRecordLevel.Other
+			logRecordLevelOf(-10) shouldBe LogRecordLevel.Other
+		}
+
+		it("buckets numbers the way python's logging scale does") {
+			logRecordLevelOf(19) shouldBe LogRecordLevel.Debug
+			logRecordLevelOf(9) shouldBe LogRecordLevel.Trace
+			logRecordLevelOf(4) shouldBe LogRecordLevel.Other
+		}
+	}
+
+	describe("record level across a multi-line record") {
+
+		/*
+		The level is written once, on the record's first line, so the body of a table logged at DEBUG
+		carries nothing of its own. Read a line at a time it counted as ordinary output and stayed on
+		screen with the heading above it hidden.
+		*/
+		val debugTable = listOf(
+			pyp("DEBUG", 36, "Reconstruction summary"),
+			"  class  particles  score",
+			"      1      12043  0.812",
+			"      2       9871  0.774",
+		)
+
+		it("hides the body of a DEBUG record along with its first line") {
+			recordLevels(debugTable) shouldBe List(debugTable.size) { LogRecordLevel.Debug }
+		}
+
+		it("ends the record at the next one, whatever its level") {
+			recordLevels(debugTable + pyp("INFO", 32, "done")).last() shouldBe LogRecordLevel.Other
+		}
+
+		it("carries a TRACE record the same way") {
+			recordLevels(listOf(pyp("TRACE", 35, "parameters"), "  csp_Grid = 1,1,1")) shouldBe
+				listOf(LogRecordLevel.Trace, LogRecordLevel.Trace)
+		}
+
+		it("reads nothing out of a continuation line") {
+			// a body line quoting a level is still part of the record it sits under
+			recordLevels(listOf(pyp("DEBUG", 36, "grepping the logs"), "found: [INFO] all good")) shouldBe
+				listOf(LogRecordLevel.Debug, LogRecordLevel.Debug)
+		}
+
+		it("shows the lines above the first record, which belong to no record at all") {
+			// eg what slurm writes before pyp starts
+			recordLevels(listOf("cgroup: memory 64G", pyp("DEBUG", 36, "starting"))) shouldBe
+				listOf(LogRecordLevel.Other, LogRecordLevel.Debug)
+		}
+
+		it("leaves a log of ordinary records alone") {
+			val log = listOf(
+				pyp("INFO", 32, "one"),
+				pyp("WARNING", 33, "two"),
+				pyp("INFO", 32, "three"),
+			)
+			recordLevels(log) shouldBe List(log.size) { LogRecordLevel.Other }
 		}
 	}
 

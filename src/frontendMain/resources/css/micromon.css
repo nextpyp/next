@@ -16930,6 +16930,56 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	line-height: 1;
 }
 
+/* how much of the log to show; the menu itself is RowActionsMenu's */
+.log-view .controls .log-level-control {
+	display: inline-flex;
+	align-items: center;
+	height: var(--log-control-height);
+}
+
+.log-view .controls .log-level-btn {
+	height: var(--log-control-height);
+	min-height: var(--log-control-height);
+	padding: 0 8px;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12px;
+	line-height: 1;
+}
+
+/* the level names carry the colour, so they are set solid enough to read it at this size */
+.log-view .controls .log-level-value {
+	font-weight: 600;
+}
+
+.log-view .controls .log-level-icon,
+.log-view .controls .log-level-caret {
+	font-size: 10px;
+	color: #767b90;
+}
+
+/*
+Each level in the colour its own `[LEVEL]` token has in the log (see LogLevelColors), on the button
+and in the menu alike, so the button reads as the level it is showing. Both selectors have to name
+the element they sit on: the check menu colours its labels, and the button its text, with selectors
+of the same weight as these.
+*/
+.log-view .controls .log-level-value.log-level-option-info,
+.row-actions-menu.ft-check-menu .ft-check-label.log-level-option-info {
+	color: #00cc00;
+}
+
+.log-view .controls .log-level-value.log-level-option-debug,
+.row-actions-menu.ft-check-menu .ft-check-label.log-level-option-debug {
+	color: #007bff;
+}
+
+.log-view .controls .log-level-value.log-level-option-trace,
+.row-actions-menu.ft-check-menu .ft-check-label.log-level-option-trace {
+	color: #cc00cc;
+}
+
 .log-view .controls .log-font-size-glyph {
 	font-family: Georgia, "Times New Roman", serif;
 	font-weight: 700;
@@ -17118,7 +17168,7 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 .log-view table .log-line .debug {
 	display: none;
 }
-.log-view table.show-debug-info .log-line .debug {
+.log-view table.show-path-to-source .log-line .debug {
 	display: inline-block;
 }
 
@@ -17127,6 +17177,15 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 }
 .log-view table.show-timestamp-info .log-line .timestamp {
 	display: inline-block;
+}
+
+.log-view table .log-line-debug,
+.log-view table .log-line-trace {
+	display: none;
+}
+.log-view table.show-debug-lines .log-line-debug,
+.log-view table.show-trace-lines .log-line-trace {
+	display: table-row;
 }
 
 .single-particle-preprocessing .live .tabs-nested .log-view,
