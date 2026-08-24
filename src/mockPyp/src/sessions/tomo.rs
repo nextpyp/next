@@ -174,6 +174,8 @@ pub fn run(web: &Web, args: &mut Args, args_config: &ArgsConfig) -> Result<()> {
 			.save(web, dir.join(format!("webp/{}_2D_ctftilt.webp", &tilt_series.tilt_series_id)))?;
 		tomography::images::reconstruction_montage(GROUP_ID, &tilt_series, tilt_series_i, &pp_args, &DEFAULT_NOISE)
 			.save(web, dir.join(format!("webp/{}_rec.webp", &tilt_series.tilt_series_id)))?;
+		tomography::images::tilt_series(GROUP_ID, &tilt_series, tilt_series_i, &pp_args, &DEFAULT_NOISE)
+			.save(web, dir.join(format!("webp/{}_mid.webp", &tilt_series.tilt_series_id)))?;
 
 		// write the log file
 		let log_path = dir.join(format!("log/{}.log", &tilt_series.tilt_series_id));

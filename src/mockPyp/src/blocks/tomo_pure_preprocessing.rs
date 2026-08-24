@@ -159,6 +159,8 @@ fn generate_tilt(tilt_series_i: u32, pp_args: &PreprocessingArgs, web: &Web) -> 
 		.save(web, format!("webp/{}_2D_ctftilt.webp", &tilt_series.tilt_series_id))?;
 	tomography::images::reconstruction_montage(BLOCK_ID, &tilt_series, tilt_series_i, &pp_args, &DEFAULT_NOISE)
 		.save(web, format!("webp/{}_rec.webp", &tilt_series.tilt_series_id))?;
+	tomography::images::tilt_series(BLOCK_ID, &tilt_series, tilt_series_i, &pp_args, &DEFAULT_NOISE)
+		.save(web, format!("webp/{}_mid.webp", &tilt_series.tilt_series_id))?;
 
 	// write the log file
 	let log_path = format!("log/{}.log", &tilt_series.tilt_series_id);
