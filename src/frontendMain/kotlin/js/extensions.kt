@@ -320,6 +320,33 @@ object ResizeObserverBox {
 }
 
 
+// https://developer.mozilla.org/en-US/docs/Web/API/Intersection_Observer_API
+
+external class IntersectionObserver(
+	callback: (Array<IntersectionObserverEntry>, IntersectionObserver) -> Unit,
+	options: IntersectionObserverOptions = definedExternally
+) {
+	fun disconnect()
+	fun observe(target: Element)
+	fun unobserve(target: Element)
+}
+
+external class IntersectionObserverEntry {
+	val target: Element
+	val isIntersecting: Boolean
+	val intersectionRatio: Double
+	val boundingClientRect: DOMRectReadOnly
+}
+
+external interface IntersectionObserverOptions {
+	/** The element whose visible area counts, or the viewport when left out. */
+	var root: Element?
+	/** Grows or shrinks [root]'s area, in CSS units, eg `200px`. */
+	var rootMargin: String
+	var threshold: Double
+}
+
+
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakRef
 external class WeakRef<T>(target: T) {
 	fun deref(): T?
