@@ -13,8 +13,9 @@ object TomographyMergeDataNodeConfig : NodeConfig {
 	override val hasFiles = true
 
 	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinement)
+	val tomograms = NodeConfig.Data("tomograms", NodeConfig.Data.Type.Tomograms)
 
 	override val inputs = emptyList<NodeConfig.Data>()
-	override val outputs = listOf(movieRefinement)
+	override val outputs = listOf(movieRefinement, tomograms)
 	override val type = NodeType.TomographyRawData
 }
