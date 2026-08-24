@@ -609,7 +609,7 @@ class BlocksTable(
 	}
 
 	private fun statusIconClass(status: Node.Status): String = when (status) {
-		Node.Status.Unknown -> "fas fa-spinner fa-pulse"
+		Node.Status.Unknown -> "fas fa-question"
 		Node.Status.Changed -> "fas fa-asterisk"
 		Node.Status.Waiting -> "fas fa-clock"
 		Node.Status.Running -> JobsMonitor.IconRunning

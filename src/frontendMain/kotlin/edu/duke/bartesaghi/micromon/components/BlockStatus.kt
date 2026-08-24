@@ -24,7 +24,7 @@ object BlockStatus {
 		val outOfDate = isOutOfDate(node)
 		return when (node.status) {
 			Node.Status.Unknown -> Display(
-				icon = "fas fa-spinner fa-pulse",
+				icon = "fas fa-question",
 				statusClass = "status-unknown",
 				title = "Unknown",
 			)

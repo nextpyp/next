@@ -21,7 +21,6 @@ class AdminPypTab(val elem: Container) {
 
 		// disable the button while we wait for the ping
 		enabled = false
-		icon = "fas fa-spinner fa-pulse"
 
 		AppScope.launch {
 

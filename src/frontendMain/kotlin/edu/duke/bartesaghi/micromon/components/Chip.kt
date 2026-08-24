@@ -28,24 +28,13 @@ class ButtonChip(icon: String, classes: Set<String> = emptySet()) : Chip(classes
 
 	val button = Button("", icon, classes = setOf("chip-button"))
 
-	private var iconBackup: String? = null
-
 	var waiting: Boolean = false
 		set(value) {
 			if (field == value) {
 				return
 			} else if (value) {
-
-				// start waiting
-				iconBackup = button.icon
 				button.enabled = false
-				button.icon = "fas fa-spinner fa-pulse"
-
 			} else {
-
-				// stop waiting
-				button.icon = iconBackup
-				iconBackup = null
 				button.enabled = true
 			}
 			field = value

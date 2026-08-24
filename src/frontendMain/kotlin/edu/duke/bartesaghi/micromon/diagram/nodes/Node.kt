@@ -321,7 +321,7 @@ abstract class Node(
 			when (status) {
 
 				Status.Unknown -> {
-					i("fas fa-spinner fa-pulse")
+					i("fas fa-question", title = "Unknown")
 				}
 
 				Status.Changed -> {

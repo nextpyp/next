@@ -32,11 +32,10 @@ import kotlin.reflect.KProperty
 // See FontAwesome icons:
 // https://fontawesome.com/icons?d=gallery&m=free
 
-fun Container.spinnerIcon() =
-	iconStyled("fas fa-spinner fa-pulse")
+private val trailingLoadingEllipsis = Regex("""[\s.…]+$""")
 
 fun Container.loading(
-	text: String? = null,
+	text: String? = "Loading…",
 	inline: Boolean = false,
 	classes: Set<String> = setOf()
 ): Container {
@@ -47,9 +46,9 @@ fun Container.loading(
 		div(classes = allClasses)
 	}
 	outer.apply {
-		spinnerIcon()
-		if (text != null) {
-			span(text)
+		val label = text?.replace(trailingLoadingEllipsis, "")?.trimEnd()
+		if (!label.isNullOrEmpty()) {
+			span(label, classes = setOf("loading-label"))
 		}
 	}
 	return outer

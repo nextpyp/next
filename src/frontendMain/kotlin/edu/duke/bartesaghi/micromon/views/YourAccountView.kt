@@ -164,8 +164,7 @@ class YourAccountView : View {
 		fun showRefreshing(show: Boolean) {
 			statusElem.removeAll()
 			if (show) {
-				statusElem.span(classes = setOf("icon")) { iconStyled("fas fa-spinner fa-pulse") }
-				statusElem.span("Refreshing ...")
+				statusElem.loading("Refreshing", inline = true)
 			}
 		}
 
