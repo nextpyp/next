@@ -58,7 +58,7 @@ class PrismPypFiltersSection(
 	init {
 		// Download tbz (parquet downloads are in Real space and Fourier space tabs)
 		val fileDownload = FileDownloadBadge(
-			filetype = ".tbz file",
+			filetype = ".tbz",
 			url = ISingleParticlePreprocessingService.prismpypDataPath(jobId),
 			filename = "${jobId}_prismpyp.tbz",
 			loader = { Services.jobs.getPrismpypTbzData(jobId) }

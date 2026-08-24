@@ -255,7 +255,7 @@ class SingleParticleDenoisingEvalView(override val project: ProjectData, val job
 
 		// update tabs
 		plots?.update(micrograph)
-		filterTable?.update()
+		filterTable?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}
@@ -270,7 +270,7 @@ class SingleParticleDenoisingEvalView(override val project: ProjectData, val job
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)
@@ -284,29 +284,31 @@ class SingleParticleDenoisingEvalView(override val project: ProjectData, val job
 				addTab(micrograph.id) { lazyTab ->
 					val originalJobId = originalMicrographsJobId
 					if (originalJobId != null) {
-						lazyTab.elem.add(FileDownloadBadge(
-							filetype = ".mrc file",
-							url = "kv/jobs/$originalJobId/data/${micrograph.id}/mrc",
-							filename = "${micrograph.id}.mrc",
-							loader = { Services.jobs.micrographData(originalJobId, micrograph.id) }
-						).apply {
-							load()
+						lazyTab.elem.add(OriginalMicrographImage(originalJobId, micrograph).apply {
+							addHeaderDownload(FileDownloadBadge(
+								filetype = ".mrc",
+								url = "kv/jobs/$originalJobId/data/${micrograph.id}/mrc",
+								filename = "${micrograph.id}.mrc",
+								loader = { Services.jobs.micrographData(originalJobId, micrograph.id) }
+							).apply {
+								load()
+							})
 						})
-						lazyTab.elem.add(OriginalMicrographImage(originalJobId, micrograph))
 					} else {
 						lazyTab.elem.div("No original micrograph to show", classes = setOf("empty"))
 					}
 				}
 				addTab("Denoised") { lazyTab ->
-					lazyTab.elem.add(FileDownloadBadge(
-						filetype = "denoised .mrc file",
-						url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcDenoised",
-						filename = "${micrograph.id}_den.mrc",
-						loader = { Services.jobs.micrographDataDenoised(job.jobId, micrograph.id) }
-					).apply {
-						load()
+					lazyTab.elem.add(DenoisedMicrographImage(project, job, micrograph).apply {
+						addHeaderDownload(FileDownloadBadge(
+							filetype = ".mrc",
+							url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcDenoised",
+							filename = "${micrograph.id}_den.mrc",
+							loader = { Services.jobs.micrographDataDenoised(job.jobId, micrograph.id) }
+						).apply {
+							load()
+						})
 					})
-					lazyTab.elem.add(DenoisedMicrographImage(project, job, micrograph))
 				}
 				addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(job.jobId, micrograph.id)

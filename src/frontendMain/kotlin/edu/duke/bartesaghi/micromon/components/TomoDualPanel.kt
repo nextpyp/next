@@ -70,28 +70,28 @@ class TomoDualPanel(
 	private val sliceSync = SliceIndexSync()
 
 	private val recDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/rec",
 		filename = "${job.jobId}_${tiltSeries.id}.rec",
 		loader = { Services.jobs.recData(job.jobId, tiltSeries.id) }
 	)
 
 	private val segmentedDownloadBadge = FileDownloadBadge(
-		filetype = "_seg.rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/seg",
 		filename = "${job.jobId}_${tiltSeries.id}_seg.rec",
 		loader = { Services.jobs.segData(job.jobId, tiltSeries.id) }
 	)
 
 	private val denoisedDownloadBadge = FileDownloadBadge(
-		filetype = "_den.rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/den",
 		filename = "${job.jobId}_${tiltSeries.id}_den.rec",
 		loader = { Services.jobs.denData(job.jobId, tiltSeries.id) }
 	)
 
 	private val scoresDownloadBadge = FileDownloadBadge(
-		filetype = "_scores.mrc file",
+		filetype = ".mrc",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/scr",
 		filename = "${job.jobId}_${tiltSeries.id}_scores.mrc",
 		loader = { Services.jobs.scrData(job.jobId, tiltSeries.id) }
@@ -152,6 +152,13 @@ class TomoDualPanel(
 			sliceSync.add(isonetDenoisedTomogramImage.playableSprite)
 			sliceSync.add(isonetMaskedTomogramImage.playableSprite)
 		}
+
+		if (!hideDownloadBadges) {
+			particlesImage.addHeaderDownload(recDownloadBadge)
+			if (showSegmented) segmentedTomogramImage.addHeaderDownload(segmentedDownloadBadge)
+			if (showDenoised) denoisedTomogramImage.addHeaderDownload(denoisedDownloadBadge)
+			if (showScores) scoresTomogramImage.addHeaderDownload(scoresDownloadBadge)
+		}
 	}
 
 	var tabs = if (showOriginalAsTab || hasNonOriginalTabs) flatLazyTabPanel {
@@ -176,9 +183,6 @@ class TomoDualPanel(
 
 		if ( self.showSegmented == true ) {
 			addTab("Segmentation") { lazyTab ->
-				if ( self.hideDownloadBadges == false ){
-					lazyTab.elem.add(self.segmentedDownloadBadge)
-				}
 				lazyTab.elem.add(self.segmentedTomogramImage)
 				if ( self.hideSideViews == false ){
 					lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
@@ -188,9 +192,6 @@ class TomoDualPanel(
 
 		if ( self.showDenoised == true ) {
 			val lzDenoised = addTab("Denoised") { lazyTab ->
-				if ( self.hideDownloadBadges == false ){
-					lazyTab.elem.add(self.denoisedDownloadBadge)
-				}
 				lazyTab.elem.add(self.denoisedTomogramImage)
 				if ( self.hideSideViews == false ){
 					lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
@@ -207,9 +208,6 @@ class TomoDualPanel(
 
 		if ( self.showScores == true ) {
 			val lzScores = addTab("Particle Picking Diagnostics") { lazyTab ->
-					if ( self.hideDownloadBadges == false ){
-						lazyTab.elem.add(self.scoresDownloadBadge)
-					}
 					lazyTab.elem.add(self.scoresTomogramImage)
 					if ( self.showScoreMetrics == true ){
 						lazyTab.elem.add(TomoPytomImages("Extraction Graph", "pytomTiltSeriesExtractionGraph", self.job.jobId, self.tiltSeries.id))
@@ -263,9 +261,6 @@ class TomoDualPanel(
 	}
 
 	private fun addOriginalContent(container: Container) {
-		if (hideDownloadBadges == false) {
-			container.add(recDownloadBadge)
-		}
 		container.add(particlesImage)
 		if (hideSideViews == false) {
 			container.add(TomoSideViewImage(job.jobId, tiltSeries.id, tiltSeries.sideViewDimsForMeasure()))

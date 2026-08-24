@@ -224,7 +224,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						listNav.newItem()
 					}
@@ -267,7 +267,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 		val listNav = mainListNav.clone e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)
@@ -323,7 +323,7 @@ class TomographySegmentationClosedView(override val project: ProjectData, val jo
 		val listNav = mainListNav.clone e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)

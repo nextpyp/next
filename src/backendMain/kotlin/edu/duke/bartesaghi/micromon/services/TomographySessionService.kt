@@ -266,6 +266,17 @@ actual class TomographySessionService : ITomographySessionService, Service {
 							call.respondFile(path, ContentType.Application.OctetStream)
 						}
 					}
+
+					get("binAli") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val path = TiltSeries.binAliPath(session.dir, tiltSeriesId)
+							call.respondFile(path, ContentType.Application.OctetStream)
+						}
+					}
 				}
 			}
 		}
@@ -402,6 +413,13 @@ actual class TomographySessionService : ITomographySessionService, Service {
 	override suspend fun segData(sessionId: String, tiltSeriesId: String): Option<FileDownloadData> = sanitizeExceptions {
 		val session = auth(sessionId, SessionPermission.Read).session
 		TiltSeries.segPath(session.dir, tiltSeriesId)
+			.toFileDownloadData()
+			.toOption()
+	}
+
+	override suspend fun binAliData(sessionId: String, tiltSeriesId: String): Option<FileDownloadData> = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Read).session
+		TiltSeries.binAliPath(session.dir, tiltSeriesId)
 			.toFileDownloadData()
 			.toOption()
 	}

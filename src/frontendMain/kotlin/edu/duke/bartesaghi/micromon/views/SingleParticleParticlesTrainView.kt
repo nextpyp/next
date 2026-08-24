@@ -239,7 +239,7 @@ class SingleParticleParticlesTrainView(override val project: ProjectData, val jo
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)

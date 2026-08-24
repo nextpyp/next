@@ -153,6 +153,22 @@ object Storage {
 		)
 	}
 
+	/** Persist Live panel order (newline-separated ids) per layout. */
+	fun panelOrder(layoutId: String): List<String> =
+		get("panelOrder:$layoutId")
+			?.lineSequence()
+			?.map { it.trim() }
+			?.filter { it.isNotEmpty() }
+			?.toList()
+			?: emptyList()
+
+	fun setPanelOrder(layoutId: String, ids: List<String>) {
+		set(
+			"panelOrder:$layoutId",
+			if (ids.isEmpty()) null else ids.joinToString("\n")
+		)
+	}
+
 	var blockPageTabIndex by IntStorageItem("blockPageTabIndex")
 	var sessionPageTabIndex by IntStorageItem("sessionPageTabIndex")
 	var clusterJobLogTabIndex by IntStorageItem("clusterJobLogTabIndex")

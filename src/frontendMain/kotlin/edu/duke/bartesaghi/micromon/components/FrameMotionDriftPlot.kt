@@ -8,18 +8,22 @@ import edu.duke.bartesaghi.micromon.services.MotionData
 import edu.duke.bartesaghi.micromon.services.TiltAngleMatch
 import edu.duke.bartesaghi.micromon.services.TiltExclusions
 import edu.duke.bartesaghi.micromon.toFixed
+import io.kvision.html.Button
+import io.kvision.html.Div
 import io.kvision.html.button
 import io.kvision.html.div
 import io.kvision.html.span
 import js.plotly.Config
 import js.plotly.Data
 import js.plotly.Layout
+import js.plotly.Plot
 import js.plotly.plot
 import kotlinext.js.jsObject
 import kotlin.math.pow
 import kotlin.math.sqrt
 
 const val HISTOGRAM_CAP = 50.0
+private const val DRIFT_PLOT_HEIGHT = 474
 
 class FrameMotionDriftPlot(
     val rawTiltSeriesImageSource: String,
@@ -32,9 +36,15 @@ class FrameMotionDriftPlot(
 	var onPrepareGrid: () -> Unit = {}
 ): SizedPanel(
     "Drift per Tilt",
-    Storage.frameMotionDriftSize) {
+    Storage.frameMotionDriftSize,
+	classes = setOf("drift-per-tilt")
+) {
 
     private val container = div()
+    private val header = Div()
+    private val plotBody = Div(classes = setOf("plot-body"))
+    private val buttonBar = Div(classes = setOf("plot-actions"))
+    private var plot: Plot? = null
     private var data: DriftMetadata? = null
     private var selectedIndex = -1
     private val motionPopup = MotionPlotSelectorModal()
@@ -43,6 +53,10 @@ class FrameMotionDriftPlot(
 	private var lastExclusions: TiltExclusions? = null
 	private var lastSeriesName: String? = null
 	private var lastImageSrc: String = rawTiltSeriesImageSource
+	private var hypotenuseAverages: Array<Double> = emptyArray()
+    private var tiltAngleToIndexMap: MutableMap<Double, Int> = mutableMapOf()
+
+	private val clearButton: Button
 
 	var seriesNav: BigListNav?
 		get() = micrographPopup.seriesNav
@@ -62,10 +76,41 @@ class FrameMotionDriftPlot(
 		set(value) { micrographPopup.onHidden = value }
 
     init {
+		container.add(header)
+		header.span("Average motion")
+		container.add(plotBody)
+		container.add(buttonBar)
+		plotBody.pinPlotMinHeight(DRIFT_PLOT_HEIGHT)
+
+		clearButton = buttonBar.button("Clear selection", classes = setOf("btn", "btn-primary")).onClick {
+			this.disabled = true
+			clearSelection()
+			redrawPlot()
+		}.apply {
+			disabled = true
+		}
+
+		buttonBar.button("Show all raw tilts", classes = setOf("btn", "btn-primary")).onClick {
+			onPrepareGrid()
+			micrographPopup.show()
+		}
+
+		buttonBar.button("Show all trajectories", classes = setOf("btn", "btn-primary")).onClick {
+			motionPopup.openModal()
+		}
+
+		motionPopup.onSelect = { selectIndex(it) }
+		micrographPopup.onSelect = { selectIndex(it) }
+		micrographPopup.onSaveTiltExclusion = { index, value -> onSaveTiltExclusion(index, value) }
+		micrographPopup.onSaveTiltExclusionRange = { indices, value -> onSaveTiltExclusionRange(indices, value) }
+		micrographPopup.onSaveTiltExclusionRangeAllSeries = { indices, value -> onSaveTiltExclusionRangeAllSeries(indices, value) }
+		micrographPopup.onSaveTiltExclusionAllSeriesByAngle = { angle, match, value -> onSaveTiltExclusionAllSeriesByAngle(angle, match, value) }
+
         onResize = { newSize: ImageSize ->
 
             // save the selection in storage
             Storage.frameMotionDriftSize = newSize
+            plotBody.pinPlotMinHeight(DRIFT_PLOT_HEIGHT)
             replot()
         }
         replot()
@@ -91,10 +136,13 @@ class FrameMotionDriftPlot(
 		micrographPopup.load(tilts, tiltExclusions, imageSrc, seriesName)
 	}
 
-    private fun addHeader(avgMotion: Double) {
-        container.div {
-            span("Average motion ${avgMotion.toFixed(2)} pixels")
-        }
+    private fun setHeader(avgMotion: Double?) {
+		header.removeAll()
+		if (avgMotion == null) {
+			header.span("Average motion")
+		} else {
+			header.span("Average motion ${avgMotion.toFixed(2)} pixels")
+		}
     }
 
     private fun clearSelection() {
@@ -102,91 +150,34 @@ class FrameMotionDriftPlot(
         myOnClear()
     }
 
-    private var tiltAngleToIndexMap: MutableMap<Double, Int> = mutableMapOf()
-
     fun replot() {
 
-        val data = data ?: return
+        val data = data
+		if (data == null) {
+			plot?.purge()
+			plot = null
+			plotBody.removeAll()
+			setHeader(null)
+			return
+		}
 
         tiltAngleToIndexMap = mutableMapOf()
         data.tilts.forEachIndexed { index, it -> tiltAngleToIndexMap[it] = index }
 
-        container.removeAll()
+		hypotenuseAverages = data.drifts.map { it.sumOf { drift -> sqrt(drift.x.pow(2) + drift.y.pow(2)) } }.toTypedArray()
+		val overallAverage = hypotenuseAverages.sum() / hypotenuseAverages.size
+		setHeader(overallAverage)
 
-        val hypotenuseAverages = data.drifts.map { it.sumOf { drift -> sqrt(drift.x.pow(2) + drift.y.pow(2)) } }.toTypedArray()
-        val overallAverage = hypotenuseAverages.sum() / hypotenuseAverages.size
+		plot?.purge()
+		plot = null
+		plotBody.removeAll()
 
-        addHeader(overallAverage)
-
-        fun getData(): Data = jsObject {
-            // Necessary because the selected index can change
-            x = data.tilts.toTypedArray()
-            y = hypotenuseAverages.map { if (it == 0.0) 0.0 else it }.toTypedArray() // show some height at least
-            type = "bar"
-            marker = jsObject {
-                color = data.tilts.indices.map { if (selectedIndex < 0 || it == selectedIndex) Palette.blue else Palette.lightgray }.toTypedArray()
-            }
-        }
-
-        fun getLayout(): Layout = jsObject {
-            autosize = true
-            showlegend = false
-
-            height = 474
-
-            yaxis = jsObject {
-                range = arrayOf(0, minOf(hypotenuseAverages.maxOrNull() ?: HISTOGRAM_CAP, HISTOGRAM_CAP))
-            }
-
-            margin = jsObject {
-                l = 30
-                r = 10
-                b = 45
-                t = 20
-            }
-        }
-
-        fun getConfig(): Config = jsObject {
-            responsive = true
-        }
-
-        val plot = container.plot(
-            getData(),
-            layout = getLayout(),
-            config = getConfig()
+        val plot = plotBody.plot(
+            barData(),
+            layout = barLayout(),
+            config = barConfig()
         )
-
-
-        val clearButton = container.button("Clear selection", classes = setOf("btn", "btn-primary")).onClick {
-            this.disabled = true
-            clearSelection()
-            plot.react(getData(), layout = getLayout(), config = getConfig())
-        }.apply {
-            disabled = (selectedIndex == -1)
-        }
-
-        container.button("Show all raw tilts", classes = setOf("btn", "btn-primary", "with-left-margin")).onClick {
-            onPrepareGrid()
-            micrographPopup.show()
-        }
-
-        container.button("Show all trajectories", classes = setOf("btn", "btn-primary", "with-left-margin")).onClick {
-            motionPopup.openModal()
-        }
-
-        fun selectIndex(index: Int) {
-            selectedIndex = index
-            plot.react(getData(), layout = getLayout(), config = getConfig())
-            myOnClick(index)
-            clearButton.disabled = false
-        }
-
-        motionPopup.onSelect = { selectIndex(it) }
-        micrographPopup.onSelect = { selectIndex(it) }
-		micrographPopup.onSaveTiltExclusion = { index, value -> onSaveTiltExclusion(index, value) }
-		micrographPopup.onSaveTiltExclusionRange = { indices, value -> onSaveTiltExclusionRange(indices, value) }
-		micrographPopup.onSaveTiltExclusionRangeAllSeries = { indices, value -> onSaveTiltExclusionRangeAllSeries(indices, value) }
-		micrographPopup.onSaveTiltExclusionAllSeriesByAngle = { angle, match, value -> onSaveTiltExclusionAllSeriesByAngle(angle, match, value) }
+		this.plot = plot
 
         plot.onHover { event ->
             if (selectedIndex != -1) return@onHover // Don't redraw the plot on the right if we've already selected something
@@ -200,5 +191,50 @@ class FrameMotionDriftPlot(
             selectIndex(index)
         }
     }
+
+	private fun barData(): Data {
+		val data = data ?: return jsObject {}
+		return jsObject {
+			x = data.tilts.toTypedArray()
+			y = hypotenuseAverages.map { if (it == 0.0) 0.0 else it }.toTypedArray()
+			type = "bar"
+			marker = jsObject {
+				color = data.tilts.indices.map { if (selectedIndex < 0 || it == selectedIndex) Palette.blue else Palette.lightgray }.toTypedArray()
+			}
+		}
+	}
+
+	private fun barLayout(): Layout = jsObject {
+		autosize = false
+		width = plotWidth
+		height = DRIFT_PLOT_HEIGHT
+		showlegend = false
+
+		yaxis = jsObject {
+			range = arrayOf(0, minOf(hypotenuseAverages.maxOrNull() ?: HISTOGRAM_CAP, HISTOGRAM_CAP))
+		}
+
+		margin = jsObject {
+			l = 30
+			r = 10
+			b = 45
+			t = 20
+		}
+	}
+
+	private fun barConfig(): Config = jsObject {
+		responsive = false
+	}
+
+	private fun redrawPlot() {
+		plot?.react(barData(), layout = barLayout(), config = barConfig())
+	}
+
+	private fun selectIndex(index: Int) {
+		selectedIndex = index
+		redrawPlot()
+		myOnClick(index)
+		clearButton.disabled = false
+	}
 
 }

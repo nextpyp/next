@@ -230,7 +230,7 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)

@@ -261,7 +261,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 
 		// update tabs
 		plots?.update(micrograph)
-		filterTable?.update()
+		filterTable?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}
@@ -280,7 +280,7 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 			micrographPanelLoadJob?.cancel()
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)
@@ -290,22 +290,29 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 			}
 
 			fun addPreprocessingContent(container: Container) {
-				container.add(FileDownloadBadge(
-					filetype = ".mrc file",
-					url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrc",
-					filename = "${micrograph.id}.mrc",
-					loader = { Services.jobs.micrographData(job.jobId, micrograph.id) }
-				).apply {
-					load()
-				})
-				container.add(PureMicrographImage(project, job, micrograph))
-				container.add(MicrographMotionPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph1DPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph2DPlot(job, micrograph))
+				val micrographImage = PureMicrographImage(project, job, micrograph).apply {
+					addHeaderDownload(FileDownloadBadge(
+						filetype = ".mrc",
+						url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrc",
+						filename = "${micrograph.id}.mrc",
+						loader = { Services.jobs.micrographData(job.jobId, micrograph.id) }
+					).apply {
+						load()
+					})
+				}
+				container.addRearrangeablePanels(
+					RearrangeablePanels.SP_MICROGRAPH,
+					listOf(
+						"micrograph" to micrographImage,
+						"motion" to MicrographMotionPlot(job, micrograph).apply {
+							loadData()
+						},
+						"ctf1d" to Micrograph1DPlot(job, micrograph).apply {
+							loadData()
+						},
+						"ctf2d" to Micrograph2DPlot(job, micrograph)
+					)
+				)
 			}
 
 			// Check for the half-micrograph data dynamically, since it can appear during live streaming,
@@ -331,28 +338,30 @@ class SingleParticlePurePreprocessingView(override val project: ProjectData, val
 					}
 					if (half1Exists) {
 						addTab("Half 1") { lazyTab ->
-							lazyTab.elem.add(FileDownloadBadge(
-								filetype = "half1.mrc file",
-								url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf1",
-								filename = "${micrograph.id}_half1.mrc",
-								loader = { Services.jobs.micrographDataHalf1(job.jobId, micrograph.id) }
-							).apply {
-								load()
+							lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph).apply {
+								addHeaderDownload(FileDownloadBadge(
+									filetype = ".mrc",
+									url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf1",
+									filename = "${micrograph.id}_half1.mrc",
+									loader = { Services.jobs.micrographDataHalf1(job.jobId, micrograph.id) }
+								).apply {
+									load()
+								})
 							})
-							lazyTab.elem.add(MicrographImageHalf1(project, job, micrograph))
 						}
 					}
 					if (half2Exists) {
 						addTab("Half 2") { lazyTab ->
-							lazyTab.elem.add(FileDownloadBadge(
-								filetype = "half2.mrc file",
-								url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf2",
-								filename = "${micrograph.id}_half2.mrc",
-								loader = { Services.jobs.micrographDataHalf2(job.jobId, micrograph.id) }
-							).apply {
-								load()
+							lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph).apply {
+								addHeaderDownload(FileDownloadBadge(
+									filetype = ".mrc",
+									url = "kv/jobs/${job.jobId}/data/${micrograph.id}/mrcHalf2",
+									filename = "${micrograph.id}_half2.mrc",
+									loader = { Services.jobs.micrographDataHalf2(job.jobId, micrograph.id) }
+								).apply {
+									load()
+								})
 							})
-							lazyTab.elem.add(MicrographImageHalf2(project, job, micrograph))
 						}
 					}
 					addLogTab("Processed on ${Date(micrograph.timestamp).toLocaleString()}") {

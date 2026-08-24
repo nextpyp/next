@@ -258,7 +258,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 
 		// update tabs
 		plots?.update(micrograph)
-		filterTable?.update()
+		filterTable?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}
@@ -275,7 +275,7 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)
@@ -286,25 +286,30 @@ class SingleParticleImportDataView(override val project: ProjectData, val job: S
 
 			fun addImportContent(container: Container) {
 				container.add(particleControls)
-				container.add(MicrographImage(
-					project,
-					job,
-					micrograph,
-					particleControls,
-					newParticleRadiusA
-				).apply {
-					loadParticles()
-					onParticlesChange = {
-						updateMicrographStats(micrographs)
-					}
-				})
-				container.add(MicrographMotionPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph1DPlot(job, micrograph).apply {
-					loadData()
-				})
-				container.add(Micrograph2DPlot(job, micrograph))
+				container.addRearrangeablePanels(
+					RearrangeablePanels.SP_MICROGRAPH,
+					listOf(
+						"micrograph" to MicrographImage(
+							project,
+							job,
+							micrograph,
+							particleControls,
+							newParticleRadiusA
+						).apply {
+							loadParticles()
+							onParticlesChange = {
+								updateMicrographStats(micrographs)
+							}
+						},
+						"motion" to MicrographMotionPlot(job, micrograph).apply {
+							loadData()
+						},
+						"ctf1d" to Micrograph1DPlot(job, micrograph).apply {
+							loadData()
+						},
+						"ctf2d" to Micrograph2DPlot(job, micrograph)
+					)
+				)
 			}
 
 			micrographElem.flatLazyTabPanel {

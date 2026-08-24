@@ -304,7 +304,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ISingleParticleDrgnService.classMrcPathUmap(job.jobId, classNum),
 						filename = "reconstruction_${job.shortNumberedName}_cls_${classNum}.mrc",
 						loader = { Services.singleParticleDrgn.classMrcDataUmap(job.jobId, classNum) }
@@ -500,7 +500,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ISingleParticleDrgnService.classMrcPathPca(job.jobId, dim, classNum),
 						filename = "reconstruction_${job.shortNumberedName}_dim_${dim}_cls_${classNum}.mrc",
 						loader = { Services.singleParticleDrgn.classMrcDataPca(job.jobId, dim, classNum) }

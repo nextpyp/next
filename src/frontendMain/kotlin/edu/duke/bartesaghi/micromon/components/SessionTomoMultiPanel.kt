@@ -58,7 +58,9 @@ class SessionTomoMultiPanel(
 		"/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/alignedTiltSeriesMontage",
 		"Aligned Tilt Series",
 		Storage::spriteAlignedTiltSeriesSize,
-		reserveAspectDims = tiltSeries.imageDims
+		reserveAspectDims = tiltSeries.imageDims,
+		aspectCacheKey = PanelLayoutCache.ALIGNED_TILT,
+		measureDims = tiltSeries.imageDimsForMeasure()
 	)
 
 	val denoisedTomogramImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/denoisedTomogramMontage", placeholderOnError = true)
@@ -70,7 +72,7 @@ class SessionTomoMultiPanel(
 		"2D CTF Profile",
 		Storage::spriteCtf2dPlotSize,
 		"Select a point or hover over chart to view CTF data",
-		reserveAspectDims = tiltSeries.imageDims
+		aspectCacheKey = PanelLayoutCache.CTF_2D_SPRITE
 	)
 
 	private val rawTiltSeriesImage = SpritePanel(
@@ -78,39 +80,47 @@ class SessionTomoMultiPanel(
 		"Tilted Image",
 		Storage::spriteTiltSeriesMicrographSize,
 		"Select a bar or hover over chart to view micrograph",
-		reserveAspectDims = tiltSeries.imageDims
+		aspectCacheKey = PanelLayoutCache.RAW_TILT,
+		measureDims = tiltSeries.imageDimsForMeasure()
 	)
 
 	private val recDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/rec",
 		filename = "${session.sessionId}_${tiltSeries.id}.rec",
 		loader = { Services.tomographySessions.recData(session.sessionId, tiltSeries.id) }
 	)
 
+	private val binAliDownloadBadge = FileDownloadBadge(
+		filetype = ".ali",
+		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/binAli",
+		filename = "${tiltSeries.id}_bin.ali",
+		loader = { Services.tomographySessions.binAliData(session.sessionId, tiltSeries.id) }
+	)
+
 	private val denoiseDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/den",
 		filename = "${session.sessionId}_${tiltSeries.id}_den.rec",
 		loader = { Services.tomographySessions.denData(session.sessionId, tiltSeries.id) }
 	)
 
 	private val segDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/seg",
 		filename = "${session.sessionId}_${tiltSeries.id}_seg.rec",
 		loader = { Services.tomographySessions.segData(session.sessionId, tiltSeries.id) }
 	)
 
 	private val recDownloadBadgeHalf1 = FileDownloadBadge(
-		filetype = "half1.rec file",
+		filetype = ".rec",
 		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/recHalf1",
 		filename = "${session.sessionId}_${tiltSeries.id}_half1.rec",
 		loader = { Services.tomographySessions.recDataHalf1(session.sessionId, tiltSeries.id) }
 	)
 
 	private val recDownloadBadgeHalf2 = FileDownloadBadge(
-		filetype = "half2.rec file",
+		filetype = ".rec",
 		url = "kv/tomographySession/${session.sessionId}/${tiltSeries.id}/recHalf2",
 		filename = "${session.sessionId}_${tiltSeries.id}_half2.rec",
 		loader = { Services.tomographySessions.recDataHalf2(session.sessionId, tiltSeries.id) }
@@ -134,6 +144,13 @@ class SessionTomoMultiPanel(
 		if (half2Exists) sliceSync.add(particlesImageHalf2.playableSprite)
 		if (denoise) sliceSync.add(denoisedTomogramImage.playableSprite)
 		if (segmentation) sliceSync.add(segmentedTomogramImage.playableSprite)
+
+		alignedTiltSeriesImage.addHeaderDownload(binAliDownloadBadge)
+		particlesImage.addHeaderDownload(recDownloadBadge)
+		if (half1Exists) particlesImageHalf1.addHeaderDownload(recDownloadBadgeHalf1)
+		if (half2Exists) particlesImageHalf2.addHeaderDownload(recDownloadBadgeHalf2)
+		if (denoise) denoisedTomogramImage.addHeaderDownload(denoiseDownloadBadge)
+		if (segmentation) segmentedTomogramImage.addHeaderDownload(segDownloadBadge)
 	}
 
 	val tabs = flatLazyTabPanel {
@@ -145,71 +162,111 @@ class SessionTomoMultiPanel(
 
 		// Same three components as the Table tab Details panel
 		addTab(self.tiltSeries.id) { lazyTab ->
-			lazyTab.elem.add(SessionTiltSeriesImage(self.session, self.tiltSeries).apply {
-				loadParticles()
-			})
-			lazyTab.elem.add(SessionTiltSeries1DPlot(self.session, self.tiltSeries).apply {
-				loadData()
-			})
-			lazyTab.elem.add(SessionTiltSeries2DPlot(self.session, self.tiltSeries))
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_SUMMARY,
+				listOf(
+					"image" to SessionTiltSeriesImage(self.session, self.tiltSeries).apply {
+						loadParticles()
+					},
+					"ctf1d" to SessionTiltSeries1DPlot(self.session, self.tiltSeries).apply {
+						loadData()
+					},
+					"ctf2d" to SessionTiltSeries2DPlot(self.session, self.tiltSeries)
+				)
+			)
 		}
 
 		addTab("Tilts") { lazyTab ->
-			lazyTab.elem.add(self.driftBarPlot)
-			lazyTab.elem.add(self.rawTiltSeriesImage)
-			lazyTab.elem.add(self.motionPlot)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_TILTS,
+				listOf(
+					"drift" to self.driftBarPlot,
+					"raw" to self.rawTiltSeriesImage,
+					"motion" to self.motionPlot
+				)
+			)
 			self.driftBarPlot.replot()
 			self.motionPlot.replot()
 		}
 
 		addTab("Alignment") { lazyTab ->
-			lazyTab.elem.add(SessionTiltSeriesMotionPlot(self.session, self.tiltSeries).apply {
-				loadData()
-			})
-			lazyTab.elem.add(self.alignedTiltSeriesImage)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_ALIGNMENT,
+				listOf(
+					"aligned" to self.alignedTiltSeriesImage,
+					"motion" to SessionTiltSeriesMotionPlot(self.session, self.tiltSeries).apply {
+						loadData()
+					}
+				)
+			)
 		}
 
 		addTab("CTF") { lazyTab ->
-			lazyTab.elem.add(self.ctfMultiTiltPlot)
-			lazyTab.elem.add(self.ctf2dImage)
-			lazyTab.elem.add(self.ctf1DPlot)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_CTF,
+				listOf(
+					"multitilt" to self.ctfMultiTiltPlot,
+					"ctf2d" to self.ctf2dImage,
+					"ctf1d" to self.ctf1DPlot
+				)
+			)
 			self.ctfMultiTiltPlot.replot()
 		}
 
-		addTab("Reconstruction") { lazyTab ->
-			lazyTab.elem.add(self.recDownloadBadge)
-			lazyTab.elem.add(self.particlesImage)
-			lazyTab.elem.add(SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+		addTab("Tomogram") { lazyTab ->
+			lazyTab.elem.addRearrangeablePanelItems(
+				RearrangeablePanels.TOMO_VOLUME,
+				listOf(
+					RearrangeablePanels.Item("tomogram", self.particlesImage, self.particlesImage.playableSprite),
+					RearrangeablePanels.Item("sideview", SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				)
+			)
 		}
 
 		if (self.half1Exists) {
 			addTab("Half 1") { lazyTab ->
-				lazyTab.elem.add(self.recDownloadBadgeHalf1)
-				lazyTab.elem.add(self.particlesImageHalf1)
-				lazyTab.elem.add(SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half1"))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.particlesImageHalf1, self.particlesImageHalf1.playableSprite),
+						RearrangeablePanels.Item("sideview", SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half1"))
+					)
+				)
 			}
 		}
 		if (self.half2Exists) {
 			addTab("Half 2") { lazyTab ->
-				lazyTab.elem.add(self.recDownloadBadgeHalf2)
-				lazyTab.elem.add(self.particlesImageHalf2)
-				lazyTab.elem.add(SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half2"))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.particlesImageHalf2, self.particlesImageHalf2.playableSprite),
+						RearrangeablePanels.Item("sideview", SessionTomoSideViewImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half2"))
+					)
+				)
 			}
 		}
 
 		if (self.denoise) {
 			addTab("Denoised") { lazyTab ->
-				lazyTab.elem.add(self.denoiseDownloadBadge)
-				lazyTab.elem.add(self.denoisedTomogramImage)
-				lazyTab.elem.add(SessionTomoSideViewDenoiseImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.denoisedTomogramImage, self.denoisedTomogramImage.playableSprite),
+						RearrangeablePanels.Item("sideview", SessionTomoSideViewDenoiseImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+					)
+				)
 			}
 		}
 
 		if (self.segmentation) {
 			addTab("Segmentation") { lazyTab ->
-				lazyTab.elem.add(self.segDownloadBadge)
-				lazyTab.elem.add(self.segmentedTomogramImage)
-				lazyTab.elem.add(SessionTomoSideViewSegImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.segmentedTomogramImage, self.segmentedTomogramImage.playableSprite),
+						RearrangeablePanels.Item("sideview", SessionTomoSideViewSegImage(self.session.sessionId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+					)
+				)
 			}
 		}
 
@@ -284,6 +341,7 @@ class SessionTomoMultiPanel(
 		}
 
 		recDownloadBadge.load()
+		binAliDownloadBadge.load()
 		if (half1Exists) {
 			recDownloadBadgeHalf1.load()
 		}

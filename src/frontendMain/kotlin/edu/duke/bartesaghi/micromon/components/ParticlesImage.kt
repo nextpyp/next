@@ -13,6 +13,8 @@ import io.kvision.core.onClick
 import io.kvision.toast.Toast
 import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import js.clickRelativeTo
+import js.getHTMLElement
+import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.events.MouseEvent
 import kotlin.reflect.KMutableProperty0
 
@@ -40,6 +42,7 @@ open class ParticlesImage(
 	/** Optional dims used ONLY for the scale bar and measure tool (e.g. PYP `data.bin` applied).
 	 *  Defaults to [imageDims]. Internal logic (particle positions, clicks, etc.) always uses [imageDims]. */
 	measureDims: ImageDims? = null,
+	private val aspectCacheKey: String? = PanelLayoutCache.MICROGRAPH,
 ) : SizedPanel(title, sizeStorage.get(), includeXLarge = includeXLarge) {
 
 	private val scaleAndMeasureDims: ImageDims = measureDims ?: imageDims
@@ -52,6 +55,7 @@ open class ParticlesImage(
 	private val imageElem = Image("")
 	private val imageFrame = Div(classes = setOf("sized-panel-image-frame"))
 	private val imageContainerElem: Div
+	private var loadingElem: Container? = null
 
 	private var particles: MutableMap<Int,Particle2D>? = null
 	private val markersByParticleId = HashMap<Int,ParticleMarker>()
@@ -77,17 +81,11 @@ open class ParticlesImage(
 			// position this container relatively, so the particle markers can be positioned absolutely
 			position = Position.RELATIVE
 
-			// Reserve space from known geometry (same for all micrographs in a job) so the layout
-			// does not collapse while each webp decodes — avoids flicker when stepping the navbar.
-			// Only do this when reserveAspectRatio is true — analysis output images (e.g. amyloid)
-			// may have different dimensions than the source imageDims.
+			// Reserve space from known geometry (or the last decoded image in this session)
+			// so the layout does not collapse while each webp decodes.
 			if (this@ParticlesImage.reserveAspectRatio) {
-				val dims = this@ParticlesImage.imageDims
-				val w = dims.width.v
-				val h = dims.height.v
-				if (w > 0 && h > 0) {
-					setStyle("aspect-ratio", "$w/$h")
-				}
+				applyReservedAspect(PanelLayoutCache.resolve(this@ParticlesImage.aspectCacheKey, this@ParticlesImage.imageDims))
+				this@ParticlesImage.loadingElem = loading("Loading…")
 			}
 			setStyle("width", "100%")
 
@@ -133,10 +131,32 @@ open class ParticlesImage(
 			imageElem.setStyle("width", "100%")
 			imageElem.setStyle("height", "100%")
 			imageElem.setStyle("object-fit", "contain")
+			imageElem.setStyle("z-index", "1")
 		} else {
 			imageElem.setStyle("width", "100%")
 		}
 		imageElem.setStyle("display", "block")
+
+		imageElem.onEvent {
+			load = {
+				loadingElem?.let { imageContainerElem.remove(it) }
+				loadingElem = null
+				if (reserveAspectRatio) {
+					val key = aspectCacheKey
+					val el = imageElem.getHTMLElement() as? HTMLImageElement
+					val w = el?.naturalWidth ?: 0
+					val h = el?.naturalHeight ?: 0
+					if (key != null && w > 0 && h > 0) {
+						imageContainerElem.applyReservedAspect(PanelLayoutCache.put(key, w, h))
+					}
+				}
+				scaleBar.relayout()
+			}
+			error = {
+				loadingElem?.let { imageContainerElem.remove(it) }
+				loadingElem = null
+			}
+		}
 
 		// load the micrograph image
 		imageElem.src = imageUrl(size)
@@ -563,7 +583,8 @@ class TiltSeriesDenoisedImage(
 	imageDims = tiltSeries.imageDims,
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
-	measureDims = tiltSeries.imageDimsForMeasure()
+	measureDims = tiltSeries.imageDimsForMeasure(),
+	aspectCacheKey = PanelLayoutCache.TILT_SERIES_THUMB
 )
 
 class TiltSeriesSegmentedImage(
@@ -580,7 +601,8 @@ class TiltSeriesSegmentedImage(
 	imageDims = tiltSeries.imageDims,
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
-	measureDims = tiltSeries.imageDimsForMeasure()
+	measureDims = tiltSeries.imageDimsForMeasure(),
+	aspectCacheKey = PanelLayoutCache.TILT_SERIES_THUMB
 )
 
 // TiltSeriesImage: optional [denoisedThumbnailSourceJobId] reads denoised slice webp from that job's workspace (e.g. upstream Denoising eval).
@@ -603,7 +625,8 @@ class TiltSeriesImage(
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
 	showParticlesCheckbox = false,
-	measureDims = tiltSeries.imageDimsForMeasure()
+	measureDims = tiltSeries.imageDimsForMeasure(),
+	aspectCacheKey = PanelLayoutCache.TILT_SERIES_THUMB
 )
 
 
@@ -637,7 +660,8 @@ class SessionTiltSeriesImage(
 	particleControls = NoneParticleControls(),
 	newParticleRadius = null,
 	showParticlesCheckbox = false,
-	measureDims = tiltSeries.imageDimsForMeasure()
+	measureDims = tiltSeries.imageDimsForMeasure(),
+	aspectCacheKey = PanelLayoutCache.TILT_SERIES_THUMB
 )
 
 

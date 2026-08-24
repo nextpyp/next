@@ -307,7 +307,7 @@ class TomographyDrgnEvalVolsView(override val project: ProjectData, val job: Tom
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomographyDrgnEvalVolsService.classMrcPathUmap(job.jobId, classNum),
 						filename = "reconstruction_${job.shortNumberedName}_cls_${classNum}.mrc",
 						loader = { Services.tomographyDrgnEvalVols.classMrcDataUmap(job.jobId, classNum) }
@@ -506,7 +506,7 @@ class TomographyDrgnEvalVolsView(override val project: ProjectData, val job: Tom
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomographyDrgnEvalVolsService.classMrcPathPca(job.jobId, dim, classNum),
 						filename = "reconstruction_${job.shortNumberedName}_dim_${dim}_cls_${classNum}.mrc",
 						loader = { Services.tomographyDrgnEvalVols.classMrcDataPca(job.jobId, dim, classNum) }

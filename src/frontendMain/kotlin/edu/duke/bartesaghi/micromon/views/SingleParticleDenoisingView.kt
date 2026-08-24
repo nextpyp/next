@@ -255,7 +255,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 
 		// update tabs
 		plots?.update(micrograph)
-		filterTable?.update()
+		filterTable?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}
@@ -270,7 +270,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 		val listNav = BigListNav(micrographs, onSearch=micrographs::searchById) e@{ index ->
 
 			// clear the previous contents
-			micrographElem.removeAll()
+			micrographElem.clearNavContent()
 
 			// get the indexed micrograph, if any
 			val micrograph = micrographs.getOrNull(index)

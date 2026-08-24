@@ -27,7 +27,7 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 
 	private val container = div(classes = setOf("reconstruction-pr-hist"))
 	private val plotCaption = Span()
-	private val bildLink = FileDownloadBadge(".bild file")
+	private val bildLink = FileDownloadBadge(".bild")
 	private val plots = mutableListOf<Plot>()
 	private var resizeObserver: ResizeObserver? = null
 	/** True when the last update skipped plotting because the host had no width. */

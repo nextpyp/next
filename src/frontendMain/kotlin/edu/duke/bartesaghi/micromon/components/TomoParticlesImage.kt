@@ -145,9 +145,14 @@ class TomoParticlesImage(
 			updateParticles()
 			scaleBar.relayout()
 		},
-        placeholderOnError = placeholderOnError,
-        reserveAspectDims = tiltSeries.imageDims
+		placeholderOnError = placeholderOnError,
+        reserveAspectDims = tiltSeries.imageDims,
+        aspectCacheKey = PanelLayoutCache.TOMOGRAM_SLICES
     )
+
+	fun addHeaderDownload(badge: FileDownloadBadge) {
+		playableSprite.addHeaderDownload(badge)
+	}
 
     init {
 

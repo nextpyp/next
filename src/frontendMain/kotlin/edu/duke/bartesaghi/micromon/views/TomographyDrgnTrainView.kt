@@ -482,7 +482,7 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomographyDrgnTrainService.classMrcPath(job.jobId, iter.epoch, classNum),
 						filename = "reconstruction_${job.shortNumberedName}_epoch_${iter.epoch}_cls_${classNum}.mrc",
 						loader = { Services.tomographyDrgnTrain.classMrcData(job.jobId, iter.epoch, classNum) }

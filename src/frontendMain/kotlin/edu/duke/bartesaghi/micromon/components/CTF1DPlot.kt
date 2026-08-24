@@ -2,12 +2,13 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.services.*
-import js.plotly.plot
-import kotlinext.js.jsObject
+import io.kvision.html.Div
 import io.kvision.html.div
 import io.kvision.html.span
+import js.plotly.Plot
+import js.plotly.plot
+import kotlinext.js.jsObject
 import kotlin.math.abs
-import kotlinx.browser.window
 
 
 open class CTF1DPlot(
@@ -17,43 +18,48 @@ open class CTF1DPlot(
 
 	private var avgrot: AvgRotData? = null
 	private val container = div().apply {
-		// Constrain width so the plot cannot overflow the panel
 		setStyle("width", "100%")
 		setStyle("max-width", "100%")
 		setStyle("overflow", "hidden")
 	}
+	private val header = Div()
+	private val plotBody = Div(classes = setOf("plot-body"))
+	private var plot: Plot? = null
 
 	init {
-		add(container)
-		addHeader()
+		container.add(header)
+		container.add(plotBody)
+		refreshHeader()
+		plotBody.pinPlotMinHeight(defaultPlotHeight())
 
 		onResize = { newSize: ImageSize ->
 
 			// save the selection in storage
 			Storage.avgRotSize = newSize
 
+			plotBody.pinPlotMinHeight(defaultPlotHeight())
 			replot()
 		}
 	}
 
 	fun loadData() {
 
-		// gather the data to show the avgrot plot
 		AppScope.launch {
 
-			val loadingElem = loading("Fetching data ...")
-			val avgrot: AvgRotData? = try {
-				delayAtLeast(100) {
+			plot?.purge()
+			plot = null
+			plotBody.removeAll()
+			plotBody.loading("Loading…")
+			try {
+				setData(delayAtLeast(100) {
 					loader()
-				}
+				})
 			} catch (t: Throwable) {
-				errorMessage(t)
-				null
-			} finally {
-				remove(loadingElem)
+				plot?.purge()
+				plot = null
+				plotBody.removeAll()
+				plotBody.errorMessage(t)
 			}
-
-			setData(avgrot)
 		}
 	}
 
@@ -62,22 +68,21 @@ open class CTF1DPlot(
 		replot()
 	}
 
-	private fun addHeader() {
-		// can't use implicit receivers inside of DSL blocks anymore =(
-		val me = this
-		container.div {
-			span(me.titler())
-		}
+	private fun refreshHeader() {
+		header.removeAll()
+		header.span(titler())
 	}
 
-	private fun replot(deferred: Boolean = false) {
+	private fun replot() {
 
-		container.removeAll()
-		addHeader()
+		plot?.purge()
+		plot = null
+		plotBody.removeAll()
+		refreshHeader()
 
 		val avgrot = avgrot
 		if (avgrot == null) {
-			container.div("(No CTF data)", classes = setOf("empty"))
+			plotBody.div("(No CTF data)", classes = setOf("empty"))
 			return
 		}
 
@@ -92,7 +97,7 @@ open class CTF1DPlot(
 		val count = avgrot.spatialFreq.size
 		val spatialFreq = avgrot.spatialFreq.subList(iMinRes, count).toTypedArray()
 
-		container.plot(
+		plot = plotBody.plot(
 			jsObject {
 				x = spatialFreq
 				y = avgrot.avgRot.subList(iMinRes, count).toTypedArray()
@@ -122,13 +127,9 @@ open class CTF1DPlot(
 			},
 
 			layout = jsObject {
-				autosize = true
-				height = when (size) {
-					ImageSize.Small -> 250
-					ImageSize.Medium -> 300
-					ImageSize.Large -> 350
-					ImageSize.XLarge -> 400
-				}
+				autosize = false
+				width = plotWidth
+				height = defaultPlotHeight()
 				yaxis = jsObject {
 					range = arrayOf(0.0, 1.2)
 				}
@@ -144,13 +145,9 @@ open class CTF1DPlot(
 				}
 			},
 			config = jsObject {
-				responsive = true
+				responsive = false
 			}
 		)
-		// Redraw once after layout is complete so the plot fits the panel (fixes initial overflow)
-		if (!deferred) {
-			window.setTimeout({ replot(deferred = true) }, 150)
-		}
 	}
 }
 

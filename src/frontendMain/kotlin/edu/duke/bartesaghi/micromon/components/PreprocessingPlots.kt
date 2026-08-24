@@ -428,7 +428,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 
 		datum.ccc
 			.takeIf { ccc ->
-				ctfFilter()(ccc)
+				this@PreprocessingPlots.ctfFilter()(ccc)
 			}
 			?.let { ccc ->
 				extend(
@@ -481,7 +481,7 @@ class PreprocessingPlots<T:PreprocessingData>(
 	private fun Plot.updateResolutionDist(datum: T) {
 		datum.cccc
 			.takeIf { cccc ->
-				val max = resolutionCutoff()
+				val max = this@PreprocessingPlots.resolutionCutoff()
 				cccc <= max && cccc <= 100
 			}
 			?.let { cccc ->

@@ -205,7 +205,7 @@ class TomographyDenoisingEvalView(override val project: ProjectData, val job: To
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -246,7 +246,7 @@ class TomographyDenoisingEvalView(override val project: ProjectData, val job: To
 		val listNav = BigListNav(data.tiltSerieses, has100 = false, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// some controls here only work when in the real DOM
 			if (tiltSeriesesElem.getHTMLElement() == null) {

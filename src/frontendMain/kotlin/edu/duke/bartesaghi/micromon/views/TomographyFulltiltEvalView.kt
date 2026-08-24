@@ -213,7 +213,7 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 						tiltSeriesStats.increment(data, msg.tiltSeries)
 
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -254,14 +254,12 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 		private var lastRequestedIndex: Int? = null
 
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
-			tiltSeriesesElem.removeAll()
-
 			val tiltSeries = data.tiltSerieses.getOrNull(index)
 			if (tiltSeries == null) {
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
 			}
-			tiltSeriesesElem.loading("Checking tilt-series data ...")
 			lastRequestedIndex = index
 
 			AppScope.launch {
@@ -283,8 +281,6 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 					return@launch
 				}
 
-				tiltSeriesesElem.removeAll()
-
 				val tomoPanel = TomoDualPanel(
 					project,
 					job,
@@ -297,6 +293,7 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 					hideOriginalTabWhenOnlyTab = true,
 					originalTabTitle = tiltSeries.id
 				)
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.add(tomoPanel)
 				tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 				tomoPanel.load()

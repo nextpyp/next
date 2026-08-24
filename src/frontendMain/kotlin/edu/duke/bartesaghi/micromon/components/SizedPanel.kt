@@ -30,11 +30,29 @@ open class SizedPanel(
 
 	var onResize: (ImageSize) -> Unit = {}
 
+	/** When set, header chevrons move this panel among its rearrangeable siblings. */
+	var onMove: ((delta: Int) -> Unit)? = null
+
 	private val titleElem = Div(title, classes = setOf("title"))
+
+	/** Header slot between the title and zoom/measure controls (e.g. download badges). */
+	val headerExtras = Div(classes = setOf("header-extras"))
 
 	val rightDiv = Div(classes = setOf("right"))
 
 	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
+
+	private val moveLeftButton = Button("", icon = "fas fa-chevron-left", classes = controlBtnClasses)
+		.onClick {
+			onMove?.invoke(-1)
+		}
+
+	private val moveRightButton = Button("", icon = "fas fa-chevron-right", classes = controlBtnClasses)
+		.onClick {
+			onMove?.invoke(1)
+		}
+
+	private val moveStepper = Div(classes = setOf("move-stepper"))
 
 	val plusButton = Button("", icon = "fas fa-plus", classes = controlBtnClasses)
 		.onClick {
@@ -95,12 +113,16 @@ open class SizedPanel(
 	val plotWidth: Int
 		// subtract the panel's horizontal content padding (16px each side)
 		// so plotly's fixed-width SVG doesn't overflow past the panel edge
-		get() = size.approxWidth - 2*PLOT_HORIZONTAL_PADDING
+		get() = panelWidthPx() - 2*PLOT_HORIZONTAL_PADDING
+
+	/** Outer panel width; override to give a specific chart extra room. */
+	protected open fun panelWidthPx(): Int =
+		size.approxWidth
 
 	private fun updateSize() {
 
 		// update the panel size
-		width = size.approxWidth.px
+		width = panelWidthPx().px
 
 		// update the buttons
 		plusButton.disabled =
@@ -121,6 +143,16 @@ open class SizedPanel(
 		onResize(size)
 	}
 
+	fun setMoveEnabled(canLeft: Boolean, canRight: Boolean) {
+		moveStepper.visible = onMove != null && (canLeft || canRight)
+		moveLeftButton.disabled = !canLeft
+		moveRightButton.disabled = !canRight
+	}
+
+	fun addHeaderDownload(badge: FileDownloadBadge) {
+		headerExtras.add(badge)
+	}
+
 	/** Default plot height for standard refinement charts. */
 	fun defaultPlotHeight(): Int =
 		when (size) {
@@ -137,10 +169,18 @@ open class SizedPanel(
 
 	init {
 
+		moveLeftButton.title = "Move left"
+		moveRightButton.title = "Move right"
+		moveStepper.add(moveLeftButton)
+		moveStepper.add(moveRightButton)
+		moveStepper.visible = false
+
 		// build the DOM
 		div(classes = setOf("buttons")) {
 			add(this@SizedPanel.titleElem)
+			add(this@SizedPanel.headerExtras)
 			add(this@SizedPanel.rightDiv)
+			this@SizedPanel.rightDiv.add(this@SizedPanel.moveStepper)
 			this@SizedPanel.rightDiv.div(classes = setOf("resize-stepper")) {
 				add(this@SizedPanel.minusButton)
 				add(this@SizedPanel.plusButton)

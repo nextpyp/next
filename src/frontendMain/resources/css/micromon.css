@@ -2869,7 +2869,7 @@ div.new-delete-load input {
 	min-width: 0;
 	box-sizing: border-box;
 	overflow: hidden;
-	padding: 12px 16px;
+	padding: 8px 16px;
 }
 
 .sized-panel-image-content,
@@ -2879,18 +2879,70 @@ div.new-delete-load input {
 	overflow: hidden;
 }
 
-/* Play/pause, slice slider, etc. — sibling below the image area in PlayableSpritePanel. */
+/* Center a single loading overlay in reserved image boxes so it doesn't
+   jump between in-flow text and the old no-height offset. */
+.sprite-image-area > .loading,
+.sized-panel-image-content > .loading,
+.sized-panel .plot-body > .loading {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	transform: none;
+	pointer-events: none;
+}
+
+/* Reserved Plotly host: keep height while traces paint, overlay empty/error/loading. */
+.sized-panel .plot-body {
+	position: relative;
+	width: 100%;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+
+.sized-panel .plot-body > .empty,
+.sized-panel .plot-body > .error-message {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+}
+
+.sized-panel .plot-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 5px;
+	margin-top: 8px;
+	min-height: 38px;
+}
+
+.sized-panel.drift-per-tilt .plot-actions {
+	flex-wrap: nowrap;
+}
+
+/* Play/pause, slice slider, etc. — sibling below the image area in PlayableSpritePanel.
+   Min-height matches one control row so the panel doesn't grow when load() inserts the bar. */
 .sprite-controls-area {
 	width: 100%;
 	position: relative;
+	min-height: 48px;
 }
 
-/* Fill the reserved aspect-ratio box immediately; the montage img is absolutely positioned inside. */
+/* Fill the reserved tile box; aspect is set to the montage tile so the
+   tilt-axis overlay stays on the image without letterboxing. */
 .sprite-image-area > .controllable-sprite {
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
+	z-index: 1;
 }
 
 .controllable-sprite {
@@ -2906,6 +2958,8 @@ div.new-delete-load input {
 .sprite-controls-container {
     width: 100%;
     display: flex;
+    align-items: center;
+    min-height: 32px;
 }
 
 .sprite-controls-container .tomo-gif-slider {
@@ -2986,42 +3040,37 @@ div.new-delete-load input {
     background-color: white;
 }
 
-/* TILT LINE */
+/* TILT LINE — overlay the sprite viewport (one montage tile), not the reserved panel. */
 
-.tilt-angle-line {
-    width: 100%;
-    height: 100%;
-    margin-bottom: -100%;
-    z-index: 2;
-    position: relative;
-    top: calc(50% - 0.75px);
+.tilt-angle-line,
+.tilt-reference-line {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	height: 0;
+	margin: 0;
+	z-index: 2;
+	pointer-events: none;
+	overflow: visible;
+}
+
+.tilt-angle-line div,
+.tilt-reference-line div {
+	position: absolute;
+	left: -50%;
+	width: 200%;
+	height: 1.5px;
+	top: -0.75px;
+	transform-origin: center center;
 }
 
 .tilt-angle-line div {
-    background-color: red;
-    position: relative;
-    left: -50%;
-    width: 200%;
-    height: 1.5px;
-}
-
-/* TILT REFERENCE LINE */
-
-.tilt-reference-line {
-    width: 100%;
-    height: 100%;
-    margin-bottom: -100%;
-    z-index: 2;
-    position: relative;
-    top: calc(50% - 0.75px);
+	background-color: red;
 }
 
 .tilt-reference-line div {
-    background-color: var(--primary);
-    position: relative;
-    left: -50%;
-    width: 200%;
-    height: 1.5px;
+	background-color: var(--primary);
 }
 
 /* MODAL SELECTION */
@@ -3150,6 +3199,13 @@ div.sized-panel > .buttons + :not(.buttons):not(.sized-panel-image-frame) {
 	padding-top: 12px;
 }
 
+div.sized-panel > .sized-panel-caption {
+	position: relative;
+	z-index: 1;
+	min-height: 1.4em;
+	line-height: 1.35;
+}
+
 div.sized-panel > :not(.buttons):not(.sized-panel-image-frame):last-child {
 	padding-bottom: 12px;
 }
@@ -3159,7 +3215,7 @@ div.sized-panel > .sized-panel-image-frame {
 	min-width: 0;
 	box-sizing: border-box;
 	overflow: hidden;
-	padding: 12px 16px;
+	padding: 8px 16px;
 }
 
 div.tomo-sized-panel {
@@ -3192,12 +3248,60 @@ div.sized-panel div.buttons div.title {
 	min-width: 0;
 }
 
+div.sized-panel div.buttons div.header-extras {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+div.sized-panel div.buttons div.header-extras:empty {
+	display: none;
+}
+
 div.sized-panel div.buttons div.right {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
 	gap: 6px;
 	flex-shrink: 0;
+}
+
+/* Compact download chip in the panel header. */
+div.sized-panel div.buttons .file-download-badge {
+	display: inline-flex;
+	flex-shrink: 0;
+	margin: 0;
+}
+
+div.sized-panel div.buttons .file-download-badge .link-badge,
+div.sized-panel div.buttons .file-download-badge .link-badge a {
+	font-size: 12px;
+}
+
+div.sized-panel div.buttons .file-download-badge .link-badge-container .left {
+	padding-top: 2px;
+	padding-bottom: 2px;
+	padding-left: 8px;
+	padding-right: 6px;
+	border-top-left-radius: 5px;
+	border-bottom-left-radius: 5px;
+}
+
+div.sized-panel div.buttons .file-download-badge .link-badge-container .left .icon {
+	margin-right: 4px;
+	font-size: 12px;
+}
+
+div.sized-panel div.buttons .file-download-badge .link-badge-container .right {
+	padding-top: 2px;
+	padding-bottom: 2px;
+	padding-left: 6px;
+	padding-right: 8px;
+	border-top-right-radius: 5px;
+	border-bottom-right-radius: 5px;
+	min-height: 22px;
 }
 
 div.sized-panel div.buttons div.right .panel-control-btn {
@@ -3215,7 +3319,8 @@ div.sized-panel div.buttons div.right .panel-control-btn {
 	box-sizing: border-box;
 }
 
-div.sized-panel div.buttons div.right .resize-stepper {
+div.sized-panel div.buttons div.right .resize-stepper,
+div.sized-panel div.buttons div.right .move-stepper {
 	display: inline-flex;
 	flex-direction: row;
 	align-items: stretch;
@@ -3225,16 +3330,19 @@ div.sized-panel div.buttons div.right .resize-stepper {
 	flex-shrink: 0;
 }
 
-div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn {
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn,
+div.sized-panel div.buttons div.right .move-stepper .panel-control-btn {
 	border-radius: 0;
 	margin: 0;
 }
 
-div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:not(:last-child) {
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:not(:last-child),
+div.sized-panel div.buttons div.right .move-stepper .panel-control-btn:not(:last-child) {
 	border-right: 1px solid rgba(37, 99, 212, 0.18);
 }
 
-div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:disabled {
+div.sized-panel div.buttons div.right .resize-stepper .panel-control-btn:disabled,
+div.sized-panel div.buttons div.right .move-stepper .panel-control-btn:disabled {
 	border-right-color: rgba(255, 255, 255, 0.25);
 }
 

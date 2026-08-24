@@ -112,7 +112,9 @@ class TomoMultiPanel(
 		"/kv/jobs/${job.jobId}/data/${tiltSeries.id}/alignedTiltSeriesMontage",
 		"Aligned Tilt Series",
 		Storage::spriteAlignedTiltSeriesSize,
-		reserveAspectDims = tiltSeries.imageDims
+		reserveAspectDims = tiltSeries.imageDims,
+		aspectCacheKey = PanelLayoutCache.ALIGNED_TILT,
+		measureDims = tiltSeries.imageDimsForMeasure()
 	)
 
 	val denoisedTomogramImage = TomoParticlesImage.forProject(project, job, tiltSerieses, tiltSeries, spriteUrl = "/kv/jobs/${job.jobId}/data/${tiltSeries.id}/denoisedTomogramMontage")
@@ -124,7 +126,7 @@ class TomoMultiPanel(
 		"2D CTF Profile",
 		Storage::spriteCtf2dPlotSize,
 		"Select a point or hover over chart to view CTF data",
-		reserveAspectDims = tiltSeries.imageDims
+		aspectCacheKey = PanelLayoutCache.CTF_2D_SPRITE
 	)
 
 	private val rawTiltSeriesImage = SpritePanel(
@@ -132,46 +134,47 @@ class TomoMultiPanel(
 		"Tilted Image",
 		Storage::spriteTiltSeriesMicrographSize,
 		"Select a bar or hover over chart to view micrograph",
-		reserveAspectDims = tiltSeries.imageDims
+		aspectCacheKey = PanelLayoutCache.RAW_TILT,
+		measureDims = tiltSeries.imageDimsForMeasure()
 	)
 
 	private val binAliDownloadBadge = FileDownloadBadge(
-		filetype = ".ali file",
+		filetype = ".ali",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/binAli",
 		filename = "${tiltSeries.id}_bin.ali",
 		loader = { Services.jobs.binAliData(job.jobId, tiltSeries.id) }
 	)
 
 	private val recDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/rec",
 		filename = "${job.jobId}_${tiltSeries.id}.rec",
 		loader = { Services.jobs.recData(job.jobId, tiltSeries.id) }
 	)
 
 	private val denoisedDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/den",
 		filename = "${job.jobId}_${tiltSeries.id}_den.rec",
 		loader = { Services.jobs.denData(job.jobId, tiltSeries.id) }
 	)
 
 	private val segmentedDownloadBadge = FileDownloadBadge(
-		filetype = ".rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/seg",
 		filename = "${job.jobId}_${tiltSeries.id}_seg.rec",
 		loader = { Services.jobs.segData(job.jobId, tiltSeries.id) }
 	)
 
 	private val recDownloadBadgeHalf1 = FileDownloadBadge(
-		filetype = "half1.rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/recHalf1",
 		filename = "${job.jobId}_${tiltSeries.id}_half1.rec",
 		loader = { Services.jobs.recDataHalf1(job.jobId, tiltSeries.id) }
 	)
 
 	private val recDownloadBadgeHalf2 = FileDownloadBadge(
-		filetype = "half2.rec file",
+		filetype = ".rec",
 		url = "kv/jobs/${job.jobId}/data/${tiltSeries.id}/recHalf2",
 		filename = "${job.jobId}_${tiltSeries.id}_half2.rec",
 		loader = { Services.jobs.recDataHalf2(job.jobId, tiltSeries.id) }
@@ -190,6 +193,13 @@ class TomoMultiPanel(
 		sliceSync.add(segmentedTomogramImage.playableSprite)
 		if (half1Exists) sliceSync.add(particlesImageHalf1.playableSprite)
 		if (half2Exists) sliceSync.add(particlesImageHalf2.playableSprite)
+
+		alignedTiltSeriesImage.addHeaderDownload(binAliDownloadBadge)
+		particlesImage.addHeaderDownload(recDownloadBadge)
+		denoisedTomogramImage.addHeaderDownload(denoisedDownloadBadge)
+		segmentedTomogramImage.addHeaderDownload(segmentedDownloadBadge)
+		if (half1Exists) particlesImageHalf1.addHeaderDownload(recDownloadBadgeHalf1)
+		if (half2Exists) particlesImageHalf2.addHeaderDownload(recDownloadBadgeHalf2)
 
 		driftBarPlot.onPrepareGrid = { ensureGridNav() }
 		driftBarPlot.onGridHidden = {
@@ -314,57 +324,88 @@ class TomoMultiPanel(
 
 		// Same three components as the Table tab Details panel
 		addTab(self.tiltSeries.id) { lazyTab ->
-			lazyTab.elem.add(TiltSeriesImage(self.project, self.job, self.tiltSeries).apply {
-				loadParticles()
-			})
-			lazyTab.elem.add(TiltSeries1DPlot(self.job, self.tiltSeries).apply {
-				loadData()
-			})
-			lazyTab.elem.add(TiltSeries2DPlot(self.job, self.tiltSeries))
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_SUMMARY,
+				listOf(
+					"image" to TiltSeriesImage(self.project, self.job, self.tiltSeries).apply {
+						loadParticles()
+					},
+					"ctf1d" to TiltSeries1DPlot(self.job, self.tiltSeries).apply {
+						loadData()
+					},
+					"ctf2d" to TiltSeries2DPlot(self.job, self.tiltSeries)
+				)
+			)
 		}
 
 		addTab("Tilts") { lazyTab ->
-			lazyTab.elem.add(self.driftBarPlot)
-			lazyTab.elem.add(self.rawTiltSeriesImage)
-			lazyTab.elem.add(self.motionPlot)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_TILTS,
+				listOf(
+					"drift" to self.driftBarPlot,
+					"raw" to self.rawTiltSeriesImage,
+					"motion" to self.motionPlot
+				)
+			)
 			self.driftBarPlot.replot()
 			self.motionPlot.replot()
 		}
 
 		addTab("Alignment") { lazyTab ->
-			lazyTab.elem.add(self.binAliDownloadBadge)
-			lazyTab.elem.add(TiltSeriesMotionPlot(self.job, self.tiltSeries).apply {
-				loadData()
-			})
-			lazyTab.elem.add(self.alignedTiltSeriesImage)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_ALIGNMENT,
+				listOf(
+					"aligned" to self.alignedTiltSeriesImage,
+					"motion" to TiltSeriesMotionPlot(self.job, self.tiltSeries).apply {
+						loadData()
+					}
+				)
+			)
 		}
 
 		addTab("CTF") { lazyTab ->
-			lazyTab.elem.add(self.ctfMultiTiltPlot)
-			lazyTab.elem.add(self.ctf2dImage)
-			lazyTab.elem.add(self.ctf1DPlot)
+			lazyTab.elem.addRearrangeablePanels(
+				RearrangeablePanels.TOMO_CTF,
+				listOf(
+					"multitilt" to self.ctfMultiTiltPlot,
+					"ctf2d" to self.ctf2dImage,
+					"ctf1d" to self.ctf1DPlot
+				)
+			)
 			self.ctfMultiTiltPlot.replot()
 		}
 
 		addTab("Tomogram") { lazyTab ->
 			self.pickingControls?.let { lazyTab.elem.add(it) }
-			lazyTab.elem.add(self.recDownloadBadge)
-			lazyTab.elem.add(self.particlesImage)
-			lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+			lazyTab.elem.addRearrangeablePanelItems(
+				RearrangeablePanels.TOMO_VOLUME,
+				listOf(
+					RearrangeablePanels.Item("tomogram", self.particlesImage, self.particlesImage.playableSprite),
+					RearrangeablePanels.Item("sideview", TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				)
+			)
 		}
 
 		if (self.half1Exists) {
 			addTab("Half 1") { lazyTab ->
-				lazyTab.elem.add(self.recDownloadBadgeHalf1)
-				lazyTab.elem.add(self.particlesImageHalf1)
-				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half1"))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.particlesImageHalf1, self.particlesImageHalf1.playableSprite),
+						RearrangeablePanels.Item("sideview", TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half1"))
+					)
+				)
 			}
 		}
 		if (self.half2Exists) {
 			addTab("Half 2") { lazyTab ->
-				lazyTab.elem.add(self.recDownloadBadgeHalf2)
-				lazyTab.elem.add(self.particlesImageHalf2)
-				lazyTab.elem.add(TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half2"))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.particlesImageHalf2, self.particlesImageHalf2.playableSprite),
+						RearrangeablePanels.Item("sideview", TomoSideViewImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure(), pathSuffix = "Half2"))
+					)
+				)
 			}
 		}
 
@@ -379,17 +420,25 @@ class TomoMultiPanel(
 
 		if ( self.job is TomographyPreprocessingData || self.job is TomographyDenoisingEvalData ) {
 			addTab("Denoised") { lazyTab ->
-				lazyTab.elem.add(self.denoisedDownloadBadge)
-				lazyTab.elem.add(self.denoisedTomogramImage)
-				lazyTab.elem.add(TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.denoisedTomogramImage, self.denoisedTomogramImage.playableSprite),
+						RearrangeablePanels.Item("sideview", TomoSideViewDenoiseImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+					)
+				)
 			}
 		}
 
 		if ( self.job is TomographyPreprocessingData || self.job is TomographySegmentationOpenData ) {
 			addTab("Segmentation") { lazyTab ->
-				lazyTab.elem.add(self.segmentedDownloadBadge)
-				lazyTab.elem.add(self.segmentedTomogramImage)
-				lazyTab.elem.add(TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+				lazyTab.elem.addRearrangeablePanelItems(
+					RearrangeablePanels.TOMO_VOLUME,
+					listOf(
+						RearrangeablePanels.Item("tomogram", self.segmentedTomogramImage, self.segmentedTomogramImage.playableSprite),
+						RearrangeablePanels.Item("sideview", TomoSideViewSegImage(self.job.jobId, self.tiltSeries.id, self.tiltSeries.sideViewDimsForMeasure()))
+					)
+				)
 			}
 		}
 

@@ -592,4 +592,7 @@ interface ITomographySessionService {
 
 	@KVBindingRoute("session/${TomographySessionData.ID}/seg")
 	suspend fun segData(sessionId: String, tiltSeriesId: String): Option<FileDownloadData>
+
+	@KVBindingRoute("session/${TomographySessionData.ID}/binAli")
+	suspend fun binAliData(sessionId: String, tiltSeriesId: String): Option<FileDownloadData>
 }

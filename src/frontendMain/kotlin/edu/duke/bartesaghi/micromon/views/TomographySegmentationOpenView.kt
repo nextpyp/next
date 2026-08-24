@@ -205,7 +205,7 @@ class TomographySegmentationOpenView(override val project: ProjectData, val job:
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -247,7 +247,7 @@ class TomographySegmentationOpenView(override val project: ProjectData, val job:
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)

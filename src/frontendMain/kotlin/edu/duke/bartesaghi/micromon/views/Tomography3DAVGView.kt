@@ -334,7 +334,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					val formatted_class = "average_" + classNum.toString().asDynamic().padStart(3, "0")
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.classMrcPath(job.jobId, iter, classNum),
 						filename = "${job.shortNumberedName}_${formatted_iteration}_level_${numClasses}_${formatted_class}.mrc",
 						loader = { Services.tomography3DAVG.classMrcData(job.jobId, iter, classNum) }
@@ -441,7 +441,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.averageMrcPath(job.jobId, iterNum),
 						filename = "${job.shortNumberedName}_global_average_${iterNum}.mrc",
 						loader = { Services.tomography3DAVG.averageMrcData(job.jobId, iterNum) }
@@ -478,7 +478,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					}
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.averageSymmetrizedMrcPath(job.jobId, iterNum),
 						filename = "${job.shortNumberedName}_global_average_${iterNum}_symmetrized.mrc",
 						loader = { Services.tomography3DAVG.averageSymmetrizedMrcData(job.jobId, iterNum) }
@@ -594,7 +594,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					val	formatted_class = "average_" + classNum.toString().asDynamic().padStart(3, "0")
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.classMrcPath(job.jobId, iter, classNum),
 						filename = "${job.shortNumberedName}_${formatted_iteration}_refined_level_${numClasses}_${formatted_class}.mrc",
 						loader = { Services.tomography3DAVG.refinedClassMrcData(job.jobId, iter, classNum) }
@@ -695,7 +695,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					val	formatted_iteration = "iteration_" + iterNum.toString().asDynamic().padStart(3, "0")
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.referencesMrcPath(job.jobId, iterNum),
 						filename = "${job.shortNumberedName}_${formatted_iteration}_refined_selected_average_0.mrc",
 						loader = { Services.tomography3DAVG.referencesMrcData(job.jobId, iterNum) }
@@ -734,7 +734,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 					val	formatted_iteration = "iteration_" + iterNum.toString().asDynamic().padStart(3, "0")
 
 					val mrcDownload = FileDownloadBadge(
-						filetype = ".mrc file",
+						filetype = ".mrc",
 						url = ITomography3DAVGService.referencesFilteredMrcPath(job.jobId, iterNum),
 						filename = "${job.shortNumberedName}_${formatted_iteration}_refined_selected_average_0_filtered.mrc",
 						loader = { Services.tomography3DAVG.referencesFilteredMrcData(job.jobId, iterNum) }
@@ -816,7 +816,7 @@ class Tomography3DAVGView(override val project: ProjectData, val job: Tomography
 				}
 
 				val mrcDownload = FileDownloadBadge(
-					filetype = ".mrc file",
+					filetype = ".mrc",
 					url = ITomography3DAVGService.testMetricFilterMrcPath(job.jobId),
 					filename = "${job.shortNumberedName}_test_metric_filtered.mrc",
 					loader = { Services.tomography3DAVG.testMetricFilterMrcData(job.jobId) }

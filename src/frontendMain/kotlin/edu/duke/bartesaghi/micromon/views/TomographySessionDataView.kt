@@ -231,7 +231,7 @@ class TomographySessionDataView(override val project: ProjectData, val job: Tomo
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -276,7 +276,7 @@ class TomographySessionDataView(override val project: ProjectData, val job: Tomo
 		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// some controls here only work when in the real DOM
 			if (tiltSeriesesElem.getHTMLElement() == null) {

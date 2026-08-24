@@ -23,7 +23,7 @@ class FileDownloadBadge(
 
 	val link = LinkBadge()
 		.apply {
-			leftElem.iconStyled("far fa-file", classes = setOf("icon"))
+			leftElem.iconStyled("fas fa-download", classes = setOf("icon"))
 			leftElem.span(filetype)
 		}
 

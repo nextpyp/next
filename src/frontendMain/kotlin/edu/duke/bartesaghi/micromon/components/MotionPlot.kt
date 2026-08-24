@@ -2,10 +2,12 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.services.*
-import js.plotly.plot
-import kotlinext.js.jsObject
+import io.kvision.html.Div
 import io.kvision.html.div
 import io.kvision.html.span
+import js.plotly.Plot
+import js.plotly.plot
+import kotlinext.js.jsObject
 
 open class MotionPlot(
 	val loader: suspend () -> MotionData?,
@@ -15,38 +17,47 @@ open class MotionPlot(
 
 	private var motion: MotionData? = null
 	private val container = div()
+	private val header = Div()
+	private val plotBody = Div(classes = setOf("plot-body"))
+	private var plot: Plot? = null
+
+	private fun motionPlotHeight(): Int = size.approxWidth - 60
 
 	init {
 
-		addHeader()
+		container.add(header)
+		container.add(plotBody)
+		refreshHeader()
+		plotBody.pinPlotMinHeight(motionPlotHeight())
 
 		onResize = { newSize: ImageSize ->
 
 			// save the selection in storage
 			Storage.motionSize = newSize
 
+			plotBody.pinPlotMinHeight(motionPlotHeight())
 			replot()
 		}
 	}
 
 	fun loadData() {
 
-		// gather the data to show the motion plot
 		AppScope.launch {
 
-			val loadingElem = loading("Fetching data ...")
-			val motion: MotionData? = try {
-				delayAtLeast(100) {
+			plot?.purge()
+			plot = null
+			plotBody.removeAll()
+			plotBody.loading("Loading…")
+			try {
+				setData(delayAtLeast(100) {
 					loader()
-				}
+				})
 			} catch (t: Throwable) {
-				errorMessage(t)
-				null
-			} finally {
-				remove(loadingElem)
+				plot?.purge()
+				plot = null
+				plotBody.removeAll()
+				plotBody.errorMessage(t)
 			}
-
-			setData(motion)
 		}
 	}
 
@@ -55,26 +66,25 @@ open class MotionPlot(
 		replot()
 	}
 
-	private fun addHeader() {
-		// can't use implicit receivers inside of DSL blocks anymore =(
-		val me = this
-		container.div {
-			span(me.titler())
-		}
+	private fun refreshHeader() {
+		header.removeAll()
+		header.span(titler())
 	}
 
 	fun replot() {
 
-		container.removeAll()
-		addHeader()
+		plot?.purge()
+		plot = null
+		plotBody.removeAll()
+		refreshHeader()
 
 		val motion = motion
 		if (motion == null) {
-			container.div("(No motion data)", classes = setOf("empty"))
+			plotBody.div("(No motion data)", classes = setOf("empty"))
 			return
 		}
 
-		container.plot(
+		plot = plotBody.plot(
 			jsObject {
 				x = motion.x.toTypedArray()
 				y = motion.y.toTypedArray()
@@ -86,8 +96,9 @@ open class MotionPlot(
 			},
 
 			layout = jsObject {
-				autosize = true
-				height = size.approxWidth - 60
+				autosize = false
+				width = plotWidth
+				height = motionPlotHeight()
 				showlegend = false
 				margin = jsObject {
 					l = 30
@@ -100,7 +111,7 @@ open class MotionPlot(
 				}
 			},
 			config = jsObject {
-				responsive = true
+				responsive = false
 			}
 		)
 	}

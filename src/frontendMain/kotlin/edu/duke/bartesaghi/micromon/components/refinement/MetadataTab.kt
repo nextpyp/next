@@ -114,7 +114,7 @@ class MetadataTab(
 	private fun showResult(tiltSeriesId: String, data: FileDownloadData) {
 		resultsElem.removeAll()
 		val badge = FileDownloadBadge(
-			filetype = ".star file",
+			filetype = ".star",
 			url = "kv/jobs/${job.jobId}/data/$tiltSeriesId/tiltSeriesMetadata",
 			filename = "${job.jobId}_$tiltSeriesId.star"
 		)

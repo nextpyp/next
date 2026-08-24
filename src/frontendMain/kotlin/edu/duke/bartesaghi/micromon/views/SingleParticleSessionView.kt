@@ -780,16 +780,21 @@ class SingleParticleSessionView(
 			}
 
 			fun addPreprocessingContent(container: Container) {
-				container.add(SessionMicrographImage(session, micrograph).apply {
-					loadParticles()
-				})
-				container.add(SessionMicrographMotionPlot(session, micrograph).apply {
-					loadData()
-				})
-				container.add(SessionMicrograph1DPlot(session, micrograph).apply {
-					loadData()
-				})
-				container.add(SessionMicrograph2DPlot(session, micrograph))
+				container.addRearrangeablePanels(
+					RearrangeablePanels.SP_MICROGRAPH,
+					listOf(
+						"micrograph" to SessionMicrographImage(session, micrograph).apply {
+							loadParticles()
+						},
+						"motion" to SessionMicrographMotionPlot(session, micrograph).apply {
+							loadData()
+						},
+						"ctf1d" to SessionMicrograph1DPlot(session, micrograph).apply {
+							loadData()
+						},
+						"ctf2d" to SessionMicrograph2DPlot(session, micrograph)
+					)
+				)
 			}
 
 			micrographElem.flatLazyTabPanel {

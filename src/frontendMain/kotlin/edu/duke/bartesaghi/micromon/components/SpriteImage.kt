@@ -29,51 +29,81 @@ private val SPEEDS = listOf(4.0, 2.0, 1.0, 0.5, 0.25)
 class SpriteImage(
     imageSrc: String,
     val length: Int,
-	initialIndex: Int = 0
+	initialIndex: Int = 0,
+	private val aspectCacheKey: String? = null
 ) : Div(classes = setOf("controllable-sprite")) {
 
 	// we can't know the montage sizes until the image loads, so leave null for now
 	var montage: MontageSizes? = null
 		private set
 
+	/** Called once after tile size is known and the sprite is positioned. */
+	var onMontageReady: () -> Unit = {}
+
+	/** Called if the montage image fails to load. */
+	var onLoadError: () -> Unit = {}
+
     val img = image(imageSrc)
+
+	private var montageReadyNotified = false
 
 	init {
 
 		// Hide until moveImage() positions the montage to the intended tile (avoids flashing slice 0).
 		display = Display.NONE
 
-		// wire up events
+		aspectCacheKey?.let { key ->
+			PanelLayoutCache.get(key)?.let { setStyle("aspect-ratio", it.css) }
+		}
+
 		img.onEvent {
-			load = f@{
-
-				// because Kotlin DSLs are dumb sometimes
-				val sprite = this@SpriteImage
-
-				// load the montage sizes from the raw image
-				val imgElem = sprite.img.getHTMLElement() as? HTMLImageElement
-					?: return@f
-				val montage = MontageSizes.fromSquaredMontageImage(imgElem.naturalWidth, imgElem.naturalHeight, sprite.length)
-				sprite.montage = montage
-
-				// lock the aspect of the outer element to match the tile size
-				sprite.setStyle("aspect-ratio", "${montage.tileWidth}/${montage.tileHeight}")
-
-				// Correct the reserved aspect-ratio on the sprite's container to the actual tile aspect.
-				// The container's aspect is pre-reserved (before load) from imageDims, which for tomogram
-				// reconstructions is the raw tilt-series field of view (often non-square) rather than the
-				// square-ish reconstruction slice actually shown here. Since the CSS stretches this sprite
-				// to fill its container, a mismatched container aspect would offset overlaid particle
-				// markers (positioned as a fraction of the box) vertically. Syncing the container to the
-				// true tile aspect keeps the displayed slice and its markers aligned.
-				(sprite.parent as? Widget)?.setStyle("aspect-ratio", "${montage.tileWidth}/${montage.tileHeight}")
-
-				// resize the image to match the container size
-				sprite.img.width = (montage.tilesX*100).perc
-
-				// update to show the current sprite index
-				sprite.moveImage()
+			load = {
+				applyMontageFromImage()
 			}
+			error = {
+				onLoadError()
+			}
+		}
+	}
+
+	private fun applyMontageFromImage() {
+
+		val sprite = this@SpriteImage
+		val imgElem = sprite.img.getHTMLElement() as? HTMLImageElement
+			?: return
+		if (imgElem.naturalWidth <= 0 || imgElem.naturalHeight <= 0) {
+			return
+		}
+
+		if (sprite.montage == null) {
+			val montage = MontageSizes.fromSquaredMontageImage(imgElem.naturalWidth, imgElem.naturalHeight, sprite.length)
+			sprite.montage = montage
+
+			val tileW = montage.tileWidth
+			val tileH = montage.tileHeight
+			if (tileW > 0 && tileH > 0) {
+				val aspect = sprite.aspectCacheKey?.let { PanelLayoutCache.put(it, tileW, tileH) }
+					?: PanelLayoutCache.Aspect(tileW, tileH)
+
+				sprite.setStyle("aspect-ratio", aspect.css)
+				(sprite.parent as? Widget)?.apply {
+					applyReservedAspect(aspect)
+					rememberSpriteBoxHeight(sprite.aspectCacheKey)
+				}
+			}
+		}
+
+		// resize the image to match the container's tile grid
+		val montage = sprite.montage ?: return
+		sprite.img.width = (montage.tilesX*100).perc
+		sprite.img.height = (montage.tilesY*100).perc
+
+		// update to show the current sprite index
+		sprite.moveImage()
+
+		if (!sprite.montageReadyNotified) {
+			sprite.montageReadyNotified = true
+			sprite.onMontageReady()
 		}
 	}
 
@@ -387,29 +417,58 @@ class PlayableSprite(
 }
 
 
+private fun SizedPanel.attachMeasureAndScaleBar(sprite: SpriteImage, scaleBar: ScaleBar?, dims: ImageDims?) {
+    val bar = scaleBar ?: return
+    val measureDims = dims ?: return
+    sprite.add(bar)
+    bar.relayout()
+    rightDiv.getChildren()
+        .filter { MeasureTool.isButton(it) }
+        .forEach { rightDiv.remove(it) }
+    rightDiv.add(0, MeasureTool.ActivateButton(sprite, measureDims, MeasureTool.showIn(bar)))
+}
+
 class SpritePanel (
     private val imageSrc: String,
     title: String,
     private val sizeStorage: KMutableProperty0<ImageSize?>,
     private val onReadyText: String,
-    private val reserveAspectDims: ImageDims? = null
+    private val reserveAspectDims: ImageDims? = null,
+    private val aspectCacheKey: String? = null,
+    private val measureDims: ImageDims? = null
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
-    val container: Div
+    private val imageArea: Div
+    private val captionArea: Div
+    val container: Div get() = imageArea
     private var statusText = ""
     private var statusDiv: Div? = null
     var onReadyTextDiv: Container? = null
     var showing = false
     var loaded = false
+    private val scaleBar = measureDims?.let { ScaleBar(it) }
 
     init {
-        container = div {
-            loading("Loading data...")
+        captionArea = Div(classes = setOf("sized-panel-caption"))
+        onReadyTextDiv = captionArea.div(onReadyText)
+        val imageFrame = Div(classes = setOf("sized-panel-image-frame"))
+        imageArea = Div(classes = setOf("sprite-image-area")).apply {
+            applyReservedSpriteBox(this@SpritePanel.aspectCacheKey, this@SpritePanel.reserveAspectDims)
+            loading("Loading…")
         }
+        imageFrame.add(imageArea)
+        add(captionArea)
+        add(imageFrame)
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
+            imageArea.clearReservedSpriteMinHeight()
+            scaleBar?.relayout()
         }
+    }
+
+    private fun applyReservedAspectToArea() {
+        imageArea.applyReservedSpriteBox(aspectCacheKey, reserveAspectDims)
     }
 
     /**
@@ -417,28 +476,33 @@ class SpritePanel (
      * of images, which is unknown until the number of tilts has been determined.
      */
     fun load(length: Int, index: Int = 0) {
-        val mySprite = SpriteImage(imageSrc, length, index)
-        container.removeAll()
-        val loadingElem = container.loading("Loading image...", classes = setOf("no-height"))
+        val mySprite = SpriteImage(imageSrc, length, index, aspectCacheKey = aspectCacheKey)
+        imageArea.removeAll()
+        applyReservedAspectToArea()
+        val loadingElem = imageArea.loading("Loading…")
         var errorMessage: Container? = null
-        mySprite.img.onEvent {
-            load = {
-                container.remove(loadingElem)
-                val eMsg = errorMessage
-                if (eMsg != null) container.remove(eMsg)
-                if (!showing && !loaded) onReadyTextDiv = container.div(onReadyText)
-                loaded = true
+        mySprite.onMontageReady = {
+            if (loadingElem.parent != null) {
+                imageArea.remove(loadingElem)
             }
-            error = {
-                container.remove(loadingElem)
-                val eMsg = errorMessage
-                if (eMsg != null) container.remove(eMsg)
-                errorMessage = container.errorMessage("Failed to load image")
-            }
+            val eMsg = errorMessage
+            if (eMsg != null) imageArea.remove(eMsg)
+            imageArea.rememberSpriteBoxHeight(aspectCacheKey)
+            loaded = true
+            attachMeasureAndScaleBar(mySprite, scaleBar, measureDims)
         }
-        val myStatus = container.div(statusText, classes = setOf("opaque-background"))
-        container.add(mySprite)
+        mySprite.onLoadError = {
+            if (loadingElem.parent != null) {
+                imageArea.remove(loadingElem)
+            }
+            val eMsg = errorMessage
+            if (eMsg != null) imageArea.remove(eMsg)
+            errorMessage = imageArea.errorMessage("Failed to load image")
+        }
+        statusDiv?.let { captionArea.remove(it) }
+        val myStatus = captionArea.div(statusText, classes = setOf("opaque-background"))
         myStatus.display = Display.NONE
+        imageArea.add(mySprite)
         mySprite.display = Display.NONE
         statusDiv = myStatus
         sprite = mySprite
@@ -451,7 +515,8 @@ class SpritePanel (
         mySprite.index = index
         mySprite.display = Display.BLOCK
         myStatus?.display = Display.BLOCK
-        if (textDiv != null) container.remove(textDiv)
+        if (textDiv != null) captionArea.remove(textDiv)
+        onReadyTextDiv = null
         showing = true
     }
 
@@ -475,11 +540,14 @@ class PlayableSpritePanel (
     var onIndexChange: (Int?) -> Unit = {},
     var onImageSizeChange: (ImageSize) -> Unit = {},
     private val placeholderOnError: Boolean = false,
-    private val reserveAspectDims: ImageDims? = null
+    private val reserveAspectDims: ImageDims? = null,
+    private val aspectCacheKey: String? = null,
+    private val measureDims: ImageDims? = null
 ): SizedPanel(title, sizeStorage.get() ?: ImageSize.Medium) {
 
     var sprite: SpriteImage? = null
     var playable: PlayableSprite? = null
+    private val scaleBar = measureDims?.let { ScaleBar(it) }
 
     /**
      * Index to apply to the playable sprite once it's been created by [load].
@@ -554,8 +622,8 @@ class PlayableSpritePanel (
 
     /**
      * Holds the sprite montage and reserves aspect-ratio before decode.
-     * When [reserveAspectDims] is set, this div has a pre-reserved aspect-ratio so the controls bar
-     * below it never shifts when the montage loads.
+     * Aspect comes from [PanelLayoutCache] (after the first image in the session)
+     * or [reserveAspectDims], so the controls bar below never shifts on navigation.
      */
     val imageArea: Div
 
@@ -570,24 +638,20 @@ class PlayableSpritePanel (
     init {
         imageFrame = Div(classes = setOf("sized-panel-image-frame"))
         imageArea = Div(classes = setOf("sprite-image-area")).apply {
-            val dims = this@PlayableSpritePanel.reserveAspectDims
-            if (dims != null) {
-                val w = dims.width.v
-                val h = dims.height.v
-                if (w > 0 && h > 0) {
-                    setStyle("aspect-ratio", "$w/$h")
-                    setStyle("width", "100%")
-                }
-            }
-            loading("Loading data...")
+            applyReservedSpriteBox(this@PlayableSpritePanel.aspectCacheKey, this@PlayableSpritePanel.reserveAspectDims)
+            loading("Loading…")
         }
         imageFrame.add(imageArea)
         controlsArea = Div(classes = setOf("sprite-controls-area"))
+        // Placeholder row so the panel height includes the slider before load().
+        controlsArea.div(classes = setOf("sprite-controls-container"))
         add(imageFrame)
         add(controlsArea)
         onResize = { newSize: ImageSize ->
             sizeStorage.set(newSize)
+            imageArea.clearReservedSpriteMinHeight()
             onImageSizeChange(newSize)
+            scaleBar?.relayout()
         }
     }
 
@@ -601,49 +665,43 @@ class PlayableSpritePanel (
 		onDone: (sprite: SpriteImage) -> Unit = { _ -> }
 	) {
         placeholderElem = null
-        val mySprite = SpriteImage(imageSrc, length, index)
+        val mySprite = SpriteImage(imageSrc, length, index, aspectCacheKey = aspectCacheKey)
 
         // Clear only the image area; the controls bar is persistent.
         imageArea.removeAll()
         // Re-apply the reserved aspect so the image area holds its size while the new montage loads.
-        val dims = reserveAspectDims
-        if (dims != null) {
-            val w = dims.width.v
-            val h = dims.height.v
-            if (w > 0 && h > 0) {
-                imageArea.setStyle("aspect-ratio", "$w/$h")
-                imageArea.setStyle("width", "100%")
-            }
-        }
+        imageArea.applyReservedSpriteBox(aspectCacheKey, reserveAspectDims)
 
-        val loadingElem = imageArea.loading("Loading data...", classes = setOf("no-height"))
+        val loadingElem = imageArea.loading("Loading…")
         var errorMessage: Container? = null
-        mySprite.img.onEvent {
-            load = {
-				// NOTE: the HTML load event apparently gets called every time the <img> element enters the DOM,
-				// (even after changing tabs containing the image) because the snabbdom shadow dom is a stupid idea
-				// and does incredibly non-intuitive stuff that we have to work around all the time! Arg.
-				// So only run the post-image-load code once after the image actually loads,
-				// not every time the shadow DOM sneezes.
-				if (loadingElem.parent != null) {
-					imageArea.remove(loadingElem)
-					errorMessage?.let { imageArea.remove(it) }
-					onDone(mySprite)
-				}
-            }
-            error = err@ {
-                imageArea.remove(loadingElem)
+        mySprite.onMontageReady = {
+			// NOTE: the HTML load event apparently gets called every time the <img> element enters the DOM,
+			// (even after changing tabs containing the image) because the snabbdom shadow dom is a stupid idea
+			// and does incredibly non-intuitive stuff that we have to work around all the time! Arg.
+			// So only run the post-image-load code once after the image actually loads,
+			// not every time the shadow DOM sneezes.
+			if (loadingElem.parent != null) {
+				imageArea.remove(loadingElem)
 				errorMessage?.let { imageArea.remove(it) }
-                if (placeholderOnError) {
-                    // Only add placeholder once; error can re-fire when tab is re-shown
-                    if (placeholderElem != null) return@err
-                    val placeholderSize = sizeStorage.get()?.id ?: ImageSize.Medium.id
-                    val placeholder = image("/img/placeholder/$placeholderSize", classes = setOf("full-width-image"))
-                    imageArea.add(placeholder)
-                    placeholderElem = placeholder
-                } else {
-                    errorMessage = imageArea.errorMessage("Failed to load image")
-                }
+				imageArea.rememberSpriteBoxHeight(aspectCacheKey)
+				attachMeasureAndScaleBar(mySprite, scaleBar, measureDims)
+				onDone(mySprite)
+			}
+        }
+        mySprite.onLoadError = err@ {
+            if (loadingElem.parent != null) {
+                imageArea.remove(loadingElem)
+            }
+            errorMessage?.let { imageArea.remove(it) }
+            if (placeholderOnError) {
+                // Only add placeholder once; error can re-fire when tab is re-shown
+                if (placeholderElem != null) return@err
+                val placeholderSize = sizeStorage.get()?.id ?: ImageSize.Medium.id
+                val placeholder = image("/img/placeholder/$placeholderSize", classes = setOf("full-width-image"))
+                imageArea.add(placeholder)
+                placeholderElem = placeholder
+            } else {
+                errorMessage = imageArea.errorMessage("Failed to load image")
             }
         }
         sprite = mySprite

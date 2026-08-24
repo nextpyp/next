@@ -232,7 +232,7 @@ class TomographyMergeDataView(override val project: ProjectData, val job: Tomogr
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -277,7 +277,7 @@ class TomographyMergeDataView(override val project: ProjectData, val job: Tomogr
 		val listNav: BigListNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// some controls here only work when in the real DOM
 			if (tiltSeriesesElem.getHTMLElement() == null) {

@@ -209,7 +209,7 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 
 		// show the file download
 		val fileDownload = FileDownloadBadge(
-			filetype = ".tbz file",
+			filetype = ".tbz",
 			url = ITomographyMiloEvalService.dataPath(job.jobId),
 			filename = "${job.jobId}_milo.tbz",
 			loader = { Services.tomographyMiloEval.data(job.jobId) }
@@ -267,7 +267,7 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 		val listNav = BigListNav(data.tiltSerieses, onSearch=data::searchById) e@{ index ->
 
 			// clear the previous contents
-			tiltSeriesesElem.removeAll()
+			tiltSeriesesElem.clearNavContent()
 
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)

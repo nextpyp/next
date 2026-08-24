@@ -275,7 +275,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 
 						// update tabs
 						plots?.update(msg.tiltSeries)
-						filterTable?.update()
+						filterTable?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}
@@ -323,9 +323,6 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 
 			tiltSeriesPanelLoadJob?.cancel()
 
-			// clear the previous contents
-			tiltSeriesesElem.removeAll()
-
 			// some controls here only work when in the real DOM
 			if (tiltSeriesesElem.getHTMLElement() == null) {
 				return@e
@@ -334,16 +331,18 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 			// get the indexed tilt series, if any
 			val tiltSeries = data.tiltSerieses.getOrNull(index)
 			if (tiltSeries == null) {
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.div("No tilt series to show", classes = setOf("empty"))
 				return@e
 			}
 
-			val loadingElem = tiltSeriesesElem.loading("Loading…")
-			tiltSeriesesElem.add(loadingElem)
+			if (tiltSeriesesElem.getChildren().isEmpty()) {
+				tiltSeriesesElem.loading("Loading…")
+			}
+
 			tiltSeriesPanelLoadJob = AppScope.launch {
 				val half1Exists = Services.jobs.recDataHalf1(job.jobId, tiltSeries.id).isNotEmpty()
 				val half2Exists = Services.jobs.recDataHalf2(job.jobId, tiltSeries.id).isNotEmpty()
-				tiltSeriesesElem.remove(loadingElem)
 				val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, tomoRecGenerateHalves = tomoRecGenerateHalves, half1Exists = half1Exists, half2Exists = half2Exists)
 				tomoPanel.onLeaveGridAt = ::showFromGrid
 				tomoPanel.seriesInclusion = inclusion
@@ -353,6 +352,7 @@ class TomographyPurePreprocessingView(override val project: ProjectData, val job
 				tomoPanel.onTiltExclusionsAppliedToAll = {
 					AppScope.launch { loadAllExcludedViews(data.tiltSerieses) }
 				}
+				tiltSeriesesElem.clearNavContent()
 				tiltSeriesesElem.add(tomoPanel)
 				inclusion.wireDatumStatusTab(tomoPanel.tabs, 0, tiltSeries.id)
 				tomoPanel.load()
