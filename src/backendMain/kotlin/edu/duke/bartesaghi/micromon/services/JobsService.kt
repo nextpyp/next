@@ -285,6 +285,18 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("denoisedTomogramMontageMid") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+							val dataId = parseDataId()
+
+							val imagePath = TiltSeries.denoisedTomogramMontageMidPath(job.dir, dataId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("segmentedTomogramMontage") {
 						call.respondExceptions {
 
@@ -294,6 +306,18 @@ actual class JobsService : IJobsService, Service {
 
 							// serve the image
 							val imagePath = TiltSeries.segmentedTomogramMontagePath(job.dir, dataId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
+					get("segmentedTomogramMontageMid") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+							val dataId = parseDataId()
+
+							val imagePath = TiltSeries.segmentedTomogramMontageMidPath(job.dir, dataId)
 							ImageType.Webp.respond(call, imagePath)
 								?.respondNotFound(call)
 						}
@@ -327,6 +351,18 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("reconstructionTiltSeriesMontageMid") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+							val dataId = parseDataId()
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPath(job.dir, dataId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("reconstructionTiltSeriesMontageHalf1") {
 						call.respondExceptions {
 
@@ -339,6 +375,18 @@ actual class JobsService : IJobsService, Service {
 						}
 					}
 
+					get("reconstructionTiltSeriesMontageHalf1Mid") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+							val dataId = parseDataId()
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPathHalf1(job.dir, dataId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("reconstructionTiltSeriesMontageHalf2") {
 						call.respondExceptions {
 
@@ -346,6 +394,18 @@ actual class JobsService : IJobsService, Service {
 							val dataId = parseDataId()
 
 							val imagePath = TiltSeries.reconstructionTiltSeriesMontagePathHalf2(job.dir, dataId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
+					get("reconstructionTiltSeriesMontageHalf2Mid") {
+						call.respondExceptions {
+
+							val job = authJob(ProjectPermission.Read).job.hasTiltSeriesOrThrow()
+							val dataId = parseDataId()
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPathHalf2(job.dir, dataId)
 							ImageType.Webp.respond(call, imagePath)
 								?.respondNotFound(call)
 						}

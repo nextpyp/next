@@ -63,6 +63,18 @@ actual class TomographySessionService : ITomographySessionService, Service {
 						}
 					}
 
+					get("denoisedTomogramMontageMid") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val imagePath = TiltSeries.denoisedTomogramMontageMidPath(session.dir, tiltSeriesId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("segmentedTomogramMontage") {
 						call.respondExceptions {
 
@@ -72,6 +84,18 @@ actual class TomographySessionService : ITomographySessionService, Service {
 
 							// serve the image
 							val imagePath = TiltSeries.segmentedTomogramMontagePath(session.dir, tiltSeriesId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
+					get("segmentedTomogramMontageMid") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val imagePath = TiltSeries.segmentedTomogramMontageMidPath(session.dir, tiltSeriesId)
 							ImageType.Webp.respond(call, imagePath)
 								?.respondNotFound(call)
 						}
@@ -91,6 +115,18 @@ actual class TomographySessionService : ITomographySessionService, Service {
 						}
 					}
 
+					get("reconstructionTiltSeriesMontageMid") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPath(session.dir, tiltSeriesId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("reconstructionTiltSeriesMontageHalf1") {
 						call.respondExceptions {
 
@@ -103,6 +139,18 @@ actual class TomographySessionService : ITomographySessionService, Service {
 						}
 					}
 
+					get("reconstructionTiltSeriesMontageHalf1Mid") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPathHalf1(session.dir, tiltSeriesId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
 					get("reconstructionTiltSeriesMontageHalf2") {
 						call.respondExceptions {
 
@@ -110,6 +158,18 @@ actual class TomographySessionService : ITomographySessionService, Service {
 							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
 
 							val imagePath = TiltSeries.reconstructionTiltSeriesMontagePathHalf2(session.dir, tiltSeriesId)
+							ImageType.Webp.respond(call, imagePath)
+								?.respondNotFound(call)
+						}
+					}
+
+					get("reconstructionTiltSeriesMontageHalf2Mid") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val tiltSeriesId = call.parameters.getOrFail("tiltSeriesId")
+
+							val imagePath = TiltSeries.reconstructionTiltSeriesMontageMidPathHalf2(session.dir, tiltSeriesId)
 							ImageType.Webp.respond(call, imagePath)
 								?.respondNotFound(call)
 						}

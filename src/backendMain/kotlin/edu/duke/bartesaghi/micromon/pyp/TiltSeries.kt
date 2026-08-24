@@ -77,6 +77,9 @@ class TiltSeries(private val doc: Document) {
 			return subdir / "$filename.png"
 		}
 
+		fun reconstructionTiltSeriesMontageMidPath(dir: Path, tiltSeriesId: String): Path =
+			dir / "webp" / "${tiltSeriesId}_mid.webp"
+
 		fun reconstructionTiltSeriesMontagePathHalf1(dir: Path, tiltSeriesId: String): Path {
 			val subdir = dir / "webp"
 			val filename = "${tiltSeriesId}_half1_rec"
@@ -85,6 +88,9 @@ class TiltSeries(private val doc: Document) {
 			return subdir / "$filename.png"
 		}
 
+		fun reconstructionTiltSeriesMontageMidPathHalf1(dir: Path, tiltSeriesId: String): Path =
+			dir / "webp" / "${tiltSeriesId}_half1_mid.webp"
+
 		fun reconstructionTiltSeriesMontagePathHalf2(dir: Path, tiltSeriesId: String): Path {
 			val subdir = dir / "webp"
 			val filename = "${tiltSeriesId}_half2_rec"
@@ -92,6 +98,9 @@ class TiltSeries(private val doc: Document) {
 			if (webp.exists()) return webp
 			return subdir / "$filename.png"
 		}
+
+		fun reconstructionTiltSeriesMontageMidPathHalf2(dir: Path, tiltSeriesId: String): Path =
+			dir / "webp" / "${tiltSeriesId}_half2_mid.webp"
 
 		fun recPathHalf1(dir: Path, tiltSeriesId: String): Path =
 			dir / "mrc" / "${tiltSeriesId}_half1.rec"
@@ -110,6 +119,9 @@ class TiltSeries(private val doc: Document) {
 			return subdir / "$filename.png"
 		}
 
+		fun denoisedTomogramMontageMidPath(dir: Path, tiltSeriesId: String): Path =
+			dir / "webp" / "${tiltSeriesId}_den_mid.webp"
+
 		fun segmentedTomogramMontagePath(dir: Path, tiltSeriesId: String): Path {
 			// try webp first, fall back to png otherwise (this is done to workaround the max size limitation of the webp format)
 			val subdir = dir / "webp"
@@ -120,6 +132,9 @@ class TiltSeries(private val doc: Document) {
 			}
 			return subdir / "$filename.png"
 		}
+
+		fun segmentedTomogramMontageMidPath(dir: Path, tiltSeriesId: String): Path =
+			dir / "webp" / "${tiltSeriesId}_seg_mid.webp"
 
 		fun milopypTomogramMontagePath(dir: Path, tiltSeriesId: String): Path {
 			// try webp first, fall back to png otherwise (this is done to workaround the max size limitation of the webp format)
