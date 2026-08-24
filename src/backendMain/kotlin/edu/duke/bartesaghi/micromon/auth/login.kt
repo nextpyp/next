@@ -270,9 +270,10 @@ fun ApplicationCall.authPerson(): User? {
 				?: return null
 
 			// there's no explicit login process for pre-authed users
-			// so just log them in now, if they're not logged in already
+			// so just log them in now, and replace a stale cookie that disagrees with X-userid
 			if (!isWebSocket()) {
-				if (sessions.get<User.Session>() == null) {
+				val session = sessions.get<User.Session>()
+				if (session == null || session.id != user.id) {
 					sessions.set(User.Session.fromUser(user))
 				}
 			}

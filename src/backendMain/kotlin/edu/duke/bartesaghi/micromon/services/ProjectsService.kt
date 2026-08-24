@@ -47,16 +47,10 @@ actual class ProjectsService : IProjectsService {
 
 		// authenticate the user
 		val user = call.authOrThrow()
-
-		// users can list their own projects, or admins can list others' projects
-		if (user.id != userId && !user.isAdmin) {
-			throw AuthException("access denied")
-				.withInternal("for user ${user.id} to access $userId")
-		}
-
+		val listedUserId = user.listedUserId(userId)
 
 		val projects =
-			if (user.isAdmin && userId == user.id) {
+			if (user.isAdmin && listedUserId == user.id) {
 
 				// admins listing their own projects always get all projects instead
 				Database.instance.projects.getAll { docs ->
@@ -67,14 +61,14 @@ actual class ProjectsService : IProjectsService {
 
 			} else {
 				// get the projects owned by the target user
-				val ownedProjects = Database.instance.projects.getAllOwnedBy(userId) { docs ->
+				val ownedProjects = Database.instance.projects.getAllOwnedBy(listedUserId) { docs ->
 					docs
 						.map { Project(it).toData(user) }
 						.toList()
 				}
 
 				// and any projects they can read too
-				val readableProjects = Database.instance.projects.getAllReadableBy(userId) { docs ->
+				val readableProjects = Database.instance.projects.getAllReadableBy(listedUserId) { docs ->
 					docs
 						.map { Project(it).toData(user) }
 						.toList()
@@ -243,14 +237,9 @@ actual class ProjectsService : IProjectsService {
 
 		// authenticate the user
 		val user = call.authOrThrow()
+		val listedUserId = user.listedUserId(userId)
 
-		// users can list their own running projects, or admins can list others' projects
-		if (user.id != userId && !user.isAdmin) {
-			throw AuthException("access denied")
-				.withInternal("for user ${user.id} to access $userId")
-		}
-
-		return listRunningProjectsFor(user, userId)
+		return listRunningProjectsFor(user, listedUserId)
 			.map { it.toData(user) }
 			.distinctBy { "${it.owner.id}/${it.projectId}" }
 			.sortedByDescending { it.created }

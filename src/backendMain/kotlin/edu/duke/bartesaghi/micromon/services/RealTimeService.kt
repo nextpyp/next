@@ -123,12 +123,8 @@ object RealTimeService {
 			val msg = incoming.receiveMessage<RealTimeC2S.ListenToRunningProjects>(outgoing)
 				?: return@handler
 
-			if (user.id != msg.userId && !user.isAdmin) {
-				outgoing.trySendMessage(RealTimeS2C.Error("access denied", null))
-				return@handler
-			}
-
-			val listenAll = user.isAdmin && msg.userId == user.id
+			val listedUserId = user.listedUserId(msg.userId)
+			val listenAll = user.isAdmin && listedUserId == user.id
 			val known = ConcurrentHashMap.newKeySet<String>()
 
 			fun projectKey(ownerId: String, projectId: String) =
@@ -143,7 +139,7 @@ object RealTimeService {
 					if (ProjectPermission.Read !in user.permissions(project)) {
 						return@slowIOs false
 					}
-					ownerId == msg.userId || msg.userId in project.readerUserIds
+					ownerId == listedUserId || listedUserId in project.readerUserIds
 				}
 			}
 
@@ -176,7 +172,7 @@ object RealTimeService {
 				Job.fromId(jobId)?.let { numberedJobName(it) }
 
 			val initial = slowIOs {
-				listRunningProjectsFor(user, msg.userId).map { project ->
+				listRunningProjectsFor(user, listedUserId).map { project ->
 					known.add(projectKey(project.userId, project.projectId))
 					snapshotOf(project)
 				}

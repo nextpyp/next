@@ -75,6 +75,14 @@ data class User(
 	val isAdmin get() = hasPermission(Permission.Admin)
 
 	/**
+	 * User whose projects this caller may list.
+	 * Non-admins always list themselves: the browser can send a stale cookie id
+	 * that disagrees with the authenticated principal (typical with reverse-proxy X-userid).
+	 */
+	fun listedUserId(requestedUserId: String): String =
+		if (isAdmin) requestedUserId else id
+
+	/**
 	 * Throws an exception if this user is not an admin,
 	 * to prevent them from accessing restricted functions.
 	 */
