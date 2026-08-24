@@ -384,8 +384,27 @@ object Storage {
 	var sessionsListColumnWidths by StringStorageItem("sessionsListColumnWidthsV2")
 	/** Comma-separated pixel widths for project blocks list columns. */
 	var blocksListColumnWidths by StringStorageItem("blocksListColumnWidthsV2")
-	/** Column sort for the project blocks list view. */
+	/** Column sort for the project blocks list and gallery views. */
 	var blocksSortOrder by EnumStorageItem("blocksSortOrder", BlocksTable.SortOrder.values())
-	/** Ascending/descending for the project blocks list sort. Null means use the column default. */
+	/** Ascending/descending for the project blocks sort. Null means use the column default. */
 	var blocksSortAscending by BoolStorageItem("blocksSortAscending")
+	/** Block type name the blocks list and gallery are filtered to. Null means all types. */
+	var blocksTypeFilter by StringStorageItem("blocksTypeFilter")
+	/** Block state id the blocks list and gallery are filtered to. Null means all states. */
+	var blocksStateFilter by StringStorageItem("blocksStateFilter")
+
+	/**
+	 * Bumped whenever [blocksSortOrder], [blocksSortAscending], [blocksTypeFilter] or
+	 * [blocksStateFilter] change. List/Gallery use this to skip sync work when switching
+	 * views with no filter changes.
+	 */
+	var blocksFilterRevision: Int = 0
+		private set
+	fun noteBlocksFilterChanged() {
+		blocksFilterRevision++
+	}
+
+	/** [stored] if it's still one of [options], otherwise "" — the "all" choice. */
+	fun blocksFilterValue(stored: String?, options: List<Pair<String, String>>): String =
+		stored?.takeIf { value -> options.any { it.first == value } } ?: ""
 }

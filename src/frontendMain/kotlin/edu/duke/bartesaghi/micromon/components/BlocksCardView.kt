@@ -45,6 +45,14 @@ class BlocksCardView(
 		placeholder = "Search blocks…"
 	}
 
+	/** Sort order and direction are shared with the List view, so switching views keeps the order. */
+	private var currentSort: BlocksTable.SortOrder = Storage.blocksSortOrder ?: BlocksTable.SortOrder.Number
+	private var sortAscending: Boolean = Storage.blocksSortAscending ?: currentSort.defaultAscending
+	/** Matches [Storage.blocksFilterRevision] when this view's filters and sort are up to date. */
+	private var lastSyncedFilterRevision: Int = Storage.blocksFilterRevision
+	/** True while the filter controls are being set from Storage, so handlers don't write back. */
+	private var syncingFilters: Boolean = false
+
 	private val typeSelect = BodySelectInput(
 		options = listOf("" to "All Types"),
 		classes = setOf("type-filter", "form-control")
@@ -59,7 +67,9 @@ class BlocksCardView(
 			"ended" to "Ended"
 		),
 		classes = setOf("state-filter", "form-control")
-	)
+	).apply {
+		value = Storage.blocksFilterValue(Storage.blocksStateFilter, options ?: emptyList())
+	}
 
 	private val sortSelect = BodySelectInput(
 		options = listOf(
@@ -69,7 +79,7 @@ class BlocksCardView(
 			"status" to "By Status",
 			"lastrun" to "By Last run"
 		),
-		value = "number",
+		value = currentSort.id,
 		classes = setOf("sort-order", "form-control")
 	)
 
@@ -118,9 +128,37 @@ class BlocksCardView(
 		add(cardsContainer)
 
 		searchBox.onEvent { input = { renderCards() } }
-		typeSelect.onEvent { change = { renderCards() } }
-		stateSelect.onEvent { change = { renderCards() } }
-		sortSelect.onEvent { change = { renderCards() } }
+		typeSelect.onEvent {
+			change = {
+				if (!syncingFilters) {
+					Storage.blocksTypeFilter = typeSelect.value?.takeIf { it.isNotEmpty() }
+					noteFilterChanged()
+					renderCards()
+				}
+			}
+		}
+		stateSelect.onEvent {
+			change = {
+				if (!syncingFilters) {
+					Storage.blocksStateFilter = stateSelect.value?.takeIf { it.isNotEmpty() }
+					noteFilterChanged()
+					renderCards()
+				}
+			}
+		}
+		sortSelect.onEvent {
+			change = {
+				val order = BlocksTable.SortOrder[sortSelect.value] ?: BlocksTable.SortOrder.Number
+				if (!syncingFilters && order != currentSort) {
+					currentSort = order
+					sortAscending = order.defaultAscending
+					Storage.blocksSortOrder = order
+					Storage.blocksSortAscending = sortAscending
+					noteFilterChanged()
+					renderCards()
+				}
+			}
+		}
 		starredOnlyToggle.onChange = { starredOnly ->
 			Storage.showStarredBlocksOnly = starredOnly
 			Storage.noteStarredBlocksChanged()
@@ -138,7 +176,14 @@ class BlocksCardView(
 	fun setNodes(newNodes: List<Node>) {
 		nodes = newNodes
 		val types = nodes.map { it.config.name }.distinct().sorted()
-		typeSelect.options = listOf("" to "All Types") + types.map { it to it }
+		val typeOptions = listOf("" to "All Types") + types.map { it to it }
+		syncingFilters = true
+		try {
+			typeSelect.options = typeOptions
+			typeSelect.value = Storage.blocksFilterValue(Storage.blocksTypeFilter, typeOptions)
+		} finally {
+			syncingFilters = false
+		}
 		renderCards()
 		lastSyncedStarredRevision = Storage.starredBlocksRevision
 		loadModifiedTimes()
@@ -165,11 +210,44 @@ class BlocksCardView(
 		loadModifiedTimes()
 	}
 
+	private fun noteFilterChanged() {
+		Storage.noteBlocksFilterChanged()
+		lastSyncedFilterRevision = Storage.blocksFilterRevision
+	}
+
 	/**
-	 * Re-read shared star Storage. No-ops when nothing changed so List↔Gallery switches stay cheap.
-	 * Rebuilds only when the Starred-only filter (or its membership) needs it.
+	 * Re-apply the type/state filters and sort chosen in the List view.
+	 * Returns true when the cards were re-rendered.
+	 */
+	private fun syncFiltersFromStorage(): Boolean {
+		val revision = Storage.blocksFilterRevision
+		if (revision == lastSyncedFilterRevision) return false
+		lastSyncedFilterRevision = revision
+
+		currentSort = Storage.blocksSortOrder ?: BlocksTable.SortOrder.Number
+		sortAscending = Storage.blocksSortAscending ?: currentSort.defaultAscending
+		syncingFilters = true
+		try {
+			typeSelect.value = Storage.blocksFilterValue(Storage.blocksTypeFilter, typeSelect.options ?: emptyList())
+			stateSelect.value = Storage.blocksFilterValue(Storage.blocksStateFilter, stateSelect.options ?: emptyList())
+			sortSelect.value = currentSort.id
+		} finally {
+			syncingFilters = false
+		}
+		renderCards()
+		return true
+	}
+
+	/**
+	 * Re-read shared filter, sort and star Storage. No-ops when nothing changed so List↔Gallery
+	 * switches stay cheap. Rebuilds only when the filters (or starred membership) need it.
 	 */
 	fun syncFromStorage() {
+		if (syncFiltersFromStorage()) {
+			lastSyncedStarredRevision = Storage.starredBlocksRevision
+			return
+		}
+
 		val revision = Storage.starredBlocksRevision
 		if (revision == lastSyncedStarredRevision) return
 		lastSyncedStarredRevision = revision
@@ -388,14 +466,18 @@ class BlocksCardView(
 			filtered = filtered.filter { isStarred(it.jobId) }
 		}
 
-		filtered = when (sortSelect.value) {
-			"name" -> filtered.sortedBy { it.baseJob.name.lowercase() }
-			"type" -> filtered.sortedBy { it.config.name.lowercase() }
-			"status" -> filtered.sortedBy { statusSortOrder(it.status) }
-			"lastrun" -> filtered.sortedByDescending { getLastRunTimestamp?.invoke(it.jobId) ?: 0L }
-			else -> filtered.sortedWith(
-				compareBy<Node> { it.baseJob.common.jobNumber ?: Int.MAX_VALUE }.thenBy { it.baseJob.name }
-			)
+		val comparator = when (currentSort) {
+			BlocksTable.SortOrder.Name -> compareBy<Node> { it.baseJob.name.lowercase() }
+			BlocksTable.SortOrder.Type -> compareBy { it.config.name.lowercase() }
+			BlocksTable.SortOrder.Status -> compareBy { statusSortOrder(it.status) }
+			BlocksTable.SortOrder.LastRun -> compareBy { getLastRunTimestamp?.invoke(it.jobId) ?: 0L }
+			BlocksTable.SortOrder.Number -> compareBy<Node> { it.baseJob.common.jobNumber ?: Int.MAX_VALUE }
+				.thenBy { it.baseJob.name }
+		}
+		filtered = if (sortAscending) {
+			filtered.sortedWith(comparator)
+		} else {
+			filtered.sortedWith(comparator.reversed())
 		}
 
 		filterCountSpan.content = "Showing ${filtered.size} of ${nodes.size} blocks"

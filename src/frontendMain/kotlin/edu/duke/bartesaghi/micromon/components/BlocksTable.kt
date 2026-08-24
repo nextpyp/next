@@ -86,6 +86,10 @@ class BlocksTable(
 	private var sortAscending: Boolean = Storage.blocksSortAscending
 		?: currentSort.defaultAscending
 	private var selectedJobId: String? = null
+	/** Matches [Storage.blocksFilterRevision] when this view's filters and sort are up to date. */
+	private var lastSyncedFilterRevision: Int = Storage.blocksFilterRevision
+	/** True while the filter controls are being set from Storage, so handlers don't write back. */
+	private var syncingFilters: Boolean = false
 
 	private val listColumns = listOf(
 		ResizableListColumns.Column(defaultPx = 110, minPx = 80),
@@ -128,8 +132,16 @@ class BlocksTable(
 			"ended" to "Ended"
 		)
 
-		typeSelect = BodySelectInput(options = typeOptions, value = "", classes = setOf("type-filter", "form-control"))
-		stateSelect = BodySelectInput(options = stateOptions, value = "", classes = setOf("state-filter", "form-control"))
+		typeSelect = BodySelectInput(
+			options = typeOptions,
+			value = Storage.blocksFilterValue(Storage.blocksTypeFilter, typeOptions),
+			classes = setOf("type-filter", "form-control")
+		)
+		stateSelect = BodySelectInput(
+			options = stateOptions,
+			value = Storage.blocksFilterValue(Storage.blocksStateFilter, stateOptions),
+			classes = setOf("state-filter", "form-control")
+		)
 		sortSelect = BodySelectInput(
 			options = listOf(
 				"number" to "By Number",
@@ -169,8 +181,24 @@ class BlocksTable(
 			input = { renderList() }
 			change = { renderList() }
 		}
-		typeSelect.onEvent { change = { renderList() } }
-		stateSelect.onEvent { change = { renderList() } }
+		typeSelect.onEvent {
+			change = {
+				if (!syncingFilters) {
+					Storage.blocksTypeFilter = typeSelect.value?.takeIf { it.isNotEmpty() }
+					noteFilterChanged()
+					renderList()
+				}
+			}
+		}
+		stateSelect.onEvent {
+			change = {
+				if (!syncingFilters) {
+					Storage.blocksStateFilter = stateSelect.value?.takeIf { it.isNotEmpty() }
+					noteFilterChanged()
+					renderList()
+				}
+			}
+		}
 		starredOnlyToggle.onChange = { starredOnly ->
 			Storage.showStarredBlocksOnly = starredOnly
 			Storage.noteStarredBlocksChanged()
@@ -180,10 +208,12 @@ class BlocksTable(
 		sortSelect.onEvent {
 			change = {
 				val order = SortOrder[sortSelect.value] ?: SortOrder.Number
-				currentSort = order
-				sortAscending = order.defaultAscending
-				persistSort()
-				renderList()
+				if (!syncingFilters && order != currentSort) {
+					currentSort = order
+					sortAscending = order.defaultAscending
+					persistSort()
+					renderList()
+				}
 			}
 		}
 
@@ -207,6 +237,12 @@ class BlocksTable(
 	private fun persistSort() {
 		Storage.blocksSortOrder = currentSort
 		Storage.blocksSortAscending = sortAscending
+		noteFilterChanged()
+	}
+
+	private fun noteFilterChanged() {
+		Storage.noteBlocksFilterChanged()
+		lastSyncedFilterRevision = Storage.blocksFilterRevision
 	}
 
 	fun clearSelectionMeta() {
@@ -252,10 +288,15 @@ class BlocksTable(
 	}
 
 	/**
-	 * Re-read shared star Storage. No-ops when nothing changed so List↔Gallery switches stay cheap.
-	 * Rebuilds only when the Starred-only filter (or its membership) needs it.
+	 * Re-read shared filter, sort and star Storage. No-ops when nothing changed so List↔Gallery
+	 * switches stay cheap. Rebuilds only when the filters (or starred membership) need it.
 	 */
 	fun syncFromStorage() {
+		if (syncFiltersFromStorage()) {
+			lastSyncedStarredRevision = Storage.starredBlocksRevision
+			return
+		}
+
 		val revision = Storage.starredBlocksRevision
 		if (revision == lastSyncedStarredRevision) return
 		lastSyncedStarredRevision = revision
@@ -273,6 +314,29 @@ class BlocksTable(
 			return
 		}
 		syncStarIconsInPlace(starredKeys)
+	}
+
+	/**
+	 * Re-apply the type/state filters and sort chosen in the Gallery view.
+	 * Returns true when the list was re-rendered.
+	 */
+	private fun syncFiltersFromStorage(): Boolean {
+		val revision = Storage.blocksFilterRevision
+		if (revision == lastSyncedFilterRevision) return false
+		lastSyncedFilterRevision = revision
+
+		currentSort = Storage.blocksSortOrder ?: SortOrder.Number
+		sortAscending = Storage.blocksSortAscending ?: currentSort.defaultAscending
+		syncingFilters = true
+		try {
+			typeSelect.value = Storage.blocksFilterValue(Storage.blocksTypeFilter, typeSelect.options ?: emptyList())
+			stateSelect.value = Storage.blocksFilterValue(Storage.blocksStateFilter, stateSelect.options ?: emptyList())
+			sortSelect.value = currentSort.id
+		} finally {
+			syncingFilters = false
+		}
+		renderList()
+		return true
 	}
 
 	/** True when Starred-only is on and visible rows no longer match Storage. */
