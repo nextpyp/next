@@ -25,7 +25,7 @@ parent = "rawdata"
 [blocks.preprocessing.args]
 detect_rad = 80
 detect_method = "all"
-detect_dist = 10
+detect_dist = 20
 slurm_tasks = { ask = true }            # e.g.: 7 (32 for movie refinement)
 slurm_merge_tasks = { ask = true }      # e.g.: 7
 
