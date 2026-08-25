@@ -56,6 +56,10 @@ fun MicromonDiagrams.nodeType(config: NodeConfig, iconClass: String) =
 
 
 fun List<MicromonDiagrams.NodeModel>.allSized(listener: () -> Unit) {
+	if (isEmpty()) {
+		listener()
+		return
+	}
 
 	var sized = 0
 

@@ -227,16 +227,19 @@ class ProjectView(val project: ProjectData) : View {
 			diagramDriver = it
 		}
 
-		// Wire up view toggle events (after driver: gallery selection filters the jobs panel)
+		// Wire up view toggle events (after driver: block selection filters the jobs panel)
 		diagramViewButton.onClick {
 			showDiagramView()
-			driver.clearJobsPanelJobFilter()
+			driver.syncJobsPanelToDiagramSelection()
 		}
 		tableViewButton.onClick {
 			showTableView()
-			driver.clearJobsPanelJobFilter()
+			driver.syncJobsPanelToTableSelection()
 		}
-		galleryViewButton.onClick { showGalleryView() }
+		galleryViewButton.onClick {
+			showGalleryView()
+			driver.syncJobsPanelToGallerySelection()
+		}
 
 		// wire up toolbar events
 		importDataButton.enableClickIf(project.canWrite()) {
@@ -246,6 +249,10 @@ class ProjectView(val project: ProjectData) : View {
 			driver.showImportWorkflowModal()
 		}
 		diagram.onSelectionChanged = { selectedNodes ->
+
+			if ((Storage.projectViewTabIndex ?: 0) == 0) {
+				driver.syncJobsPanelToBlockSelection(selectedNodes, diagram.nodeCount())
+			}
 
 			// rebuild the selection menu
 			selectionDropdown.removeAll()
@@ -384,11 +391,22 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				val pendingPlace = PendingBlockPlacement.consume()
+				val pendingJobIds = pendingPlace.map { it.jobId }.toSet()
+
+				fun placePending() {
+					for (request in pendingPlace) {
+						val node = diagram.findNode(request.jobId) ?: continue
+						val upstream = request.upstreamJobIds.mapNotNull { diagram.findNode(it) }
+							.ifEmpty { diagram.resolveUpstream(node) }
+						diagram.place(node, upstream)
+					}
+				}
+
+				// Park new blocks off-canvas until existing cards are measured,
+				// so the first paint is not (0, 0) and occupancy can use painted heights.
 				for (request in pendingPlace) {
 					val node = diagram.findNode(request.jobId) ?: continue
-					val upstream = request.upstreamJobIds.mapNotNull { diagram.findNode(it) }
-						.ifEmpty { diagram.resolveUpstream(node) }
-					diagram.place(node, upstream)
+					node.pos = Node.Pos(-10_000.0, -10_000.0)
 				}
 
 				if (project.canWrite()) {
@@ -415,12 +433,23 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 
-				// zoom the stage to we can see all the nodes
-				// but wait for the nodes to get size info first
-				diagram.nodes()
-					.toList()
+				// Existing cards must be measured before auto-place: placeholder
+				// siblings are shorter than a full thumbnail card, and that gap
+				// is where a new child should go.
+				val existingModels = diagram.nodes()
+					.filter { it.jobId !in pendingJobIds }
 					.map { it.model }
-					.allSized { diagram.zoomOutToFitNodes() }
+					.toList()
+
+				fun afterExistingSized() {
+					placePending()
+					diagram.nodes()
+						.toList()
+						.map { it.model }
+						.allSized { diagram.zoomOutToFitNodes() }
+				}
+
+				existingModels.allSized { afterExistingSized() }
 
 			} finally {
 				// Release the realtime handler even if the load failed, so a failed load
@@ -539,7 +568,53 @@ class ProjectView(val project: ProjectData) : View {
 
 		/** Clears the per-block filter applied when a list/gallery block is selected. */
 		fun clearJobsPanelJobFilter() {
-			jobsMonitor.filterByJob(null)
+			jobsMonitor.filterByJobs(null)
+		}
+
+		/**
+		 * Restrict the Jobs panel to [selectedNodes].
+		 * Empty selection, or selecting every block, shows all rows so Select All
+		 * on a large project does not build a huge membership set.
+		 */
+		fun syncJobsPanelToBlockSelection(selectedNodes: List<Node>, totalNodeCount: Int? = null) {
+			if (selectedNodes.isEmpty()) {
+				jobsMonitor.filterByJobs(null)
+				return
+			}
+			val total = totalNodeCount ?: diagram.nodeCount()
+			if (total > 0 && selectedNodes.size >= total) {
+				jobsMonitor.filterByJobs(null)
+				return
+			}
+			val ids = HashSet<String>()
+			for (node in selectedNodes) {
+				ids.add(node.jobId)
+			}
+			jobsMonitor.filterByJobs(ids)
+		}
+
+		fun syncJobsPanelToDiagramSelection() {
+			val ids = HashSet<String>()
+			var total = 0
+			for (node in diagram.nodes()) {
+				total++
+				if (node.selected) {
+					ids.add(node.jobId)
+				}
+			}
+			if (ids.isEmpty() || (total > 0 && ids.size >= total)) {
+				jobsMonitor.filterByJobs(null)
+			} else {
+				jobsMonitor.filterByJobs(ids)
+			}
+		}
+
+		fun syncJobsPanelToTableSelection() {
+			jobsMonitor.filterByJob(blocksTable?.selectedJobId)
+		}
+
+		fun syncJobsPanelToGallerySelection() {
+			jobsMonitor.filterByJob(blocksCardView?.selectedNode?.jobId)
 		}
 
 		fun init(msg: RealTimeS2C.ProjectStatus) {
@@ -2027,6 +2102,20 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				refreshAllViews(includeRunPanel = true)
+
+				// keep the Selection menu and Jobs-panel filter in sync with remaining nodes
+				diagram.onSelectionChanged(diagram.nodes().filter { it.selected })
+				when (projectViewTab()) {
+					1 -> syncJobsPanelToTableSelection()
+					2 -> {
+						val selected = blocksCardView?.selectedNode
+						if (selected == null || diagram.findNode(selected.jobId) == null) {
+							blocksCardView?.deselect()
+						} else {
+							syncJobsPanelToGallerySelection()
+						}
+					}
+				}
 			})
 
 			win.show()
