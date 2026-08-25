@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
+import edu.duke.bartesaghi.micromon.diagram.PendingBlockPlacement
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
@@ -380,6 +381,14 @@ class ProjectView(val project: ProjectData) : View {
 							diagram.addLink(outPort.link(inPort))
 						}
 					}
+				}
+
+				val pendingPlace = PendingBlockPlacement.consume()
+				for (request in pendingPlace) {
+					val node = diagram.findNode(request.jobId) ?: continue
+					val upstream = request.upstreamJobIds.mapNotNull { diagram.findNode(it) }
+						.ifEmpty { diagram.resolveUpstream(node) }
+					diagram.place(node, upstream)
 				}
 
 				if (project.canWrite()) {
@@ -1617,7 +1626,7 @@ class ProjectView(val project: ProjectData) : View {
 				}
 
 				// automatically position the node somewhere useful (hopefully)
-				diagram.place(inNode)
+				diagram.place(inNode, listOfNotNull(upstream?.outNode))
 			}
 
 			// select all newly created workflow blocks (same as copy-selected)
@@ -1838,7 +1847,7 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			diagram.update()
-			diagram.place(inNode)
+			diagram.place(inNode, listOfNotNull(outNode))
 			refreshAllViews()
 		}
 

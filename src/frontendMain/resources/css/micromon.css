@@ -6494,7 +6494,11 @@ div.project-view div.diagram div.node {
 	cursor: auto;
 	user-select: unset;
 	white-space: nowrap;
-	overflow: visible;
+	/* Match DiagramLayout's 280px card so auto-place "just to the right of
+	   parent" does not land on top of a shrink-to-fit title/path. Extra
+	   sockets still stack inside over the thumbnail (see .ports). */
+	box-sizing: border-box;
+	width: 280px;
 	transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 

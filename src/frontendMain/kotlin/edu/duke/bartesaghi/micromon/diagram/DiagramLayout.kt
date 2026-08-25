@@ -13,11 +13,10 @@ import kotlin.math.abs
  * over stacking far below in the preferred column. Connected children are never
  * placed to the left of or above their upstream block(s).
  *
- * Sizes are canonical card constants, not live DOM measurements. The project
- * canvas and the off-screen block-view diagram measure different widths/heights
- * (different CSS, unloaded thumbnails), which used to make the same graph
- * produce different positions. Occupied and placed blocks therefore use the
- * same card size in every view.
+ * Occupied and placed blocks use a canonical card size so the project canvas
+ * and the off-screen block-view diagram agree. If a painted card is *wider*
+ * than that (long title before width was locked), occupancy uses the larger
+ * measured size so a child is never dropped on top of its parent.
  */
 object DiagramLayout {
 
@@ -70,16 +69,31 @@ object DiagramLayout {
 	private fun cardHeight(): Double =
 		MIN_PLACEMENT_HEIGHT + SIZE_SAFETY
 
+	/** Never smaller than the canonical card; larger if the painted node is wider. */
+	private fun nodeWidth(node: Node): Double {
+		val measured = node.model.width.toDouble()
+		return if (measured.isFinite() && measured > cardWidth()) measured else cardWidth()
+	}
+
+	private fun nodeHeight(node: Node): Double {
+		val measured = node.model.height.toDouble()
+		return if (measured.isFinite() && measured > cardHeight()) measured else cardHeight()
+	}
+
 	private fun nodeRect(node: Node): Rect {
-		val w = cardWidth()
-		val h = cardHeight()
+		val w = nodeWidth(node)
+		val h = nodeHeight(node)
 		return Rect(
-			x = node.x - H_MARGIN,
-			y = node.y - V_MARGIN,
+			x = node.layoutX - H_MARGIN,
+			y = node.layoutY - V_MARGIN,
 			width = w + H_MARGIN * 2,
 			height = h + V_MARGIN * 2,
 		)
 	}
+
+	/** Left edge of a new card that sits fully to the right of [upstream]. */
+	private fun minXDownstreamOf(upstream: List<Node>): Double =
+		upstream.maxOf { it.layoutX + nodeWidth(it) } + H_GAP
 
 	private fun posRect(x: Double, y: Double, width: Double, height: Double): Rect =
 		Rect(
@@ -107,12 +121,12 @@ object DiagramLayout {
 		}
 
 		val minX = if (upstream.isNotEmpty()) {
-			upstream.maxOf { it.x + cardWidth() } + H_GAP
+			minXDownstreamOf(upstream)
 		} else {
 			null
 		}
 		val minY = if (upstream.isNotEmpty()) {
-			upstream.minOf { it.y }
+			upstream.minOf { it.layoutY }
 		} else {
 			null
 		}
@@ -139,13 +153,13 @@ object DiagramLayout {
 		upstream: List<Node>,
 		height: Double,
 	): Node.Pos {
-		val prefX = upstream.maxOf { it.x + cardWidth() } + H_GAP
+		val prefX = minXDownstreamOf(upstream)
 
 		val baseY = if (upstream.size == 1) {
-			upstream.first().y
+			upstream.first().layoutY
 		} else {
-			val minY = upstream.minOf { it.y }
-			val maxY = upstream.maxOf { it.y + cardHeight() }
+			val minY = upstream.minOf { it.layoutY }
+			val maxY = upstream.maxOf { it.layoutY + nodeHeight(it) }
 			(minY + maxY - height) / 2.0
 		}
 

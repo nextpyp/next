@@ -77,6 +77,21 @@ abstract class Node(
 		model.getX().toDouble()
 	val y: Double get() =
 		model.getY().toDouble()
+
+	/**
+	 * Coordinates used by auto-placement. Prefer saved job data because the
+	 * off-screen block-view diagram's React model often reports (0, 0).
+	 */
+	val layoutX: Double get() {
+		val saved = baseJob.common.x
+		val live = x
+		return if (live.isFinite() && (live != 0.0 || saved == 0.0)) live else saved
+	}
+	val layoutY: Double get() {
+		val saved = baseJob.common.y
+		val live = y
+		return if (live.isFinite() && (live != 0.0 || saved == 0.0)) live else saved
+	}
 	var pos: Pos
 		get() = model.getPosition().let {
 			Pos(

@@ -24,6 +24,31 @@ import org.w3c.dom.HTMLElement
 import kotlin.js.console
 
 
+/**
+ * Job ids created from a block page that should be auto-placed once the project
+ * canvas loads. Placement on the hidden block-view diagram does not match the
+ * project canvas (missing nodes, (0,0) model positions, unwired links).
+ */
+object PendingBlockPlacement {
+	data class Request(
+		val jobId: String,
+		val upstreamJobIds: List<String>,
+	)
+
+	private val requests = ArrayList<Request>()
+
+	fun enqueue(jobId: String, upstreamJobIds: List<String> = emptyList()) {
+		requests.add(Request(jobId, upstreamJobIds))
+	}
+
+	fun consume(): List<Request> {
+		val out = requests.toList()
+		requests.clear()
+		return out
+	}
+}
+
+
 class Diagram(
 	private val host: Container,
 	private val enableZoomNav: Boolean = true
@@ -236,6 +261,8 @@ class Diagram(
 				?: continue
 			val newPos = node.pos
 			if (newPos != oldPos) {
+				node.baseJob.common.x = newPos.x
+				node.baseJob.common.y = newPos.y
 				changed.add(MovedNode(node, oldPos, newPos))
 			}
 		}
@@ -301,10 +328,10 @@ class Diagram(
 		model.removeLink(link)
 	}
 
-	fun place(node: Node, onPlaced: (() -> Unit)? = null) {
+	fun place(node: Node, upstream: List<Node> = resolveUpstream(node), onPlaced: (() -> Unit)? = null) {
 		applyPlacement(
 			node,
-			DiagramLayout.place(node, settledNodes(node), node.getUpstreamNodes()),
+			DiagramLayout.place(node, settledNodes(node), upstream),
 			onPlaced,
 		)
 	}
@@ -318,9 +345,24 @@ class Diagram(
 	}
 
 	/**
-	 * Layout is a pure function of saved node positions and canonical card size,
-	 * so it does not wait for DOM measurement. Waiting on `onSize` made the hidden
-	 * block-view diagram pick a different slot than the project canvas.
+	 * Prefer live links; if they are not registered yet (common on the hidden
+	 * block-view diagram), fall back to the job's saved input pointers.
+	 */
+	fun resolveUpstream(node: Node): List<Node> {
+		val fromLinks = node.getUpstreamNodes()
+		if (fromLinks.isNotEmpty()) {
+			return fromLinks
+		}
+		return node.baseJob.common.inputs.values
+			.mapNotNull { it?.jobId }
+			.distinct()
+			.mapNotNull { findNode(it) }
+	}
+
+	/**
+	 * Layout does not wait for DOM measurement. Block-view creation enqueues a
+	 * job id and the project canvas places it after a fresh load so both paths
+	 * share the same node set, coordinates, and links.
 	 */
 	private fun applyPlacement(node: Node, newPos: Node.Pos, onPlaced: (() -> Unit)?) {
 		awaitingPlacement.add(node)

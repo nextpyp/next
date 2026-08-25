@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
 import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineFromCurrentForm
 import edu.duke.bartesaghi.micromon.diagram.Diagram
+import edu.duke.bartesaghi.micromon.diagram.PendingBlockPlacement
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
@@ -369,7 +370,7 @@ class ProjectBlockContext(
 		node.status = Node.Status.Changed
 		diagram.addNode(node)
 		diagram.update()
-		placeThenGoToProject(node)
+		enqueueThenGoToProject(node)
 	}
 
 	private fun showUseDataForm(
@@ -395,9 +396,9 @@ class ProjectBlockContext(
 				diagram.addLink(outPort.link(inPort))
 				diagram.update()
 				if (BlockArgsForm.navigateToBlockLogsOnSaveAndRun) {
-					diagram.place(inNode)
+					PendingBlockPlacement.enqueue(inNode.jobId, listOf(outNode.jobId))
 				} else {
-					placeThenGoToProject(inNode)
+					enqueueThenGoToProject(inNode, listOf(outNode.jobId))
 				}
 			}
 		}
@@ -572,6 +573,7 @@ class ProjectBlockContext(
 	}
 
 	private fun goToProject() {
+		close()
 		routing.show(ProjectView.path(project))
 		viewport.setView(ProjectView(project))
 	}
@@ -628,12 +630,13 @@ class ProjectBlockContext(
 		}
 
 		diagram.update()
-		placeThenGoToProject(inNode)
+		enqueueThenGoToProject(inNode, listOfNotNull(outNode?.jobId))
 	}
 
-	/** Persist the layout position before opening the project page so it does not load the block at (0, 0). */
-	private fun placeThenGoToProject(node: Node) {
-		requireDiagram().place(node) { goToProject() }
+	/** Let the project canvas place the block so the slot matches creating it there. */
+	private fun enqueueThenGoToProject(node: Node, upstreamJobIds: List<String> = emptyList()) {
+		PendingBlockPlacement.enqueue(node.jobId, upstreamJobIds)
+		goToProject()
 	}
 
 	private fun showUseDataFormForCreate(
@@ -653,6 +656,7 @@ class ProjectBlockContext(
 	fun close() {
 		loadJob?.cancel()
 		loaded = false
+		diagram?.let { hiddenHost.remove(it) }
 		diagram = null
 	}
 }
