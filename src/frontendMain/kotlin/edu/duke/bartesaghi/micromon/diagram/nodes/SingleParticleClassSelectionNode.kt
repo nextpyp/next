@@ -104,7 +104,7 @@ class SingleParticleClassSelectionNode(
 					text(job.selectedClassLabel())
 				}
 				div {
-					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s) selected")
+					text("${job.numParticles.formatWithDigitGroupsSeparator()} segment(s) selected")
 				}
 			}
 		}
