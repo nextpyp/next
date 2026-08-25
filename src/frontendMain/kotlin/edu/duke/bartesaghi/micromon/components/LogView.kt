@@ -237,12 +237,20 @@ class LogView : Div(classes = setOf("log-view")) {
 		pathOption,
 	))
 
-	/** How chatty the log is: ordinary output, or DEBUG or TRACE as well. */
+	/**
+	 * How chatty the log is: ordinary output, or DEBUG or TRACE as well.
+	 *
+	 * The stored value is what the reader asked for, not what is on screen: a log with no DEBUG records
+	 * to show must not turn a standing request for them into a request for INFO the next time a log
+	 * that has them is opened. So only [LogLevelControl.onPick] writes it back.
+	 */
 	private val levelControl = LogLevelControl(
-		value = Storage.logLevelFilter ?: LogLevelFilter.default,
+		preference = Storage.logLevelFilter ?: LogLevelFilter.default,
 	).apply {
-		onChange = { level ->
+		onPick = { level ->
 			Storage.logLevelFilter = level
+		}
+		onChange = { level ->
 			this@LogView.applyLevelFilter(level)
 		}
 	}
@@ -1060,6 +1068,8 @@ class LogView : Div(classes = setOf("log-view")) {
 		explainedRest = false
 		blockSeverity = LogBlockSeverity()
 		blockRecordLevel = LogBlockRecordLevel()
+		// which levels to offer is a property of the log on screen, and this is another log
+		levelControl.forgetRecords()
 		problems.clear()
 		errorNav.clear()
 		warningNav.clear()
@@ -1184,8 +1194,26 @@ class LogView : Div(classes = setOf("log-view")) {
 		line.contentElem.addParsedLogLine(text)
 		line.setSeverity(classified.severity)
 		line.setRecordLevel(recordLevel)
+		noteRecordLevel(classified.severity, recordLevel)
 		trackProblem(line, classified.continuesProblem)
 		lines.add(line)
+	}
+
+	/**
+	 * Offers the level that hides this row, now that the log is known to have a row it could hide.
+	 *
+	 * Problems are left out, since they are shown at every level (see [LineElem.setRecordLevel]): a
+	 * traceback logged at DEBUG is not a reason to offer Debug, which would put an entry in the menu
+	 * that reveals nothing.
+	 *
+	 * Every line already arrives here with its record level worked out, for the filtering itself, so
+	 * this is only a matter of noticing it.
+	 */
+	private fun noteRecordLevel(severity: LogSeverity, recordLevel: LogRecordLevel) {
+		if (severity != LogSeverity.Normal) {
+			return
+		}
+		levelControl.noteRecords(recordLevel)
 	}
 
 	/**
@@ -1208,6 +1236,7 @@ class LogView : Div(classes = setOf("log-view")) {
 		block(line.contentElem)
 		line.setSeverity(severity)
 		line.setRecordLevel(recordLevel)
+		noteRecordLevel(severity, recordLevel)
 		trackProblem(line, continuesProblem)
 		lines.add(line)
 	}

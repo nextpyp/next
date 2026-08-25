@@ -19,6 +19,8 @@ import js.getHTMLElement
  *
  * Problems are not filtered: an error or a warning stays visible whatever level it was logged at
  * (see `LogView.LineElem.setRecordLevel`).
+ *
+ * Declared in order of chattiness, which the comparisons in [LogLevelChoice] rely on.
  */
 enum class LogLevelFilter(
 	override val id: String,
@@ -39,7 +41,97 @@ enum class LogLevelFilter(
 		}
 
 	companion object {
+
 		val default = Info
+
+		/** The level that reveals records at [level], or null for the records no level hides. */
+		fun of(level: LogRecordLevel): LogLevelFilter? =
+			when (level) {
+				LogRecordLevel.Debug -> Debug
+				LogRecordLevel.Trace -> Trace
+				LogRecordLevel.Other -> null
+			}
+	}
+}
+
+
+/**
+ * The level the reader has asked for, against the levels the log in front of them actually has.
+ *
+ * Not every log can answer for every level: pyp only began recording DEBUG and TRACE at all part way
+ * through its life, and a job that ran at INFO has nothing else to reveal whenever it ran. Offering
+ * the levels regardless gave a menu whose entries did nothing, which reads as the filter being broken
+ * rather than as the log having no more to say.
+ *
+ * The ask is kept apart from what is in force because it outlives the log: a reader who wants TRACE
+ * still wants it when they move from an old log that cannot show it to a new one that can. So a log
+ * narrows what is in force without touching what was asked for.
+ *
+ * Which levels a log has is learned from the log itself, one row at a time, rather than from the
+ * `slurm_verbose_level` it ran with. Both of the ways a log reaches the screen already work out every
+ * line's record level for their own reasons, so this costs nothing to know, and it stays right for the
+ * jobs whose recorded level and actual output disagree - which is all of them since pyp started
+ * logging at TRACE whenever it runs under the website.
+ */
+class LogLevelChoice(preference: LogLevelFilter = LogLevelFilter.default) {
+
+	/** What the reader last asked for, which can be more than this log has. */
+	var preference: LogLevelFilter = preference
+		private set
+
+	/**
+	 * The levels this log has rows at.
+	 *
+	 * Ordinary output is always in here: it is the one thing no level hides, so there is always
+	 * something for the scale to start from.
+	 */
+	private val available = mutableSetOf(LogLevelFilter.default)
+
+	/** The level in force: what was asked for, or as much of it as this log can show. */
+	var value: LogLevelFilter = LogLevelFilter.default
+		private set
+
+	/** The levels worth putting in the menu, in order. */
+	val options: List<LogLevelFilter>
+		get() = LogLevelFilter.values().filter { it in available }
+
+	/** Whether there is anything here to choose between, ie whether to show the control at all. */
+	val hasChoice: Boolean
+		get() = available.size > 1
+
+	/**
+	 * Notes a row that a level could hide, so that level can be offered.
+	 *
+	 * Returns whether this told us anything new, since what a log has only becomes known as it
+	 * arrives: a stream can be several screens in before its first DEBUG record.
+	 */
+	fun noteRecords(level: LogRecordLevel): Boolean {
+		val filter = LogLevelFilter.of(level)
+			?: return false
+		if (!available.add(filter)) {
+			return false
+		}
+		updateValue()
+		return true
+	}
+
+	/** Starts on another log, whose levels have to be learned over again. */
+	fun forgetRecords() {
+		available.clear()
+		available.add(LogLevelFilter.default)
+		updateValue()
+	}
+
+	fun pick(level: LogLevelFilter) {
+		preference = level
+		updateValue()
+	}
+
+	private fun updateValue() {
+		// as much of what was asked for as this log can show
+		value = LogLevelFilter.values()
+			.lastOrNull { it <= preference && it in available }
+			?: LogLevelFilter.default
 	}
 }
 
@@ -52,15 +144,25 @@ enum class LogLevelFilter(
  *
  * Each level is drawn in the colour its `[LEVEL]` token has in the log, on the button as well as in
  * the menu, so the button says which level is on without needing a second label for it.
+ *
+ * Only the levels the log has records at are offered, and a log with none of them hides the control
+ * altogether - see [LogLevelChoice]. So this appears as a log turns out to have more to say, which for
+ * a stream can be part way through it.
  */
 class LogLevelControl(
-	value: LogLevelFilter = LogLevelFilter.default,
+	preference: LogLevelFilter = LogLevelFilter.default,
 ) : Span(classes = setOf("log-level-control")) {
 
+	/** Called with the level now in force, whenever it changes. */
 	var onChange: (LogLevelFilter) -> Unit = {}
 
-	var value: LogLevelFilter = value
-		private set
+	/** Called when the reader picks a level, ie when the standing choice changes rather than the log. */
+	var onPick: (LogLevelFilter) -> Unit = {}
+
+	private val choice = LogLevelChoice(preference)
+
+	val value: LogLevelFilter
+		get() = choice.value
 
 	private val valueLabel = Span(classes = setOf("log-level-value"))
 
@@ -77,6 +179,8 @@ class LogLevelControl(
 
 	init {
 		add(button)
+		// a log with nothing but ordinary output has nothing to choose between
+		visible = choice.hasChoice
 		// Written to the element rather than set as the widget's content, because KVision rebuilds and
 		// diffs the virtual DOM of the whole page for either, and the page this sits on is a log of
 		// tens of thousands of lines. The hook covers the first render as well as any remount.
@@ -93,7 +197,7 @@ class LogLevelControl(
 	}
 
 	private fun menuItems(): List<RowActionsMenu.Item> =
-		LogLevelFilter.values().map { level ->
+		choice.options.map { level ->
 			RowActionsMenu.Item(
 				label = level.label,
 				checked = level == value,
@@ -107,12 +211,43 @@ class LogLevelControl(
 		}
 
 	private fun select(level: LogLevelFilter) {
-		if (level == value) {
+		if (level == choice.preference) {
 			return
 		}
-		value = level
+		val before = value
+		choice.pick(level)
+		onPick(level)
+		sync(before)
+	}
+
+	/**
+	 * Notes a row of the log that a level could hide, which is how the levels on offer are decided.
+	 *
+	 * Cheap enough to call per line: all it does past the first row of a level is fail to add to a set
+	 * of three.
+	 */
+	fun noteRecords(level: LogRecordLevel) {
+		val before = value
+		if (!choice.noteRecords(level)) {
+			return
+		}
+		sync(before)
+	}
+
+	/** Starts on another log, whose levels have to be learned over again. */
+	fun forgetRecords() {
+		val before = value
+		choice.forgetRecords()
+		sync(before)
+	}
+
+	/** Puts the control, and the log behind it, back in step with the choice. */
+	private fun sync(before: LogLevelFilter) {
+		visible = choice.hasChoice
 		syncUi()
-		onChange(level)
+		if (value != before) {
+			onChange(value)
+		}
 	}
 
 	private fun syncUi() {
