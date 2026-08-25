@@ -499,6 +499,58 @@ class Diagram(
 		update()
 	}
 
+	/**
+	 * Center [node] in the viewport at a readable zoom (at most 100%, so one
+	 * card never fills the canvas).
+	 */
+	fun zoomToNode(node: Node) {
+		val pad = 80.0
+		val box = try {
+			node.model.getBoundingBox()
+		} catch (_: Throwable) {
+			null
+		}
+		val width = maxOf(
+			box?.getWidth()?.toDouble() ?: 0.0,
+			node.model.width.toDouble(),
+			40.0
+		)
+		val height = maxOf(
+			box?.getHeight()?.toDouble() ?: 0.0,
+			node.model.height.toDouble(),
+			24.0
+		)
+		val left = box?.getTopLeft()?.x?.toDouble() ?: node.x
+		val top = box?.getTopLeft()?.y?.toDouble() ?: node.y
+		val worldX = left + width / 2.0
+		val worldY = top + height / 2.0
+
+		val canvasW = canvasWidth
+		val canvasH = canvasHeight
+		val fit = if (canvasW > 0.0 && canvasH > 0.0) {
+			minOf(canvasW / (width + pad * 2.0), canvasH / (height + pad * 2.0), 1.0)
+		} else {
+			1.0
+		}
+		val zoom = fit.coerceIn(MIN_ZOOM, MAX_ZOOM)
+
+		model.setZoomLevel(zoom * 100.0)
+		model.setOffset(
+			canvasW / 2.0 - worldX * zoom,
+			canvasH / 2.0 - worldY * zoom
+		)
+		update()
+	}
+
+	/** Select [node] alone and notify selection listeners. */
+	fun selectOnly(node: Node) {
+		for (n in nodes()) {
+			n.selected = n === node
+		}
+		update()
+		onSelectionChanged(listOf(node))
+	}
+
 	private var zoomNav: DiagramZoomNav? = null
 
 	private fun refreshZoomNav() {

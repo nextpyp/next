@@ -44,6 +44,9 @@ import js.micromondiagrams.allSized
 import js.values
 import kotlin.js.Date
 import kotlinx.browser.document
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.EventListener
+import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.MouseEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -96,6 +99,7 @@ class ProjectView(val project: ProjectData) : View {
 	override val elem = Div(classes = setOf("project-view"))
 
 	private var connector: WebsocketConnector? = null
+	private var findShortcutCleanup: (() -> Unit)? = null
 	private var diagramDriver: DiagramDriver? = null
 	private var blocksTable: BlocksTable? = null
 	private var blocksCardView: BlocksCardView? = null
@@ -120,7 +124,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		val toolbar = leftColumn.div(classes = setOf("toolbar", "dock-window"))
 		val toolbarLeft = toolbar.div(classes = setOf("toolbar-left"))
-		toolbar.div(classes = setOf("toolbar-fill"))
+		val toolbarFill = toolbar.div(classes = setOf("toolbar-fill"))
 		val toolbarCenter = toolbar.div(classes = setOf("toolbar-center"))
 		val toolbarRight = toolbar.div(classes = setOf("toolbar-right"))
 
@@ -239,6 +243,41 @@ class ProjectView(val project: ProjectData) : View {
 		galleryViewButton.onClick {
 			showGalleryView()
 			driver.syncJobsPanelToGallerySelection()
+		}
+
+		val blockFindSearch = BlockFindSearch { diagram.nodes() }.apply {
+			onPick = { node ->
+				ClusterJobLogViewer.closeCurrentAreaViewer()
+				BlockArgsForm.closeCurrent()
+				showDiagramView()
+				diagram.selectOnly(node)
+				kotlinx.browser.window.requestAnimationFrame {
+					diagram.zoomToNode(node)
+				}
+			}
+		}
+		toolbarFill.add(blockFindSearch)
+
+		val onFindShortcut = EventListener { e ->
+			val ke = e as KeyboardEvent
+			if (ke.key != "/") {
+				return@EventListener
+			}
+			if (ke.altKey || ke.ctrlKey || ke.metaKey) {
+				return@EventListener
+			}
+			val target = ke.target as? HTMLElement ?: return@EventListener
+			val tag = target.tagName.lowercase()
+			if (tag == "input" || tag == "textarea" || tag == "select" || target.isContentEditable) {
+				return@EventListener
+			}
+			ke.preventDefault()
+			blockFindSearch.focusInput()
+		}
+		document.addEventListener("keydown", onFindShortcut)
+		findShortcutCleanup = {
+			document.removeEventListener("keydown", onFindShortcut)
+			blockFindSearch.closeSearch()
 		}
 
 		// wire up toolbar events
@@ -464,6 +503,9 @@ class ProjectView(val project: ProjectData) : View {
 	}
 
 	override fun close() {
+
+		findShortcutCleanup?.invoke()
+		findShortcutCleanup = null
 
 		diagramDriver?.detachJobsPanel()
 		diagramDriver = null
