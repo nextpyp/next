@@ -8344,6 +8344,11 @@ div.session-view div.jobs-monitor span.jobs-filter-label {
 	margin-right: 1px;
 }
 
+div.project-view div.jobs-monitor span.jobs-filter-label.active,
+div.session-view div.jobs-monitor span.jobs-filter-label.active {
+	color: var(--jobs-text);
+}
+
 div.project-view div.jobs-monitor span.jobs-filter-label > span.icon,
 div.session-view div.jobs-monitor span.jobs-filter-label > span.icon {
 	font-size: 12px;

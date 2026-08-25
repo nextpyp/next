@@ -186,6 +186,8 @@ class Diagram(
 
 	fun nodes(): Iterable<Node> = nodes.values
 
+	fun nodeCount(): Int = nodes.size
+
 	fun findNode(jobId: String): Node? =
 		nodesByJobId[jobId]
 

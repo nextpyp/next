@@ -916,6 +916,7 @@ class JobsMonitor(
 	private val periodElems = HashMap<TimePeriod,Disclosure>()
 	private lateinit var emptyIcon: IconStyled
 	private lateinit var emptyTextElem: Span
+	private lateinit var filterLabelElem: Span
 	private val emptyMessage = Div(classes = setOf("empty", "jobs-empty-state")) {
 		emptyIcon = iconStyled("fas fa-inbox")
 		emptyTextElem = span("No jobs to display")
@@ -931,9 +932,10 @@ class JobsMonitor(
 	/** an older-runs fetch is in progress */
 	private var olderRunsLoading = false
 
-	/** active status filters; empty = show all. null jobId = no job focus */
+	/** active status filters; empty = show all. null jobFilter = no block focus */
 	private val statusFilters = mutableSetOf(RunStatus.Running)
-	private var jobFilter: String? = null
+	/** Selected block jobIds; null/empty means show every block. HashSet for O(1) membership. */
+	private var jobFilter: Set<String>? = null
 	/** the filter options offered by the header badges */
 	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
 	private val filterPills = LinkedHashMap<RunStatus?, Span>()
@@ -1102,10 +1104,11 @@ class JobsMonitor(
 		filterPills.clear()
 		filterPillCounts.clear()
 
-		statsElem.span(classes = setOf("jobs-filter-label")) {
+		filterLabelElem = statsElem.span(classes = setOf("jobs-filter-label")) {
 			title = "Filters"
 			iconStyled("fas fa-filter")
 		}
+		updateFilterLabel()
 
 		// Compact icon + count chips: with this many filters, full text labels
 		// are too wide for the header, so the status icon (matching the job tree
@@ -1230,16 +1233,58 @@ class JobsMonitor(
 		}
 	}
 
+	private fun matchesJobFilter(jobId: String): Boolean {
+		val filter = jobFilter
+		return filter == null || jobId in filter
+	}
+
 	/** Show a per-status count on each filter badge (total on "All"). */
 	private fun updateFilterCounts() {
-		val allJobs = runEntries.values.flatMap { run ->
-			run.jobEntries.entries
-				.filter { (jid, _) -> jobFilter == null || jid == jobFilter }
-				.map { it.value }
+		var all = 0
+		var waiting = 0
+		var running = 0
+		var succeeded = 0
+		var failed = 0
+		var canceled = 0
+		for (run in runEntries.values) {
+			for ((jid, job) in run.jobEntries) {
+				if (!matchesJobFilter(jid)) continue
+				all++
+				when (job.status) {
+					RunStatus.Waiting -> waiting++
+					RunStatus.Running -> running++
+					RunStatus.Succeeded -> succeeded++
+					RunStatus.Failed -> failed++
+					RunStatus.Canceled -> canceled++
+				}
+			}
 		}
 		for ((status, countElem) in filterPillCounts) {
-			val count = if (status == null) allJobs.size else allJobs.count { it.status == status }
-			countElem.content = count.toString()
+			countElem.content = when (status) {
+				null -> all
+				RunStatus.Waiting -> waiting
+				RunStatus.Running -> running
+				RunStatus.Succeeded -> succeeded
+				RunStatus.Failed -> failed
+				RunStatus.Canceled -> canceled
+			}.toString()
+		}
+	}
+
+	private fun updateFilterLabel() {
+		if (!::filterLabelElem.isInitialized) {
+			return
+		}
+		val filter = jobFilter
+		filterLabelElem.title = when {
+			filter == null -> "Filters"
+			filter.size == 1 -> "Showing jobs for this block"
+			else -> "Showing jobs for ${filter.size} selected blocks"
+		}
+		if (filter != null) {
+			filterLabelElem.addCssClass("active")
+		} else {
+			filterLabelElem.removeCssClass("active")
 		}
 	}
 
@@ -1802,16 +1847,32 @@ class JobsMonitor(
 	 * Pass null to remove the filter and show all entries.
 	 */
 	fun filterByJob(jobId: String?) {
-		if (jobFilter == jobId) return
-		jobFilter = jobId
+		filterByJobs(if (jobId == null) null else setOf(jobId))
+	}
+
+	/**
+	 * Filter the Jobs panel to the given block job IDs.
+	 *
+	 * Null or empty shows every block. Membership is a HashSet, and the scan is
+	 * over already-loaded run rows rather than the project graph, so this stays
+	 * cheap even when many blocks are selected.
+	 */
+	fun filterByJobs(jobIds: Collection<String>?) {
+		if (jobIds.isNullOrEmpty()) {
+			if (jobFilter == null) return
+			jobFilter = null
+		} else {
+			val current = jobFilter
+			if (current != null && current.size == jobIds.size && current.containsAll(jobIds)) {
+				return
+			}
+			jobFilter = HashSet(jobIds)
+		}
+		updateFilterLabel()
 		updateFilterCounts()
 		applyFilters()
 	}
 
-	/**
-	 * Apply both the status filter (from the filter bar) and the job focus filter
-	 * (from selecting a block), hiding individual jobs that do not match.
-	 */
 	private fun setEmptyMessage(icon: String, text: String) {
 		emptyIcon.icon = icon
 		emptyTextElem.content = text
@@ -1849,9 +1910,12 @@ class JobsMonitor(
 			statusFilters.size == 1 -> "No ${statusFilterLabel(statusFilters.first())} jobs"
 			else -> "No jobs match the current filters"
 		}
+		val filter = jobFilter
 		return when {
-			jobFilter != null && statusPart != null -> "$statusPart for this block"
-			jobFilter != null -> "No jobs for this block match the current filters"
+			filter != null && filter.size == 1 && statusPart != null -> "$statusPart for this block"
+			filter != null && filter.size == 1 -> "No jobs for this block match the current filters"
+			filter != null && statusPart != null -> "$statusPart for the selected blocks"
+			filter != null -> "No jobs for the selected blocks match the current filters"
 			statusPart != null -> statusPart
 			else -> "No jobs match the current filters"
 		}
@@ -1890,29 +1954,39 @@ class JobsMonitor(
 		}
 	}
 
+	/** Apply status and block-selection filters by toggling row visibility. */
 	private fun applyFilters() {
 
-		val noFilters = statusFilters.isEmpty() && jobFilter == null
+		val jobIds = jobFilter
+		val noFilters = statusFilters.isEmpty() && jobIds == null
 
 		for ((_, runEntry) in runEntries) {
 
 			var anyJobVisible = false
 			for ((jid, jobEntry) in runEntry.jobEntries) {
-				val matchesJob = jobFilter == null || jid == jobFilter
+				val matchesJob = jobIds == null || jid in jobIds
 				val matchesStatus = statusFilters.isEmpty() || jobEntry.status in statusFilters
 				val visible = matchesJob && matchesStatus
-				jobEntry.elem.visible = visible
+				if (jobEntry.elem.visible != visible) {
+					jobEntry.elem.visible = visible
+				}
 				if (visible) {
 					anyJobVisible = true
 				}
 			}
 
 			// runs without any jobs only show when nothing is being filtered
-			runEntry.elem.visible = if (runEntry.jobEntries.isEmpty()) noFilters else anyJobVisible
+			val runVisible = if (runEntry.jobEntries.isEmpty()) noFilters else anyJobVisible
+			if (runEntry.elem.visible != runVisible) {
+				runEntry.elem.visible = runVisible
+			}
 		}
 
 		for ((_, periodElem) in periodElems) {
-			periodElem.visible = periodElem.disclosedElem.getChildren().any { (it as Widget).visible }
+			val periodVisible = periodElem.disclosedElem.getChildren().any { (it as Widget).visible }
+			if (periodElem.visible != periodVisible) {
+				periodElem.visible = periodVisible
+			}
 		}
 
 		updateEmptyMessage()

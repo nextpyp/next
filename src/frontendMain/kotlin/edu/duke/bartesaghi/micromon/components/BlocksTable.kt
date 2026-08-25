@@ -85,7 +85,8 @@ class BlocksTable(
 	private var currentSort: SortOrder = Storage.blocksSortOrder ?: SortOrder.Number
 	private var sortAscending: Boolean = Storage.blocksSortAscending
 		?: currentSort.defaultAscending
-	private var selectedJobId: String? = null
+	var selectedJobId: String? = null
+		private set
 	/** Matches [Storage.blocksFilterRevision] when this view's filters and sort are up to date. */
 	private var lastSyncedFilterRevision: Int = Storage.blocksFilterRevision
 	/** True while the filter controls are being set from Storage, so handlers don't write back. */
