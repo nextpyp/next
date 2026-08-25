@@ -125,7 +125,7 @@ class SingleParticleClass2dView(
 		val numClasses = (d.numClasses as? Number)?.toLong() ?: 0L
 		val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
 		bar.div(
-			"Total: ${numClasses.formatWithDigitGroupsSeparator()} class(es), ${numParticles.formatWithDigitGroupsSeparator()} particles",
+			"Total: ${numClasses.formatWithDigitGroupsSeparator()} class(es), ${numParticles.formatWithDigitGroupsSeparator()} extracted particles",
 			classes = setOf("micrograph-stats")
 		)
 		statsLine = PypStatsLine(pypStats).also { bar.add(it) }

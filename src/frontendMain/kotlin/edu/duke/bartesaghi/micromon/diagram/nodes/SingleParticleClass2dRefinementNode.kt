@@ -144,7 +144,7 @@ class SingleParticleClass2dRefinementNode(
 					text("${job.numClasses.formatWithDigitGroupsSeparator()} class(es)")
 				}
 				div {
-					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s)")
+					text("${job.numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)")
 				}
 			}
 		}

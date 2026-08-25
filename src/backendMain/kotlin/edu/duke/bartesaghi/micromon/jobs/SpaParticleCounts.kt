@@ -15,9 +15,10 @@ data class SpaSourceCounts(
 
 
 /**
- * Particle counts shown on Relion SPA blocks must stay in the same units as the
- * parent picking/2D-classification thumbnail (Mongo auto-particles), not Relion
- * helical-segment rows from class occupancy or STAR files.
+ * Particle counts shown on Relion SPA blocks after 2D classification use Relion
+ * extracted-particle rows (Extract/particles.star or Class2D data.star), including
+ * helical segments. Upstream picking and class-selection thumbnails stay in Mongo
+ * auto-particle units.
  */
 fun Job.spaSourceCounts(): SpaSourceCounts {
 	var current: Job? = this
@@ -50,11 +51,16 @@ fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
 		is SingleParticleClassSelectionJob -> selectedParticleCount()
 		is SingleParticleClass2dRefinementJob -> {
-			val parent = directParentJob()
-			if (parent is SingleParticleClassSelectionJob) {
-				parent.selectedParticleCount()
+			val extracted = extractedParticleCount()
+			if (extracted > 0L) {
+				extracted
 			} else {
-				spaSourceCounts().numParticles
+				val parent = directParentJob()
+				if (parent is SingleParticleClassSelectionJob) {
+					parent.selectedParticleCount()
+				} else {
+					spaSourceCounts().numParticles
+				}
 			}
 		}
 		is SingleParticleHelixInimodel2dJob,

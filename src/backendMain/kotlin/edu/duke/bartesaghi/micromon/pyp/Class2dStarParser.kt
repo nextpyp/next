@@ -47,8 +47,52 @@ object Class2dStarParser {
 		val table = parseClassLoop(modelStar)
 			?: return Class2dStarTable.empty
 		val dataStar = locateStar(class2dDir, twoDClassesId, listOf("_data.star"))
-		val totalParticles = dataStar?.let { countDataRows(it) } ?: 0
+		val totalParticles = dataStar?.let { countParticleRows(it) } ?: 0
 		return applyParticleCounts(table, totalParticles)
+	}
+
+	/**
+	 * Counts Relion particle rows in a STAR file (`data_particles`, or legacy `data_`).
+	 * Optics and other tables are ignored.
+	 */
+	fun countParticleRows(starFile: Path): Int {
+		if (!starFile.exists() || !starFile.isRegularFile()) {
+			return 0
+		}
+		val counts = linkedMapOf<String, Int>()
+		var currentData = ""
+		var inLoop = false
+		var headersDone = false
+		var count = 0
+
+		fun flush() {
+			if (inLoop && headersDone && currentData.isNotEmpty()) {
+				counts[currentData] = count
+			}
+			inLoop = false
+			headersDone = false
+			count = 0
+		}
+
+		starFile.toFile().forEachLine { line ->
+			val trimmed = line.trim()
+			when {
+				trimmed.startsWith("data_") -> {
+					flush()
+					currentData = trimmed
+				}
+				trimmed == "loop_" -> {
+					flush()
+					inLoop = true
+				}
+				inLoop && trimmed.startsWith("_") -> headersDone = true
+				inLoop && headersDone && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> count++
+			}
+		}
+		flush()
+		return counts["data_particles"]
+			?: counts["data_"]
+			?: 0
 	}
 
 	fun parseSelection(selectDir: Path): ClassSelectionStar {
@@ -189,28 +233,6 @@ object Class2dStarParser {
 			scores[classNum] = score
 		}
 		return scores
-	}
-
-	private fun countDataRows(starFile: Path): Int {
-		var inLoop = false
-		var headersDone = false
-		var count = 0
-		starFile.toFile().forEachLine { line ->
-			val trimmed = line.trim()
-			when {
-				trimmed.startsWith("data_") -> {
-					inLoop = false
-					headersDone = false
-				}
-				trimmed == "loop_" -> {
-					inLoop = true
-					headersDone = false
-				}
-				inLoop && trimmed.startsWith("_") -> headersDone = true
-				inLoop && headersDone && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> count++
-			}
-		}
-		return count
 	}
 
 	private data class StarLoop(

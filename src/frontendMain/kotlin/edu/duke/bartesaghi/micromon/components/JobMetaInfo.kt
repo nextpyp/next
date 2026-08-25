@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.SingleParticleClass2dRefinementData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
@@ -118,10 +119,13 @@ internal fun JobData.metaInfoLines(): List<String> {
 	val numParticles = (d.numParticles as? Number)?.toLong()
 	if (numParticles != null) {
 		lines.add(
-			if (this is SingleParticleClassSelectionData) {
-				"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
-			} else {
-				"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
+			when (this) {
+				is SingleParticleClassSelectionData ->
+					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
+				is SingleParticleClass2dRefinementData ->
+					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
+				else ->
+					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
 			}
 		)
 	}

@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
+import kotlin.io.path.div
 
 
 class SingleParticleClass2dRefinementJob(
@@ -80,6 +81,40 @@ class SingleParticleClass2dRefinementJob(
 			allClassNums().size.toLong(),
 			spaDisplayedParticleCount()
 		)
+	}
+
+	fun extractedParticleCount(): Long {
+		val stem = latestTwoDClassesId
+		if (stem != null) {
+			val dataStar = Class2dStarParser.locateStar(TwoDClasses.class2dDir(this), stem, listOf("_data.star"))
+			val fromClass2d = dataStar?.let { Class2dStarParser.countParticleRows(it) } ?: 0
+			if (fromClass2d > 0) {
+				return fromClass2d.toLong()
+			}
+		}
+
+		val fromSelect = Class2dStarParser.countParticleRows(dir / "relion" / "Select" / "particles.star")
+		if (fromSelect > 0) {
+			return fromSelect.toLong()
+		}
+
+		val parent = directParentJob()
+		if (parent is SingleParticleClassSelectionJob) {
+			val selected = parent.selectedParticleCount()
+			if (selected > 0L) {
+				return selected
+			}
+			val parentSelect = Class2dStarParser.countParticleRows(parent.selectDir() / "particles.star")
+			if (parentSelect > 0) {
+				return parentSelect.toLong()
+			}
+		}
+
+		val fromExtract = Class2dStarParser.countParticleRows(dir / "relion" / "Extract" / "particles.star")
+		if (fromExtract > 0) {
+			return fromExtract.toLong()
+		}
+		return 0L
 	}
 
 	override suspend fun launch(runId: Int) {
