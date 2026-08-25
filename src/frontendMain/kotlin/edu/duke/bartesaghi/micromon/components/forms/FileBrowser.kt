@@ -7,6 +7,7 @@ import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import io.kvision.remote.ServiceException
+import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import kotlinx.browser.document
 import kotlinx.dom.addClass
@@ -15,6 +16,7 @@ import kotlinx.html.dom.create
 import kotlinx.html.js.div
 import kotlinx.html.span
 import org.w3c.dom.HTMLDivElement
+import org.w3c.dom.HTMLInputElement
 
 
 open class FileBrowser(
@@ -162,10 +164,15 @@ open class FileBrowser(
 			}
 		}
 
-		fun locationPath(): String? =
-			location.value
+		fun locationPath(): String? {
+			// read straight from the DOM: kvision's cached value can lag behind an
+			// edit that never fired a change event, eg pasting and then clicking a button
+			val raw = (location.getHTMLElement() as? HTMLInputElement)?.value
+				?: location.value
+			return raw
 				?.trim()
 				?.takeIf { it.isNotEmpty() }
+		}
 
 		open fun navigate() {
 			val path = locationPath() ?: return
