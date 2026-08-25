@@ -6494,6 +6494,7 @@ div.project-view div.diagram div.node {
 	cursor: auto;
 	user-select: unset;
 	white-space: nowrap;
+	overflow: visible;
 	transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -6647,12 +6648,25 @@ div.project-view div.diagram div.node div.content {
 	padding: 0 0 4px;
 	background: transparent;
 	gap: 0;
+	position: relative;
+	/* One socket row in-flow so dual-output cards stay the same height as
+	   single-output ones. Extra sockets stack upward over the thumbnail. */
+	min-height: 24px;
+	overflow: visible;
+
+	.left-ports,
+	.right-ports {
+		position: absolute;
+		bottom: 4px;
+		display: flex;
+		flex-direction: column-reverse;
+		gap: 4px;
+		z-index: 2;
+	}
 
 	.left-ports {
-		display: flex;
-		flex-direction: column;
+		left: 0;
 		align-items: flex-start;
-		gap: 4px;
 
 		.left-port {
 			display: flex;
@@ -6675,10 +6689,8 @@ div.project-view div.diagram div.node div.content {
 	}
 
 	.right-ports {
-		display: flex;
-		flex-direction: column;
+		right: 0;
 		align-items: flex-end;
-		gap: 4px;
 
 		.right-port {
 			display: flex;
