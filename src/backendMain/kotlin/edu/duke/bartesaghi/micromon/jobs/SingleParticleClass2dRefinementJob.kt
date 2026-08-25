@@ -73,12 +73,11 @@ class SingleParticleClass2dRefinementJob(
 	override fun isChanged() = args.hasNext()
 
 	override suspend fun data(): SingleParticleClass2dRefinementData {
-		val source = spaSourceCounts()
 		return SingleParticleClass2dRefinementData(
 			commonData(),
 			args,
 			diagramImageURL(),
-			source.numMicrographs,
+			allClassNums().size.toLong(),
 			spaDisplayedParticleCount()
 		)
 	}

@@ -46,7 +46,7 @@ data class SingleParticleClass2dRefinementData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticleClass2dRefinementArgs>,
 	val imageURL: String,
-	val numMicrographs: Long,
+	val numClasses: Long,
 	val numParticles: Long
 ) : JobData {
 	override fun isChanged() = args.hasNext()

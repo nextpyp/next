@@ -141,7 +141,7 @@ class SingleParticleClass2dRefinementNode(
 			}
 			div(className = "count") {
 				div {
-					text("${job.numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
+					text("${job.numClasses.formatWithDigitGroupsSeparator()} class(es)")
 				}
 				div {
 					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s)")

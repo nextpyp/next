@@ -122,10 +122,10 @@ class SingleParticleClass2dView(
 
 		// populate the status bar — same two-line format as the pre-processing block
 		val d = job.asDynamic()
-		val numMicrographs = (d.numMicrographs as? Number)?.toLong() ?: 0L
+		val numClasses = (d.numClasses as? Number)?.toLong() ?: 0L
 		val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
 		bar.div(
-			"Total: ${numMicrographs.formatWithDigitGroupsSeparator()} micrographs, ${numParticles.formatWithDigitGroupsSeparator()} particles",
+			"Total: ${numClasses.formatWithDigitGroupsSeparator()} class(es), ${numParticles.formatWithDigitGroupsSeparator()} particles",
 			classes = setOf("micrograph-stats")
 		)
 		statsLine = PypStatsLine(pypStats).also { bar.add(it) }

@@ -105,6 +105,11 @@ internal fun JobData.metaInfoLines(): List<String> {
 		}
 	}
 
+	val numClasses = (d.numClasses as? Number)?.toLong()
+	if (numClasses != null) {
+		lines.add("${numClasses.formatWithDigitGroupsSeparator()} class(es)")
+	}
+
 	val numMicrographs = (d.numMicrographs as? Number)?.toLong()
 	if (numMicrographs != null) {
 		lines.add("${numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
