@@ -259,7 +259,7 @@ impl Web {
 				ctf.z.0,
 				ctf.pixel_size.0,
 				ctf.voltage,
-				ctf.binning_factor as f64,
+				ctf.binning_factor,
 				ctf.cccc,
 				ctf.counts
 			]);
@@ -406,7 +406,7 @@ impl Web {
 				ctf.z.0,
 				ctf.pixel_size.0,
 				ctf.voltage,
-				ctf.binning_factor as f64,
+				ctf.binning_factor,
 				ctf.cccc,
 				ctf.counts
 			]);

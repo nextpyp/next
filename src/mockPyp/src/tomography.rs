@@ -9,7 +9,7 @@ pub struct PreprocessingArgs {
 	pub tilt_angle_magnitude: u32,
 	pub pixel_size: ValueA,
 	pub tomogram_dims: TomogramDimsUnbinned,
-	pub tomogram_binning: u32
+	pub tomogram_binning: f64
 }
 
 impl PreprocessingArgs {
@@ -53,7 +53,7 @@ impl PreprocessingArgs {
 			},
 			tomogram_binning: args.get_from_group("tomo_rec", "binning")
 				.or_default(&args_config)?
-				.into_u32()?
+				.into_f64()?
 				.value()
 		};
 
@@ -203,7 +203,10 @@ pub mod images {
 
 	pub fn reconstruction_montage(block_id: &str, tilt_series: &TiltSeries, tilt_series_i: u32, pp_args: &PreprocessingArgs, noise: &Gaussian) -> Image {
 		const SLICE_FACTOR: u32 = 2;
-		let tomogram_slices = (pp_args.tomogram_dims.depth.to_binned(pp_args.tomogram_binning).0/SLICE_FACTOR) as usize;
+		// PYP rounds the binned thickness down to an even number of voxels before averaging in Z,
+		// so the tile count has to match or the website will address slices that don't exist
+		let binned_depth = pp_args.tomogram_dims.depth.to_binned(pp_args.tomogram_binning).0;
+		let tomogram_slices = ((binned_depth - binned_depth%2)/SLICE_FACTOR) as usize;
 		Image::montage(tomogram_slices, 512, 512, |slice_i, mut tile| {
 			tile.draw().fill(Rgb([128, 128, 128]));
 			tile.draw().noise(noise);

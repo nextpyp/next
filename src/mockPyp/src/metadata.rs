@@ -28,7 +28,7 @@ pub struct Ctf {
 	pub z: ValueUnbinnedF,
 	pub pixel_size: ValueA,
 	pub voltage: f64,
-	pub binning_factor: u32,
+	pub binning_factor: f64,
 	pub cccc: f64,
 	pub counts: f64
 }
@@ -67,7 +67,7 @@ impl Ctf {
 			z: ValueUnbinnedF(0.0),
 			pixel_size: pp_args.pixel_size,
 			voltage: 0.0,
-			binning_factor: pp_args.micrograph_binning,
+			binning_factor: pp_args.micrograph_binning as f64,
 			cccc: 0.0,
 			counts: 0.0,
 		}

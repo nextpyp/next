@@ -10,7 +10,6 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlin.jvm.JvmInline
 import kotlin.math.roundToInt
-import kotlin.math.floor
 
 
 @Serializable
@@ -55,11 +54,18 @@ data class ImageDims(
 		if (!hasVolumeGeometry) {
 			return 0
 		}
-		val slices = floor(depth.v / binningFactor / binningFactorZ)
-		if (!slices.isFinite() || slices < 0.0) {
+		// PYP rounds the binned thickness to the nearest voxel and then down to an even number
+		// before averaging slices in Z. Non-integer binning factors make that differ from simply
+		// dividing in full precision, so reproduce the same order of operations here, otherwise
+		// the last slice of the montage can end up unreachable.
+		val binnedDepth = (depth.v/binningFactor)
+			.takeIf { it.isFinite() }
+			?.roundToInt()
+			?: return 0
+		if (binnedDepth < 0) {
 			return 0
 		}
-		return slices.roundToInt()
+		return (binnedDepth - binnedDepth%2)/binningFactorZ
 	}
 
 	/**
@@ -176,7 +182,7 @@ value class ValueUnbinnedI(val v: Int) {
 		ValueUnbinnedF(this.v.toDouble())
 
 	fun toBinned(binningFactor: Double): ValueBinnedI =
-		ValueBinnedI(this.v/binningFactor.roundToInt())
+		ValueBinnedI((this.v/binningFactor).roundToInt())
 
 	fun toBinned(dims: ImageDims): ValueBinnedI =
 		toBinned(dims.binningFactor)
@@ -253,7 +259,7 @@ value class ValueBinnedI(val v: Int) {
 		ValueBinnedF(this.v.toDouble())
 
 	fun toUnbinned(binningFactor: Double): ValueUnbinnedI =
-		ValueUnbinnedI(this.v*binningFactor.roundToInt())
+		ValueUnbinnedI((this.v*binningFactor).roundToInt())
 
 	fun toUnbinned(dims: ImageDims): ValueUnbinnedI =
 		toUnbinned(dims.binningFactor)

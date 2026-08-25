@@ -22,8 +22,8 @@ impl ValueUnbinnedU {
 		ValueUnbinnedF(self.0 as f64)
 	}
 
-	pub fn to_binned(self, binning_factor: u32) -> ValueBinnedU {
-		ValueBinnedU(self.0/binning_factor)
+	pub fn to_binned(self, binning_factor: f64) -> ValueBinnedU {
+		ValueBinnedU(((self.0 as f64)/binning_factor).round() as u32)
 	}
 }
 
@@ -37,8 +37,8 @@ impl ValueUnbinnedF {
 		ValueUnbinnedU(self.0 as u32)
 	}
 
-	pub fn to_binned(self, binning_factor: u32) -> ValueBinnedF {
-		ValueBinnedF(self.0/(binning_factor as f64))
+	pub fn to_binned(self, binning_factor: f64) -> ValueBinnedF {
+		ValueBinnedF(self.0/binning_factor)
 	}
 
 	pub fn to_a(self, pixel_size: ValueA) -> ValueA {
@@ -56,8 +56,8 @@ impl ValueBinnedU {
 		ValueBinnedF(self.0 as f64)
 	}
 
-	pub fn to_unbinned(self, binning_factor: u32) -> ValueUnbinnedU {
-		ValueUnbinnedU(self.0*binning_factor)
+	pub fn to_unbinned(self, binning_factor: f64) -> ValueUnbinnedU {
+		ValueUnbinnedU(((self.0 as f64)*binning_factor).round() as u32)
 	}
 
 	pub fn with_additional_binning(self, additional_binning: u32) -> Self {
@@ -79,8 +79,8 @@ impl ValueBinnedF {
 		ValueBinnedU(self.0 as u32)
 	}
 
-	pub fn to_unbinned(self, binning_factor: u32) -> ValueUnbinnedF {
-		ValueUnbinnedF(self.0*(binning_factor as f64))
+	pub fn to_unbinned(self, binning_factor: f64) -> ValueUnbinnedF {
+		ValueUnbinnedF(self.0*binning_factor)
 	}
 
 	pub fn with_additional_binning(self, additional_binning: u32) -> Self {
@@ -149,7 +149,7 @@ impl TomogramDimsUnbinned {
 		}
 	}
 
-	pub fn to_binned(self, binning_factor: u32) -> TomogramDimsBinned {
+	pub fn to_binned(self, binning_factor: f64) -> TomogramDimsBinned {
 		TomogramDimsBinned {
 			width: self.width.to_binned(binning_factor),
 			height: self.height.to_binned(binning_factor),
@@ -176,7 +176,7 @@ impl TomogramDimsBinned {
 		}
 	}
 
-	pub fn to_unbinned(self, binning_factor: u32) -> TomogramDimsUnbinned {
+	pub fn to_unbinned(self, binning_factor: f64) -> TomogramDimsUnbinned {
 		TomogramDimsUnbinned {
 			width: self.width.to_unbinned(binning_factor),
 			height: self.height.to_unbinned(binning_factor),
@@ -209,7 +209,7 @@ impl MicrographDimsUnbinned {
 		}
 	}
 
-	pub fn to_binned(self, binning_factor: u32) -> MicrographDimsBinned {
+	pub fn to_binned(self, binning_factor: f64) -> MicrographDimsBinned {
 		MicrographDimsBinned {
 			width: self.width.to_binned(binning_factor),
 			height: self.height.to_binned(binning_factor)
@@ -233,7 +233,7 @@ impl MicrographDimsBinned {
 		}
 	}
 
-	pub fn to_unbinned(self, binning_factor: u32) -> MicrographDimsUnbinned {
+	pub fn to_unbinned(self, binning_factor: f64) -> MicrographDimsUnbinned {
 		MicrographDimsUnbinned {
 			width: self.width.to_unbinned(binning_factor),
 			height: self.height.to_unbinned(binning_factor)
