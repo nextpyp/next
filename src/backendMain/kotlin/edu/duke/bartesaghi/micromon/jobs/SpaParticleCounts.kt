@@ -5,7 +5,6 @@ import edu.duke.bartesaghi.micromon.services.ParticlesList
 import edu.duke.bartesaghi.micromon.services.TwoDClassData
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.floor
 
 
 data class SpaSourceCounts(
@@ -17,8 +16,9 @@ data class SpaSourceCounts(
 /**
  * Particle counts shown on Relion SPA blocks after 2D classification use Relion
  * extracted-particle rows (Extract/particles.star or Class2D data.star), including
- * helical segments. Upstream picking and class-selection thumbnails stay in Mongo
- * auto-particle units.
+ * helical segments. Class Selection reports Relion rows in Select/particles.star
+ * (or selected-class occupancies before that subset exists). Upstream picking
+ * thumbnails stay in Mongo auto-particle units.
  */
 fun Job.spaSourceCounts(): SpaSourceCounts {
 	var current: Job? = this
@@ -91,49 +91,11 @@ fun Job.jobInfoWithSourceParticleCounts(raw: String): String {
 	return "Iteration $iteration: $usedText from $totalText particles"
 }
 
-fun scaleParticleCountsToTotal(weights: List<Long>, target: Long): List<Long> {
-	if (weights.isEmpty()) {
-		return emptyList()
-	}
-	if (target <= 0L) {
-		return weights.map { 0L }
-	}
-	val sum = weights.sum()
-	if (sum <= 0L) {
-		return weights.map { 0L }
-	}
-	val raw = weights.map { it.toDouble() * target / sum }
-	val floors = LongArray(raw.size) { floor(raw[it]).toLong() }
-	var remainder = (target - floors.sum()).toInt()
-	val order = raw.indices.sortedByDescending { raw[it] - floors[it] }
-	for (i in order) {
-		if (remainder <= 0) break
-		floors[i] = floors[i] + 1L
-		remainder--
-	}
-	return floors.toList()
-}
-
-fun List<TwoDClassData>.scaledToParentParticles(parentCount: Long): List<TwoDClassData> {
-	if (isEmpty() || parentCount <= 0L) {
-		return this
-	}
-	val scaled = scaleParticleCountsToTotal(map { it.numParticles.toLong() }, parentCount)
-	return mapIndexed { index, cls ->
-		cls.copy(numParticles = scaled[index].toInt())
-	}
-}
-
-fun selectedParticleCountFromClasses(classes: List<TwoDClassData>, excludedClassNums: Set<Int>, parentCount: Long): Long {
-	if (parentCount <= 0L) {
-		return 0L
-	}
+fun selectedParticleCountFromClasses(classes: List<TwoDClassData>, excludedClassNums: Set<Int>): Long {
 	if (classes.isEmpty()) {
 		return 0L
 	}
-	val scaled = classes.scaledToParentParticles(parentCount)
-	return scaled
+	return classes
 		.filter { it.classNum !in excludedClassNums }
 		.sumOf { it.numParticles.toLong() }
-		.coerceAtMost(parentCount)
 }

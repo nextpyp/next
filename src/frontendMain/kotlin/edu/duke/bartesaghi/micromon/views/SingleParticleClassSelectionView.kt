@@ -197,7 +197,7 @@ class SingleParticleClassSelectionView(
 		}
 		val method = state.statusMessage ?: "Class selection"
 		val particles = state.numParticles.formatWithDigitGroupsSeparator()
-		val count = "${state.includedCount} of ${state.totalCount} classes selected ($particles particle(s))"
+		val count = "${state.includedCount} of ${state.totalCount} classes selected ($particles segment(s))"
 		return listOf(method, count)
 	}
 

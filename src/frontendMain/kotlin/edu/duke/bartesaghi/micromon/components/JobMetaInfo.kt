@@ -121,7 +121,7 @@ internal fun JobData.metaInfoLines(): List<String> {
 		lines.add(
 			when (this) {
 				is SingleParticleClassSelectionData ->
-					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
+					"${numParticles.formatWithDigitGroupsSeparator()} segment(s) selected"
 				is SingleParticleClass2dRefinementData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
 				else ->

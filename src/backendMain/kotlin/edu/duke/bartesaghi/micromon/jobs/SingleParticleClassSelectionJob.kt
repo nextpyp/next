@@ -123,9 +123,21 @@ class SingleParticleClassSelectionJob(
 	}
 
 	fun selectedParticleCount(): Long {
-		val parentCount = spaSourceCounts().numParticles
-		val classes = latestUpstreamClasses()?.classes.orEmpty()
-		return selectedParticleCountFromClasses(classes, excludedClassNums.toSet(), parentCount)
+		val excluded = excludedClassNums.toSet()
+		if (!stale) {
+			val fromSelect = Class2dStarParser.countParticleRows(selectDir() / "particles.star")
+			if (fromSelect > 0) {
+				return fromSelect.toLong()
+			}
+		}
+		val fromClasses = selectedParticleCountFromClasses(
+			latestUpstreamClasses()?.classes.orEmpty(),
+			excluded
+		)
+		if (fromClasses > 0L) {
+			return fromClasses
+		}
+		return Class2dStarParser.countParticleRows(selectDir() / "particles.star").toLong()
 	}
 
 	fun selectDir() =

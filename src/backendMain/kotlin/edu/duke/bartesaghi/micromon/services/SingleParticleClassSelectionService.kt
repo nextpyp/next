@@ -6,8 +6,6 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleClassSelectionJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
-import edu.duke.bartesaghi.micromon.jobs.scaledToParentParticles
-import edu.duke.bartesaghi.micromon.jobs.spaSourceCounts
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import edu.duke.bartesaghi.micromon.sanitizeExceptions
@@ -56,7 +54,6 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 		job.loadAutomaticSelectionIfNeeded()
 		val upstream = job.findUpstreamClass2dJob()
 			?: return emptyList()
-		val parentCount = job.spaSourceCounts().numParticles
 		return TwoDClasses.getAll(upstream.idOrThrow).map { raw ->
 			val withMeta = TwoDClasses.withMetadata(upstream, raw)
 			val scored = if (job.hasFinishedOutput()) {
@@ -64,7 +61,7 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 			} else {
 				withMeta.classes
 			}
-			withMeta.copy(classes = scored.scaledToParentParticles(parentCount)).toData()
+			withMeta.copy(classes = scored).toData()
 		}
 	}
 

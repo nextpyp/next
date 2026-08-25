@@ -79,7 +79,7 @@ pub fn interpolate_tilt_angle(magnitude: u32, tilt_i: u32, num_tilts: u32) -> i3
 
 pub mod images {
 
-	use image::Rgb;
+	use image::{Rgb, Rgba};
 
 	use crate::image::{Image, ImageDrawing};
 	use crate::metadata::TiltSeries;
@@ -97,6 +97,35 @@ pub mod images {
 		img.draw().text_lines(32, Rgb([255, 255, 255]), [
 			format!("Block: {}", block_id),
 			"Type: Gain Corrected".to_string(),
+		]);
+		img
+	}
+
+	/// Landscape, against the portrait gain reference below, so that one quarter turn is
+	/// what makes the two line up. That is the case the website's controls exist for.
+	pub fn frame_average(block_id: &str, size: u32, noise: &Gaussian) -> Image {
+		let mut img = Image::new(size, size*3/4);
+		img.draw().fill(Rgb([110, 110, 110]));
+		img.draw().noise(noise);
+		img.draw().fill_circle_blended(size/4, size/4, size/12, Rgba([255, 255, 255, 255]));
+		img.draw().text_lines(32, Rgb([255, 255, 255]), [
+			format!("Block: {}", block_id),
+			"Type: Frame Average".to_string(),
+		]);
+		img
+	}
+
+	/// Deliberately portrait and asymmetric: the aspect mismatch against the frame
+	/// average is what the website's orientation controls exist to correct, so the
+	/// mock has to actually present one.
+	pub fn gain_reference(block_id: &str, size: u32, noise: &Gaussian) -> Image {
+		let mut img = Image::new(size*3/4, size);
+		img.draw().fill(Rgb([145, 145, 145]));
+		img.draw().noise(noise);
+		img.draw().fill_circle_blended(size/5, size/4, size/12, Rgba([255, 255, 255, 255]));
+		img.draw().text_lines(24, Rgb([255, 255, 255]), [
+			format!("Block: {}", block_id),
+			"Type: Gain Reference".to_string(),
 		]);
 		img
 	}

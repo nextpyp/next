@@ -32,9 +32,31 @@ mod spa_session;
 
 
 use anyhow::{anyhow, Result};
+use serde_json::json;
 
 use crate::args::{Args, ArgsConfig};
 use crate::web::Web;
+
+
+/// Sidecar naming what the gain-reference previews were made from. Real pyp picks the
+/// previewed movie at random and each data path can carry its own gain reference, so the
+/// website needs to be told which pair it is looking at.
+pub fn write_gain_check(size: u32) -> Result<()> {
+	// Landscape movie against a portrait gain reference, matching the mock images: the geometry
+	// is reported as incompatible until one quarter turn is applied, which is the case the
+	// website's message and its predicted-correction panel both have to handle.
+	let gain_check = json!({
+		"movie": "mock_movie_0001.tif",
+		"movieDimensions": [size, size*3/4],
+		"frames": 40,
+		"gain": "mock_gain.mrc",
+		"gainDimensions": [size*3/4, size],
+		// a real gain reference is a multiplier a few percent either side of 1
+		"gainDisplayRange": [0.93, 1.08],
+	});
+	std::fs::write("gain_check.json", serde_json::to_string(&gain_check)?)?;
+	Ok(())
+}
 
 
 pub fn run(web: &Web, block_id: &str, args: &mut Args, args_config: &ArgsConfig, array_element: Option<u32>) -> Result<()> {
