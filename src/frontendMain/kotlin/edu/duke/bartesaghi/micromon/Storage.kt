@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon
 
 import edu.duke.bartesaghi.micromon.components.BlocksTable
+import edu.duke.bartesaghi.micromon.components.GainCheckLayer
+import edu.duke.bartesaghi.micromon.components.GainCheckLayout
 import edu.duke.bartesaghi.micromon.components.LogLevelFilter
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.MicrographProp
@@ -98,6 +100,8 @@ object Storage {
 	class ImageSizeStorageItem(id: String) : EnumStorageItem<ImageSize>(id, ImageSize.values())
 	class MicrographPropStorageItem(id: String) : EnumStorageItem<MicrographProp>(id, MicrographProp.values())
 	class TiltSeriesPropStorageItem(id: String) : EnumStorageItem<TiltSeriesProp>(id, TiltSeriesProp.values())
+	class GainCheckLayoutStorageItem(id: String) : EnumStorageItem<GainCheckLayout>(id, GainCheckLayout.values())
+	class GainCheckLayerStorageItem(id: String) : EnumStorageItem<GainCheckLayer>(id, GainCheckLayer.values())
 
 	var micrographSize by ImageSizeStorageItem("micrographSize")
 	/** Amyloid / fiber-analysis style panel in single-particle preprocessing (separate from main micrograph). */
@@ -111,6 +115,14 @@ object Storage {
 	var spriteTiltSeriesMicrographSize by ImageSizeStorageItem("spriteTiltSeriesMicrographSize")
 	var tomographyPreprocessingSideViewSize by ImageSizeStorageItem("tomographyPreprocessingSideViewSize")
 	var importDataImageSize by ImageSizeStorageItem("importDataImageSize")
+	/** Shared by the frame-average and gain-reference panels, which resize together. */
+	var gainCheckImageSize by ImageSizeStorageItem("gainCheckImageSize")
+	var gainCheckLayout by GainCheckLayoutStorageItem("gainCheckLayout")
+	var gainCheckLayer by GainCheckLayerStorageItem("gainCheckLayer")
+	/** The correction panel pairs two images of its own, so it keeps its own arrangement. */
+	var gainCheckCorrectionSize by ImageSizeStorageItem("gainCheckCorrectionSize")
+	var gainCheckCorrectionLayout by GainCheckLayoutStorageItem("gainCheckCorrectionLayout")
+	var gainCheckCorrectionLayer by GainCheckLayerStorageItem("gainCheckCorrectionLayer")
 	var frameMotionDriftSize by ImageSizeStorageItem("frameMotionDriftSize")
 	var ctfMultiTiltSize by ImageSizeStorageItem("ctfMultiTiltSize")
 	var avgRotSize by ImageSizeStorageItem("avgRotSize")

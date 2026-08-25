@@ -88,6 +88,50 @@ val ArgValues.dataGain: String?
 fun List<String?>.toDataGainCommaSeparated(): String =
 	joinToString(",") { it?.trim().orEmpty() }
 
+/**
+ * Whether any gain reference is actually configured.
+ *
+ * [gainReference] holds one entry per data path, and empty entries are kept to preserve index
+ * alignment, so a value like ",," is non-blank but still means no gain reference at all.
+ */
+val ArgValues.hasGainReference: Boolean
+	get() = gainReference
+		?.split(',')
+		?.any { it.isNotBlank() }
+		?: false
+
+// The transforms pyp applies to the gain reference, in the order get_gain_reference applies
+// them: horizontal flip, then vertical flip, then a whole number of quarter turns.
+// Anything reproducing this orientation for the user has to follow the same order.
+
+val Args.gainFliph: Arg?
+	get() = arg("gain", "fliph")
+
+var ArgValues.gainFliph: Boolean?
+	get() = args.gainFliph
+		?.let { get(it) as Boolean? }
+	set(value) { args.gainFliph?.let { set(it, value) } }
+
+val Args.gainFlipv: Arg?
+	get() = arg("gain", "flipv")
+
+var ArgValues.gainFlipv: Boolean?
+	get() = args.gainFlipv
+		?.let { get(it) as Boolean? }
+	set(value) { args.gainFlipv?.let { set(it, value) } }
+
+val Args.gainRotation: Arg?
+	get() = arg("gain", "rotation")
+
+/**
+ * Number of quarter turns. pyp applies these with `numpy.rot90`, which reads as
+ * counter-clockwise on screen, despite the parameter being labelled "Clockwise rotation".
+ */
+var ArgValues.gainRotation: Int?
+	get() = args.gainRotation
+		?.let { (get(it) as Long?)?.toInt() }
+	set(value) { args.gainRotation?.let { set(it, value) } }
+
 val Args.dataParent: Arg
 	get() = argOrThrow("data", "parent")
 var ArgValues.dataParent: String?

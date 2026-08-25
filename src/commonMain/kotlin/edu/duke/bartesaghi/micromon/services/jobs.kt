@@ -88,10 +88,148 @@ interface IJobsService {
 	@KVBindingRoute("jobs/allArgs")
 	suspend fun getAllArgs(): Serialized<Args>
 
+	@KVBindingRoute("jobs/gainCheck")
+	suspend fun getGainCheck(jobId: String): Option<GainCheckData>
+
 	companion object {
 
 		fun outputImage(jobId: String, size: ImageSize): String =
 			"/kv/jobs/$jobId/image/${size.id}"
+	}
+}
+
+
+/**
+ * Names the movie and gain reference behind an import block's preview images.
+ * pyp picks the previewed movie at random, and each data path can carry its own gain
+ * reference, so without this the view can't say what it's actually showing.
+ */
+@Serializable
+data class GainCheckData(
+	val movie: String? = null,
+	val movieDimensions: List<Int>? = null,
+	val frames: Int? = null,
+	val gain: String? = null,
+	val gainDimensions: List<Int>? = null,
+	/**
+	 * The low and high gain values the preview image was stretched between, as `[low, high]`.
+	 *
+	 * A gain reference is a multiplier clustered tightly around 1, so its preview has to be
+	 * stretched to show anything at all. Recording the range it was stretched over is what lets
+	 * a client turn the preview's grey levels back into multipliers and predict the correction.
+	 */
+	val gainDisplayRange: List<Double>? = null
+) {
+
+	private fun List<Int>?.format(): String? =
+		this?.takeIf { it.size == 2 }
+			?.let { (w, h) -> "$w x $h" }
+
+	fun movieDimensionsFormatted(): String? =
+		movieDimensions.format()
+
+	fun gainDimensionsFormatted(): String? =
+		gainDimensions.format()
+
+	/**
+	 * The gain reference's dimensions as the given rotation leaves them, since an odd number of
+	 * quarter turns exchanges its width and height.
+	 */
+	fun gainDimensionsFormatted(quarterTurns: Int): String? {
+		val (width, height) = dimensions(gainDimensions)
+			?: return null
+		return if (quarterTurns % 2 != 0) {
+			"$height x $width"
+		} else {
+			"$width x $height"
+		}
+	}
+
+	val gainDisplayLow: Double? get() =
+		gainDisplayRange?.takeIf { it.size == 2 }?.get(0)
+
+	val gainDisplayHigh: Double? get() =
+		gainDisplayRange?.takeIf { it.size == 2 }?.get(1)
+
+	private fun dimensions(dims: List<Int>?): Pair<Int,Int>? =
+		dims?.takeIf { it.size == 2 && it[0] > 0 && it[1] > 0 }
+			?.let { it[0] to it[1] }
+
+	/**
+	 * Whether the gain reference needs an odd number of quarter turns to match the movie.
+	 * A mismatch here is the signal the orientation check exists to surface.
+	 */
+	fun aspectsDisagree(): Boolean {
+		val movie = dimensions(movieDimensions) ?: return false
+		val gain = dimensions(gainDimensions) ?: return false
+		return (movie.first >= movie.second) != (gain.first >= gain.second)
+	}
+
+	/**
+	 * Whether the gain reference covers the movie after [quarterTurns] quarter turns.
+	 *
+	 * The two don't have to be the same size. A super-resolution movie is a whole multiple of
+	 * the detector's physical size, and the gain reference is written at the physical size, so
+	 * counting that as a mismatch would reject a perfectly ordinary EER setup. What has to hold
+	 * is that the same whole factor relates both axes.
+	 */
+	fun geometryMatches(quarterTurns: Int): Boolean =
+		scaleFactor(quarterTurns) != null
+
+	/** The whole factor between the movie and the turned gain reference, or null if there isn't one. */
+	private fun scaleFactor(quarterTurns: Int): Int? {
+
+		val (movieWidth, movieHeight) = dimensions(movieDimensions) ?: return null
+		val gain = dimensions(gainDimensions) ?: return null
+
+		// an odd number of quarter turns exchanges the gain reference's width and height
+		val (gainWidth, gainHeight) =
+			if (quarterTurns % 2 != 0) {
+				gain.second to gain.first
+			} else {
+				gain
+			}
+
+		val horizontal = wholeFactor(movieWidth, gainWidth) ?: return null
+		val vertical = wholeFactor(movieHeight, gainHeight) ?: return null
+		return horizontal.takeIf { it == vertical }
+	}
+
+	/**
+	 * How many times [gain] fits into [movie], as a signed whole number so that a factor of 2 and
+	 * a factor of 1/2 don't compare equal.
+	 */
+	private fun wholeFactor(movie: Int, gain: Int): Int? =
+		when {
+			movie % gain == 0 -> movie/gain
+			gain % movie == 0 -> -(gain/movie)
+			else -> null
+		}
+
+	/**
+	 * Says why the gain reference can't be applied to the data after [quarterTurns] quarter
+	 * turns, or null when it can.
+	 */
+	fun geometryProblem(quarterTurns: Int): String? {
+
+		if (geometryMatches(quarterTurns)) {
+			return null
+		}
+
+		val movie = movieDimensionsFormatted()
+			?: return null
+		// the turned size is the one being compared, so it's the one worth quoting
+		val gain = gainDimensionsFormatted(quarterTurns)
+			?: return null
+
+		// a quarter turn either way is the usual fix, so say so rather than leaving it to be found
+		return if (geometryMatches(quarterTurns + 1)) {
+			"The gain reference is $gain and the data is $movie, so these don't line up." +
+				" One more quarter turn would match them."
+		} else {
+			"The gain reference is $gain and the data is $movie." +
+				" No rotation matches them, since the sizes aren't related by a whole factor."
+		}
 	}
 }
 

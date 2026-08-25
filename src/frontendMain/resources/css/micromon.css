@@ -9720,6 +9720,282 @@ div.block-page-view > .import-data-image-content {
 }
 
 
+/* GAIN REFERENCE ORIENTATION CHECK */
+
+div.gain-check-panels {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+	min-width: 0;
+}
+
+/*
+	The one place the gain-reference orientation is composed, mirroring pyp's
+	fliplr -> flipud -> rot90 sequence in get_gain_reference. CSS applies transform functions
+	right to left, so the flips sit to the right of the rotation in order to run first.
+
+	The angles are negative because numpy.rot90 turns counter-clockwise while a positive CSS
+	angle turns clockwise, so gain_rotation=k is -90k degrees here. All 16 flip/rotation
+	combinations were checked against numpy on a non-square asymmetric array.
+	(Note that pyp's own form labels this parameter "Clockwise rotation", which is wrong.)
+
+	GainCorrectionPanel reproduces this same composition on a canvas, so any change here has to be
+	made there too.
+*/
+img.gain-check-image {
+	--gain-rot: 0deg;
+	--gain-sx: 1;
+	--gain-sy: 1;
+
+	/*
+		Sized against its box rather than in pixels, so it always exactly fills the space the box
+		reserved however wide that turned out to be. An odd rotation overrides the width to the
+		image's aspect, which pre-swaps the layout box so the turned image lands the right way
+		round; that has to be allowed to exceed the box, hence no max-width.
+	*/
+	width: 100%;
+	max-width: none;
+	height: auto;
+	transform: rotate(var(--gain-rot)) scaleY(var(--gain-sy)) scaleX(var(--gain-sx));
+	transform-origin: center center;
+	transition: transform 0.15s ease;
+	display: block;
+}
+
+img.gain-check-image.rot-1 { --gain-rot: -90deg; }
+img.gain-check-image.rot-2 { --gain-rot: -180deg; }
+img.gain-check-image.rot-3 { --gain-rot: -270deg; }
+img.gain-check-image.flip-h { --gain-sx: -1; }
+img.gain-check-image.flip-v { --gain-sy: -1; }
+
+/*
+	Reserves the shape of the image it holds, via an aspect-ratio set in GainCheckPanels, so its
+	height always follows its real width. A rotated image can overflow this box in layout while
+	fitting it once turned, so it is centred and clipped rather than allowed to push the box around.
+*/
+div.gain-check-box {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	min-width: 0;
+}
+
+/*
+	A pair of images in two layouts over the same two elements, so switching between them never
+	rebuilds the DOM and the browser never re-fetches the images. Both pairs in this view use
+	these rules: the second item is the one laid over the first, whatever the two happen to be.
+*/
+div.gain-check-overlay {
+	min-width: 0;
+}
+
+/* side by side, and aligned at the top so the images start on the same line */
+div.gain-check-overlay.layout-side {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 12px;
+}
+
+/* equal halves whatever the images turn out to be, so the pair is always shown at one scale */
+div.gain-check-overlay.layout-side > div.gain-check-item {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+/*
+	Superimposed, both items are stacked in one grid cell. That puts them at the same width and
+	origin, which is what makes a correct orientation line up exactly, and leaves the container
+	taking the height of the taller of the two without anyone having to work it out.
+*/
+div.gain-check-overlay.layout-overlay {
+	display: grid;
+	align-items: start;
+}
+
+div.gain-check-overlay.layout-overlay > div.gain-check-item {
+	grid-area: 1 / 1;
+	min-width: 0;
+}
+
+/* labels would stack on top of each other, and the layer buttons already say which is which */
+div.gain-check-overlay.layout-overlay div.gain-check-label,
+div.gain-check-overlay.layout-overlay div.gain-check-caption {
+	display: none;
+}
+
+div.gain-check-overlay.layout-overlay > div.item-top {
+	transition: opacity 0.12s ease;
+}
+
+/* which layer shows, and how the two composite, while superimposed */
+div.gain-check-overlay.layout-overlay.layer-base > div.item-top { opacity: 0; }
+div.gain-check-overlay.layout-overlay.layer-blend > div.item-top { opacity: 0.5; }
+div.gain-check-overlay.layout-overlay.layer-top > div.item-top { opacity: 1; }
+
+/*
+	Difference blending drops to black wherever the two agree, which is the sharpest way to see
+	whether an orientation lines up. It needs an opaque backdrop to blend against, or the images
+	composite with the page instead of each other.
+*/
+div.gain-check-overlay.layout-overlay.layer-difference {
+	background: #000000;
+	isolation: isolate;
+}
+
+div.gain-check-overlay.layout-overlay.layer-difference > div.item-top {
+	opacity: 1;
+	mix-blend-mode: difference;
+}
+
+div.gain-check-label {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--text-secondary);
+	padding-bottom: 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.gain-check-controls {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 0 6px 0;
+	flex-wrap: wrap;
+}
+
+/*
+	The header rules that size .panel-control-btn only apply inside the panel header, so the
+	icon buttons in the panel body need their own box or the icons have nothing to sit in.
+*/
+div.gain-check-controls .panel-control-btn {
+	height: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
+	padding: 0;
+	margin: 0;
+	line-height: 1;
+	font-size: 0.875rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+div.gain-check-controls .panel-control-btn i {
+	margin: 0;
+}
+
+div.gain-check-controls .gain-check-reset {
+	margin-left: auto;
+}
+
+/* segmented group, so the layout choice reads as one control rather than two buttons */
+div.gain-check-chip-group {
+	display: inline-flex;
+	align-items: stretch;
+	border-radius: 6px;
+	overflow: hidden;
+	flex-shrink: 0;
+}
+
+div.gain-check-chip-group > .gain-check-chip {
+	border-radius: 0;
+	margin: 0;
+}
+
+div.gain-check-chip-group > .gain-check-chip:not(:last-child) {
+	border-right: 1px solid rgba(37, 99, 212, 0.18);
+}
+
+.gain-check-chip {
+	height: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	padding: 0 0.7rem;
+	line-height: 1;
+	font-size: 0.8rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+div.gain-check-layers {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding-bottom: 8px;
+	flex-wrap: wrap;
+}
+
+div.gain-check-canvas-host {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	min-width: 0;
+}
+
+/* like the images, sized against its box so it matches the shape the box reserved */
+div.gain-check-canvas-host > canvas {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	height: auto;
+}
+
+/*
+	Geometry that can't be corrected at all, which is a stop rather than a hint. It sits in the
+	box the prediction would have filled, so it is centred there and kept within that width.
+*/
+div.gain-check-message {
+	font-size: 0.8rem;
+	color: var(--accent);
+	background: var(--accent-soft);
+	border-radius: 6px;
+	padding: 8px 10px;
+	max-width: 100%;
+	text-align: center;
+	align-self: center;
+}
+
+div.gain-check-caption {
+	font-size: 0.8rem;
+	color: var(--text-secondary);
+	padding-top: 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* fixed height so the readout doesn't shift when a rotation changes the image box */
+div.gain-check-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 40px;
+	padding-top: 8px;
+	flex-wrap: wrap;
+}
+
+span.gain-check-readout {
+	font-size: 0.8rem;
+	color: var(--text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+
 /* PROJECT VIEW - DELETE JOBS POPUP */
 
 /* Wipe progress inside a sticky toastr toast */

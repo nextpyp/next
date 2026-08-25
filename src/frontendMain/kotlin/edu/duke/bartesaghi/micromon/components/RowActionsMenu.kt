@@ -7,6 +7,7 @@ import org.w3c.dom.events.Event
 import org.w3c.dom.events.EventListener
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.MouseEvent
+import kotlin.math.abs
 
 
 /**
@@ -40,6 +41,13 @@ object RowActionsMenu {
 		val onClick: () -> Unit = {},
 	)
 
+	/**
+	 * How far the anchor has to move for a scroll to count as having taken the menu with it.
+	 *
+	 * Anything smaller is subpixel layout noise rather than the anchor going anywhere.
+	 */
+	private const val anchorMovedPx = 0.5
+
 	/** The menu currently open, if any (only one can be open at a time). */
 	private var openMenu: HTMLElement? = null
 	private var openSubmenu: HTMLElement? = null
@@ -47,6 +55,18 @@ object RowActionsMenu {
 	private var openAnchor: HTMLElement? = null
 	private var rebuildItems: (() -> List<Item>)? = null
 	private var checkMenuMode = false
+
+	/**
+	 * Where the anchor was when the menu was last positioned against it, in viewport coordinates.
+	 *
+	 * Scrolling is watched in the capture phase, so every scroll container on the page reports here,
+	 * including the ones the anchor does not sit inside. A log streaming with Follow on scrolls itself
+	 * to the bottom for each chunk that arrives, under a controls row that never moves, which was
+	 * dismissing the menu again as fast as it could be opened. So a scroll only dismisses the menu
+	 * when it actually moved the anchor out from under it.
+	 */
+	private var openAnchorTop: Double? = null
+	private var openAnchorLeft: Double? = null
 
 	/** Closes the currently open menu, if any. */
 	fun closeOpen() {
@@ -57,6 +77,8 @@ object RowActionsMenu {
 		openMenu?.remove()
 		openMenu = null
 		openAnchor = null
+		openAnchorTop = null
+		openAnchorLeft = null
 		rebuildItems = null
 		checkMenuMode = false
 	}
@@ -256,6 +278,7 @@ object RowActionsMenu {
 
 	private fun positionMenu(menu: HTMLElement, anchor: HTMLElement, alignStart: Boolean) {
 		val rect = anchor.getBoundingClientRect()
+		noteAnchorPosition(anchor)
 		val menuRect = menu.getBoundingClientRect()
 		var top = rect.bottom + 4.0
 		if (top + menuRect.height > window.innerHeight && rect.top - menuRect.height - 4.0 > 0.0) {
@@ -276,6 +299,22 @@ object RowActionsMenu {
 		menu.style.top = "${top}px"
 		menu.style.left = "${left}px"
 		menu.style.zIndex = "3000"
+	}
+
+	private fun noteAnchorPosition(anchor: HTMLElement) {
+		val rect = anchor.getBoundingClientRect()
+		openAnchorTop = rect.top
+		openAnchorLeft = rect.left
+	}
+
+	/** Whether [anchor] has moved since the menu was positioned against it, eg by a scroll. */
+	private fun anchorMoved(anchor: HTMLElement): Boolean {
+		val top = openAnchorTop
+			?: return true
+		val left = openAnchorLeft
+			?: return true
+		val rect = anchor.getBoundingClientRect()
+		return abs(rect.top - top) > anchorMovedPx || abs(rect.left - left) > anchorMovedPx
 	}
 
 	private fun positionMenuAt(menu: HTMLElement, clientX: Double, clientY: Double) {
@@ -328,6 +367,9 @@ object RowActionsMenu {
 
 		if (atX != null && atY != null) {
 			positionMenuAt(menu, atX, atY)
+			// the menu is placed at the pointer rather than against the anchor, but it is still the
+			// anchor moving that takes it away from what it belongs to
+			noteAnchorPosition(anchor)
 		} else {
 			positionMenu(menu, anchor, alignStart = checkMode)
 		}
@@ -341,20 +383,25 @@ object RowActionsMenu {
 			closeOpen()
 		}
 		val onKey = EventListener { e -> if ((e as KeyboardEvent).key == "Escape") closeOpen() }
-		val onScrollOrResize = EventListener { closeOpen() }
+		val onResize = EventListener { closeOpen() }
+		val onScroll = EventListener {
+			if (anchorMoved(anchor)) {
+				closeOpen()
+			}
+		}
 
 		window.setTimeout({
 			document.addEventListener("click", onDocClick)
 		}, 0)
 		document.addEventListener("keydown", onKey)
-		window.addEventListener("resize", onScrollOrResize, true)
-		window.addEventListener("scroll", onScrollOrResize, true)
+		window.addEventListener("resize", onResize, true)
+		window.addEventListener("scroll", onScroll, true)
 
 		cleanup = {
 			document.removeEventListener("click", onDocClick)
 			document.removeEventListener("keydown", onKey)
-			window.removeEventListener("resize", onScrollOrResize, true)
-			window.removeEventListener("scroll", onScrollOrResize, true)
+			window.removeEventListener("resize", onResize, true)
+			window.removeEventListener("scroll", onScroll, true)
 		}
 	}
 }

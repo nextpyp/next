@@ -522,14 +522,33 @@ abstract class Node(
 		edit: suspend (String, T?) -> JobData,
 		runAfterSave: Boolean
 	) {
-		val diff = getArgs().diff(newArgs)
-		if (diff.shouldSave) {
-			baseJob = edit(baseJob.jobId, diff.newNextArgs(newArgs))
-			edited()
-		}
+		saveArgEdit(getArgs(), newArgs, edit)
 		if (runAfterSave) {
 			runBlock()
 		}
+	}
+
+	/**
+	 * Saves new args for this block and brings the node's state along with them, so a change made
+	 * outside the parameters form still marks the block as needing another run.
+	 *
+	 * Args that already match are left alone, which is what makes this safe to call on every
+	 * attempt rather than only when the caller believes something changed.
+	 *
+	 * @return whether anything was saved
+	 */
+	suspend fun <T : Any> saveArgEdit(
+		currentArgs: JobArgs<T>,
+		newArgs: T,
+		edit: suspend (String, T?) -> JobData
+	): Boolean {
+		val diff = currentArgs.diff(newArgs)
+		if (!diff.shouldSave) {
+			return false
+		}
+		baseJob = edit(baseJob.jobId, diff.newNextArgs(newArgs))
+		edited()
+		return true
 	}
 
 	protected fun <T : Any> makeEditOnDone(

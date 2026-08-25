@@ -427,6 +427,8 @@ class WebCacheDir(val path: Path, val osUsername: String?) {
 		val map = Key.reserve("map")
 		val particles = Key.reserve("particles")
 		val gainCorrected = Key.reserve("gain-corrected")
+		val frameAverage = Key.reserve("frame-average")
+		val gainReference = Key.reserve("gain-reference")
 		val datum = Key.reserve("datum")
 		val ctffit = Key.reserve("ctffit")
 		val output = Key.reserve("output")

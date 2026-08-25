@@ -5,6 +5,7 @@ import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
+import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.*
 import io.ktor.application.*
@@ -14,6 +15,7 @@ import io.ktor.response.*
 import io.ktor.routing.*
 import io.ktor.util.*
 import io.ktor.util.pipeline.*
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.io.path.div
@@ -28,6 +30,15 @@ actual class JobsService : IJobsService, Service {
 
 		fun gainCorrectedImageUrl(jobId: String, imageSize: ImageSize): String =
 			"/kv/jobs/$jobId/gainCorrectedImage/${imageSize.id}"
+
+		/** Tolerant of extra keys, so pyp can add fields to the sidecar without breaking older websites. */
+		private val gainCheckJson = Json { ignoreUnknownKeys = true }
+
+		fun frameAverageImageUrl(jobId: String, imageSize: ImageSize): String =
+			"/kv/jobs/$jobId/frameAverageImage/${imageSize.id}"
+
+		fun gainReferenceImageUrl(jobId: String, imageSize: ImageSize): String =
+			"/kv/jobs/$jobId/gainReferenceImage/${imageSize.id}"
 
 
 		private fun Job.hasMicrographsOrThrow() = apply {
@@ -111,6 +122,38 @@ actual class JobsService : IJobsService, Service {
 						// serve the image
 						val imagePath = GainCorrectedImage.path(job)
 						val cacheKey = WebCacheDir.Keys.gainCorrected
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+							?.respondPlaceholder(call, size)
+					}
+				}
+
+				// the two images below are only written when a gain reference is configured,
+				// so jobs without one fall through to the placeholder
+				get("frameAverageImage/{size}") {
+					call.respondExceptions {
+
+						// parse args
+						val job = authJob(ProjectPermission.Read).job
+						val size = parseSize()
+
+						// serve the image
+						val imagePath = GainCorrectedImage.frameAveragePath(job)
+						val cacheKey = WebCacheDir.Keys.frameAverage
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+							?.respondPlaceholder(call, size)
+					}
+				}
+
+				get("gainReferenceImage/{size}") {
+					call.respondExceptions {
+
+						// parse args
+						val job = authJob(ProjectPermission.Read).job
+						val size = parseSize()
+
+						// serve the image
+						val imagePath = GainCorrectedImage.gainReferencePath(job)
+						val cacheKey = WebCacheDir.Keys.gainReference
 						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 							?.respondPlaceholder(call, size)
 					}
@@ -1021,6 +1064,27 @@ actual class JobsService : IJobsService, Service {
 	override suspend fun getAllArgs(): Serialized<Args> = sanitizeExceptions {
 		Backend.instance.pypArgsWithMicromon
 			.toJson()
+	}
+
+	override suspend fun getGainCheck(jobId: String): Option<GainCheckData> = sanitizeExceptions {
+
+		val job = jobId.authJob(ProjectPermission.Read).job
+		val path = GainCorrectedImage.gainCheckPath(job)
+
+		// written by pyp only when a gain reference was configured, and absent entirely
+		// for jobs that ran before the previews existed
+		if (!path.exists()) {
+			return null.toOption()
+		}
+
+		return try {
+			gainCheckJson.decodeFromString<GainCheckData>(path.readStringAs(job.projectOrThrow().osUsername))
+				.toOption()
+		} catch (t: Throwable) {
+			// a malformed sidecar shouldn't take down the whole block view
+			Backend.log.warn("failed to read $path", t)
+			null.toOption()
+		}
 	}
 }
 

@@ -188,6 +188,21 @@ class BlockPage(
 		}
 	}
 
+	/**
+	 * Drops the loaded Parameters form so it gets built again from the block's current args.
+	 *
+	 * The form is kept between tab switches, so without this a change made from the View tab would
+	 * go on showing the values the form was built with when the user goes to look at them.
+	 */
+	fun invalidateParametersForm() {
+		parametersLoaded = false
+		appliedParametersEditKey = null
+		// if it's on screen, replace it now rather than leaving the old values showing
+		if (activeTab == BlockPageTab.Parameters) {
+			loadParametersFormIfNeeded()
+		}
+	}
+
 	/** Switch to the Parameters tab and open the block settings form. Safe to call repeatedly. */
 	fun focusParametersTab() {
 		parametersLoaded = false

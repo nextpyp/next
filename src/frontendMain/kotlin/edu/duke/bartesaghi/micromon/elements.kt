@@ -665,7 +665,7 @@ fun HTMLImageElement.revalidate() {
 		// load the image into the iframe
 		// NOTE: need raw JS here: can't use Kotlin multiplatform inside the iframe doc for some reason
 		val subimg = subdoc.createElement("img")
-		subimg.addEventListener("load", {
+		val finish = { _: Event ->
 
 			body.removeChild(iframe)
 
@@ -673,7 +673,12 @@ fun HTMLImageElement.revalidate() {
 			// NOTE: this will generate an extra (and unecessary) revalidation request,
 			// but the server should return 304, so it should at least be fast
 			src = url
-		})
+		}
+		// An image whose file is gone, eg after deleting a block's files and data, answers with an
+		// error instead of a load. That still has to reach the outer image, or it goes on showing
+		// a picture that no longer exists until something else knocks it out of the cache.
+		subimg.addEventListener("load", finish)
+		subimg.addEventListener("error", finish)
 		subimg.setAttribute("src", url)
 	}
 }
