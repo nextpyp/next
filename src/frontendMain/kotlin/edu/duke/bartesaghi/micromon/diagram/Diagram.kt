@@ -22,6 +22,7 @@ import kotlinx.dom.addClass
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.HTMLElement
 import kotlin.js.console
+import kotlin.math.pow
 
 
 /**
@@ -61,9 +62,30 @@ class Diagram(
 		private const val MIN_ZOOM = 0.1
 		private const val MAX_ZOOM = 4.0
 
+		/** How far below a snug fit [zoomToNode] stops, so the block's neighbors stay in view too. */
+		private const val ZOOM_TO_NODE_SCALE = 0.7
+
+		private const val NODE_FLASH_CLASS = "diagram-node-flash"
+		/** Just past the end of the CSS pulses, so the class goes away once they have played out. */
+		private const val NODE_FLASH_MS = 2300
+
 		fun register(nodeType: MicromonDiagrams.NodeType) {
 			nodeTypes.add(nodeType)
 		}
+
+		private fun easeInOutCubic(t: Double): Double =
+			if (t < 0.5) {
+				4.0*t*t*t
+			} else {
+				1.0 - (-2.0*t + 2.0).pow(3.0)/2.0
+			}
+
+		private fun prefersReducedMotion(): Boolean =
+			try {
+				window.matchMedia("(prefers-reduced-motion: reduce)").matches
+			} catch (_: Throwable) {
+				false
+			}
 	}
 
 	init {
@@ -183,6 +205,10 @@ class Diagram(
 	private var updateSuspendCount = 0
 	private var updatePending = false
 	private var zoomNavRaf: Int? = null
+	/** Frame request driving [animateToNode], if an animation is in flight. */
+	private var viewAnimationRaf: Int? = null
+	private var flashElem: HTMLElement? = null
+	private var flashTimeout: Int? = null
 
 	fun nodes(): Iterable<Node> = nodes.values
 
@@ -387,6 +413,8 @@ class Diagram(
 
 	fun zoomOutToFitNodes() {
 
+		cancelViewAnimation()
+
 		val boxes = nodes()
 			.map { it.model.getBoundingBox() }
 			.toTypedArray()
@@ -463,12 +491,14 @@ class Diagram(
 		}
 
 	fun setOffset(x: Double, y: Double) {
+		cancelViewAnimation()
 		model.setOffset(x, y)
 		update()
 	}
 
 	/** Multiply the current zoom, keeping the viewport center fixed in world space. */
 	fun zoomBy(factor: Double) {
+		cancelViewAnimation()
 		val oldZoom = zoomFactor.coerceAtLeast(0.01)
 		val newZoom = (oldZoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
 		if (newZoom == oldZoom) {
@@ -491,6 +521,7 @@ class Diagram(
 
 	/** Center the viewport on a world-space point. */
 	fun centerOnWorld(worldX: Double, worldY: Double) {
+		cancelViewAnimation()
 		val zoom = zoomFactor.coerceAtLeast(0.01)
 		model.setOffset(
 			canvasWidth / 2.0 - worldX * zoom,
@@ -499,11 +530,18 @@ class Diagram(
 		update()
 	}
 
+	/** A viewport framing: which world-space point sits in the middle of the canvas, at what zoom. */
+	private class View(
+		val zoom: Double,
+		val worldX: Double,
+		val worldY: Double,
+	)
+
 	/**
-	 * Center [node] in the viewport at a readable zoom (at most 100%, so one
-	 * card never fills the canvas).
+	 * Framing that centers [node] at a readable zoom, pulled back from a snug fit so the
+	 * blocks around it stay visible and one card never fills the canvas.
 	 */
-	fun zoomToNode(node: Node) {
+	private fun nodeView(node: Node): View {
 		val pad = 80.0
 		val box = try {
 			node.model.getBoundingBox()
@@ -522,8 +560,6 @@ class Diagram(
 		)
 		val left = box?.getTopLeft()?.x?.toDouble() ?: node.x
 		val top = box?.getTopLeft()?.y?.toDouble() ?: node.y
-		val worldX = left + width / 2.0
-		val worldY = top + height / 2.0
 
 		val canvasW = canvasWidth
 		val canvasH = canvasHeight
@@ -532,14 +568,144 @@ class Diagram(
 		} else {
 			1.0
 		}
-		val zoom = fit.coerceIn(MIN_ZOOM, MAX_ZOOM)
 
-		model.setZoomLevel(zoom * 100.0)
+		return View(
+			zoom = (fit * ZOOM_TO_NODE_SCALE).coerceIn(MIN_ZOOM, MAX_ZOOM),
+			worldX = left + width / 2.0,
+			worldY = top + height / 2.0,
+		)
+	}
+
+	private fun applyView(view: View) {
+		model.setZoomLevel(view.zoom * 100.0)
 		model.setOffset(
-			canvasW / 2.0 - worldX * zoom,
-			canvasH / 2.0 - worldY * zoom
+			canvasWidth / 2.0 - view.worldX * view.zoom,
+			canvasHeight / 2.0 - view.worldY * view.zoom
 		)
 		update()
+	}
+
+	/** The framing showing right now. */
+	private fun currentView(): View? {
+		val zoom = zoomFactor
+		val canvasW = canvasWidth
+		val canvasH = canvasHeight
+		if (zoom <= 0.0 || canvasW <= 0.0 || canvasH <= 0.0) {
+			return null
+		}
+		return View(
+			zoom = zoom,
+			worldX = (canvasW / 2.0 - offsetX) / zoom,
+			worldY = (canvasH / 2.0 - offsetY) / zoom,
+		)
+	}
+
+	fun cancelViewAnimation() {
+		viewAnimationRaf?.let { window.cancelAnimationFrame(it) }
+		viewAnimationRaf = null
+	}
+
+	/** Jump straight to the framing that centers [node]. */
+	fun zoomToNode(node: Node) {
+		cancelViewAnimation()
+		applyView(nodeView(node))
+	}
+
+	/**
+	 * Pan and zoom to [node] over [durationMs], so it stays readable where the block came
+	 * from and where it sits relative to the rest of the graph.
+	 */
+	fun animateToNode(node: Node, durationMs: Double = 500.0) {
+
+		cancelViewAnimation()
+
+		val to = nodeView(node)
+		val from = currentView()
+		if (from == null || prefersReducedMotion()) {
+			applyView(to)
+			return
+		}
+
+		// zoom reads as a constant rate of change when interpolated geometrically, not linearly
+		val zoomRatio = to.zoom / from.zoom
+		var startMs: Double? = null
+
+		fun frame(nowMs: Double) {
+
+			val start = startMs
+				?: nowMs.also { startMs = it }
+			val progress = ((nowMs - start) / durationMs).coerceIn(0.0, 1.0)
+			val eased = easeInOutCubic(progress)
+
+			applyView(View(
+				zoom = from.zoom * zoomRatio.pow(eased),
+				worldX = from.worldX + (to.worldX - from.worldX) * eased,
+				worldY = from.worldY + (to.worldY - from.worldY) * eased,
+			))
+
+			if (progress < 1.0) {
+				viewAnimationRaf = window.requestAnimationFrame { frame(it) }
+			} else {
+				viewAnimationRaf = null
+			}
+		}
+
+		viewAnimationRaf = window.requestAnimationFrame { frame(it) }
+	}
+
+	/** Whether any part of [node]'s card is inside the visible area of the canvas. */
+	fun isNodeInView(node: Node): Boolean {
+
+		val zoom = zoomFactor
+		val canvasW = canvasWidth
+		val canvasH = canvasHeight
+		if (zoom <= 0.0 || canvasW <= 0.0 || canvasH <= 0.0) {
+			return false
+		}
+
+		val box = try {
+			node.model.getBoundingBox()
+		} catch (_: Throwable) {
+			null
+		}
+		val left = box?.getTopLeft()?.x?.toDouble() ?: node.x
+		val top = box?.getTopLeft()?.y?.toDouble() ?: node.y
+		val width = maxOf(box?.getWidth()?.toDouble() ?: 0.0, node.model.width.toDouble(), 1.0)
+		val height = maxOf(box?.getHeight()?.toDouble() ?: 0.0, node.model.height.toDouble(), 1.0)
+
+		val viewLeft = -offsetX/zoom
+		val viewTop = -offsetY/zoom
+		val viewRight = viewLeft + canvasW/zoom
+		val viewBottom = viewTop + canvasH/zoom
+
+		return left < viewRight
+			&& left + width > viewLeft
+			&& top < viewBottom
+			&& top + height > viewTop
+	}
+
+	/** Pulse [node]'s card to point it out, leaving the viewport where it is. */
+	fun flashNode(node: Node) {
+
+		clearNodeFlash()
+
+		val elem = node.getHTMLElement()
+			?: return
+		flashElem = elem
+
+		// a frame between removing and adding the class restarts the animation,
+		// so flashing the same node twice in a row still reads as two flashes
+		window.requestAnimationFrame {
+			elem.classList.add(NODE_FLASH_CLASS)
+			flashTimeout = window.setTimeout({ clearNodeFlash() }, NODE_FLASH_MS)
+		}
+	}
+
+	private fun clearNodeFlash() {
+		flashTimeout?.let { window.clearTimeout(it) }
+		flashTimeout = null
+		flashElem?.classList?.remove(NODE_FLASH_CLASS)
+		flashElem = null
 	}
 
 	/** Select [node] alone and notify selection listeners. */

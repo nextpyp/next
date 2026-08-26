@@ -24,6 +24,10 @@ class BlocksCardView(
 	val onErase: ((jobId: String) -> Unit)? = null,
 	val onDelete: ((jobId: String) -> Unit)? = null,
 	val onRun: ((jobId: String) -> Unit)? = null,
+	/** Switches to the graph view and pulses the block where it sits. */
+	val onRevealInGraph: ((jobId: String) -> Unit)? = null,
+	/** Switches to the graph view and zooms onto the block. */
+	val onFocusInGraph: ((jobId: String) -> Unit)? = null,
 	val onAddBlock: ((
 		inConfig: NodeConfig,
 		outNode: Node,
@@ -372,7 +376,12 @@ class BlocksCardView(
 			add(RowActionsMenu.Item("Open", "far fa-eye") {
 				BlockPaths.go(project, job.jobId, BlockPageTab.View)
 			})
-
+			onRevealInGraph?.let { cb ->
+				add(RowActionsMenu.Item("Reveal in graph", "fas fa-bullseye") { cb(job.jobId) })
+			}
+			onFocusInGraph?.let { cb ->
+				add(RowActionsMenu.Item("Focus in graph", "fas fa-crosshairs") { cb(job.jobId) })
+			}
 			val addChildren = onAddBlock?.let { cb ->
 				if (project.canWrite()) {
 					BlockActionsMenu.addBlockMenuChildren(node, cb)

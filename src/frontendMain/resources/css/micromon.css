@@ -51,6 +51,8 @@
 	--accent: var(--primary, #007bff);
 	--accent-soft: #e9f1fc;
 	--accent-soft-hover: #dce8f9;
+	/* Row hover on the tinted panels, where --accent-soft is too close to the panel surface to read */
+	--accent-row-hover: #dae9fc;
 	--accent-disabled: #9dadba;
 
 	--color-error-icon: #c51818;
@@ -4833,7 +4835,7 @@ div.running-panel {
 	--jobs-bg: var(--surface-jobs);
 	--jobs-border: var(--border-default);
 	--jobs-header-bg: var(--surface-jobs-header);
-	--jobs-row-hover: var(--accent-soft);
+	--jobs-row-hover: var(--accent-row-hover);
 	--jobs-muted: var(--text-secondary);
 	--jobs-text: var(--text-primary);
 	--jobs-accent: var(--accent);
@@ -6670,6 +6672,59 @@ div.project-view div.diagram div.node:has(> .selected) {
 	outline-offset: 2px;
 }
 
+/*
+ * Attention pulse for "Reveal in graph": one slow spreading ring outside the card plus a wash
+ * over the whole card, so a block is easy to spot among its neighbours. The wash is an overlay
+ * rather than a background because the title, body and thumbnail are all opaque; it sits
+ * inside the node box (which react-diagrams positions absolutely), so it tints only this
+ * block, and the node keeps whatever selection outline it already had.
+ */
+@keyframes diagram-node-flash-ring {
+	0% {
+		box-shadow: 0 0 0 0 rgba(0, 123, 255, 0.55);
+	}
+	60% {
+		box-shadow: 0 0 0 16px rgba(0, 123, 255, 0);
+	}
+	100% {
+		box-shadow: 0 0 0 0 rgba(0, 123, 255, 0);
+	}
+}
+
+/* each pulse: up quickly, then a long fade that leaves no tint behind */
+@keyframes diagram-node-flash-wash {
+	0% {
+		opacity: 0;
+	}
+	10% {
+		opacity: 0.4;
+	}
+	45% {
+		opacity: 0.26;
+	}
+	100% {
+		opacity: 0;
+	}
+}
+
+div.project-view div.diagram div.node.diagram-node-flash {
+	border-radius: 8px;
+	animation: diagram-node-flash-ring 1.1s ease-out 2;
+}
+
+div.project-view div.diagram div.node.diagram-node-flash::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	border-radius: 6.5px;
+	background: #007bff;
+	pointer-events: none;
+	/* transparent at rest, so the overlay isn't solid blue between the pulse ending and the class going away */
+	opacity: 0;
+	animation: diagram-node-flash-wash 1.1s ease-out 2;
+}
+
 div.project-view div.diagram div.node div.title {
 	background: var(--diagram-node-header);
 	padding: 6px 8px 4px;
@@ -8271,7 +8326,7 @@ div.project-view div.jobs-monitor {
 	--jobs-bg: var(--surface-jobs);
 	--jobs-border: var(--border-default);
 	--jobs-header-bg: var(--surface-jobs-header);
-	--jobs-row-hover: var(--accent-soft);
+	--jobs-row-hover: var(--accent-row-hover);
 	--jobs-muted: var(--text-secondary);
 	--jobs-text: var(--text-primary);
 	--jobs-accent: var(--accent);
@@ -9009,11 +9064,12 @@ div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-
 	border-radius: 0;
 }
 
+/* hover still reads inside the highlighted band, since that's where the pointer usually is */
 div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted:hover > div.disclosure-content > div.disclosure-label,
 div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted:hover > div.disclosure-content > div.disclosure-label,
 div.project-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf:hover,
 div.session-view div.jobs-monitor div.job.jobs-tree-row.highlighted div.cluster-job.jobs-tree-leaf:hover {
-	background: transparent;
+	background: var(--jobs-row-hover);
 }
 
 div.project-view div.jobs-monitor div.jobs-tree-row div.disclosure-label > span.status-icon {
@@ -9139,13 +9195,10 @@ div.project-view div.jobs-monitor div.job div.disclosure-label > span.name.jobs-
 	cursor: pointer;
 }
 
-div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link:hover > div.disclosure-content > div.disclosure-label {
-	background: #edf4fc;
-	border-radius: 0;
-}
-
+div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link:hover > div.disclosure-content > div.disclosure-label,
 div.project-view div.jobs-monitor div.job.jobs-tree-row.jobs-has-block-link.highlighted:hover > div.disclosure-content > div.disclosure-label {
-	background: transparent;
+	background: var(--jobs-row-hover);
+	border-radius: 0;
 }
 
 /* cumulative component runtime on finished blocks */

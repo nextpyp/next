@@ -52,6 +52,10 @@ class BlocksTable(
 	val onErase: ((jobId: String) -> Unit)? = null,
 	val onDelete: ((jobId: String) -> Unit)? = null,
 	val onRun: ((jobId: String) -> Unit)? = null,
+	/** Switches to the graph view and pulses the block where it sits. */
+	val onRevealInGraph: ((jobId: String) -> Unit)? = null,
+	/** Switches to the graph view and zooms onto the block. */
+	val onFocusInGraph: ((jobId: String) -> Unit)? = null,
 	val onAddBlock: ((
 		inConfig: NodeConfig,
 		outNode: Node,
@@ -589,7 +593,12 @@ class BlocksTable(
 				openBlock(row, BlockPageTab.View)
 			})
 		}
-
+		onRevealInGraph?.let { cb ->
+			add(RowActionsMenu.Item("Reveal in graph", "fas fa-bullseye") { cb(row.jobId) })
+		}
+		onFocusInGraph?.let { cb ->
+			add(RowActionsMenu.Item("Focus in graph", "fas fa-crosshairs") { cb(row.jobId) })
+		}
 		val addChildren = onAddBlock?.let { cb ->
 			if (project.canWrite()) {
 				BlockActionsMenu.addBlockMenuChildren(row.node, cb)

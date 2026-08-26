@@ -93,6 +93,21 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun path(project: ProjectData) = "/project/${project.owner.id}/${project.projectId}"
+
+		/** Block to zoom onto once the graph has loaded, set by [goToGraphBlock]. */
+		private var pendingGraphJobId: String? = null
+
+		/** Navigate to the project graph from elsewhere, arriving zoomed onto [jobId]. */
+		fun goToGraphBlock(project: ProjectData, jobId: String) {
+			pendingGraphJobId = jobId
+			routing.go(path(project))
+		}
+
+		private fun consumePendingGraphJobId(): String? {
+			val jobId = pendingGraphJobId
+			pendingGraphJobId = null
+			return jobId
+		}
 	}
 
 	override val routed = Companion
@@ -181,6 +196,16 @@ class ProjectView(val project: ProjectData) : View {
 			title = "Gallery View"
 		}
 
+		// Only useful in the graph view, since picking a result zooms the graph; the list and
+		// gallery views reach the same place through each block's actions menu instead.
+		val blockFindSearch = BlockFindSearch { diagram.nodes() }
+		toolbarFill.add(blockFindSearch)
+
+		fun hideBlockFindSearch() {
+			blockFindSearch.closeSearch()
+			blockFindSearch.visible = false
+		}
+
 		// Function to switch views using CSS visibility so the diagram never loses layout/dimensions
 		fun showDiagramView() {
 			diagramWrapper.removeCssClass("project-view-diagram-hidden")
@@ -190,6 +215,7 @@ class ProjectView(val project: ProjectData) : View {
 			tableViewButton.removeCssClass("active")
 			galleryViewButton.removeCssClass("active")
 			selectionDropdown.enabled = true
+			blockFindSearch.visible = true
 			Storage.projectViewTabIndex = 0
 		}
 
@@ -201,6 +227,7 @@ class ProjectView(val project: ProjectData) : View {
 			tableViewButton.addCssClass("active")
 			galleryViewButton.removeCssClass("active")
 			selectionDropdown.enabled = false
+			hideBlockFindSearch()
 			Storage.projectViewTabIndex = 1
 			kotlinx.browser.window.requestAnimationFrame {
 				diagramDriver?.ensureBlocksTable()
@@ -215,6 +242,7 @@ class ProjectView(val project: ProjectData) : View {
 			tableViewButton.removeCssClass("active")
 			galleryViewButton.addCssClass("active")
 			selectionDropdown.enabled = false
+			hideBlockFindSearch()
 			Storage.projectViewTabIndex = 2
 			kotlinx.browser.window.requestAnimationFrame {
 				diagramDriver?.ensureBlocksCardView()
@@ -245,18 +273,81 @@ class ProjectView(val project: ProjectData) : View {
 			driver.syncJobsPanelToGallerySelection()
 		}
 
-		val blockFindSearch = BlockFindSearch { diagram.nodes() }.apply {
-			onPick = { node ->
-				ClusterJobLogViewer.closeCurrentAreaViewer()
-				BlockArgsForm.closeCurrent()
-				showDiagramView()
-				diagram.selectOnly(node)
-				kotlinx.browser.window.requestAnimationFrame {
-					diagram.zoomToNode(node)
-				}
+		// Switch to the graph, select the block and glide the viewport onto it
+		fun showBlockInGraph(node: Node) {
+			ClusterJobLogViewer.closeCurrentAreaViewer()
+			BlockArgsForm.closeCurrent()
+			showDiagramView()
+			diagram.selectOnly(node)
+			// one frame for the graph to be laid out, so the animation starts from where it really is
+			kotlinx.browser.window.requestAnimationFrame {
+				diagram.animateToNode(node)
 			}
 		}
-		toolbarFill.add(blockFindSearch)
+
+		blockFindSearch.onPick = { node ->
+			showBlockInGraph(node)
+		}
+
+		// Pulse the block where it sits, leaving the viewport alone; a block parked off-screen
+		// would pulse where nobody can see it, so say so instead of moving the graph unasked.
+		fun revealBlockInGraph(node: Node) {
+			diagram.flashNode(node)
+			if (!diagram.isNodeInView(node)) {
+				Toast.info("${node.baseJob.numberedName} is outside the current view")
+			}
+		}
+
+		fun showGraphAndRevealBlock(node: Node) {
+			ClusterJobLogViewer.closeCurrentAreaViewer()
+			BlockArgsForm.closeCurrent()
+			showDiagramView()
+			// one frame for the graph to be showing, so the pulse isn't spent while hidden
+			kotlinx.browser.window.requestAnimationFrame {
+				revealBlockInGraph(node)
+			}
+		}
+
+		fun graphViewShowing(): Boolean =
+			!diagramWrapper.hasCssClass("project-view-diagram-hidden")
+
+		// the list and gallery kebab menus reach the graph through these
+		driver.onFocusBlockInGraph = { jobId ->
+			diagram.findNode(jobId)
+				?.let { showBlockInGraph(it) }
+		}
+		driver.onRevealBlockInGraph = { jobId ->
+			diagram.findNode(jobId)
+				?.let { showGraphAndRevealBlock(it) }
+		}
+
+		// The graph actions in the Jobs panel: what they can offer, and what to call it,
+		// depends on whether the graph is the view the user is already looking at.
+		driver.blockGraphActions = { jobId ->
+			val node = diagram.findNode(jobId)
+			when {
+
+				node == null -> emptyList()
+
+				graphViewShowing() -> listOf(
+					RowActionsMenu.Item("Reveal location", "fas fa-bullseye") {
+						revealBlockInGraph(node)
+					},
+					RowActionsMenu.Item("Focus on block", "fas fa-crosshairs") {
+						showBlockInGraph(node)
+					},
+				)
+
+				else -> listOf(
+					RowActionsMenu.Item("Reveal in graph", "fas fa-bullseye") {
+						showGraphAndRevealBlock(node)
+					},
+					RowActionsMenu.Item("Focus in graph", "fas fa-crosshairs") {
+						showBlockInGraph(node)
+					},
+				)
+			}
+		}
 
 		val onFindShortcut = EventListener { e ->
 			val ke = e as KeyboardEvent
@@ -264,6 +355,10 @@ class ProjectView(val project: ProjectData) : View {
 				return@EventListener
 			}
 			if (ke.altKey || ke.ctrlKey || ke.metaKey) {
+				return@EventListener
+			}
+			// the search only makes sense while the graph is showing
+			if (!blockFindSearch.visible) {
 				return@EventListener
 			}
 			val target = ke.target as? HTMLElement ?: return@EventListener
@@ -480,12 +575,21 @@ class ProjectView(val project: ProjectData) : View {
 					.map { it.model }
 					.toList()
 
+				// arriving from a block page's Jobs panel: zoom onto that block instead of the whole graph
+				val graphJobId = consumePendingGraphJobId()
+
 				fun afterExistingSized() {
 					placePending()
 					diagram.nodes()
 						.toList()
 						.map { it.model }
-						.allSized { diagram.zoomOutToFitNodes() }
+						.allSized {
+							// fit first either way, so a reveal animates in from the whole graph
+							diagram.zoomOutToFitNodes()
+							graphJobId
+								?.let { diagram.findNode(it) }
+								?.let { showBlockInGraph(it) }
+						}
 				}
 
 				existingModels.allSized { afterExistingSized() }
@@ -541,6 +645,18 @@ class ProjectView(val project: ProjectData) : View {
 		).also {
 			it.onRunTabActivated = { activateRunTab() }
 		}
+		/** Installed by the project view, so Jobs-panel block names can act on the graph. */
+		var blockGraphActions: ((String) -> List<RowActionsMenu.Item>)? = null
+			set(value) {
+				field = value
+				jobsMonitor.blockNameGraphActions = value
+			}
+
+		/** Installed by the project view: switch to the graph and glide onto the block. */
+		var onFocusBlockInGraph: ((String) -> Unit)? = null
+
+		/** Installed by the project view: switch to the graph and pulse the block where it sits. */
+		var onRevealBlockInGraph: ((String) -> Unit)? = null
 		private val blocksByConfigId = HashMap<String,Block>()
 		/** Tracks the most recent run timestamp for each job */
 		private val lastRunTimestampByJobId = HashMap<String,Long>()
@@ -898,6 +1014,12 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					}
 				},
+				onRevealInGraph = { jobId ->
+					onRevealBlockInGraph?.invoke(jobId)
+				},
+				onFocusInGraph = { jobId ->
+					onFocusBlockInGraph?.invoke(jobId)
+				},
 				onAddBlock = { inConfig, outNode, outData, inData ->
 					createBlock(inConfig, outNode, outData, inData)
 				},
@@ -968,6 +1090,12 @@ class ProjectView(val project: ProjectData) : View {
 							Toast.error(t.message ?: "(Unknown error)")
 						}
 					}
+				},
+				onRevealInGraph = { jobId ->
+					onRevealBlockInGraph?.invoke(jobId)
+				},
+				onFocusInGraph = { jobId ->
+					onFocusBlockInGraph?.invoke(jobId)
 				},
 				onAddBlock = { inConfig, outNode, outData, inData ->
 					createBlock(inConfig, outNode, outData, inData)

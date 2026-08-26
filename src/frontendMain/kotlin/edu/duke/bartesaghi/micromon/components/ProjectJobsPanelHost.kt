@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
+import edu.duke.bartesaghi.micromon.views.ProjectView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import kotlinx.coroutines.Job
 import io.kvision.core.Component
@@ -189,7 +190,15 @@ class ProjectJobsPanelHost(
 		elem = jobsMonitorElem,
 		getJobs = { collectKnownJobs().values },
 		runTabEnabled = false,
-	)
+		linkBlockNames = true,
+	).also {
+		// no graph on screen here, so the only graph action is going to it
+		it.blockNameGraphActions = { jobId ->
+			listOf(RowActionsMenu.Item("Focus in graph", "fas fa-crosshairs") {
+				ProjectView.goToGraphBlock(project, jobId)
+			})
+		}
+	}
 	private var connector: WebsocketConnector? = null
 	private val hiddenDiagramHost = Div(classes = setOf("project-block-context-diagram"))
 	private var blockContext: ProjectBlockContext? = null

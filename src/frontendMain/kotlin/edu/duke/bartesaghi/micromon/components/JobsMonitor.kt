@@ -17,6 +17,7 @@ import io.kvision.utils.perc
 import kotlinext.js.jsObject
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
+import org.w3c.dom.HTMLElement
 import kotlin.js.Date
 
 
@@ -32,11 +33,17 @@ class JobsMonitor(
 	var area: Container? = null,
 	/** When false, only the Jobs tab is shown (e.g. project block views). */
 	runTabEnabled: Boolean = true,
-	/** When true, block names in job rows link to the block page (project page only). */
+	/** When true, clicking a block name in a job row opens a menu of block actions (project page only). */
 	linkBlockNames: Boolean = false,
 ) {
 
 	private val linkBlockNames = linkBlockNames
+
+	/**
+	 * Graph actions to offer in the block name menu, below Open block. Rebuilt each time a menu
+	 * opens, so the host can offer them only while the graph is on screen.
+	 */
+	var blockNameGraphActions: ((jobId: String) -> List<RowActionsMenu.Item>)? = null
 
 	/** Whether the Run tab is available; can be toggled at runtime. */
 	var runTabEnabled: Boolean = runTabEnabled
@@ -51,6 +58,7 @@ class JobsMonitor(
 		const val DefaultClusterJobName = "Job"
 		const val DeletedLabel = "(block was deleted)"
 		const val DeletedLogsText = "These logs are no longer available"
+		const val BlockNameMenuTitle = "Show block options"
 
 		private fun applyStatusClass(elem: Widget, status: RunStatus) {
 			for (s in RunStatus.values()) {
@@ -401,14 +409,23 @@ class JobsMonitor(
 				job?.numberedName ?: DeletedLabel,
 				classes = setOf("name") + if (blockNameLinkable) setOf("jobs-block-name-link") else emptySet(),
 			).apply {
-				if (blockNameLinkable) {
-					title = "Open block page"
+				if (linkBlockNames) {
+					if (blockNameLinkable) {
+						title = BlockNameMenuTitle
+					}
+					// the handler outlives the deleted-block case: a row can gain its job later, via updateJob
 					onClick { event ->
 						event.stopPropagation()
-						BlockPaths.go(project, jobId, BlockPageTab.View)
+						if (this@JobEntry.job == null) {
+							return@onClick
+						}
+						val anchor = getElement() as? HTMLElement
+							?: return@onClick
+						RowActionsMenu.toggle(anchor, blockNameMenuItems())
 					}
 				}
 			}
+
 			val timingElem = Span("", classes = setOf("timing")).apply {
 				visible = false
 				title = "Total component runtime"
@@ -426,6 +443,14 @@ class JobsMonitor(
 				classes = setOf("job", "jobs-tree-row") +
 					if (blockNameLinkable) setOf("jobs-has-block-link") else emptySet(),
 			)
+
+			private fun blockNameMenuItems(): List<RowActionsMenu.Item> =
+				buildList {
+					add(RowActionsMenu.Item("Open block", "far fa-eye") {
+						BlockPaths.go(project, jobId, BlockPageTab.View)
+					})
+					blockNameGraphActions?.let { addAll(it(jobId)) }
+				}
 
 			/** Tally for a job with no cluster jobs yet: a single unit in its current state */
 			fun unitCount(): Counts =
@@ -479,7 +504,7 @@ class JobsMonitor(
 				if (linkBlockNames) {
 					nameElem.addCssClass("jobs-block-name-link")
 					elem.addCssClass("jobs-has-block-link")
-					nameElem.title = "Open block page"
+					nameElem.title = BlockNameMenuTitle
 				}
 			}
 
