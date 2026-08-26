@@ -27,59 +27,71 @@ class JobRunner(val project: Project) {
 
 	private val scheduler = Companion.schedulerFor(project.userId, project.projectId)
 
-	/** All job IDs currently running in this project (across all runs). */
-	private fun runningJobIds(runs: List<ProjectRun>): Set<String> =
-		runs.flatMap { run -> run.jobs.filter { it.status == RunStatus.Running }.map { it.jobId } }
-			.toSet()
-
 	/**
 	 * Snapshot of project runs and the job graph for one scheduler pass.
 	 * [Project.downstreamInfo] loads every job in the project; building it once per tick
-	 * avoids repeating that (and a descendant walk) for every waiting block.
+	 * avoids repeating that (and the graph walks) for every waiting block.
 	 */
 	private inner class Tick(
 		val runs: List<ProjectRun>,
 		val downstream: Project.DownstreamInfo,
-		val descendantIds: Map<String,Set<String>>
+		val ancestorIds: Map<String,Set<String>>,
+		val descendantIds: Map<String,Set<String>>,
+		/** Blocks that haven't finished yet, so anything downstream of them isn't ready to run. */
+		val unfinishedIds: Set<String>,
+		val runningIds: Set<String>
 	) {
 		val jobsById get() = downstream.projectJobsById
 	}
 
 	private fun newTick(): Tick {
+
 		val downstream = project.downstreamInfo()
 		val runs = project.getRuns()
-		val relevantIds = HashSet<String>()
+
+		val unfinishedIds = HashSet<String>()
+		val runningIds = HashSet<String>()
 		for (run in runs) {
-			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
-				continue
-			}
+			val runActive = run.status == RunStatus.Waiting || run.status == RunStatus.Running
 			for (jobRun in run.jobs) {
-				if (jobRun.status == RunStatus.Waiting || jobRun.status == RunStatus.Running) {
-					relevantIds.add(jobRun.jobId)
+				// a block recorded as running still holds up its downstream blocks,
+				// even if its run somehow ended without it
+				if (jobRun.status == RunStatus.Running) {
+					runningIds.add(jobRun.jobId)
+					unfinishedIds.add(jobRun.jobId)
+				} else if (runActive && jobRun.status == RunStatus.Waiting) {
+					unfinishedIds.add(jobRun.jobId)
 				}
 			}
 		}
-		val descendantIds = relevantIds.associateWith { id ->
+
+		// only the blocks we might schedule need their graph relationships resolved
+		val ancestorIds = unfinishedIds.associateWith { downstream.ancestorIds(it) }
+		val descendantIds = unfinishedIds.associateWith { id ->
 			val job = downstream.projectJobsById[id]
 				?: return@associateWith emptySet()
 			downstream.jobsIterative(listOf(job)).mapTo(HashSet()) { it.idOrThrow }
 		}
-		return Tick(runs, downstream, descendantIds)
+
+		return Tick(runs, downstream, ancestorIds, descendantIds, unfinishedIds, runningIds)
 	}
 
 	/**
-	 * True iff [jobId] can run in parallel with all [runningJobIds]: neither [jobId] nor any of those
-	 * jobs is downstream of the other (they are in independent dependency chains).
+	 * True iff [jobId] can start right now: every block it depends on has finished, and no block
+	 * that depends on it is already running. Blocks in independent dependency chains don't block
+	 * each other, so they can run in parallel.
 	 */
-	private fun isIndependentOf(tick: Tick, jobId: String, runningJobIds: Set<String>): Boolean {
-		if (runningJobIds.isEmpty()) return true
-		val downstreamOfJob = tick.descendantIds[jobId] ?: emptySet()
-		for (runningId in runningJobIds) {
-			val downstreamOfRunning = tick.descendantIds[runningId] ?: emptySet()
-			if (jobId in downstreamOfRunning) return false
-			if (runningId in downstreamOfJob) return false
+	private fun isReadyToRun(tick: Tick, jobId: String, runningIds: Set<String>): Boolean {
+
+		// wait for upstream blocks that are still queued or running
+		val ancestorIds = tick.ancestorIds[jobId] ?: emptySet()
+		if (ancestorIds.any { it in tick.unfinishedIds }) {
+			return false
 		}
-		return true
+
+		// don't start a block while something that consumes its outputs is already running
+		val descendantIds = tick.descendantIds[jobId] ?: emptySet()
+		return descendantIds.none { it in runningIds }
 	}
 
 	/**
@@ -173,15 +185,18 @@ class JobRunner(val project: Project) {
 	}
 
 	private suspend fun tryRunNextJobsOnce() {
+
+		// do this before the tick snapshot, since it can finish blocks (and hence change run state)
+		recoverStuckRunningBlocks(project.getRuns())
+
 		val tick = newTick()
-		recoverStuckRunningBlocks(tick.runs)
 
 		if (!Config.instance.web.allowParallelJobRuns) {
 			tryRunNextJobSerial(tick)
 			return
 		}
 
-		var runningJobIds = runningJobIds(tick.runs)
+		var runningJobIds = tick.runningIds
 
 		for (run in tick.runs) {
 
@@ -191,7 +206,7 @@ class JobRunner(val project: Project) {
 
 			if (run.status == RunStatus.Waiting) {
 				run.status = RunStatus.Running
-				project.updateRun(run)
+				project.updateRunStatus(run)
 				for (listener in listeners.values) {
 					listener.onStart(project.userId, project.projectId, run.idOrThrow)
 				}
@@ -211,7 +226,7 @@ class JobRunner(val project: Project) {
 				}
 				val job = tick.jobsById[jobRun.jobId] ?: continue
 
-				if (!isIndependentOf(tick, job.idOrThrow, runningJobIds)) {
+				if (!isReadyToRun(tick, job.idOrThrow, runningJobIds)) {
 					continue
 				}
 
@@ -219,13 +234,13 @@ class JobRunner(val project: Project) {
 				if (hasActiveClusterJobs(ownerId)) {
 					// cluster work is already in flight for this block (eg from a duplicate launch attempt)
 					run.getJob(job.idOrThrow).status = RunStatus.Running
-					project.updateRun(run)
+					project.updateRunJobStatus(run, job.idOrThrow)
 					runningJobIds = runningJobIds + job.idOrThrow
 					continue
 				}
 
 				run.getJob(job.idOrThrow).status = RunStatus.Running
-				project.updateRun(run)
+				project.updateRunJobStatus(run, job.idOrThrow)
 				runningJobIds = runningJobIds + job.idOrThrow
 
 				launchJob(run, job, tick.downstream)
@@ -234,53 +249,59 @@ class JobRunner(val project: Project) {
 	}
 
 	/**
-	 * Serial mode: only one job runs in the project at a time. Starts the first waiting job
-	 * from the first run that has one. Used when [Config.instance.web.allowParallelJobRuns] is false.
+	 * Serial mode: only one job runs in the project at a time. Starts the first waiting job whose
+	 * upstream blocks have all finished. Used when [Config.instance.web.allowParallelJobRuns] is false.
 	 */
 	private suspend fun tryRunNextJobSerial(tick: Tick) {
 
-		if (runningJobIds(tick.runs).isNotEmpty()) {
+		if (tick.runningIds.isNotEmpty()) {
 			return
 		}
 
-		val run = tick.runs
-			.firstOrNull { it.status == RunStatus.Waiting || it.status == RunStatus.Running }
-			?: return
+		val activeRuns = tick.runs
+			.filter { it.status == RunStatus.Waiting || it.status == RunStatus.Running }
+
+		// finish any runs that have nothing left to do
+		for (run in activeRuns) {
+			if (run.jobs.none { it.status == RunStatus.Waiting || it.status == RunStatus.Running }) {
+				finishRun(run)
+			}
+		}
+
+		// find the next block to run, looking at every active run so a block blocked by an upstream
+		// block in another run doesn't stall the whole project
+		var nextRun: ProjectRun? = null
+		var nextJobRun: JobRun? = null
+		for (run in activeRuns) {
+			nextJobRun = run.jobs.firstOrNull {
+				it.status == RunStatus.Waiting && isReadyToRun(tick, it.jobId, tick.runningIds)
+			}
+			if (nextJobRun != null) {
+				nextRun = run
+				break
+			}
+		}
+		val run = nextRun ?: return
+		val jobRun = nextJobRun ?: return
 
 		if (run.status == RunStatus.Waiting) {
 			run.status = RunStatus.Running
-			project.updateRun(run)
+			project.updateRunStatus(run)
 			for (listener in listeners.values) {
 				listener.onStart(project.userId, project.projectId, run.idOrThrow)
 			}
 		}
 
-		if (run.jobs.any { it.status == RunStatus.Running }) {
-			return
-		}
-
-		val waitingJobRun = run.jobs.firstOrNull { it.status == RunStatus.Waiting }
-			?: run {
-				if (run.jobs.none { it.status == RunStatus.Running }) {
-					finishRun(run)
-				}
-				return
-			}
-
-		if (waitingJobRun.status != RunStatus.Waiting) {
-			return
-		}
-
-		val ownerId = JobOwner(waitingJobRun.jobId, run.idOrThrow).toString()
+		val ownerId = JobOwner(jobRun.jobId, run.idOrThrow).toString()
 		if (hasActiveClusterJobs(ownerId)) {
-			run.getJob(waitingJobRun.jobId).status = RunStatus.Running
-			project.updateRun(run)
+			run.getJob(jobRun.jobId).status = RunStatus.Running
+			project.updateRunJobStatus(run, jobRun.jobId)
 			return
 		}
 
-		val job = tick.jobsById[waitingJobRun.jobId] ?: return
-		run.getJob(waitingJobRun.jobId).status = RunStatus.Running
-		project.updateRun(run)
+		val job = tick.jobsById[jobRun.jobId] ?: return
+		run.getJob(jobRun.jobId).status = RunStatus.Running
+		project.updateRunJobStatus(run, jobRun.jobId)
 
 		launchJob(run, job, tick.downstream)
 	}
@@ -336,7 +357,7 @@ class JobRunner(val project: Project) {
 		} else {
 			RunStatus.Succeeded
 		}
-		project.updateRun(run)
+		project.updateRunStatus(run)
 
 		// notify listeners
 		for (listener in listeners.values) {
@@ -369,7 +390,7 @@ class JobRunner(val project: Project) {
 
 		// update the job status
 		jobRun.status = status
-		project.updateRun(run)
+		project.updateRunJobStatus(run, jobId)
 
 		// if the job wasn't canceled, remove any stale status
 		val job = Job.fromIdOrThrow(jobId)
@@ -394,7 +415,63 @@ class JobRunner(val project: Project) {
 			finishRun(run)
 		}
 
+		// this block's outputs are missing or out of date now,
+		// so nothing waiting downstream of it can run
+		if (status == RunStatus.Failed || status == RunStatus.Canceled) {
+			skipDownstreamJobs(job, status)
+		}
+
 		tryRunNextJobs()
+	}
+
+	/**
+	 * Cancels the blocks waiting on the outputs of [job], directly or indirectly, since those
+	 * outputs will never arrive. Covers every active run, not just the one [job] ran in, so a
+	 * downstream block queued separately doesn't start against stale or missing inputs.
+	 */
+	private suspend fun skipDownstreamJobs(job: Job, upstreamStatus: RunStatus) {
+
+		val downstreamIds = project.downstreamInfo()
+			.jobsIterative(listOf(job))
+			.mapTo(HashSet()) { it.idOrThrow }
+		if (downstreamIds.isEmpty()) {
+			return
+		}
+
+		val verb = when (upstreamStatus) {
+			RunStatus.Canceled -> "was canceled"
+			else -> "failed"
+		}
+		val reason = "Skipped because the upstream block \"${job.name}\" $verb."
+
+		for (run in project.getRuns()) {
+
+			if (run.status != RunStatus.Waiting && run.status != RunStatus.Running) {
+				continue
+			}
+
+			val skippedJobRuns = run.jobs
+				.filter { it.status == RunStatus.Waiting && it.jobId in downstreamIds }
+			if (skippedJobRuns.isEmpty()) {
+				continue
+			}
+
+			for (jobRun in skippedJobRuns) {
+				jobRun.status = RunStatus.Canceled
+			}
+			project.updateRunJobStatuses(run, skippedJobRuns.map { it.jobId })
+
+			for (jobRun in skippedJobRuns) {
+				val skippedJobData = Job.fromIdOrThrow(jobRun.jobId).data()
+				for (listener in listeners.values) {
+					listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, skippedJobData, jobRun.status, reason)
+				}
+			}
+
+			if (run.jobs.none { it.status == RunStatus.Waiting || it.status == RunStatus.Running }) {
+				finishRun(run)
+			}
+		}
 	}
 
 	suspend fun cancel(runId: Int) {
@@ -411,7 +488,7 @@ class JobRunner(val project: Project) {
 
 				// cancel the job
 				job.status = RunStatus.Canceled
-				project.updateRun(run)
+				project.updateRunJobStatus(run, job.jobId)
 
 				// get the job data
 				val jobData = Job.fromIdOrThrow(job.jobId).data()

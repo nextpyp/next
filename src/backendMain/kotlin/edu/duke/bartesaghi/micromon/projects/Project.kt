@@ -306,6 +306,34 @@ class Project(
 		)
 	}
 
+	/**
+	 * Writes only the run's own status.
+	 * Unlike [updateRun], this won't clobber job statuses written from somewhere else in the meantime.
+	 */
+	fun updateRunStatus(run: ProjectRun) {
+		Database.instance.projects.update(userId, projectId,
+			set("running.${run.idOrThrow}.status", run.status.id)
+		)
+	}
+
+	/**
+	 * Writes only the statuses of the given jobs.
+	 * Unlike [updateRun], this won't clobber the rest of the run written from somewhere else in the meantime.
+	 */
+	fun updateRunJobStatuses(run: ProjectRun, jobIds: Collection<String>) {
+		val updates = jobIds
+			.map { jobId -> run.jobs.indexOfFirst { it.jobId == jobId } }
+			.filter { it >= 0 }
+			.map { i -> set("running.${run.idOrThrow}.jobs.$i.status", run.jobs[i].status.id) }
+		if (updates.isEmpty()) {
+			return
+		}
+		Database.instance.projects.update(userId, projectId, *updates.toTypedArray())
+	}
+
+	fun updateRunJobStatus(run: ProjectRun, jobId: String) =
+		updateRunJobStatuses(run, listOf(jobId))
+
 
 	inner class DownstreamInfo {
 
@@ -369,23 +397,67 @@ class Project(
 		}
 
 		/**
+		 * Returns the ids of all jobs the given job depends on, either directly or indirectly.
+		 * The given job itself is not included.
+		 */
+		fun ancestorIds(jobId: String): Set<String> {
+
+			val ancestorIds = HashSet<String>()
+			val queue = ArrayDeque<String>()
+			queue.add(jobId)
+
+			// walk up the input links until we run out of upstream jobs
+			while (queue.isNotEmpty()) {
+				val job = projectJobsById[queue.pollFirst()]
+					?: continue
+				for (upstreamId in job.inputs.jobIds()) {
+					if (ancestorIds.add(upstreamId)) {
+						queue.add(upstreamId)
+					}
+				}
+			}
+
+			return ancestorIds
+		}
+
+		/**
 		 * Performs topological sort on the given query jobs,
-		 * ensuring that every job that depends on another job appears after it in the sorted order
+		 * ensuring that every job that depends on another job appears after it in the sorted order.
+		 * Jobs upstream of the query set are ignored, since they're not part of the order being built.
+		 * Ties are broken by the order of [queryJobs], so the sort is stable.
+		 *
+		 * NOTE: [jobsIterative] can't be used here, since BFS order is not a topological order:
+		 *       a job reachable by both a short and a long path lands at its shortest depth,
+		 *       which can be ahead of its own inputs.
 		 */
 		fun topoSort(queryJobs: List<Job>): List<Job> {
 
-			val queryJobsLookup = queryJobs.associateBy { it.idOrThrow }
-
-			// find the source jobs in the query set
-			// that is, jobs with no inputs from the query set
-			val sourceJobs = queryJobs.filter { job ->
-				val inputJobIds = job.inputs.jobIds()
-				inputJobIds.none { it in queryJobsLookup }
+			// jobs left to sort, in query order
+			val unsortedJobs = LinkedHashMap<String,Job>()
+			for (job in queryJobs) {
+				unsortedJobs[job.idOrThrow] = job
 			}
 
-			// return the source jobs, then all the downstream query jobs in BFS order
-			val jobOrder = ArrayList(sourceJobs)
-			jobOrder += jobsIterative(sourceJobs).filter { it.idOrThrow in queryJobsLookup }
+			val jobOrder = ArrayList<Job>(queryJobs.size)
+			while (unsortedJobs.isNotEmpty()) {
+
+				// take the first job whose inputs have all been sorted already
+				// inputs from outside the query set are already satisfied, so they don't count here
+				val nextJob = unsortedJobs.values
+					.firstOrNull { job -> job.inputs.jobIds().none { it in unsortedJobs } }
+
+				if (nextJob == null) {
+					// the remaining jobs form a cycle, which shouldn't be possible,
+					// but emit them anyway rather than silently dropping them from the run
+					Backend.log.warn("cycle detected among jobs ${unsortedJobs.keys} in project $projectId, can't sort them by dependency")
+					jobOrder.addAll(unsortedJobs.values)
+					break
+				}
+
+				unsortedJobs.remove(nextJob.idOrThrow)
+				jobOrder.add(nextJob)
+			}
+
 			return jobOrder
 		}
 	}
