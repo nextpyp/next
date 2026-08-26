@@ -28,7 +28,17 @@ private data class ImportDataImageViewInfo(
 	/** Whether the block has a gain reference whose orientation is worth checking. */
 	val hasGainReference: Boolean = false,
 	/** The block's current setting, so the check starts from what the user already has. */
-	val gainTransform: GainTransform = GainTransform()
+	val gainTransform: GainTransform = GainTransform(),
+	/**
+	 * Whether the block has finished args, and so images on disk to show.
+	 *
+	 * Deleting a block's files and data returns its args to pending, which is the only signal
+	 * here that says the previews are gone: the parameters survive the delete, so everything
+	 * derived from them goes on describing images that no longer exist. Asking for one anyway
+	 * gets a placeholder served with a 200, which nothing on this side can tell apart from a
+	 * real preview, so the images have to be left unasked for rather than shown and cleared.
+	 */
+	val hasOutput: Boolean = true
 )
 
 private suspend fun mountImportDataImageContent(
@@ -55,6 +65,18 @@ private suspend fun mountImportDataImageContent(
 		metaLines.add(count)
 	}
 	bar.addJobMetaInfoLines(metaLines)
+
+	// Nothing has been produced, or it has just been deleted, so there is nothing to show. Saying
+	// so beats the alternative of panels holding placeholders and plots of them.
+	if (!info.hasOutput) {
+		content.div(classes = setOf("import-data-image-content")) {
+			div(
+				"No images yet. Run the block to produce them.",
+				classes = setOf("import-data-image-empty")
+			)
+		}
+		return
+	}
 
 	if (!info.supportsGainCheck) {
 		content.div(classes = setOf("import-data-image-content")) {
@@ -153,7 +175,8 @@ private suspend fun tomographyRawDataInfo(job: TomographyRawDataData): ImportDat
 		fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
 		supportsGainCheck = true,
 		hasGainReference = values.hasGainReference,
-		gainTransform = values.toGainTransform()
+		gainTransform = values.toGainTransform(),
+		hasOutput = job.args.finished != null
 	)
 }
 
@@ -283,7 +306,8 @@ private suspend fun singleParticleRawDataInfo(job: SingleParticleRawDataData): I
 		fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
 		supportsGainCheck = true,
 		hasGainReference = values.hasGainReference,
-		gainTransform = values.toGainTransform()
+		gainTransform = values.toGainTransform(),
+		hasOutput = job.args.finished != null
 	)
 }
 
@@ -374,7 +398,8 @@ class TomographyRelionDataView(override val project: ProjectData, private val jo
 		val values = args.values.toArgValues(pypArgs)
 		ImportDataImageViewInfo(
 			path = values.importRelionPath,
-			fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+			fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
+			hasOutput = job.args.finished != null
 		)
 	},
 	onGo = { w, v, p, j -> w.onGoToTomographyRelionData(v, p, j as TomographyRelionDataData) }
@@ -414,7 +439,8 @@ class TomographyRelionDataView(override val project: ProjectData, private val jo
 				val values = args.values.toArgValues(pypArgs)
 				ImportDataImageViewInfo(
 					path = values.importRelionPath,
-					fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+					fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
+					hasOutput = job.args.finished != null
 				)
 			})
 		}
@@ -440,7 +466,8 @@ class SingleParticleRelionDataView(override val project: ProjectData, private va
 		val values = args.values.toArgValues(pypArgs)
 		ImportDataImageViewInfo(
 			path = values.importRelionPath,
-			fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+			fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
+			hasOutput = job.args.finished != null
 		)
 	},
 	onGo = { w, v, p, j -> w.onGoToSingleParticleRelionData(v, p, j as SingleParticleRelionDataData) }
@@ -480,7 +507,8 @@ class SingleParticleRelionDataView(override val project: ProjectData, private va
 				val values = args.values.toArgValues(pypArgs)
 				ImportDataImageViewInfo(
 					path = values.importRelionPath,
-					fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)"
+					fileCount = "${display.numMovies?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
+					hasOutput = job.args.finished != null
 				)
 			})
 		}

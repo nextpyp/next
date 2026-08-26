@@ -296,6 +296,8 @@ private class GainComparePanel(
 	/** Kept to hand because a quarter turn exchanges the gain reference's width and height. */
 	private val gainCaptionElem = Div(classes = setOf("gain-check-caption"))
 
+	private val profiles = GainProfilePlots(jobId)
+
 	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
 
 	// FontAwesome 5 has no fa-rotate-*; fa-undo and fa-redo are its circular arrows
@@ -370,6 +372,9 @@ private class GainComparePanel(
 		flipHButton.toggleActive(transform.fliph)
 		flipVButton.toggleActive(transform.flipv)
 		resetButton.disabled = transform.isIdentity
+
+		// the setter redraws, so the curves follow the same transform the images are showing
+		profiles.transform = transform
 	}
 
 	/**
@@ -446,6 +451,7 @@ private class GainComparePanel(
 		compareElem.add(frameItem)
 		compareElem.add(gainItem)
 		add(compareElem)
+		add(profiles)
 
 		div(classes = setOf("gain-check-footer")) {
 			add(this@GainComparePanel.readoutElem)
@@ -478,9 +484,11 @@ private class GainComparePanel(
 			Storage.gainCheckImageSize = newSize
 			frameImage.src = newSize.frameAverageUrl()
 			gainImage.src = newSize.gainReferenceUrl()
+			profiles.loadSources(newSize)
 			update()
 		}
 
+		profiles.loadSources(size)
 		update()
 	}
 
@@ -510,6 +518,292 @@ private class GainComparePanel(
 				}
 			}
 		}
+	}
+}
+
+
+/**
+ * Accumulated intensity profiles along x and y, for the frame average and the transformed gain.
+ *
+ * Judging an orientation from the two pictures means spotting whether the same arrangement of
+ * bright and dark regions sits in the same place in both, which is hard to do by eye on previews
+ * that are faint and noisy and whose overall brightness differs. Adding each image up down its
+ * columns and across its rows collapses that arrangement into one curve per direction, where the
+ * detector's fixed pattern shows as features far larger than the noise. A flip that should not be
+ * there leaves the two curves mirrored, and a missing quarter turn leaves the feature that should
+ * line up in x showing in y instead.
+ *
+ * The gain is resampled onto the frame average's grid, exactly as the correction preview does it,
+ * so that a pair of curves can be read against a common axis whatever the two images' own sizes.
+ */
+private class GainProfilePlots(
+	private val jobId: String
+) : Div(classes = setOf("gain-profiles")) {
+
+	var transform: GainTransform = GainTransform()
+		set(value) {
+			field = value
+			redraw()
+		}
+
+	private val xCanvas = document.createElement("canvas") as HTMLCanvasElement
+	private val yCanvas = document.createElement("canvas") as HTMLCanvasElement
+
+	/**
+	 * Where the images are rendered to be read back, rather than to be seen.
+	 *
+	 * Never enters the document. Reading pixels needs them on a canvas, and the gain needs its
+	 * orientation applied while it gets there, which is the same composition the correction
+	 * preview performs.
+	 */
+	private val scratch = document.createElement("canvas") as HTMLCanvasElement
+
+	// Raw image elements rather than KVision ones, since the pixels have to be read back out.
+	// They never enter the document; the browser loads them all the same, from the same URLs the
+	// images above already fetched, so this costs a cache hit rather than a transfer.
+	private val frameSource = document.createElement("img") as HTMLImageElement
+	private val gainSource = document.createElement("img") as HTMLImageElement
+
+	private fun plotHost(canvas: HTMLCanvasElement, label: String, hint: String): Div {
+		val host = Div(classes = setOf("gain-profile-plot"))
+		host.add(Div(label, classes = setOf("gain-profile-label")).apply { title = hint })
+		// see the note on GainCorrectionPanel.canvasHost: snabbdom has to be kept away from a
+		// canvas, or it duplicates the siblings of whatever holds it on every patch
+		host.add(unshadow(canvas, setOf("gain-profile-canvas-host")))
+		return host
+	}
+
+	private fun legendSwatch(name: String, cssClass: String): Div =
+		Div(classes = setOf("gain-profile-legend-item")).apply {
+			add(Div(classes = setOf("gain-profile-swatch", cssClass)))
+			add(Span(name, classes = setOf("gain-profile-legend-name")))
+		}
+
+	init {
+		add(Div(classes = setOf("gain-profile-legend")).apply {
+			add(this@GainProfilePlots.legendSwatch("Frame average", "swatch-frame"))
+			add(this@GainProfilePlots.legendSwatch("Gain reference", "swatch-gain"))
+		})
+		add(plotHost(
+			xCanvas,
+			"Along x",
+			"Each column of the image added up, left to right"
+		))
+		add(plotHost(
+			yCanvas,
+			"Along y",
+			"Each row of the image added up, top to bottom"
+		))
+
+		// Whichever preview arrives second is the one that completes the pair, and a resize
+		// replaces both, so redrawing on either load covers every case.
+		frameSource.onload = { redraw() }
+		gainSource.onload = { redraw() }
+
+		// A preview the block no longer has answers with an error instead of a load, and a canvas
+		// holds whatever was last drawn on it, so without this the curves from a run whose files
+		// have been deleted stay on screen until something else happens to repaint them.
+		frameSource.addEventListener("error", { clearPlots() })
+		gainSource.addEventListener("error", { clearPlots() })
+	}
+
+	/** Wipes both plots, for when there are no previews to describe. */
+	private fun clearPlots() {
+		for (canvas in arrayOf(xCanvas, yCanvas)) {
+			val ctx = canvas.getContext("2d") as? CanvasRenderingContext2D
+				?: continue
+			ctx.clearRect(0.0, 0.0, canvas.width.toDouble(), canvas.height.toDouble())
+		}
+	}
+
+	/** Points the plots at a size of preview, and redraws once the pixels arrive. */
+	fun loadSources(size: ImageSize) {
+		frameSource.src = "/kv/jobs/$jobId/frameAverageImage/${size.id}"
+		gainSource.src = "/kv/jobs/$jobId/gainReferenceImage/${size.id}"
+		// Every run writes its previews to the same URLs, and the sweep that revalidates the
+		// page's images only reaches ones in the document, which these never are. Without this a
+		// second run's curves would be the first run's, served from the browser's own cache.
+		frameSource.revalidate()
+		gainSource.revalidate()
+	}
+
+	private fun ready(image: HTMLImageElement): Boolean =
+		image.complete && image.naturalWidth > 0 && image.naturalHeight > 0
+
+	fun redraw() {
+
+		if (!ready(frameSource) || !ready(gainSource)) {
+			return
+		}
+
+		// Reading at the preview's own resolution keeps every pixel pyp wrote, and the cap keeps
+		// the work bounded for the largest of them. Detail below this is noise either way, since
+		// the profiles add up thousands of pixels per point.
+		val w = frameSource.naturalWidth.coerceAtMost(MAX_SAMPLES)
+		val h = (w.toDouble()*frameSource.naturalHeight/frameSource.naturalWidth)
+			.roundToInt()
+			.coerceIn(1, MAX_SAMPLES)
+		scratch.width = w
+		scratch.height = h
+
+		val ctx = scratch.getContext("2d") as? CanvasRenderingContext2D
+			?: return
+		val wd = w.toDouble()
+		val hd = h.toDouble()
+
+		ctx.resetTransform()
+		ctx.clearRect(0.0, 0.0, wd, hd)
+		ctx.drawImage(frameSource, 0.0, 0.0, wd, hd)
+		val frame = profiles(ctx.getImageData(0.0, 0.0, wd, hd).data, w, h)
+
+		// The same composition the correction preview uses, so the curves describe the orientation
+		// the images are showing. Canvas applies the last transform set first, matching the CSS
+		// property order, and both turn positive angles clockwise, so pyp's counter-clockwise
+		// quarter turns are negative here.
+		ctx.resetTransform()
+		ctx.clearRect(0.0, 0.0, wd, hd)
+		ctx.translate(wd/2.0, hd/2.0)
+		ctx.rotate(-transform.rotation*PI/2.0)
+		ctx.scale(
+			if (transform.fliph) -1.0 else 1.0,
+			if (transform.flipv) -1.0 else 1.0
+		)
+		val drawWidth = if (transform.swapsAspect) hd else wd
+		val drawHeight = if (transform.swapsAspect) wd else hd
+		ctx.drawImage(gainSource, -drawWidth/2.0, -drawHeight/2.0, drawWidth, drawHeight)
+		ctx.resetTransform()
+		val gain = profiles(ctx.getImageData(0.0, 0.0, wd, hd).data, w, h)
+
+		drawPlot(xCanvas, frame.x, gain.x)
+		drawPlot(yCanvas, frame.y, gain.y)
+	}
+
+	/**
+	 * Sums down the columns and across the rows, as averages over the pixels that carry data.
+	 *
+	 * A gain reference whose shape doesn't match the frame average leaves part of the canvas
+	 * uncovered, and counting those transparent pixels as zero would bend the curve towards the
+	 * edges by an amount that says nothing about either image. Averaging over what is actually
+	 * covered keeps the curve comparable along its whole length.
+	 */
+	private fun profiles(pixels: Uint8ClampedArray, w: Int, h: Int): Profiles {
+
+		val xTotals = DoubleArray(w)
+		val xCounts = IntArray(w)
+		val yTotals = DoubleArray(h)
+		val yCounts = IntArray(h)
+
+		for (row in 0 until h) {
+			var i = row*w*4
+			for (col in 0 until w) {
+				// both previews are grey, so one channel carries the whole value
+				if ((pixels[i + 3].toInt() and 0xff) > 0) {
+					val value = (pixels[i].toInt() and 0xff).toDouble()
+					xTotals[col] += value
+					xCounts[col] += 1
+					yTotals[row] += value
+					yCounts[row] += 1
+				}
+				i += 4
+			}
+		}
+
+		return Profiles(
+			x = DoubleArray(w) { if (xCounts[it] > 0) xTotals[it]/xCounts[it] else Double.NaN },
+			y = DoubleArray(h) { if (yCounts[it] > 0) yTotals[it]/yCounts[it] else Double.NaN }
+		)
+	}
+
+	private class Profiles(val x: DoubleArray, val y: DoubleArray)
+
+	/**
+	 * Draws both curves over one axis, each spread over the full height of the plot.
+	 *
+	 * The two images carry unrelated levels - one is a picture, the other a set of multipliers -
+	 * so a shared vertical scale would flatten one of them into a line. Giving each curve its own
+	 * scale keeps this a comparison of where the features are, which is what settles orientation.
+	 */
+	private fun drawPlot(canvas: HTMLCanvasElement, frame: DoubleArray, gain: DoubleArray) {
+
+		canvas.width = maxOf(frame.size, gain.size).coerceAtLeast(2)
+		canvas.height = PLOT_HEIGHT
+
+		val ctx = canvas.getContext("2d") as? CanvasRenderingContext2D
+			?: return
+		val w = canvas.width.toDouble()
+		val h = canvas.height.toDouble()
+
+		ctx.clearRect(0.0, 0.0, w, h)
+
+		// a line at mid height, to read the curves against
+		ctx.strokeStyle = GRID_COLOR
+		ctx.lineWidth = 1.0
+		ctx.beginPath()
+		ctx.moveTo(0.0, h/2.0)
+		ctx.lineTo(w, h/2.0)
+		ctx.stroke()
+
+		// the gain goes down first, so the frame average stays legible where they cross
+		strokeCurve(ctx, gain, w, h, GAIN_COLOR)
+		strokeCurve(ctx, frame, w, h, FRAME_COLOR)
+	}
+
+	private fun strokeCurve(
+		ctx: CanvasRenderingContext2D,
+		values: DoubleArray,
+		w: Double,
+		h: Double,
+		color: String
+	) {
+
+		var low = Double.MAX_VALUE
+		var high = -Double.MAX_VALUE
+		for (value in values) {
+			if (!value.isNaN()) {
+				low = minOf(low, value)
+				high = maxOf(high, value)
+			}
+		}
+		if (high <= low) {
+			return
+		}
+
+		// inset so the extremes are drawn as lines rather than clipped against the edges
+		val top = INSET
+		val span = h - 2*INSET
+		val step = if (values.size > 1) w/(values.size - 1) else w
+
+		ctx.strokeStyle = color
+		ctx.lineWidth = 1.5
+		ctx.beginPath()
+		var started = false
+		for ((index, value) in values.withIndex()) {
+			if (value.isNaN()) {
+				started = false
+				continue
+			}
+			val x = index*step
+			val y = top + span*(1.0 - (value - low)/(high - low))
+			if (started) {
+				ctx.lineTo(x, y)
+			} else {
+				ctx.moveTo(x, y)
+				started = true
+			}
+		}
+		ctx.stroke()
+	}
+
+	companion object {
+		/** Cap on the samples read per direction, so the largest previews stay cheap to profile. */
+		private const val MAX_SAMPLES = 1024
+		/** Internal height of each plot; CSS scales it to whatever width the panel settles on. */
+		private const val PLOT_HEIGHT = 96
+		/** Room left above and below the curves, in the plot's own pixels. */
+		private const val INSET = 6.0
+		private const val FRAME_COLOR = "#2563eb"
+		private const val GAIN_COLOR = "#ea7317"
+		private const val GRID_COLOR = "#dfe3ea"
 	}
 }
 

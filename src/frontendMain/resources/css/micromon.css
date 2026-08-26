@@ -9871,10 +9871,15 @@ img.gain-check-image {
 		reserved however wide that turned out to be. An odd rotation overrides the width to the
 		image's aspect, which pre-swaps the layout box so the turned image lands the right way
 		round; that has to be allowed to exceed the box, hence no max-width.
+
+		The box is a flex container, so that over-wide layout box also has to survive flex
+		shrinking, which would otherwise pull it back to the box's width and leave the turned
+		image too narrow to fill the space reserved for it.
 	*/
 	width: 100%;
 	max-width: none;
 	height: auto;
+	flex-shrink: 0;
 	transform: rotate(var(--gain-rot)) scaleY(var(--gain-sy)) scaleX(var(--gain-sx));
 	transform-origin: center center;
 	transition: transform 0.15s ease;
@@ -9963,8 +9968,16 @@ div.gain-check-overlay.layout-overlay.layer-top > div.item-top { opacity: 1; }
 	composite with the page instead of each other.
 */
 div.gain-check-overlay.layout-overlay.layer-difference {
-	background: #000000;
 	isolation: isolate;
+}
+
+/*
+	The backdrop goes on the box holding the image being compared against, not on the container:
+	the container is as wide and as tall as the larger of the two boxes, so painting it shows as
+	black wherever the pair's shapes differ rather than only under the comparison itself.
+*/
+div.gain-check-overlay.layout-overlay.layer-difference div.gain-check-item:not(.item-top) div.gain-check-box {
+	background: #000000;
 }
 
 div.gain-check-overlay.layout-overlay.layer-difference > div.item-top {
@@ -10111,6 +10124,80 @@ span.gain-check-readout {
 	font-size: 0.8rem;
 	color: var(--text-secondary);
 	font-variant-numeric: tabular-nums;
+}
+
+/* stands in for the previews a block that hasn't run, or has been emptied, doesn't have */
+div.import-data-image-empty {
+	font-size: 0.9rem;
+	color: var(--text-secondary);
+	padding: 16px 0;
+}
+
+/*
+	Accumulated profiles along x and y, under the two images they describe. Separated from the
+	images by a rule, since they are a different way of reading the same pair rather than more
+	pictures.
+*/
+div.gain-profiles {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--border-edge);
+}
+
+div.gain-profile-legend {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding-bottom: 4px;
+}
+
+div.gain-profile-legend-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+div.gain-profile-swatch {
+	width: 14px;
+	height: 3px;
+	border-radius: 2px;
+	flex-shrink: 0;
+}
+
+/* these have to match FRAME_COLOR and GAIN_COLOR in GainProfilePlots */
+div.gain-profile-swatch.swatch-frame { background: #2563eb; }
+div.gain-profile-swatch.swatch-gain { background: #ea7317; }
+
+span.gain-profile-legend-name {
+	font-size: 0.8rem;
+	color: var(--text-secondary);
+}
+
+div.gain-profile-plot {
+	padding-top: 2px;
+}
+
+div.gain-profile-label {
+	font-size: 0.75rem;
+	color: var(--text-secondary);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+div.gain-profile-canvas-host {
+	width: 100%;
+	min-width: 0;
+}
+
+/*
+	The canvas is rendered at the profile's own length and scaled to the panel here, the same way
+	the correction preview is, so the plot stays as wide as the images whatever size they are.
+*/
+div.gain-profile-canvas-host > canvas {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	height: 48px;
 }
 
 
