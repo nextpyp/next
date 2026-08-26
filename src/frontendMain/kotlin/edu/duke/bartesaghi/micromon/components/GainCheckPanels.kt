@@ -20,9 +20,11 @@ import io.kvision.html.Span
 import io.kvision.html.div
 import io.kvision.utils.perc
 import io.kvision.utils.px
+import js.ResizeObserver
 import js.getHTMLElement
 import js.unshadow
 import kotlinx.browser.document
+import kotlinx.browser.window
 import org.khronos.webgl.Uint8ClampedArray
 import org.khronos.webgl.get
 import org.w3c.dom.CanvasRenderingContext2D
@@ -30,6 +32,7 @@ import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLImageElement
 import kotlin.math.PI
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -550,6 +553,18 @@ private class GainProfilePlots(
 	private val yCanvas = document.createElement("canvas") as HTMLCanvasElement
 
 	/**
+	 * The last curves measured, so they can be redrawn without reading the images again.
+	 *
+	 * How wide the plots are drawn is decided by the space they end up occupying, which changes
+	 * when the panel is resized and is only known at all once they have been laid out. The curves
+	 * themselves don't depend on any of that, so they are kept and redrawn rather than remeasured.
+	 */
+	private var frameProfiles: Profiles? = null
+	private var gainProfiles: Profiles? = null
+
+	private val plotResizeObserver = ResizeObserver { replot() }
+
+	/**
 	 * Where the images are rendered to be read back, rather than to be seen.
 	 *
 	 * Never enters the document. Reading pixels needs them on a canvas, and the gain needs its
@@ -605,13 +620,23 @@ private class GainProfilePlots(
 		// have been deleted stay on screen until something else happens to repaint them.
 		frameSource.addEventListener("error", { clearPlots() })
 		gainSource.addEventListener("error", { clearPlots() })
+
+		// The plots are drawn at the resolution of the space they occupy, so they have to be
+		// redrawn whenever that space changes. This also covers the first draw for a panel that
+		// starts out on a hidden tab, where the curves can be ready before there is anywhere to
+		// put them.
+		plotResizeObserver.observe(xCanvas)
+		plotResizeObserver.observe(yCanvas)
 	}
 
 	/** Wipes both plots, for when there are no previews to describe. */
 	private fun clearPlots() {
+		frameProfiles = null
+		gainProfiles = null
 		for (canvas in arrayOf(xCanvas, yCanvas)) {
 			val ctx = canvas.getContext("2d") as? CanvasRenderingContext2D
 				?: continue
+			ctx.resetTransform()
 			ctx.clearRect(0.0, 0.0, canvas.width.toDouble(), canvas.height.toDouble())
 		}
 	}
@@ -674,6 +699,19 @@ private class GainProfilePlots(
 		ctx.resetTransform()
 		val gain = profiles(ctx.getImageData(0.0, 0.0, wd, hd).data, w, h)
 
+		frameProfiles = frame
+		gainProfiles = gain
+		replot()
+	}
+
+	/** Draws the curves last measured, at whatever size the plots currently are. */
+	private fun replot() {
+
+		val frame = frameProfiles
+			?: return
+		val gain = gainProfiles
+			?: return
+
 		drawPlot(xCanvas, frame.x, gain.x)
 		drawPlot(yCanvas, frame.y, gain.y)
 	}
@@ -722,25 +760,46 @@ private class GainProfilePlots(
 	 * The two images carry unrelated levels - one is a picture, the other a set of multipliers -
 	 * so a shared vertical scale would flatten one of them into a line. Giving each curve its own
 	 * scale keeps this a comparison of where the features are, which is what settles orientation.
+	 *
+	 * These are lines rather than pictures, so how sharp they look is set by the resolution of the
+	 * canvas and not by how many samples a curve has. The pixel buffer is therefore sized to the
+	 * space the canvas occupies, in the display's own pixels, and the drawing is scaled to match so
+	 * that widths and insets stay the sizes they read as. Sizing the buffer to the sample count
+	 * instead left the browser stretching a few hundred pixels across the whole panel and over the
+	 * pixel ratio on top of that, which is what made the curves fuzzy.
 	 */
 	private fun drawPlot(canvas: HTMLCanvasElement, frame: DoubleArray, gain: DoubleArray) {
 
-		canvas.width = maxOf(frame.size, gain.size).coerceAtLeast(2)
-		canvas.height = PLOT_HEIGHT
+		// Both are nothing until the plot has been laid out, which is the case while it sits on a
+		// tab that hasn't been shown. The resize observer draws it when it gets a size.
+		val w = canvas.clientWidth
+			.takeIf { it > 0 }
+			?.toDouble()
+			?: return
+		val h = canvas.clientHeight
+			.takeIf { it > 0 }
+			?.toDouble()
+			?: return
+
+		val pixelRatio = window.devicePixelRatio
+			.takeIf { it > 0.0 }
+			?: 1.0
+
+		canvas.width = (w*pixelRatio).roundToInt()
+		canvas.height = (h*pixelRatio).roundToInt()
 
 		val ctx = canvas.getContext("2d") as? CanvasRenderingContext2D
 			?: return
-		val w = canvas.width.toDouble()
-		val h = canvas.height.toDouble()
 
-		ctx.clearRect(0.0, 0.0, w, h)
+		// resizing the buffer already clears it, and drops any transform with it
+		ctx.scale(pixelRatio, pixelRatio)
 
-		// a line at mid height, to read the curves against
+		// a line at mid height, to read the curves against, on a half-pixel so it stays a hairline
 		ctx.strokeStyle = GRID_COLOR
 		ctx.lineWidth = 1.0
 		ctx.beginPath()
-		ctx.moveTo(0.0, h/2.0)
-		ctx.lineTo(w, h/2.0)
+		ctx.moveTo(0.0, floor(h/2.0) + 0.5)
+		ctx.lineTo(w, floor(h/2.0) + 0.5)
 		ctx.stroke()
 
 		// the gain goes down first, so the frame average stays legible where they cross
@@ -797,10 +856,8 @@ private class GainProfilePlots(
 	companion object {
 		/** Cap on the samples read per direction, so the largest previews stay cheap to profile. */
 		private const val MAX_SAMPLES = 1024
-		/** Internal height of each plot; CSS scales it to whatever width the panel settles on. */
-		private const val PLOT_HEIGHT = 96
-		/** Room left above and below the curves, in the plot's own pixels. */
-		private const val INSET = 6.0
+		/** Room left above and below the curves, in the pixels the plot is laid out in. */
+		private const val INSET = 3.0
 		private const val FRAME_COLOR = "#2563eb"
 		private const val GAIN_COLOR = "#ea7317"
 		private const val GRID_COLOR = "#dfe3ea"

@@ -10243,8 +10243,9 @@ div.gain-profile-canvas-host {
 }
 
 /*
-	The canvas is rendered at the profile's own length and scaled to the panel here, the same way
-	the correction preview is, so the plot stays as wide as the images whatever size they are.
+	The plot is as wide as the images it describes, whatever size they are. GainProfilePlots reads
+	the size settled on here and renders the curves to match, so they are drawn at the resolution
+	of the display rather than scaled up to this size from a smaller canvas.
 */
 div.gain-profile-canvas-host > canvas {
 	display: block;
