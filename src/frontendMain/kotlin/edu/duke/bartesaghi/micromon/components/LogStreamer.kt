@@ -51,7 +51,11 @@ class LogStreamer(
 	private var lastScrollTop: Double? = null
 	private var lastMaxScrollTop: Double? = null
 
-	private val logView = LogView()
+	/**
+	 * One cluster job's logs for the life of the view, so what the level filter has worked out about
+	 * this job's records survives the view being emptied for another element.
+	 */
+	private val logView = LogView(keepLevelsWhenCleared = true)
 	private var progressBar: LogProgressBar? = null
 	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
 	private var websocketControl: WebsocketControl
@@ -79,7 +83,7 @@ class LogStreamer(
 	/** True while a multi-frame [RealTimeS2C.StreamLogInit] is still arriving. */
 	private var historyPending = false
 
-	/** History for this handshake, kept so a missing cluster log file can fall back to the stream. */
+	/** History for this handshake, ie what the stream put on screen for the element being shown. */
 	private val initHistory = mutableListOf<StreamLogMsg>()
 
 	/** Live lines that arrived while history frames were still in flight. */
@@ -432,22 +436,29 @@ class LogStreamer(
 	 *
 	 * The file is a superset of the stream: it also holds subprocess output, tracebacks and scheduler
 	 * messages that never reach pyp's logger. But it is only written once the element ends, and stays
-	 * empty when the element died before its result could be recorded. [streamedHistory] is what to
-	 * show in that case, or null to leave the stream that is already on screen alone.
+	 * empty when the element died before its result could be recorded. [streamedHistory] is the history
+	 * replayed for this element, so an empty one says the pane has nothing in it, or null when what is
+	 * on screen is this element's own live output.
+	 *
+	 * The log on screen stays there until the file arrives to replace it, rather than being cleared up
+	 * front. The fetch is a round trip, and a pane emptied for the length of one takes the controls
+	 * that describe the log with it - the level filter, the error and warning counters - which reflows
+	 * the controls row, so stepping through an array's elements moved the arrows doing the stepping.
 	 */
 	private fun showCompleteOutput(streamedHistory: List<StreamLogMsg>?) {
 
 		val generation = viewGeneration
 		val arrayId = arrayId
 
-		// arriving from another element, its lines have to go now rather than when the fetch lands
-		if (streamedHistory != null) {
-			logView.clearLog()
-		}
-
 		AppScope.launch {
 
-			val loading = logView.showLoading("Loading output ...")
+			// Only where there is nothing to read: over a log that is already up, the notice would just
+			// push it down the pane and pull it back again when the fetch lands.
+			val loading = if (logView.hasLines) {
+				null
+			} else {
+				logView.showLoading("Loading output ...")
+			}
 			var failure: Throwable? = null
 			val output = try {
 				if (arrayId != null) {
@@ -459,7 +470,7 @@ class LogStreamer(
 				failure = t
 				null
 			} finally {
-				logView.remove(loading)
+				loading?.let { logView.remove(it) }
 			}
 
 			// the picker moved on while we were waiting
@@ -476,15 +487,9 @@ class LogStreamer(
 					}
 				}
 
-				// nothing was captured, so show what the stream saw rather than an empty pane
-				streamedHistory?.isNotEmpty() == true -> {
-					logView.clearLog()
-					progressBar = null
-					addMsgs(streamedHistory)
-				}
-
-				// the live view already shows everything there is
-				streamedHistory == null -> Unit
+				// Nothing was captured, so the stream is all there is, and it is already on screen -
+				// either as the history replayed for this element, or as its own live output.
+				streamedHistory == null || streamedHistory.isNotEmpty() -> Unit
 
 				failure != null -> logView.errorMessage(failure)
 

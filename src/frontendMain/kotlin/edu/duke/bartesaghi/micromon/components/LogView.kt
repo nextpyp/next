@@ -34,7 +34,26 @@ import org.w3c.dom.events.Event
  * and also all html elements in the tree path between `modal-body` and this one
  * Isn't CSS fun?
  */
-class LogView : Div(classes = setOf("log-view")) {
+class LogView(
+	/**
+	 * Whether the levels this log turned out to have survive [clearLog].
+	 *
+	 * A view that is emptied and refilled for one log has to keep them: the streamer empties its view
+	 * for every array element the reader steps to, and again when a finished element's output file
+	 * replaces the stream it was showing. Learning the levels over again each time takes the level
+	 * filter out of the controls row and puts it back a moment later, which reflows a row that wraps -
+	 * so the arrows being pressed to step through the array moved out from under them.
+	 *
+	 * The cost is that the levels then accumulate over the elements of one array job, so an element
+	 * with nothing but ordinary output can be offered a level that reveals none of it. Worth paying:
+	 * the elements of an array job run the same code at the same verbosity, so what one of them has to
+	 * say the rest of them do too.
+	 *
+	 * A view reused for the logs of different jobs has to relearn them, since a level with no records
+	 * behind it is a menu entry that does nothing.
+	 */
+	private val keepLevelsWhenCleared: Boolean = false,
+) : Div(classes = setOf("log-view")) {
 
 	companion object {
 
@@ -967,6 +986,10 @@ class LogView : Div(classes = setOf("log-view")) {
 		controlsElem.visible = false
 	}
 
+	/** Whether any of the log is on screen, ie whether there is anything here to read yet. */
+	val hasLines: Boolean
+		get() = nextLineNum > 1
+
 	/**
 	 * Show a loading indicator where the log's first line would be, and return it for removing when
 	 * the load lands.
@@ -1053,6 +1076,9 @@ class LogView : Div(classes = setOf("log-view")) {
 	 * For reusing one view for a series of logs, eg when the streamer switches array element: there is
 	 * nothing wrong with the log, it just hasn't arrived yet.
 	 *
+	 * Everything the log itself told us goes with its lines, except for the levels it has records at
+	 * when the view was built to keep those - see [keepLevelsWhenCleared].
+	 *
 	 * Not named `clear`, which collides with the CSS `clear` property KVision puts on every widget.
 	 */
 	fun clearLog() {
@@ -1068,8 +1094,10 @@ class LogView : Div(classes = setOf("log-view")) {
 		explainedRest = false
 		blockSeverity = LogBlockSeverity()
 		blockRecordLevel = LogBlockRecordLevel()
-		// which levels to offer is a property of the log on screen, and this is another log
-		levelControl.forgetRecords()
+		if (!keepLevelsWhenCleared) {
+			// which levels to offer is a property of the log on screen, and this is another log
+			levelControl.forgetRecords()
+		}
 		problems.clear()
 		errorNav.clear()
 		warningNav.clear()

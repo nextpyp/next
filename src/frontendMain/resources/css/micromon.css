@@ -6716,7 +6716,8 @@ div.project-view div.diagram div.node.diagram-node-flash::after {
 	content: '';
 	position: absolute;
 	inset: 0;
-	z-index: 2;
+	/* no z-index, for the same reason as the sockets in .ports below; being the node's last
+	   positioned child already puts the wash over the title, body and sockets */
 	border-radius: 6.5px;
 	background: #007bff;
 	pointer-events: none;
@@ -6831,6 +6832,13 @@ div.project-view div.diagram div.node div.content {
 	min-height: 24px;
 	overflow: visible;
 
+	/*
+	 * No z-index here: react-diagrams' .node wrapper is positioned but has no z-index of its
+	 * own, so it is not a stacking context and any z-index set in here would be resolved against
+	 * the whole stage — the sockets would then paint over every other block, including ones that
+	 * overlap this card and should cover it. Being absolutely positioned is already enough to
+	 * paint over the in-flow thumbnail, and leaves overlapping cards stacking in document order.
+	 */
 	.left-ports,
 	.right-ports {
 		position: absolute;
@@ -6838,7 +6846,6 @@ div.project-view div.diagram div.node div.content {
 		display: flex;
 		flex-direction: column-reverse;
 		gap: 4px;
-		z-index: 2;
 	}
 
 	.left-ports {
