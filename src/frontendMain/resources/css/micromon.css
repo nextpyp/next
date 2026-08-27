@@ -4758,7 +4758,9 @@ div.panel-host-row div.panel-project-right.jobs-resizable {
 	position: relative;
 	flex: 0 0 auto;
 	flex-shrink: 0;
-	overflow: hidden;
+	/* Not clipped here: the clip edge is the padding box, so it cuts away the part of the resize
+	   handle sitting on this column's 2px edge - the divider the pointer actually aims at - and
+	   all but a sliver of the line that lights up under it. Clipped one level in instead. */
 	min-width: 0;
 	transition:
 		width var(--jobs-panel-collapse-duration, 0.22s) ease,
@@ -4779,33 +4781,37 @@ div.panel-host-row div.panel-project-right > div:not(.jobs-resize-handle) {
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
+	/* Content stays inside the column as it narrows (the collapse animation), without the handle
+	   being clipped with it. Same box as the column, so this hides nothing extra. */
+	overflow: hidden;
 }
 
-/* vertical drag handle centered in the flex gap */
+/* vertical drag handle: starts on the column's own edge and widens inwards */
 div.panel-host-row div.panel-project-right > div.jobs-resize-handle {
 	position: absolute;
-	left: calc(-0.5 * var(--panel-split-gap, 7px));
+	/* Onto the 2px edge, which is the divider the eye aims at, and no further: the content column
+	   can have a scrollbar down that side, and a handle overlapping it would swallow the drag. */
+	left: -2px;
 	top: 0;
 	bottom: 0;
-	width: 9px;
+	width: 11px;
 	flex: none;
 	cursor: col-resize;
 	z-index: 20;
 	pointer-events: auto;
-	transform: translateX(-50%);
 }
 
+/* the highlight lands on the column edge itself, so the divider seen is the one grabbed */
 div.panel-host-row div.panel-project-right > div.jobs-resize-handle::before {
 	content: "";
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 50%;
+	left: 0;
 	width: 2px;
 	border-radius: 2px;
 	background: transparent;
 	transition: background 0.12s ease;
-	transform: translateX(-50%);
 }
 
 div.panel-host-row div.panel-project-right > div.jobs-resize-handle:hover::before {
@@ -6520,7 +6526,8 @@ div.session-view div.panel-project-right.jobs-resizable {
 	position: relative;
 	flex: 0 0 auto;
 	flex-shrink: 0;
-	overflow: hidden;
+	/* Not clipped here: see the note on the running sidebar's column above — the clip would cut
+	   away the part of the resize handle that sits on this column's edge. */
 	min-width: 0;
 	transition:
 		width var(--jobs-panel-collapse-duration, 0.22s) ease,
@@ -6551,39 +6558,41 @@ div.project-view div.panel-project-right > div:not(.jobs-resize-handle):not(.pro
 	flex-direction: column;
 }
 
-/* vertical drag handle — default: centered on the panel edge */
-div.project-view div.panel-project-right > div.jobs-resize-handle {
+/* Content stays inside the column as it narrows (the collapse animation), without the handle being
+   clipped with it. Same box as the column, so this hides nothing the column didn't. */
+div.project-view div.panel-project-right.jobs-resizable > div:not(.jobs-resize-handle),
+div.session-view div.panel-project-right.jobs-resizable > div:not(.jobs-resize-handle) {
+	overflow: hidden;
+}
+
+/* vertical drag handle: starts on the panel's own edge and widens inwards (see the running sidebar) */
+div.project-view div.panel-project-right > div.jobs-resize-handle,
+div.session-view div.panel-project-right > div.jobs-resize-handle {
 	position: absolute;
-	left: 0;
+	left: -2px;
 	top: 0;
 	bottom: 0;
-	width: 9px;
+	width: 11px;
 	flex: none;
 	cursor: col-resize;
 	z-index: 20;
 	pointer-events: auto;
-	transform: translateX(-50%);
 }
-div.project-view div.panel-project-right > div.jobs-resize-handle::before {
+div.project-view div.panel-project-right > div.jobs-resize-handle::before,
+div.session-view div.panel-project-right > div.jobs-resize-handle::before {
 	content: "";
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 50%;
+	left: 0;
 	width: 2px;
 	border-radius: 2px;
 	background: transparent;
 	transition: background 0.12s ease;
-	transform: translateX(-50%);
 }
-div.project-view div.panel-project-right > div.jobs-resize-handle:hover::before {
+div.project-view div.panel-project-right > div.jobs-resize-handle:hover::before,
+div.session-view div.panel-project-right > div.jobs-resize-handle:hover::before {
 	background: #2563d4;
-}
-
-/* side-by-side layout: center the divider in the flex gap between project space and jobs panel */
-div.project-view > div.project-main-row > div.panel-project-right > div.jobs-resize-handle,
-div.session-view > div.project-main-row > div.panel-project-right > div.jobs-resize-handle {
-	left: calc(-0.5 * var(--panel-split-gap, 7px));
 }
 
 div.project-view div.diagram {

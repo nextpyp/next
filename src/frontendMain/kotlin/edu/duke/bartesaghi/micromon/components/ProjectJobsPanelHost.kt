@@ -790,14 +790,17 @@ fun syncJobsPanelRightCollapsed(
 }
 
 private var contentAreaResizePending = false
+private var contentAreaResizeIdleTimeout: Int? = null
 
 /**
  * Changing the jobs panel width (collapse/expand or drag-resize) widens the content column, but
  * Plotly's responsive charts (e.g. the Plots tab) only re-fit on the window `resize` event. Nudge
  * them by dispatching a synthetic resize once the browser has applied the new panel width. Calls
- * are coalesced to one dispatch per frame so a drag's rapid mouse-moves don't pile up.
+ * are coalesced to one dispatch per frame so a burst of them doesn't pile up.
  */
 private fun notifyContentAreaResized() {
+	contentAreaResizeIdleTimeout?.let { window.clearTimeout(it) }
+	contentAreaResizeIdleTimeout = null
 	if (contentAreaResizePending) {
 		return
 	}
@@ -806,6 +809,29 @@ private fun notifyContentAreaResized() {
 		contentAreaResizePending = false
 		window.dispatchEvent(Event("resize"))
 	}
+}
+
+/** Long enough to outlast a drag's stream of mouse-moves, short enough to feel like a consequence of it. */
+private const val contentAreaResizeIdleMs = 150
+
+/**
+ * Same, but held back until the width stops changing.
+ *
+ * What listens for that resize is far more expensive than one frame: the Plots tab relayouts every
+ * chart on it synchronously, which is the whole reason the event is dispatched at all. Sending one
+ * per frame of a drag therefore costs more than a frame each time, and the panel edge falls a long
+ * way behind the pointer - the drag is the interaction being served here, so it gets the frames, and
+ * the charts re-fit in the first lull instead of on every step of the way there.
+ */
+private fun notifyContentAreaResizedWhenIdle() {
+	if (contentAreaResizePending) {
+		return
+	}
+	contentAreaResizeIdleTimeout?.let { window.clearTimeout(it) }
+	contentAreaResizeIdleTimeout = window.setTimeout({
+		contentAreaResizeIdleTimeout = null
+		notifyContentAreaResized()
+	}, contentAreaResizeIdleMs)
 }
 
 private fun setProjectJobsPanelWidth(panelRight: Container, width: Int) {
@@ -842,9 +868,17 @@ fun makeJobsPanelResizable(panelRight: Container) {
 	var dragging = false
 	var startX = 0.0
 	var startWidth = 0
+	var pointerX = 0.0
+	var width = 0
+	var frame: Int? = null
 
 	fun currentWidth(): Int =
 		panelRight.getHTMLElementOrThrow().offsetWidth
+
+	fun applyPointerWidth() {
+		width = (startWidth - (pointerX - startX)).roundToInt().coerceIn(minWidth, maxWidth)
+		setProjectJobsPanelWidth(panelRight, width)
+	}
 
 	lateinit var onMove: (Event) -> Unit
 	lateinit var onUp: (Event) -> Unit
@@ -853,11 +887,20 @@ fun makeJobsPanelResizable(panelRight: Container) {
 		if (!dragging) {
 			return@onMove
 		}
-		val me = ev as MouseEvent
-		val dx = me.clientX - startX
-		val w = (startWidth - dx).toInt().coerceIn(minWidth, maxWidth)
-		setProjectJobsPanelWidth(panelRight, w)
-		notifyContentAreaResized()
+		pointerX = (ev as MouseEvent).clientX.toDouble()
+		if (frame != null) {
+			return@onMove
+		}
+		// One width write per frame, from wherever the pointer has got to by then: a mouse can
+		// report several moves per frame, and each width change invalidates the layout of
+		// everything in the content column.
+		frame = window.requestAnimationFrame {
+			frame = null
+			if (dragging) {
+				applyPointerWidth()
+				notifyContentAreaResizedWhenIdle()
+			}
+		}
 	}
 
 	onUp = onUp@{ _ ->
@@ -865,21 +908,31 @@ fun makeJobsPanelResizable(panelRight: Container) {
 			return@onUp
 		}
 		dragging = false
-		panelRight.removeCssClass("jobs-resizing")
+		frame?.let { window.cancelAnimationFrame(it) }
+		frame = null
+		// the last move may not have reached a frame yet
+		applyPointerWidth()
+		panelRight.getHTMLElement()?.classList?.remove("jobs-resizing")
 		document.removeEventListener("mousemove", onMove)
 		document.removeEventListener("mouseup", onUp)
 		document.body?.style?.removeProperty("user-select")
-		Storage.projectJobsPanelWidth = currentWidth()
+		Storage.projectJobsPanelWidth = width
 		notifyContentAreaResized()
 	}
 
 	handle.onEvent {
 		mousedown = { me ->
 			me.preventDefault()
-			dragging = true
-			panelRight.addCssClass("jobs-resizing")
 			startX = me.clientX.toDouble()
+			pointerX = startX
 			startWidth = currentWidth()
+			width = startWidth
+			dragging = true
+			// Set on the element rather than through KVision, whose class change would re-render
+			// the whole jobs list before the drag can start. The transition this turns off has to
+			// be off before the first width write, or the panel edge eases towards the pointer
+			// from a fifth of a second behind it.
+			panelRight.getHTMLElement()?.classList?.add("jobs-resizing")
 			document.addEventListener("mousemove", onMove)
 			document.addEventListener("mouseup", onUp)
 			document.body?.style?.setProperty("user-select", "none")
