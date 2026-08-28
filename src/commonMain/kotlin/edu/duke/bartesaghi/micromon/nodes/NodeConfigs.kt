@@ -109,9 +109,11 @@ object NodeConfigs {
 	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
 	 * - Allowed: Relion refinement → M-core, M-core → M-core
 	 * - Forbidden: Relion initial refinement → M-core, M-core → Relion refinement
-		 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
-		 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
-		 * (Mirrored by the M-core and Relion refinement addNode services.)
+	 * - Relion refinement (tomo) only after native 3D refinement or Calculate reconstruction
+	 *   (or Relion 3D initial reference / another Relion refinement). Not after Sub-tomogram averaging.
+	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
+	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+	 * (Mirrored by the M-core and Relion refinement addNode services.)
 	 */
 	fun isCompatibleConnection(
 		outNodeConfig: NodeConfig,
@@ -119,11 +121,17 @@ object NodeConfigs {
 		inNodeConfig: NodeConfig,
 		inData: NodeConfig.Data
 	): Boolean {
-		// Forbidden: M-core → Relion refinement
-		if (outNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
-			&& inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
-		) {
-			return false
+		// Relion refinement only after native 3D refinement / Calculate reconstruction,
+		// Relion 3D initial reference, or another Relion refinement.
+		// Forbidden: Sub-tomogram averaging → Relion, M-core → Relion, picking → Relion, etc.
+		if (inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID) {
+			if (outNodeConfig.id != TomographyNewCoarseRefinementNodeConfig.ID
+				&& outNodeConfig.id != TomographyReferenceFreeRefinementNodeConfig.ID
+				&& outNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
+				&& outNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
+			) {
+				return false
+			}
 		}
 		// Forbidden: Relion initial refinement → M-core
 		if (outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID

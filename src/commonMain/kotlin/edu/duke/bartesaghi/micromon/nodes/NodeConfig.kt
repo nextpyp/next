@@ -48,7 +48,10 @@ interface NodeConfig {
 			 * corresponding addNode services:
 			 * - Relion initial refinement → M-core (not allowed)
 			 * - M-core → Relion refinement (not allowed)
+			 * - Sub-tomogram averaging → Relion refinement (not allowed)
 			 * Allowed: Relion refinement → M-core, and M-core → M-core.
+			 * Native nextPYP 3D refinement / Calculate reconstruction feed Relion via
+			 * [MovieRefinements], not this type.
 			 */
 			RelionMovieRefinements("Particles"),
 

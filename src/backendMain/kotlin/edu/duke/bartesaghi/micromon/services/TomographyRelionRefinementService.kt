@@ -5,8 +5,8 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
-import edu.duke.bartesaghi.micromon.nodes.NodeConfig
-import edu.duke.bartesaghi.micromon.nodes.TomographyMcoreRefineNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
 import io.ktor.application.*
 import io.ktor.features.BadRequestException
 
@@ -22,18 +22,21 @@ actual class TomographyRelionRefinementService : ITomographyRelionRefinementServ
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
 
 		val upstreamJob = Job.fromIdOrThrow(inMovieRefinement.jobId)
-		if (upstreamJob.baseConfig.id == TomographyMcoreRefineNodeConfig.ID) {
-			throw BadRequestException("Relion refinement cannot follow M-core refinement")
-		}
+		val outData = upstreamJob.baseConfig.findOutput(inMovieRefinement.dataId)
+			?: throw BadRequestException("unknown upstream output ${inMovieRefinement.dataId}")
+		val inData = TomographyRelionRefinementNodeConfig.inputs.find { candidate ->
+			NodeConfigs.isCompatibleConnection(
+				upstreamJob.baseConfig, outData,
+				TomographyRelionRefinementNodeConfig, candidate
+			)
+		} ?: throw BadRequestException(
+			"Relion refinement can only follow 3D refinement, Calculate reconstruction, Relion 3D initial reference, or another Relion refinement"
+		)
 
 		// make the job
 		val job = TomographyRelionRefinementJob(userId, projectId)
 		job.args.next = args
-		val upstreamOutputType = upstreamJob.baseConfig
-			.outputs.find { it.id == inMovieRefinement.dataId }?.type
-		if (upstreamOutputType == NodeConfig.Data.Type.RelionMovieRefinements
-			|| upstreamOutputType == NodeConfig.Data.Type.MovieRefinements
-		) {
+		if (inData.id == TomographyRelionRefinementNodeConfig.movieRefinementsIn.id) {
 			job.inMovieRefinements = inMovieRefinement
 		} else {
 			job.inMovieRefinement = inMovieRefinement

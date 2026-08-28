@@ -1831,7 +1831,7 @@ class ProjectView(val project: ProjectData) : View {
 						?: throw Error("no block instance found with instanceId=$parentInstanceId")
 
 					// Pick a parent output / child input pair via NodeConfigs.isCompatibleConnection
-					// (type match, MiLoPYP bridge, and Relion/M-core forbidden pairs).
+					// (type match, MiLoPYP bridge, Relion/M-core pairs, Relion-after-native-refine).
 					val candidates = outNode.config.outputs.flatMap { outData ->
 						inNodeConfig.inputs
 							.filter { inData ->
