@@ -102,15 +102,35 @@ fun Args.Companion.fromToml(toml: String): Args {
 		run {
 			val errors = ArrayList<String>()
 			for (arg in args.filter { it.groupId == groupId }) {
-				val conditionArgId = arg.condition?.argId
+				val condition = arg.condition
 					?: continue
-				if (args.none { it.groupId == groupId && it.argId == conditionArgId }) {
-					errors.add("Argument $groupId.$conditionArgId referenced in condition of $groupId.${arg.argId} was not found")
+				// cross-tab conditions can name a tab that hasn't been read yet, so check them below
+				if (condition.groupId != null) {
+					continue
+				}
+				if (args.none { it.groupId == groupId && it.argId == condition.argId }) {
+					errors.add("Argument $groupId.${condition.argId} referenced in condition of $groupId.${arg.argId} was not found")
 				}
 			}
 			if (errors.isNotEmpty()) {
 				throw NoSuchElementException(errors.joinToString("\n"))
 			}
+		}
+	}
+
+	// check cross-tab condition parents, now that every tab has been read
+	run {
+		val errors = ArrayList<String>()
+		for (arg in args) {
+			val conditionGroupId = arg.condition?.groupId
+				?: continue
+			val conditionArgId = arg.condition.argId
+			if (args.none { it.groupId == conditionGroupId && it.argId == conditionArgId }) {
+				errors.add("Argument $conditionGroupId.$conditionArgId referenced in condition of ${arg.groupId}.${arg.argId} was not found")
+			}
+		}
+		if (errors.isNotEmpty()) {
+			throw NoSuchElementException(errors.joinToString("\n"))
 		}
 	}
 
@@ -301,7 +321,8 @@ fun TomlTable.getCondition(key: String): ArgCondition? {
 					adapt(v)
 						?: throw TomlParseException("condition value was not recognized: try a string, int, float, boolean, or an array of them", pos)
 				)
-			}
+			},
+			groupId = value.getString("tab")
 		)
 
 		else -> throw TomlParseException("unrecognized conditionl value: $value", pos)

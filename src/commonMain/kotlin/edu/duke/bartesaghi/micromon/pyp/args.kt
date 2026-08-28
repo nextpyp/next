@@ -983,5 +983,17 @@ enum class ArgTarget {
 @Serializable
 class ArgCondition(
 	val argId: String,
-	val values: List<String>
-)
+	val values: List<String>,
+	/**
+	 * Group of the argument being tested, when it lives in a different tab than the argument
+	 * carrying the condition. Null means the condition targets the same tab.
+	 *
+	 * A cross-tab condition is skipped entirely on blocks that don't show the targeted argument,
+	 * since a block that never offers the choice can't be gated on it.
+	 */
+	val groupId: String? = null
+) {
+
+	fun targetFullId(ownerGroupId: String): String =
+		Arg.fullId(groupId ?: ownerGroupId, argId)
+}

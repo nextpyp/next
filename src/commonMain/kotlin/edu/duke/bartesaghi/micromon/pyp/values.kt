@@ -719,6 +719,7 @@ object MicromonArgs {
 		argId: String,
 		sectionPrefix: String,
 		jobKind: String,
+		condition: ArgCondition? = null,
 	) = Arg(
 		groupId = "slurm",
 		argId = argId,
@@ -728,7 +729,19 @@ object MicromonArgs {
 		required = false,
 		advanced = true,
 		input = ArgInput.ClusterTemplate(),
-		target = ArgTarget.Micromon
+		target = ArgTarget.Micromon,
+		condition = condition
+	)
+
+	/**
+	 * Blocks that export particles through Warp only submit the Warp/M job when the user picks that
+	 * export method, so the Warp/M resources follow the same choice. Blocks without the extract tab
+	 * (M-core refinement) always run Warp/M and are unaffected.
+	 */
+	val warpExportSelected = ArgCondition(
+		argId = "particle_export",
+		values = listOf("warp"),
+		groupId = "extract"
 	)
 
 	val slurmTemplate = Arg(
@@ -748,7 +761,7 @@ object MicromonArgs {
 
 	val slurmRelionTemplate = slurmSectionTemplateArg("relion_template", "Relion", "Relion")
 
-	val slurmWarpTemplate = slurmSectionTemplateArg("warp_template", "Warp/M", "Warp/M")
+	val slurmWarpTemplate = slurmSectionTemplateArg("warp_template", "Warp/M", "Warp/M", warpExportSelected)
 
 	val slurmPreprocessingTemplate = slurmSectionTemplateArg(
 		"preprocess_template",

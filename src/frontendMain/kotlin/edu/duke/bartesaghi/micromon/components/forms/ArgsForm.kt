@@ -220,6 +220,27 @@ class ArgsForm(
 			update(values)
 		}
 
+		/**
+		 * Arguments that some other tab's rows are conditioned on, by full id. Conditions chain
+		 * through their parents, so everything up the chain counts: unchecking a grandparent can
+		 * hide a row in another tab just as much as changing the argument it names directly.
+		 */
+		private val crossTabConditionSources: Set<String> =
+			buildSet {
+				val argsByFullId = form.args.args.associateBy { it.fullId }
+				for (arg in form.args.args) {
+					val condition = arg.condition
+						?.takeIf { it.groupId != null }
+						?: continue
+					var targetFullId: String? = condition.targetFullId(arg.groupId)
+					// add() returns false once we reach an id already seen, which also breaks cycles
+					while (targetFullId != null && add(targetFullId)) {
+						val target = argsByFullId[targetFullId]
+						targetFullId = target?.condition?.targetFullId(target.groupId)
+					}
+				}
+			}
+
 		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs =
 			ArgsInputs(
 				args = if (sectionizeResources) {
@@ -239,6 +260,11 @@ class ArgsForm(
 				onValuesChange = {
 					refreshParameterTabValidationStyles()
 					this@ArgsForm.onValuesChange?.invoke()
+				},
+				onArgChanged = { arg ->
+					if (arg.fullId in crossTabConditionSources) {
+						refreshAllTabs(animate = true)
+					}
 				},
 			)
 
@@ -549,14 +575,16 @@ private fun computeArgRowLayouts(args: List<Arg>, excludeArgFullIds: Set<String>
 			continue
 		}
 
-		val condition = arg.condition
+		// a cross-tab condition has no parent row here to nest under, so it stays at the root
+		val parentRowCondition = arg.condition
+			?.takeIf { it.groupId == null }
 		var depth = 0
 		var ancestorArgIds = emptyList<String>()
 
-		if (condition != null) {
+		if (parentRowCondition != null) {
 			var found = false
 			while (conditionTargetStack.isNotEmpty()) {
-				if (condition.argId == conditionTargetStack.last()) {
+				if (parentRowCondition.argId == conditionTargetStack.last()) {
 					found = true
 					depth = conditionTargetStack.size
 					ancestorArgIds = conditionTargetStack.toList()
@@ -566,7 +594,7 @@ private fun computeArgRowLayouts(args: List<Arg>, excludeArgFullIds: Set<String>
 			}
 			if (!found) {
 				val src = arg.fullId
-				val dst = "${arg.groupId}_${condition.argId}"
+				val dst = "${arg.groupId}_${parentRowCondition.argId}"
 				console.warn("Arg $src had a condition on $dst, but $dst was not found"
 					+ " in the contiguous block of conditional arguments before $src")
 			}
@@ -578,14 +606,13 @@ private fun computeArgRowLayouts(args: List<Arg>, excludeArgFullIds: Set<String>
 			ArgRowLayout(
 				arg = arg,
 				depth = depth,
-				parentArgId = condition?.argId,
+				parentArgId = parentRowCondition?.argId,
 				ancestorArgIds = ancestorArgIds,
 			)
 		)
 
-		if (condition != null && depth > 0) {
-			conditionTargetStack.add(arg.argId)
-		} else if (condition == null) {
+		// cross-tab conditions leave the row at the root, so it can still parent rows below it
+		if (parentRowCondition == null || depth > 0) {
 			conditionTargetStack.add(arg.argId)
 		}
 	}
@@ -633,6 +660,8 @@ class ArgsInputs(
 	val sectionizeResources: Boolean = false,
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	val onValuesChange: (() -> Unit)? = null,
+	/** Lets the form refresh other tabs whose rows are conditioned on an argument in this one. */
+	val onArgChanged: ((Arg) -> Unit)? = null,
 ) : Div(classes = setOf("args-inputs")) {
 
 	private val paramGrid = Div(classes = setOf("param-grid"))
@@ -826,9 +855,11 @@ class ArgsInputs(
 						}
 					}
 
-					if (args.any { it.condition?.argId == arg.argId }) {
+					if (args.any { it.condition?.groupId == null && it.condition?.argId == arg.argId }) {
 						updateVisibility(animate = true)
 					}
+
+					onArgChanged?.invoke(arg)
 
 					onValuesChange?.invoke()
 				}
@@ -921,7 +952,7 @@ class ArgsInputs(
 	private fun isEligibleByCondition(arg: Arg): Boolean {
 		val condition = arg.condition
 			?: return true
-		return condition.met()
+		return condition.met(arg.groupId)
 	}
 
 	private fun isHiddenByFilters(
@@ -972,14 +1003,15 @@ class ArgsInputs(
 				"All parameters in this group are advanced. Enable Advanced options to show them."
 		}
 
-	private fun ArgCondition.met(): Boolean {
+	private fun ArgCondition.met(ownerGroupId: String): Boolean {
 
-		val parentArg = args
-			.find { it.argId == argId }
-			?: return false
+		// A cross-tab condition names an argument the block may not offer at all, which means the
+		// condition doesn't apply here. A same-tab condition naming a missing argument is a config
+		// error, so keep hiding the row.
+		val parentControl = controls[targetFullId(ownerGroupId)]
+			?: return groupId != null
 
-		val parentControl = controls[parentArg]
-			?: return false
+		val parentArg = parentControl.control.arg
 
 		val parentValue = parentControl.control.getValueAsString()
 			?: ""
@@ -987,7 +1019,8 @@ class ArgsInputs(
 		var met = parentValue in values
 
 		if (parentArg.condition != null) {
-			met = met && parentArg.condition.met()
+			// the parent's own condition resolves against the parent's tab, not ours
+			met = met && parentArg.condition.met(parentArg.groupId)
 		}
 
 		return met

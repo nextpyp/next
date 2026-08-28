@@ -1,0 +1,99 @@
+package edu.duke.bartesaghi.micromon.pyp
+
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+
+
+class TestArgConditions : FunSpec({
+
+	// g1 is read before g2, so g1's condition points at a tab that hasn't been parsed yet
+	val toml = """
+		|
+		|[blocks.b1]
+		|name = "Block 1"
+		|description = "block 1"
+		|tabs = [ "g1", "g2" ]
+		|
+		|[tabs.g1]
+		|_name = "Group 1"
+		|_description = "group 1"
+		|
+		|[tabs.g1.local]
+		|name = "Local"
+		|description = "conditioned on an arg in the same tab"
+		|type = "bool"
+		|default = false
+		|condition = { arg="switch", value="true" }
+		|
+		|[tabs.g1.switch]
+		|name = "Switch"
+		|description = "the arg others depend on"
+		|type = "bool"
+		|default = false
+		|
+		|[tabs.g1.remote]
+		|name = "Remote"
+		|description = "conditioned on an arg in another tab"
+		|type = "bool"
+		|default = false
+		|condition = { tab="g2", arg="method", value="warp" }
+		|
+		|[tabs.g2]
+		|_name = "Group 2"
+		|_description = "group 2"
+		|
+		|[tabs.g2.method]
+		|name = "Method"
+		|description = "the cross-tab arg"
+		|type = "enum"
+		|enum = { native="native", warp="warp" }
+		|default = "native"
+		|
+	""".trimMargin()
+
+	fun conditionOf(args: Args, fullId: String): ArgCondition? =
+		args.argOrThrow(fullId).condition
+
+	test("a condition without a tab stays in its own tab") {
+		val condition = conditionOf(Args.fromToml(toml), "g1_local")
+		condition?.argId shouldBe "switch"
+		condition?.groupId shouldBe null
+		condition?.targetFullId("g1") shouldBe "g1_switch"
+	}
+
+	test("a condition can name an arg in a tab parsed later") {
+		val condition = conditionOf(Args.fromToml(toml), "g1_remote")
+		condition?.argId shouldBe "method"
+		condition?.groupId shouldBe "g2"
+		condition?.values shouldBe listOf("warp")
+		condition?.targetFullId("g1") shouldBe "g2_method"
+	}
+
+	test("conditions survive the json round trip") {
+		val args = Args.fromJson(Args.fromToml(toml).toJson())
+		conditionOf(args, "g1_remote")?.targetFullId("g1") shouldBe "g2_method"
+		conditionOf(args, "g1_local")?.targetFullId("g1") shouldBe "g1_switch"
+	}
+
+	test("a cross-tab condition naming a missing arg is rejected") {
+		val broken = toml.replace("""condition = { tab="g2", arg="method", value="warp" }""", """condition = { tab="g2", arg="nope", value="warp" }""")
+		shouldThrow<NoSuchElementException> {
+			Args.fromToml(broken)
+		}
+	}
+
+	test("a cross-tab condition naming a missing tab is rejected") {
+		val broken = toml.replace("""condition = { tab="g2", arg="method", value="warp" }""", """condition = { tab="nope", arg="method", value="warp" }""")
+		shouldThrow<NoSuchElementException> {
+			Args.fromToml(broken)
+		}
+	}
+
+	test("a same-tab condition naming a missing arg is still rejected") {
+		val broken = toml.replace("""condition = { arg="switch", value="true" }""", """condition = { arg="nope", value="true" }""")
+		shouldThrow<NoSuchElementException> {
+			Args.fromToml(broken)
+		}
+	}
+})
