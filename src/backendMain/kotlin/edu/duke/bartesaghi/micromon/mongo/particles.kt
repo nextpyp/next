@@ -266,10 +266,12 @@ class Particles(db: MongoDatabase) {
 					.append(Keys.nextId, Document("\$add", listOf(nextToAssign(), 1)))
 					.append(Keys.particles, Document("\$mergeObjects", listOf(
 						Document("\$ifNull", listOf("\$${Keys.particles}", Document())),
-						Document("\$arrayToObject", listOf(
+						// the outer list is the operator argument list, so the k/v pair
+						// needs its own list to arrive as the array $arrayToObject requires
+						Document("\$arrayToObject", listOf(listOf(
 							Document("k", Document("\$toString", nextToAssign()))
 								.append("v", particleDoc)
-						))
+						)))
 					)))
 				)
 			),
