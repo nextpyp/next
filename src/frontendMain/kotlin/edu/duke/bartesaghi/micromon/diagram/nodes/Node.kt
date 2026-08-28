@@ -189,7 +189,8 @@ abstract class Node(
 					?: return@m null
 				val node = diagram.findNode(outPort.getNode())
 					?: return@m null
-				val outData = node.config.getOutputOrThrow(outPort.getName())
+				val outData = node.config.findOutput(outPort.getName())
+					?: return@m null
 				Upstream(node, outData, inData)
 			}
 		}

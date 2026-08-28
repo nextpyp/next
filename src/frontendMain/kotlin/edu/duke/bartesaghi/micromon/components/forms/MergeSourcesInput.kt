@@ -21,26 +21,30 @@ class MergeSourcesInput<S>(
 	private val fetchOptions: suspend (search: String?, initial: String?, state: String?, filters: String?) -> List<MergeSourceOption>,
 	private val encode: (S) -> String,
 	private val decode: (String) -> S,
-	private val primaryCountNoun: String = "micrographs"
+	private val primaryCountNoun: String = "micrographs",
+	/** Names the kind of block being searched for, in the search box placeholder. */
+	private val blockSearchNoun: String = "pre-processing blocks",
+	/** Sessions are only importable by blocks that read pre-processing results. */
+	private val includeSessionsScope: Boolean = true
 ) : SimplePanel(setOf("merge-sources-input")) {
 
 	private val selectedElem = div(classes = setOf("merge-sources-selected"))
 	private val selectedSummaryElem = span(classes = setOf("merge-sources-selected-summary"))
-	private val searchInput = TextInput(classes = setOf("merge-sources-search")).apply {
-		placeholder = "Search pre-processing blocks..."
-	}
+	private val searchInput = TextInput(classes = setOf("merge-sources-search"))
 	private val resultsElem = div(classes = setOf("merge-sources-results"))
 	private val resultsHintElem = span(classes = setOf("merge-sources-hint"))
 	private val validationElem = span(classes = setOf("validation-message"))
 
-	/** One scope: pre-processing in a project set, or sessions only. */
+	/** One scope: blocks in a project set, or sessions only. */
 	private val scopeRadio = RadioGroup(
-		options = listOf(
-			"project" to "This project",
-			"myProjects" to "My projects",
-			"sharedProjects" to "Projects shared with me",
-			"sessions" to "Sessions"
-		),
+		options = buildList {
+			add("project" to "This project")
+			add("myProjects" to "My projects")
+			add("sharedProjects" to "Projects shared with me")
+			if (includeSessionsScope) {
+				add("sessions" to "Sessions")
+			}
+		},
 		inline = true
 	).apply {
 		value = "project"
@@ -77,7 +81,7 @@ class MergeSourcesInput<S>(
 	private fun syncSearchPlaceholder() {
 		searchInput.placeholder = when (scopeRadio.value) {
 			"sessions" -> "Search sessions..."
-			else -> "Search pre-processing blocks..."
+			else -> "Search $blockSearchNoun..."
 		}
 	}
 

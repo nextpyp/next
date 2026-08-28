@@ -10,6 +10,7 @@ object Jobs {
 	private val infos = mapOf(
 		SingleParticleRawDataNodeConfig to SingleParticleRawDataJob.Companion,
 		SingleParticleMergeDataNodeConfig to SingleParticleMergeDataJob.Companion,
+		SingleParticleMergeParticlesNodeConfig to SingleParticleMergeParticlesJob.Companion,
 		SingleParticleRelionDataNodeConfig to SingleParticleRelionDataJob.Companion,
 		SingleParticleImportDataNodeConfig to SingleParticleImportDataJob.Companion,
 		SingleParticleSessionDataNodeConfig to SingleParticleSessionDataJob.Companion,
@@ -37,6 +38,7 @@ object Jobs {
 		Tomography3DAVGNodeConfig to Tomography3DAVGJob.Companion,
 		TomographyRawDataNodeConfig to TomographyRawDataJob.Companion,
 		TomographyMergeDataNodeConfig to TomographyMergeDataJob.Companion,
+		TomographyMergeParticlesNodeConfig to TomographyMergeParticlesJob.Companion,
 		TomographyRelionDataNodeConfig to TomographyRelionDataJob.Companion,
 		TomographyImportDataNodeConfig to TomographyImportDataJob.Companion,
 		TomographyImportDataPureNodeConfig to TomographyImportDataPureJob.Companion,

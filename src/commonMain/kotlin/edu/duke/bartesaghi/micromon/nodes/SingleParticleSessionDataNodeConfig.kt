@@ -15,8 +15,7 @@ object SingleParticleSessionDataNodeConfig : NodeConfig {
 	override val type = NodeType.SingleParticleRawData
 
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)
-	val micrographs = NodeConfig.Data("micrographs", NodeConfig.Data.Type.Micrographs)
 
 	override val inputs = emptyList<NodeConfig.Data>()
-	override val outputs = listOf(refinement, micrographs)
+	override val outputs = listOf(refinement)
 }

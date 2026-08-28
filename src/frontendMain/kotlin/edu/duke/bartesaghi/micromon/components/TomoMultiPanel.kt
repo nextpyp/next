@@ -34,6 +34,11 @@ class TomoMultiPanel(
 	val tiltSerieses: TiltSeriesesData,
 	val tiltSeries: TiltSeriesData,
 	val pickingControls: MultiListParticleControls? = null,
+	/**
+	 * Blocks with a single fixed particle list (eg particle imports) have nothing to pick or
+	 * choose, so they can hide the list bar while still showing the markers it feeds.
+	 */
+	val showPickingControls: Boolean = true,
 	val tomoRecGenerateHalves: Boolean? = null,
 	val half1Exists: Boolean = false,
 	val half2Exists: Boolean = false
@@ -376,7 +381,9 @@ class TomoMultiPanel(
 		}
 
 		addTab("Tomogram") { lazyTab ->
-			self.pickingControls?.let { lazyTab.elem.add(it) }
+			if (self.showPickingControls) {
+				self.pickingControls?.let { lazyTab.elem.add(it) }
+			}
 			lazyTab.elem.addRearrangeablePanelItems(
 				RearrangeablePanels.TOMO_VOLUME,
 				listOf(

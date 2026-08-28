@@ -291,7 +291,7 @@ class TomographyMergeDataView(override val project: ProjectData, val job: Tomogr
 				return@e
 			}
 
-			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, pickingControls)
+			val tomoPanel = TomoMultiPanel(project, job, data, tiltSeries, pickingControls, showPickingControls = false)
 			tomoPanel.onLeaveGridAt = ::showFromGrid
 			tomoPanel.seriesInclusion = inclusion
 			tomoPanel.particlesImage.onParticlesChange = {

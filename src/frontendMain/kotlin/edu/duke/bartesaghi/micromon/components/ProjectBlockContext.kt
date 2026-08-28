@@ -189,7 +189,11 @@ class ProjectBlockContext(
 			val inPort = inNode.getInPortOrThrow(inputData)
 			val inputId = job.common.inputs[inputData.id] ?: continue
 			val outNode = findNode(inputId.jobId) ?: continue
-			val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+			val outData = outNode.config.findOutput(inputId.dataId)
+			if (outData == null) {
+				console.warn("skipping link into ${job.jobId}: block ${outNode.config.id} has no output '${inputId.dataId}'")
+				continue
+			}
 			val outPort = outNode.getOutPortOrThrow(outData)
 			diagram.addLink(outPort.link(inPort))
 		}
@@ -207,7 +211,11 @@ class ProjectBlockContext(
 			}
 			val inputId = job.common.inputs[inputData.id] ?: continue
 			val outNode = findNode(inputId.jobId) ?: fetchAndAddJob(inputId.jobId) ?: continue
-			val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+			val outData = outNode.config.findOutput(inputId.dataId)
+			if (outData == null) {
+				console.warn("skipping link into ${job.jobId}: block ${outNode.config.id} has no output '${inputId.dataId}'")
+				continue
+			}
 			val outPort = outNode.getOutPortOrThrow(outData)
 			diagram.addLink(outPort.link(inPort))
 			updated = true
@@ -244,7 +252,11 @@ class ProjectBlockContext(
 					val inPort = inNode.getInPortOrThrow(inputData)
 					val inputId = job.common.inputs[inputData.id] ?: continue
 					val outNode = nodesByJobId[inputId.jobId] ?: continue
-					val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+					val outData = outNode.config.findOutput(inputId.dataId)
+					if (outData == null) {
+						console.warn("skipping link into ${job.jobId}: block ${outNode.config.id} has no output '${inputId.dataId}'")
+						continue
+					}
 					val outPort = outNode.getOutPortOrThrow(outData)
 					diagram.addLink(outPort.link(inPort))
 				}

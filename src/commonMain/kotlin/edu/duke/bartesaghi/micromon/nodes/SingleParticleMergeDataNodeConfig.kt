@@ -12,10 +12,9 @@ object SingleParticleMergeDataNodeConfig : NodeConfig {
 	override val name = "Single Particle (from nextPYP)"
 	override val hasFiles = true
 
-	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)
 	val micrographs = NodeConfig.Data("micrographs", NodeConfig.Data.Type.Micrographs)
 
 	override val inputs = emptyList<NodeConfig.Data>()
-	override val outputs = listOf(refinement, micrographs)
+	override val outputs = listOf(micrographs)
 	override val type = NodeType.SingleParticleRawData
 }

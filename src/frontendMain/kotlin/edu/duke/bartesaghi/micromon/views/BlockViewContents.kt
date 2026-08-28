@@ -48,6 +48,9 @@ object BlockViewContents {
 		register(SingleParticleMergeDataNodeConfig) { job ->
 			SingleParticleMergeDataView.mountBlockContent(this, project, job as SingleParticleMergeDataData)
 		}
+		register(SingleParticleMergeParticlesNodeConfig) { job ->
+			SingleParticleMergeParticlesView.mountBlockContent(this, project, job as SingleParticleMergeParticlesData)
+		}
 		register(SingleParticlePrismPypNodeConfig) { job ->
 			SingleParticlePrismPypView.mountBlockContent(this, project, job as SingleParticlePrismPypData)
 		}
@@ -96,6 +99,9 @@ object BlockViewContents {
 		}
 		register(TomographyMergeDataNodeConfig) { job ->
 			TomographyMergeDataView.mountBlockContent(this, project, job as TomographyMergeDataData)
+		}
+		register(TomographyMergeParticlesNodeConfig) { job ->
+			TomographyMergeParticlesView.mountBlockContent(this, project, job as TomographyMergeParticlesData)
 		}
 		register(TomographyDenoisingTrainingNodeConfig) { job ->
 			TomographyDenoisingTrainingView.mountBlockContent(this, project, job as TomographyDenoisingTrainingData)

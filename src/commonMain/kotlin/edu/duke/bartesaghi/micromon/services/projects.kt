@@ -500,6 +500,7 @@ interface JobData {
 					subclass(SingleParticleRelionDataData::class)
 					subclass(SingleParticleImportDataData::class)
 					subclass(SingleParticleMergeDataData::class)
+					subclass(SingleParticleMergeParticlesData::class)
 					subclass(SingleParticleSessionDataData::class)
 					subclass(SingleParticlePreprocessingData::class)
 					subclass(SingleParticlePurePreprocessingData::class)
@@ -528,6 +529,7 @@ interface JobData {
 					subclass(TomographyImportDataData::class)
 					subclass(TomographyImportDataPureData::class)
 					subclass(TomographyMergeDataData::class)
+					subclass(TomographyMergeParticlesData::class)
 					subclass(TomographySessionDataData::class)
 					subclass(TomographyPreprocessingData::class)
 					subclass(TomographyPurePreprocessingData::class)
@@ -576,6 +578,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleRelionDataData -> args
 	is SingleParticleImportDataData -> args
 	is SingleParticleMergeDataData -> args
+	is SingleParticleMergeParticlesData -> args
 	is SingleParticleSessionDataData -> args
 	is SingleParticlePreprocessingData -> args
 	is SingleParticlePurePreprocessingData -> args
@@ -604,6 +607,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographyImportDataData -> args
 	is TomographyImportDataPureData -> args
 	is TomographyMergeDataData -> args
+	is TomographyMergeParticlesData -> args
 	is TomographySessionDataData -> args
 	is TomographyPreprocessingData -> args
 	is TomographyPurePreprocessingData -> args

@@ -15,8 +15,7 @@ object TomographyImportDataPureNodeConfig : NodeConfig {
 	override val type = NodeType.TomographyRawData
 
 	val tomograms = NodeConfig.Data("tomograms", NodeConfig.Data.Type.Tomograms)
-	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinement)
 
 	override val inputs = emptyList<NodeConfig.Data>()
-	override val outputs = listOf(tomograms, movieRefinement)
+	override val outputs = listOf(tomograms)
 }

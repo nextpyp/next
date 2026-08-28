@@ -33,6 +33,11 @@ object ImportDataOptions {
 			description = "Import from exisitng nextPYP sessions or projects.",
 			icon = "fas fa-object-group"
 		),
+		"sp-merge-particles" to ImportDataOptionInfo(
+			title = "From nextPYP (particles)",
+			description = "Import particles from existing nextPYP blocks.",
+			icon = "fas fa-dot-circle"
+		),
 		"sp-reliondata" to ImportDataOptionInfo(
 			title = "From Relion",
 			description = "Import a Relion project from STAR files.",
@@ -57,6 +62,11 @@ object ImportDataOptions {
 			title = "From nextPYP",
 			description = "Import from existing nextPYP sessions or projects.",
 			icon = "fas fa-object-group"
+		),
+		"tomo-merge-particles" to ImportDataOptionInfo(
+			title = "From nextPYP (particles)",
+			description = "Import particles from existing nextPYP blocks.",
+			icon = "fas fa-dot-circle"
 		),
 		"tomo-reliondata" to ImportDataOptionInfo(
 			title = "From Relion",

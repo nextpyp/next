@@ -24,7 +24,8 @@ object Migrations {
 	private val migrations: List<Pair<String,MigrationRunner>> = listOf(
 		"particles" to ::migrationParticles,
 		"tkhashes" to ::migrationTokenHashes,
-		"relionwarpresources" to ::migrationRelionWarpResources
+		"relionwarpresources" to ::migrationRelionWarpResources,
+		"stalejobinputs" to ::migrationStaleJobInputs
 	)
 
 	init {

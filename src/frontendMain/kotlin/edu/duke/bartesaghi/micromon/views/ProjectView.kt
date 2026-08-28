@@ -516,7 +516,11 @@ class ProjectView(val project: ProjectData) : View {
 							val inputId = job.common.inputs[inputData.id] ?: continue
 
 							val outNode = nodesByJobId[inputId.jobId] ?: continue
-							val outData = outNode.config.getOutputOrThrow(inputId.dataId)
+							val outData = outNode.config.findOutput(inputId.dataId)
+							if (outData == null) {
+								console.warn("skipping link into ${job.jobId}: block ${outNode.config.id} has no output '${inputId.dataId}'")
+								continue
+							}
 							val outPort = outNode.getOutPortOrThrow(outData)
 
 							diagram.addLink(outPort.link(inPort))

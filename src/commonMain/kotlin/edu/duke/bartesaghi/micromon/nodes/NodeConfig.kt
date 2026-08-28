@@ -157,8 +157,17 @@ interface NodeConfig {
 			?: throw NoSuchElementException("no data input with id $id in node ${this.id}")
 
 	fun getOutputOrThrow(id: String) =
-		outputs.find { id == it.id }
+		findOutput(id)
 			?: throw NoSuchElementException("no data output with id $id in node ${this.id}")
+
+	/**
+	 * Like [getOutputOrThrow], but returns null instead of throwing.
+	 *
+	 * Persisted links reference output ids that may have been removed by a later release,
+	 * so callers rebuilding saved links should tolerate a missing port rather than fail.
+	 */
+	fun findOutput(id: String): Data? =
+		outputs.find { id == it.id }
 
 	fun singleOutputOrThrow() =
 		outputs
