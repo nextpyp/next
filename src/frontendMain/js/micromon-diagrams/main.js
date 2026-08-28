@@ -63,6 +63,7 @@ class MicromonNodeModel extends NodeModel {
 		this.selected = false;
 		// NOTE: isSelected() and setSelected() in the BaseModel ancestor class are used internally
 		//   by the diagram and are unrelated to this selected property, which is used by Micromon
+		this.invalid = false;
 	}
 
 	setButtons(... elems) {
@@ -126,7 +127,8 @@ class MicromonNodeModel extends NodeModel {
 			... super.serialize(),
 			counter: this.counter,
 			name: this.name,
-			selected: this.selected
+			selected: this.selected,
+			invalid: this.invalid
 		};
 	}
 
@@ -135,6 +137,7 @@ class MicromonNodeModel extends NodeModel {
 		this.counter = event.data.counter;
 		this.name = event.data.name;
 		this.selected = event.data.selected;
+		this.invalid = event.data.invalid;
 	}
 }
 
@@ -161,7 +164,14 @@ class MicromonNodeComponent extends React.Component {
 	render() {
 		let inPorts = _.filter(this.props.node.getPorts(), (port) => port.options.in);
 		let outPorts = _.filter(this.props.node.getPorts(), (port) => !port.options.in);
-		return div(this.props.node.selected ? "selected" : undefined,
+		let classNames = [];
+		if (this.props.node.selected) {
+			classNames.push("selected");
+		}
+		if (this.props.node.invalid) {
+			classNames.push("invalid");
+		}
+		return div(classNames.length > 0 ? classNames.join(" ") : undefined,
 			div("title",
 				divEx({
 					className: "title-label",

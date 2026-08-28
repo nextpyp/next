@@ -7,6 +7,13 @@ import io.kvision.core.Container
 
 object BlockStatus {
 
+	const val IconMissingRequired = "fas fa-exclamation-circle"
+	const val TitleMissingRequired = "This block is missing required parameters"
+	/** Marks the warning icon itself. */
+	const val ClassMissingRequiredIcon = "block-missing-required-icon"
+	/** Marks the whole block (graph node, card or row) so its chrome can be tinted. */
+	const val ClassMissingRequired = "missing-required"
+
 	private data class Display(
 		val icon: String?,
 		val statusClass: String?,
@@ -78,5 +85,15 @@ object BlockStatus {
 		val icon = createStatusIcon(node) ?: return null
 		container.add(icon)
 		return icon
+	}
+
+	/** The warning shown next to blocks whose required parameters haven't been filled in yet. */
+	fun createMissingRequiredIcon(node: Node): IconStyled? {
+		if (!node.isMissingRequiredArgs) {
+			return null
+		}
+		return IconStyled(IconMissingRequired, setOf(ClassMissingRequiredIcon)).apply {
+			title = TitleMissingRequired
+		}
 	}
 }

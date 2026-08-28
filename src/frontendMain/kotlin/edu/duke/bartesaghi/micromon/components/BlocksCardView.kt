@@ -505,13 +505,21 @@ class BlocksCardView(
 			val metaLines = job.metadataLines()
 			val thumbUrls = job.thumbnailUrls()
 
-			val card = cardsContainer.div(classes = setOf("block-card", "dock-window")) {
+			val cardClasses = setOf("block-card", "dock-window") +
+				if (node.isMissingRequiredArgs) setOf(BlockStatus.ClassMissingRequired) else emptySet()
+
+			val card = cardsContainer.div(classes = cardClasses) {
 				setAttribute("data-job-id", job.jobId)
 				setAttribute("title", "Click to select")
 
 				div(classes = setOf("block-card-header")) {
 					iconStyled(node.type.iconClass, classes = setOf("block-type-icon"))
 					span(job.numberedName, classes = setOf("block-card-title"))
+					BlockStatus.createMissingRequiredIcon(node)?.let { missingIcon ->
+						div(classes = setOf("block-card-status")) {
+							add(missingIcon)
+						}
+					}
 					BlockStatus.createStatusIcon(node)?.let { statusIcon ->
 						div(classes = setOf("block-card-status")) {
 							add(statusIcon)

@@ -34,6 +34,7 @@ external object MicromonDiagrams {
 		fun addInPort(name: String, label: String): DefaultPortModel
 		fun addOutPort(name: String, label: String): DefaultPortModel
 		var selected: Boolean
+		var invalid: Boolean
 	}
 
 	fun registerNodeFactory(engine: ReactDiagrams.DiagramEngine, type: NodeType)

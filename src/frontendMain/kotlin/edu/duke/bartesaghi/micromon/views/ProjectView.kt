@@ -605,6 +605,7 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			driver.showActiveSecondaryView()
+			driver.refreshMissingRequiredArgs()
 
 			loadDisplayCounts(diagram)
 		}
@@ -902,6 +903,43 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun refreshAllViews(includeRunPanel: Boolean = false) {
+			refreshSecondaryViews()
+			if (includeRunPanel) {
+				refreshRunPanelIfActive()
+			}
+			refreshMissingRequiredArgs()
+		}
+
+		/**
+		 * Re-checks which blocks are missing required parameters, and repaints the list or
+		 * gallery if any of them changed. The graph repaints itself node by node.
+		 */
+		fun refreshMissingRequiredArgs() {
+			val nodes = diagram.nodes().toList()
+			if (nodes.isEmpty()) {
+				return
+			}
+			AppScope.launch {
+				val changed = coroutineScope {
+					nodes
+						.map { node -> async { node.refreshMissingRequiredArgs() } }
+						.awaitAll()
+				}
+				if (!changed.any { it }) {
+					return@launch
+				}
+				diagram.batch {
+					for ((i, node) in nodes.withIndex()) {
+						if (changed[i]) {
+							node.renderButtons()
+						}
+					}
+				}
+				refreshSecondaryViews()
+			}
+		}
+
+		private fun refreshSecondaryViews() {
 			when (projectViewTab()) {
 				1 -> {
 					if (projectJobsReady) {
@@ -925,9 +963,6 @@ class ProjectView(val project: ProjectData) : View {
 					tableViewDirty = true
 					galleryViewDirty = true
 				}
-			}
-			if (includeRunPanel) {
-				refreshRunPanelIfActive()
 			}
 		}
 
@@ -1176,6 +1211,7 @@ class ProjectView(val project: ProjectData) : View {
 						n.renderButtons()
 					}
 				}
+				refreshMissingRequiredArgs()
 			}
 
 			node.onShowLatestLogClick = e@{

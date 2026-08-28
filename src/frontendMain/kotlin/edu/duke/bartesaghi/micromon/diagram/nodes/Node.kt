@@ -8,12 +8,14 @@ import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
 import edu.duke.bartesaghi.micromon.components.PathPopup
 import edu.duke.bartesaghi.micromon.components.BlockRunState
+import edu.duke.bartesaghi.micromon.components.BlockStatus
 import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
 import edu.duke.bartesaghi.micromon.components.forms.copyStringToClipboard
 import edu.duke.bartesaghi.micromon.components.forms.focusASAP
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.pyp.Arg
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.CommonJobData
@@ -359,6 +361,13 @@ abstract class Node(
 				}
 			}
 
+			if (isMissingRequiredArgs) {
+				i(
+					"${BlockStatus.IconMissingRequired} ${BlockStatus.ClassMissingRequiredIcon}",
+					title = BlockStatus.TitleMissingRequired
+				)
+			}
+
 			val enableDelete = when (status) {
 
 				Status.Changed,
@@ -652,6 +661,61 @@ abstract class Node(
 		return args.args.none { arg ->
 			arg.required && argValues[arg] == null
 		}
+	}
+
+	/**
+	 * Returns the required arguments that have no value.
+	 *
+	 * Unlike [validate], a block with no saved arguments at all isn't automatically a
+	 * failure here: it only counts as missing something if the block actually has
+	 * required arguments.
+	 */
+	suspend fun missingRequiredArgs(): List<Arg> {
+		val args = config.clientInfo.pypArgs.get()
+		val argValues = (newestArgValues() ?: "").toArgValues(args)
+		return args.args.filter { arg ->
+			arg.required && argValues[arg] == null
+		}
+	}
+
+	/** True once [refreshValidity] has found this block to be missing required arguments. */
+	var isMissingRequiredArgs: Boolean = false
+		private set
+
+	/** The arguments [refreshValidity] last checked, so unchanged blocks don't get re-parsed. */
+	private var validatedArgValues: ArgValuesToml? = null
+	private var hasValidated: Boolean = false
+
+	/**
+	 * Re-runs [missingRequiredArgs] if the block's arguments changed since the last check.
+	 *
+	 * Returns true iff [isMissingRequiredArgs] changed. The caller repaints, so a whole
+	 * diagram's worth of blocks can be checked and then drawn in a single pass.
+	 */
+	suspend fun refreshMissingRequiredArgs(): Boolean {
+
+		val values = newestArgValues()
+		if (hasValidated && validatedArgValues == values) {
+			return false
+		}
+
+		val missing = try {
+			missingRequiredArgs().isNotEmpty()
+		} catch (t: Throwable) {
+			// an argument schema that won't load isn't the block's fault, so don't flag the block
+			console.warn("failed to check required arguments for block $jobId", t)
+			false
+		}
+
+		hasValidated = true
+		validatedArgValues = values
+
+		if (isMissingRequiredArgs == missing) {
+			return false
+		}
+		isMissingRequiredArgs = missing
+		model.invalid = missing
+		return true
 	}
 
 	/**

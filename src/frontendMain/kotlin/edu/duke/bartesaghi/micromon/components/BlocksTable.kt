@@ -469,11 +469,9 @@ class BlocksTable(
 		}
 
 		for (row in filtered) {
-			val rowClasses = if (row.jobId == selectedJobId) {
-				setOf("blocks-list-row", "block-row", "selected")
-			} else {
-				setOf("blocks-list-row", "block-row")
-			}
+			val rowClasses = setOf("blocks-list-row", "block-row") +
+				(if (row.jobId == selectedJobId) setOf("selected") else emptySet()) +
+				(if (row.node.isMissingRequiredArgs) setOf(BlockStatus.ClassMissingRequired) else emptySet())
 			listElem.div(classes = rowClasses) {
 				this@BlocksTable.rowElemsByJobId[row.jobId] = this
 				setAttribute("data-job-id", row.jobId)
@@ -508,6 +506,7 @@ class BlocksTable(
 						iconStyled(this@BlocksTable.statusIconClass(row.status))
 					}
 					span(this@BlocksTable.statusLabel(row.status))
+					BlockStatus.createMissingRequiredIcon(row.node)?.let { add(it) }
 				}
 				span(
 					row.lastRunTimestamp?.let { this@BlocksTable.formatRelativeTime(it) } ?: "Never",

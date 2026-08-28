@@ -6682,6 +6682,25 @@ div.project-view div.diagram div.node:has(> .selected) {
 }
 
 /*
+ * Blocks that can't run yet because a required parameter has no value. The tint is
+ * deliberately quiet: it has to read as a hint next to the blue selection ring, not
+ * compete with it. Same red family as the required-argument markers in the args form.
+ */
+div.project-view div.diagram div.node:has(> .invalid) {
+	border-color: #dda3a3;
+}
+
+div.project-view div.diagram div.node:has(> .invalid) > div > div.title {
+	background: #fceeee;
+	border-bottom-color: #e8b4b4;
+}
+
+div.project-view div.diagram div.node div.title span.buttons .block-missing-required-icon {
+	color: #c72e2e;
+	margin-right: 4px;
+}
+
+/*
  * Attention pulse for "Reveal in graph": one slow spreading ring outside the card plus a wash
  * over the whole card, so a block is easy to spot among its neighbours. The wash is an overlay
  * rather than a background because the title, body and thumbnail are all opaque; it sits
@@ -14392,6 +14411,16 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	background: #eaf3ff;
 }
 
+/* missing required parameters — a red edge, so it survives the selected/hover backgrounds */
+.blocks-table .blocks-list-row.missing-required {
+	box-shadow: inset 3px 0 0 #dda3a3;
+}
+
+.blocks-table .blocks-list-row .col-status .block-missing-required-icon {
+	color: #c72e2e;
+	margin-left: 6px;
+}
+
 .blocks-table .blocks-list-row .list-thumb img {
 	width: 100%;
 	height: 100%;
@@ -19022,6 +19051,21 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	border-radius: 10px;
 	pointer-events: none;
 	z-index: 1;
+}
+
+/* missing required parameters — matches the graph node treatment */
+.blocks-card-view .block-card.missing-required,
+.blocks-card-view .block-card.missing-required:hover {
+	border-color: #dda3a3;
+}
+
+.blocks-card-view .block-card.missing-required .block-card-header {
+	background: #fceeee;
+	border-bottom-color: #e8b4b4;
+}
+
+.blocks-card-view .block-card-header .block-card-status .block-missing-required-icon {
+	color: #c72e2e;
 }
 
 .blocks-card-view .block-card-header {
