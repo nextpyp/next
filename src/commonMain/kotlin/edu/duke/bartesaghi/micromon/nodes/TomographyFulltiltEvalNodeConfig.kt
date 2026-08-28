@@ -13,8 +13,8 @@ object TomographyFulltiltEvalNodeConfig : NodeConfig {
 
 	val particles = NodeConfig.Data("particles", NodeConfig.Data.Type.MovieRefinement)
 	val coordinates = NodeConfig.Data("coordinates", NodeConfig.Data.Type.MiloCoordinates)
-	val model = NodeConfig.Data("model", NodeConfig.Data.Type.ParticlesModel)
+	val particlesOut = NodeConfig.Data("particles-out", NodeConfig.Data.Type.MovieRefinement)
 
 	override val inputs = listOf(particles, coordinates)
-	override val outputs = listOf(model)
+	override val outputs = listOf(particlesOut)
 }
