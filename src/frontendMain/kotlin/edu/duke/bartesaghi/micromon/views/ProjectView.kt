@@ -2185,7 +2185,7 @@ class ProjectView(val project: ProjectData) : View {
 					)
 					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
 				} catch (t: Throwable) {
-					Toast.error(t.message ?: "(Unknown error)")
+					Toast.error(t.message ?: "(Unknown error)", options = bottomLeftToastOptions)
 				}
 			}
 		}

@@ -32,6 +32,16 @@ class WipeFilesProgressDialog(
 	private var titleElem: HTMLElement? = null
 	private var closed = false
 
+	/** Last status the caller asked for; re-applied when the toast DOM becomes ready. */
+	private var display: Display = Display.Starting
+	private var completedCount: Int = 0
+
+	private sealed class Display {
+		object Starting : Display()
+		data class Current(val index: Int, val blockLabel: String) : Display()
+		data class Cleanup(val blockLabel: String) : Display()
+	}
+
 	init {
 		val countHtml =
 			if (totalBlocks <= 1) "" else """<div class="wipe-toast-count"></div>"""
@@ -56,33 +66,25 @@ class WipeFilesProgressDialog(
 				closeButton = false,
 				progressBar = false,
 				onShown = {
-					bindElements()
 					if (!closed) {
-						showCurrent(0, null)
+						render()
 					}
 				},
 			)
 		)
 
-		// onShown can race; bind as soon as the toast is in the DOM.
+		// onShown can race; bind/render as soon as the toast is in the DOM.
 		window.setTimeout({
 			if (!closed) {
-				bindElements()
-				showCurrent(0, null)
+				render()
 			}
 		}, 0)
 	}
 
 	/** Call before starting wipe of the block at [index] (0-based). */
 	fun showCurrent(index: Int, blockLabel: String?) {
-		bindElements()
-		val label = describe(blockLabel)
-		titleElem?.textContent = "Deleting files and data — $label"
-		statusElem?.textContent = "Clearing files and data for $label…"
-		if (totalBlocks > 1) {
-			val done = index.coerceIn(0, totalBlocks)
-			countElem?.textContent = "$done of $totalBlocks complete"
-		}
+		display = Display.Current(index, blockLabel ?: "B??")
+		render()
 	}
 
 	/** Call after each block wipe finishes. [completed] is how many finished successfully. */
@@ -90,75 +92,86 @@ class WipeFilesProgressDialog(
 		if (totalBlocks <= 1) {
 			return
 		}
+		completedCount = completed.coerceIn(0, totalBlocks)
 		bindElements()
-		val done = completed.coerceIn(0, totalBlocks)
-		countElem?.textContent = "$done of $totalBlocks complete"
+		countElem?.textContent = "$completedCount of $totalBlocks complete"
 	}
 
 	/** Background NFS cleanup still running after the job folder was sidestepped. */
 	fun showCleanup(blockLabel: String?) {
-		bindElements()
-		val label = describe(blockLabel)
-		titleElem?.textContent = "Deleting files and data — $label"
-		statusElem?.textContent =
-			"Removing files for $label from disk… this can take a while."
+		display = Display.Cleanup(blockLabel ?: "B??")
+		render()
 	}
 
-	private fun describe(blockLabel: String?): String {
-		val block = blockLabel ?: "B??"
-		return "$projectLabel · $block"
+	private fun render() {
+		bindElements()
+		when (val d = display) {
+			is Display.Starting -> {
+				titleElem?.textContent = "Deleting files and data — $projectLabel"
+				statusElem?.textContent = "Preparing to delete files and data…"
+				if (totalBlocks > 1) {
+					countElem?.textContent = "0 of $totalBlocks complete"
+				}
+			}
+			is Display.Current -> {
+				val label = describe(d.blockLabel)
+				titleElem?.textContent = "Deleting files and data — $label"
+				statusElem?.textContent = "Clearing files and data for $label…"
+				if (totalBlocks > 1) {
+					// Prefer an explicit completed count when set; otherwise show the
+					// in-progress index (blocks started, not yet finished).
+					val done = if (completedCount > 0) completedCount else d.index.coerceIn(0, totalBlocks)
+					countElem?.textContent = "$done of $totalBlocks complete"
+				}
+			}
+			is Display.Cleanup -> {
+				val label = describe(d.blockLabel)
+				titleElem?.textContent = "Deleting files and data — $label"
+				statusElem?.textContent =
+					"Removing files for $label from disk… this can take a while."
+				if (totalBlocks > 1) {
+					countElem?.textContent = "$completedCount of $totalBlocks complete"
+				}
+			}
+		}
 	}
+
+	private fun describe(blockLabel: String): String =
+		"$projectLabel · $blockLabel"
 
 	fun close() {
 		closed = true
 		bindElements()
 		val toast = toastElem
 		if (toast != null) {
-			clearToast(toast)
+			clearStickyToast(toast)
 		} else {
 			(document.getElementById(toastId) as? HTMLElement)
-				?.let { findToastRoot(it) }
-				?.let { clearToast(it) }
+				?.let { findStickyToastRoot(it) }
+				?.let { clearStickyToast(it) }
 		}
 	}
 
 	private fun bindElements() {
-		if (bodyElem != null && statusElem != null) {
-			return
+		if (bodyElem == null || statusElem == null) {
+			val body = document.getElementById(toastId) as? HTMLElement ?: return
+			bodyElem = body
+			statusElem = body.querySelector(".wipe-toast-status") as? HTMLElement
+			countElem = body.querySelector(".wipe-toast-count") as? HTMLElement
 		}
-		val body = document.getElementById(toastId) as? HTMLElement ?: return
-		bodyElem = body
-		statusElem = body.querySelector(".wipe-toast-status") as? HTMLElement
-		countElem = body.querySelector(".wipe-toast-count") as? HTMLElement
-		toastElem = findToastRoot(body)
-		titleElem = toastElem?.querySelector(".toast-title") as? HTMLElement
-		// Keep sticky toasts from dismissing if the user clicks them.
-		toastElem?.let { root ->
-			root.onclick = { event ->
-				event.stopPropagation()
-				event.preventDefault()
+		if (toastElem == null) {
+			val body = bodyElem ?: return
+			toastElem = findStickyToastRoot(body)
+			// Keep sticky toasts from dismissing if the user clicks them.
+			toastElem?.let { root ->
+				root.onclick = { event ->
+					event.stopPropagation()
+					event.preventDefault()
+				}
 			}
 		}
-	}
-
-	private fun findToastRoot(from: HTMLElement): HTMLElement? {
-		var node: HTMLElement? = from
-		while (node != null) {
-			if (node.classList.contains("toast")) {
-				return node
-			}
-			node = node.parentElement as? HTMLElement
-		}
-		return null
-	}
-
-	private fun clearToast(toast: HTMLElement) {
-		try {
-			val toastr = js("require('toastr/build/toastr.min.js')")
-			val jq = js("require('jquery')")
-			toastr.clear(jq(toast))
-		} catch (_: Throwable) {
-			toast.parentNode?.removeChild(toast)
+		if (titleElem == null) {
+			titleElem = toastElem?.querySelector(".toast-title") as? HTMLElement
 		}
 	}
 
@@ -168,6 +181,122 @@ class WipeFilesProgressDialog(
 			idSeq += 1
 			return idSeq
 		}
+	}
+}
+
+
+/**
+ * Non-blocking copy progress shown inside a sticky toastr toast (bottom-left).
+ *
+ * Matches [WipeFilesProgressDialog] visuals (indeterminate bar) for the
+ * long-running "Copy files and data" path when adding a block.
+ *
+ * [projectLabel] / [blockLabel] are short ids like `P12` and `B3` (not full names).
+ */
+class CopyFilesProgressToast(
+	projectLabel: String,
+	blockLabel: String?,
+) {
+
+	private val toastId = "copy-progress-${nextId()}"
+	private var toastElem: HTMLElement? = null
+	private var closed = false
+
+	init {
+		val label = describe(projectLabel, blockLabel)
+		val html =
+			"""
+			<div id="$toastId" class="wipe-toast-body">
+				<div class="wipe-toast-status">Copying files and data for $label… this can take a while.</div>
+				<div class="wipe-toast-track"><div class="wipe-toast-fill indeterminate"></div></div>
+			</div>
+			""".trimIndent()
+
+		Toast.info(
+			message = html,
+			title = "Copying files and data — $label",
+			options = ToastOptions(
+				positionClass = ToastPosition.BOTTOMLEFT,
+				escapeHtml = false,
+				timeOut = 0,
+				extendedTimeOut = 0,
+				closeButton = false,
+				progressBar = false,
+				onShown = {
+					if (!closed) {
+						bindToast()
+					}
+				},
+			)
+		)
+
+		window.setTimeout({
+			if (!closed) {
+				bindToast()
+			}
+		}, 0)
+	}
+
+	fun close() {
+		closed = true
+		bindToast()
+		val toast = toastElem
+		if (toast != null) {
+			clearStickyToast(toast)
+		} else {
+			(document.getElementById(toastId) as? HTMLElement)
+				?.let { findStickyToastRoot(it) }
+				?.let { clearStickyToast(it) }
+		}
+	}
+
+	private fun bindToast() {
+		if (toastElem != null) {
+			return
+		}
+		val body = document.getElementById(toastId) as? HTMLElement ?: return
+		toastElem = findStickyToastRoot(body)
+		toastElem?.let { root ->
+			root.onclick = { event ->
+				event.stopPropagation()
+				event.preventDefault()
+			}
+		}
+	}
+
+	companion object {
+		private var idSeq = 0
+		private fun nextId(): Int {
+			idSeq += 1
+			return idSeq
+		}
+
+		private fun describe(projectLabel: String, blockLabel: String?): String {
+			val block = blockLabel ?: "B??"
+			return "$projectLabel · $block"
+		}
+	}
+}
+
+
+private fun findStickyToastRoot(from: HTMLElement): HTMLElement? {
+	var node: HTMLElement? = from
+	while (node != null) {
+		if (node.classList.contains("toast")) {
+			return node
+		}
+		node = node.parentElement as? HTMLElement
+	}
+	return null
+}
+
+private fun clearStickyToast(toast: HTMLElement) {
+	try {
+		val toastr = js("require('toastr/build/toastr.min.js')")
+		val jq = js("require('jquery')")
+		toastr.clear(jq(toast))
+	} catch (_: Throwable) {
+		toast.parentNode?.removeChild(toast)
 	}
 }
 

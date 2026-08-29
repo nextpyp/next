@@ -1,25 +1,30 @@
 package edu.duke.bartesaghi.micromon.diagram.nodes
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.bottomLeftToastOptions
+import edu.duke.bartesaghi.micromon.components.CopyFilesProgressToast
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.reportError
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.TomographyPickingView
 import edu.duke.bartesaghi.micromon.views.Viewport
-import io.kvision.form.select.SelectRemote
 import io.kvision.core.onEvent
-import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.formPanel
+import io.kvision.form.select.SelectRemote
 import io.kvision.html.Button
 import io.kvision.html.div
 import io.kvision.modal.Modal
+import io.kvision.toast.Toast
 import js.micromondiagrams.MicromonDiagrams
 import js.micromondiagrams.nodeType
+import kotlinx.coroutines.delay
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -73,9 +78,9 @@ class TomographyPickingNode(
 			}
 			val saveArgs = jobArgs.newest()?.args
 				?: TomographyPickingArgs(newArgValues(project, input), null, null)
-			val data = Services.tomographyPicking.addNode(
-				project.owner.id,
-				project.projectId,
+			val data = addNodeMaybeCopyingFiles(
+				project,
+				srcNode,
 				input,
 				saveArgs,
 				copyArgs,
@@ -116,7 +121,15 @@ class TomographyPickingNode(
 
 				// save the node to the server
 				AppScope.launch {
-					val data = Services.tomographyPicking.addNode(project.owner.id, project.projectId, input, args, copyArgs)
+					val data = try {
+						addNodeMaybeCopyingFiles(project, srcNode, input, args, copyArgs)
+					} catch (t: Throwable) {
+						Toast.error(
+							t.message ?: "(Unknown error)",
+							options = if (copyArgs?.copyData == true) bottomLeftToastOptions else null,
+						)
+						return@launch
+					}
 
 					// send the node back to the diagram
 					callback(TomographyPickingNode(viewport, diagram, project, data))
@@ -124,6 +137,54 @@ class TomographyPickingNode(
 						runProjectJob(project, data.jobId)
 					}
 				}
+			}
+		}
+
+		/**
+		 * Calls addNode, showing a sticky progress toast when [copyArgs] requests copying files and data
+		 * (that RPC can take minutes on large jobs / slow filesystems).
+		 */
+		private suspend fun addNodeMaybeCopyingFiles(
+			project: ProjectData,
+			srcNode: Node?,
+			input: CommonJobData.DataId,
+			args: TomographyPickingArgs,
+			copyArgs: TomographyPickingCopyArgs?,
+		): TomographyPickingData {
+			val progress = if (copyArgs?.copyData == true) {
+				try {
+					val projectLabel = project.projectNumber?.let { "P$it" } ?: "P??"
+					CopyFilesProgressToast(projectLabel, srcNode?.baseJob?.shortNumberedName)
+				} catch (t: Throwable) {
+					t.reportError()
+					null
+				}
+			} else {
+				null
+			}
+
+			// Let the browser paint the progress toast before the (possibly long) RPC.
+			if (progress != null) {
+				delay(50)
+			}
+
+			try {
+				val data = Services.tomographyPicking.addNode(
+					project.owner.id,
+					project.projectId,
+					input,
+					args,
+					copyArgs,
+				)
+				if (progress != null) {
+					Toast.success(
+						"Files and data copied.",
+						options = bottomLeftToastOptions,
+					)
+				}
+				return data
+			} finally {
+				progress?.close()
 			}
 		}
 
