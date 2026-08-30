@@ -204,6 +204,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(SingleParticlePostprocessingServiceManager)
 		applyRoutes(SingleParticleMaskingServiceManager)
 		applyRoutes(Tomography3DAVGServiceManager)
+		applyRoutes(TomographyClassSelectionServiceManager)
 		applyRoutes(TomographyRawDataServiceManager)
 		applyRoutes(TomographyRelionDataServiceManager)
 		applyRoutes(TomographyMergeDataServiceManager)

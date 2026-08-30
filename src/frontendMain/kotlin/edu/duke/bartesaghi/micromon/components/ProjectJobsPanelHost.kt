@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineF
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.ProjectView
@@ -617,7 +618,8 @@ class ProjectJobsPanelHost(
 										focusNode?.baseJob = job
 										FocusBlockStats.notify(job)
 										if (realtimeMsg.jobId == focusId
-											&& focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
+											&& (focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
+												|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID)
 										) {
 											refreshFocusBlockView(focusNode)
 										}

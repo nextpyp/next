@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.diagram.nodes.lazyLoadsDisplayCounts
+import edu.duke.bartesaghi.micromon.diagram.nodes.runProjectJobs
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
@@ -1047,7 +1048,7 @@ class ProjectView(val project: ProjectData) : View {
 				onRun = { jobId ->
 					AppScope.launch {
 						try {
-							Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+							runProjectJobs(project, listOf(jobId))
 						} catch (t: Throwable) {
 							Toast.error(t.message ?: "(Unknown error)")
 						}
@@ -1124,7 +1125,7 @@ class ProjectView(val project: ProjectData) : View {
 				onRun = { jobId ->
 					AppScope.launch {
 						try {
-							Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+							runProjectJobs(project, listOf(jobId))
 						} catch (t: Throwable) {
 							Toast.error(t.message ?: "(Unknown error)")
 						}
@@ -2880,7 +2881,7 @@ class ProjectView(val project: ProjectData) : View {
 
 					AppScope.launch {
 						try {
-							Services.projects.run(project.owner.id, project.projectId, jobIds)
+							runProjectJobs(project, jobIds)
 						} catch (t: Throwable) {
 							t.reportError()
 							Toast.error(t.message ?: "(Unknown error)")
@@ -2902,7 +2903,7 @@ class ProjectView(val project: ProjectData) : View {
 			val jobIds = runnable.map { it.jobId }
 			AppScope.launch {
 				try {
-					Services.projects.run(project.owner.id, project.projectId, jobIds)
+					runProjectJobs(project, jobIds)
 				} catch (t: Throwable) {
 					t.reportError()
 					Toast.error(t.message ?: "(Unknown error)")

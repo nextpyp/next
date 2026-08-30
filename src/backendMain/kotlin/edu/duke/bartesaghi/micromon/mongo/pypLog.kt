@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.mongo
 import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.Filters
 import com.mongodb.client.model.IndexOptions
+import com.mongodb.client.model.Projections
 import org.bson.Document
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -51,6 +52,18 @@ class PypLog(db: MongoDatabase) {
 		collection.find(Filters.eq("jobId", jobId)).useCursor {
 			block(it)
 		}
+
+	fun msgsContaining(jobId: String, needle: String): List<String> =
+		collection.find(
+			Filters.and(
+				Filters.eq("jobId", jobId),
+				Filters.regex("msg", needle)
+			)
+		)
+			.projection(Projections.include("msg"))
+			.useCursor { cursor ->
+				cursor.mapNotNull { it.getString("msg") }.toList()
+			}
 
 	/**
 	 * Reads the log of one array element.

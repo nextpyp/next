@@ -517,13 +517,7 @@ abstract class Node(
 	abstract fun onEdit(enabled: Boolean = false)
 
 	protected suspend fun runBlock() {
-		try {
-			Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
-			BlockArgsForm.saveAndRunJobId = jobId
-			BlockArgsForm.onSaveAndRun?.invoke()
-		} catch (t: Throwable) {
-			Toast.error(t.message ?: "(Unknown error)")
-		}
+		runProjectJob(project, jobId)
 	}
 
 	protected suspend fun <T : Any> saveEditsAndMaybeRun(
@@ -840,9 +834,14 @@ fun ReactBuilder.nodeImageButton(
 	)
 }
 
+suspend fun runProjectJobs(project: ProjectData, jobIds: List<String>) {
+	edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView.commitPendingFor(jobIds)
+	Services.projects.run(project.owner.id, project.projectId, jobIds)
+}
+
 suspend fun runProjectJob(project: ProjectData, jobId: String) {
 	try {
-		Services.projects.run(project.owner.id, project.projectId, listOf(jobId))
+		runProjectJobs(project, listOf(jobId))
 		BlockArgsForm.saveAndRunJobId = jobId
 		BlockArgsForm.onSaveAndRun?.invoke()
 	} catch (t: Throwable) {

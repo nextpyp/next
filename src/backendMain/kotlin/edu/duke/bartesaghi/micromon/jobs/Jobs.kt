@@ -36,6 +36,7 @@ object Jobs {
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingJob.Companion,
 		SingleParticleMaskingNodeConfig to SingleParticleMaskingJob.Companion,
 		Tomography3DAVGNodeConfig to Tomography3DAVGJob.Companion,
+		TomographyClassSelectionNodeConfig to TomographyClassSelectionJob.Companion,
 		TomographyRawDataNodeConfig to TomographyRawDataJob.Companion,
 		TomographyMergeDataNodeConfig to TomographyMergeDataJob.Companion,
 		TomographyMergeParticlesNodeConfig to TomographyMergeParticlesJob.Companion,

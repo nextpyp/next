@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
+import kotlin.io.path.div
 
 
 class Tomography3DAVGJob(
@@ -118,4 +119,7 @@ class Tomography3DAVGJob(
 				applySymmetry = it.svaApplySymmetry
 			)
 		}
+
+	fun avgDir(): java.nio.file.Path =
+		dir / "3DAVG"
 }

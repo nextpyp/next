@@ -56,6 +56,7 @@ class App : Application() {
 				SingleParticleSessionDataView.Companion,
 				SingleParticleSessionView.Companion,
 				Tomography3DAVGView.Companion,
+				TomographyClassSelectionView.Companion,
 				TomographyDenoisingEvalView.Companion,
 				TomographyDenoisingTrainingView.Companion,
 				TomographyImportDataView.Companion,

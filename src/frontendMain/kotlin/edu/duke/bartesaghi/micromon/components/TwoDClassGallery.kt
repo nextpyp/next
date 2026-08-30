@@ -4,7 +4,6 @@ import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.components.forms.BodySelectInput
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.iconStyled
-import edu.duke.bartesaghi.micromon.ifNonExistentUsePlaceholder
 import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.TwoDClassData
@@ -591,7 +590,7 @@ class TwoDClassGallery(
 					}
 				}
 			}
-			frame.image(urlOf(cls.classNum, size)).ifNonExistentUsePlaceholder(size)
+			frame.image(urlOf(cls.classNum, size)).keepImageOnTransientError(size)
 			val status = if (showPill) {
 				Span(classes = setOf("class-status")).also { syncInclusion(it, excluded) }
 			} else {
@@ -624,6 +623,18 @@ class TwoDClassGallery(
 	private fun Div.setSizeClass() {
 		TwoDClassTileSize.values().forEach { removeCssClass(it.cssClass) }
 		addCssClass(this@TwoDClassGallery.tileSize.cssClass)
+	}
+
+	private fun Image.keepImageOnTransientError(imageSize: ImageSize) {
+		var loaded = false
+		onEvent {
+			load = { loaded = true }
+			error = {
+				if (!loaded) {
+					src = "/img/placeholder/${imageSize.id}"
+				}
+			}
+		}
 	}
 
 	private fun tileTitle(excluded: Boolean): String =

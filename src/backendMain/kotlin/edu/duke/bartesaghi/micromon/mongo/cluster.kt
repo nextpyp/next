@@ -67,6 +67,12 @@ class ClusterJobs(db: MongoDatabase) {
 				cursor.toList()
 			}
 
+		/** Owners are `{micromonJobId}/{runId}`; a prefix match finds every run of that job. */
+		fun getByOwnerPrefix(ownerPrefix: String) =
+			collection.find(Filters.regex("owner", "^$ownerPrefix")).useCursor { cursor ->
+				cursor.toList()
+			}
+
 		/**
 		 * Creates a new SLURM launch record and returns the id.
 		 *

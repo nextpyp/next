@@ -173,6 +173,28 @@ button.image-button.reconstruction-node img {
 	width: 256px;
 }
 
+button.image-button.reconstruction-node.class-selection-thumb {
+	width: 256px;
+}
+
+button.image-button.reconstruction-node.class-selection-thumb .class-selection-thumb-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	grid-template-rows: 1fr 1fr;
+	gap: 2px;
+	width: 256px;
+	background: #111;
+}
+
+button.image-button.reconstruction-node.class-selection-thumb .class-selection-thumb-grid img {
+	width: 100%;
+	height: auto;
+	aspect-ratio: 3 / 2;
+	object-fit: contain;
+	background: #111;
+	display: block;
+}
+
 
 /* BOOTSTRAP TWEAKS */
 
@@ -17099,6 +17121,29 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	aspect-ratio: 1;
 	object-fit: cover;
 	background: #111;
+}
+
+/* 3DAVG class webps are 3×2 orthogonal-slice montages, not square 2D classes. */
+.tomo-class-selection-view .two-d-class-gallery .class-tile .frame img {
+	aspect-ratio: unset;
+	object-fit: contain;
+	height: auto;
+}
+
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-xs .class-tile {
+	width: 180px;
+}
+
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-small .class-tile {
+	width: 264px;
+}
+
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-medium .class-tile {
+	width: 384px;
+}
+
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-large .class-tile {
+	width: 576px;
 }
 
 .two-d-class-gallery .class-tile .class-status {

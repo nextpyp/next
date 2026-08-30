@@ -39,6 +39,7 @@ object Nodes {
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingNode.Companion,
 		SingleParticleMaskingNodeConfig to SingleParticleMaskingNode.Companion,
 		Tomography3DAVGNodeConfig to Tomography3DAVGNode.Companion,
+		TomographyClassSelectionNodeConfig to TomographyClassSelectionNode.Companion,
 		TomographyRawDataNodeConfig to TomographyRawDataNode.Companion,
 		TomographyRelionDataNodeConfig to TomographyRelionDataNode.Companion,
 		TomographyImportDataNodeConfig to TomographyImportDataNode.Companion,

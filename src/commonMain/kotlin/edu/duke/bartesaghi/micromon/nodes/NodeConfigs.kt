@@ -32,6 +32,7 @@ object NodeConfigs {
 		SingleParticlePostprocessingNodeConfig,
 		SingleParticleMaskingNodeConfig,
 		Tomography3DAVGNodeConfig,
+		TomographyClassSelectionNodeConfig,
 		TomographyRawDataNodeConfig,
 		TomographyMergeDataNodeConfig,
 		TomographyMergeParticlesNodeConfig,
@@ -113,6 +114,7 @@ object NodeConfigs {
 	 *   (or Relion 3D initial reference / another Relion refinement). Not after Sub-tomogram averaging.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+	 * - Tomography Class Selection only after Sub-tomogram averaging
 	 * (Mirrored by the M-core and Relion refinement addNode services.)
 	 */
 	fun isCompatibleConnection(
@@ -155,6 +157,12 @@ object NodeConfigs {
 			if (outNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
 			) {
+				return false
+			}
+		}
+		// Tomography class selection only after Sub-tomogram averaging
+		if (inNodeConfig.id == TomographyClassSelectionNodeConfig.ID) {
+			if (outNodeConfig.id != Tomography3DAVGNodeConfig.ID) {
 				return false
 			}
 		}

@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
+import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
@@ -96,13 +97,18 @@ internal fun JobData.metaInfoLines(): List<String> {
 		}
 	}
 
-	if (this is SingleParticleClassSelectionData) {
-		if (selectedClassNums.isEmpty()) {
+	if (this is SingleParticleClassSelectionData || this is TomographyClassSelectionData) {
+		val selected = when (this) {
+			is SingleParticleClassSelectionData -> selectedClassNums
+			is TomographyClassSelectionData -> selectedClassNums
+			else -> emptyList()
+		}
+		if (selected.isEmpty()) {
 			lines.add("No classes selected")
-		} else if (selectedClassNums.size == 1) {
-			lines.add("Class ${selectedClassNums.first()} selected")
+		} else if (selected.size == 1) {
+			lines.add("Class ${selected.first()} selected")
 		} else {
-			lines.add("Classes ${selectedClassNums.joinToString(", ")} selected")
+			lines.add("Classes ${selected.joinToString(", ")} selected")
 		}
 	}
 
@@ -122,6 +128,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 			when (this) {
 				is SingleParticleClassSelectionData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} segment(s) selected"
+				is TomographyClassSelectionData ->
+					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
 				is SingleParticleClass2dRefinementData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
 				else ->

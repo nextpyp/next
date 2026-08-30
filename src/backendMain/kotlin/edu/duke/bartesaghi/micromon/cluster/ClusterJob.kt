@@ -639,6 +639,10 @@ class ClusterJob(
 			Database.instance.cluster.launches.getByOwner(ownerId)
 				.mapNotNull { fromDoc(it) }
 
+		fun getByMicromonJob(jobId: String): List<ClusterJob> =
+			Database.instance.cluster.launches.getByOwnerPrefix("$jobId/")
+				.mapNotNull { fromDoc(it) }
+
 		fun find(
 			ownerId: String? = null,
 			clusterName: String? = null,

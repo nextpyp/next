@@ -151,6 +151,9 @@ object BlockViewContents {
 		register(Tomography3DAVGNodeConfig) { job ->
 			Tomography3DAVGView.mountBlockContent(this, project, job as Tomography3DAVGData)
 		}
+		register(TomographyClassSelectionNodeConfig) { job ->
+			TomographyClassSelectionView.mountBlockContent(this, project, job)
+		}
 
 		val integratedRefinement: suspend BlockContentContext.(JobData) -> Unit = { job ->
 			IntegratedRefinementView.mountBlockContent(this, project, job)
