@@ -834,8 +834,21 @@ fun ReactBuilder.nodeImageButton(
 	)
 }
 
+/** Two-line thumbnail caption: extra detail, then iteration — same layout as other refine blocks. */
+fun ReactBuilder.renderSvaJobInfo(info: String) {
+	val parts = info.split(":").map { it.trim() }.filter { it.isNotEmpty() }
+	if (parts.size > 1) {
+		div { text(parts[1]) }
+		div { text(parts[0]) }
+	} else if (parts.isNotEmpty()) {
+		div { text(parts[0]) }
+	}
+}
+
 suspend fun runProjectJobs(project: ProjectData, jobIds: List<String>) {
 	edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView.commitPendingFor(jobIds)
+	edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView.commitPendingFor(jobIds)
+	edu.duke.bartesaghi.micromon.views.TomographySvaRefineView.commitPendingFor(jobIds)
 	Services.projects.run(project.owner.id, project.projectId, jobIds)
 }
 

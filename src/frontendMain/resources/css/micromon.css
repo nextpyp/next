@@ -3414,19 +3414,27 @@ div.sized-panel div.buttons div.right {
 	flex-shrink: 0;
 }
 
-/* Compact download chip in the panel header. */
-div.sized-panel div.buttons .file-download-badge {
+/* Compact download chip: panel header (e.g. Tomographic slices) and STA/3DAVG tiles. */
+div.sized-panel div.buttons .file-download-badge,
+.reconstruction-tab .classes .class .file-download-badge,
+.two-d-class-gallery .class-tile .file-download-badge {
 	display: inline-flex;
 	flex-shrink: 0;
 	margin: 0;
 }
 
 div.sized-panel div.buttons .file-download-badge .link-badge,
-div.sized-panel div.buttons .file-download-badge .link-badge a {
+div.sized-panel div.buttons .file-download-badge .link-badge a,
+.reconstruction-tab .classes .class .file-download-badge .link-badge,
+.reconstruction-tab .classes .class .file-download-badge .link-badge a,
+.two-d-class-gallery .class-tile .file-download-badge .link-badge,
+.two-d-class-gallery .class-tile .file-download-badge .link-badge a {
 	font-size: 12px;
 }
 
-div.sized-panel div.buttons .file-download-badge .link-badge-container .left {
+div.sized-panel div.buttons .file-download-badge .link-badge-container .left,
+.reconstruction-tab .classes .class .file-download-badge .link-badge-container .left,
+.two-d-class-gallery .class-tile .file-download-badge .link-badge-container .left {
 	padding-top: 2px;
 	padding-bottom: 2px;
 	padding-left: 8px;
@@ -3435,12 +3443,16 @@ div.sized-panel div.buttons .file-download-badge .link-badge-container .left {
 	border-bottom-left-radius: 5px;
 }
 
-div.sized-panel div.buttons .file-download-badge .link-badge-container .left .icon {
+div.sized-panel div.buttons .file-download-badge .link-badge-container .left .icon,
+.reconstruction-tab .classes .class .file-download-badge .link-badge-container .left .icon,
+.two-d-class-gallery .class-tile .file-download-badge .link-badge-container .left .icon {
 	margin-right: 4px;
 	font-size: 12px;
 }
 
-div.sized-panel div.buttons .file-download-badge .link-badge-container .right {
+div.sized-panel div.buttons .file-download-badge .link-badge-container .right,
+.reconstruction-tab .classes .class .file-download-badge .link-badge-container .right,
+.two-d-class-gallery .class-tile .file-download-badge .link-badge-container .right {
 	padding-top: 2px;
 	padding-bottom: 2px;
 	padding-left: 6px;
@@ -17100,6 +17112,19 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	width: 384px;
 }
 
+.two-d-class-gallery .class-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.two-d-class-gallery .class-tile .class-mrc-download,
+.two-d-class-gallery .class-tile .file-download-badge {
+	align-self: center;
+	margin: 0;
+}
+
 .two-d-class-gallery .class-tile .frame {
 	position: relative;
 	border: solid #5e656e 3px;
@@ -17179,6 +17204,27 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 .two-d-class-gallery .class-tile .class-status.excluded {
 	background: #fdecea;
 	color: #a1281f;
+}
+
+.two-d-class-gallery .class-tile.is-reference .frame {
+	outline: 2px solid #1b6ec2;
+	outline-offset: -2px;
+}
+
+.two-d-class-gallery .class-tile .ref-badge {
+	position: absolute;
+	top: 4px;
+	left: 4px;
+	z-index: 3;
+	background-color: #1b6ec2;
+	color: #ffffff;
+	font-size: 70%;
+	font-weight: 700;
+	letter-spacing: 0.03em;
+	padding: 3px 7px;
+	border-radius: 4px;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+	cursor: pointer;
 }
 
 .two-d-class-gallery .class-tile .thumbnail-overlay {
@@ -17296,7 +17342,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 }
 
 .class2d-view .classes-tab .two-d-class-gallery,
-.class-selection-view .two-d-class-gallery {
+.block-page-view.class-selection-view > .two-d-class-gallery {
 	flex: 1 1 0;
 	min-height: 0;
 	/* visible so sort/overlay dropdowns can extend over the tiles */
@@ -17305,18 +17351,32 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 
 .class2d-view .classes-tab .two-d-class-gallery .gallery-toolbar,
 .class2d-view .classes-tab .two-d-class-gallery .selection-status,
-.class-selection-view .two-d-class-gallery .gallery-toolbar,
-.class-selection-view .two-d-class-gallery .selection-status {
+.block-page-view.class-selection-view > .two-d-class-gallery .gallery-toolbar,
+.block-page-view.class-selection-view > .two-d-class-gallery .selection-status {
 	flex-shrink: 0;
 }
 
 .class2d-view .classes-tab .two-d-class-gallery .tiles,
-.class-selection-view .two-d-class-gallery .tiles {
+.block-page-view.class-selection-view > .two-d-class-gallery .tiles {
 	flex: 1 1 0;
 	min-height: 0;
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+}
+
+/* SVA classification mounts the gallery inside tabs. Size to the tiles instead of
+   filling a flex chain that collapses the Reconstruction / Test filter / 3D panes. */
+.tomo-class-selection-view .two-d-class-gallery {
+	flex: none;
+	min-height: unset;
+	overflow: visible;
+}
+
+.tomo-class-selection-view .two-d-class-gallery .tiles {
+	flex: none;
+	min-height: unset;
+	overflow: visible;
 }
 
 .class2d-view .tabs .pdf-tab {
@@ -17560,6 +17620,14 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	align-self: center;
 }
 
+/* Image then download chip inside STA/3DAVG sized panels (Filtered reference, etc.). */
+.reconstruction-tab .classes .class {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	text-align: center;
+}
 
 
 .big-list-nav-search {

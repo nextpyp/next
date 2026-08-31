@@ -32,6 +32,10 @@ object NodeConfigs {
 		SingleParticlePostprocessingNodeConfig,
 		SingleParticleMaskingNodeConfig,
 		Tomography3DAVGNodeConfig,
+		TomographySvaCenterNodeConfig,
+		TomographySvaClassifyNodeConfig,
+		TomographySvaRefineNodeConfig,
+		TomographySvaMraNodeConfig,
 		TomographyClassSelectionNodeConfig,
 		TomographyRawDataNodeConfig,
 		TomographyMergeDataNodeConfig,
@@ -114,7 +118,14 @@ object NodeConfigs {
 	 *   (or Relion 3D initial reference / another Relion refinement). Not after Sub-tomogram averaging.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
-	 * - Tomography Class Selection only after Sub-tomogram averaging
+	 * - Tomography Class Selection only after legacy Sub-tomogram averaging
+	 * - Calculate reconstruction after SVA centering, SVA classification, Class Selection,
+	 *   or legacy Sub-tomogram averaging
+	 * - Ab-initio / Reference-based only after SVA centering, Class Selection,
+	 *   or legacy Sub-tomogram averaging
+	 * - New SVA modes follow 0 → 1 → 2 → 3 → 1; no centering → centering
+	 * - Classify leaves the SVA cycle via SVA refine or Calculate reconstruction
+	 * - Refine / MRA only connect to other new SVA modes
 	 * (Mirrored by the M-core and Relion refinement addNode services.)
 	 */
 	fun isCompatibleConnection(
@@ -160,9 +171,75 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Tomography class selection only after Sub-tomogram averaging
+		// New SVA cycle: 0 → 1 → 2 → 3 → 1. Legacy keeps current outgoing links.
+		// Centering does not chain to another centering.
+		if (outNodeConfig.id == TomographySvaCenterNodeConfig.ID
+			&& inNodeConfig.id == TomographySvaCenterNodeConfig.ID
+		) {
+			return false
+		}
+		if (inNodeConfig.id == TomographySvaCenterNodeConfig.ID) {
+			if (outNodeConfig.id == TomographySvaClassifyNodeConfig.ID
+				|| outNodeConfig.id == TomographySvaRefineNodeConfig.ID
+				|| outNodeConfig.id == TomographySvaMraNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		if (inNodeConfig.id == TomographySvaClassifyNodeConfig.ID) {
+			if (outNodeConfig.id != TomographySvaCenterNodeConfig.ID
+				&& outNodeConfig.id != TomographySvaMraNodeConfig.ID
+				&& outNodeConfig.id != Tomography3DAVGNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		if (inNodeConfig.id == TomographySvaRefineNodeConfig.ID) {
+			if (outNodeConfig.id != TomographySvaClassifyNodeConfig.ID
+				&& outNodeConfig.id != Tomography3DAVGNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		if (inNodeConfig.id == TomographySvaMraNodeConfig.ID) {
+			if (outNodeConfig.id != TomographySvaRefineNodeConfig.ID
+				&& outNodeConfig.id != Tomography3DAVGNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// Class Selection only after legacy combined SVA (kept for existing projects)
 		if (inNodeConfig.id == TomographyClassSelectionNodeConfig.ID) {
 			if (outNodeConfig.id != Tomography3DAVGNodeConfig.ID) {
+				return false
+			}
+		}
+		// Calculate reconstruction: mode 0, classification, class selection, or legacy
+		if (inNodeConfig.id == TomographyReferenceFreeRefinementNodeConfig.ID) {
+			if (SvaFamily.isNewMode(outNodeConfig.id)
+				&& outNodeConfig.id != TomographySvaCenterNodeConfig.ID
+				&& outNodeConfig.id != TomographySvaClassifyNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// Ab-initio / Reference-based: mode 0, class selection, or legacy
+		if (inNodeConfig.id == TomographyInitialRefinementNodeConfig.ID
+			|| inNodeConfig.id == TomographyReferenceBasedRefinementNodeConfig.ID
+		) {
+			if (SvaFamily.isNewMode(outNodeConfig.id)
+				&& outNodeConfig.id != TomographySvaCenterNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// Refine / MRA stay in the SVA cycle. Classify can also feed Calculate reconstruction.
+		if (SvaFamily.isCycleInternal(outNodeConfig.id)
+			&& !SvaFamily.isNewMode(inNodeConfig.id)
+		) {
+			val classifyToReconstruct = outNodeConfig.id == TomographySvaClassifyNodeConfig.ID
+				&& inNodeConfig.id == TomographyReferenceFreeRefinementNodeConfig.ID
+			if (!classifyToReconstruct) {
 				return false
 			}
 		}

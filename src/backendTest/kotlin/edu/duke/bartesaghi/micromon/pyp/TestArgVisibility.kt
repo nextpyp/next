@@ -68,6 +68,60 @@ class TestArgVisibility : FunSpec({
 		visibleArgIds(args, "b3") shouldBe listOf("everywhere", "blocked")
 	}
 
+	test("filter keeps a hidden arg that visible rows condition on") {
+		val conditionedToml = """
+			|
+			|[blocks.legacy]
+			|name = "Legacy"
+			|description = "legacy"
+			|tabs = [ "sva" ]
+			|
+			|[blocks.center]
+			|name = "Center"
+			|description = "center"
+			|tabs = [ "sva" ]
+			|
+			|[tabs.sva]
+			|_name = "SVA"
+			|_description = "sva"
+			|
+			|[tabs.sva.mode]
+			|name = "Mode"
+			|description = "mode"
+			|type = "enum"
+			|enum = { 0="centering", 1="classify" }
+			|default = "0"
+			|hidden = [ "center" ]
+			|
+			|[tabs.sva.centering_iterations]
+			|name = "Centering iterations"
+			|description = "iterations"
+			|type = "int"
+			|default = 0
+			|condition = { arg="mode", value="0" }
+			|
+			|[tabs.sva.class_num]
+			|name = "Classes"
+			|description = "classes"
+			|type = "int"
+			|default = 10
+			|condition = { arg="mode", value="1" }
+			|
+			|[tabs.sva.refine_iter]
+			|name = "Iteration"
+			|description = "iteration"
+			|type = "int"
+			|default = 1
+			|hidden = [ "center" ]
+			|
+		""".trimMargin()
+		val args = Args.fromToml(conditionedToml)
+		visibleArgIds(args, "legacy") shouldBe listOf("mode", "centering_iterations", "class_num", "refine_iter")
+		// mode stays in the filtered schema so the form can evaluate conditions
+		visibleArgIds(args, "center") shouldBe listOf("mode", "centering_iterations", "class_num")
+		args.filter("center").arg("sva", "mode")!!.hidden.isVisibleInBlock("center") shouldBe false
+	}
+
 	test("visible survives the json round trip") {
 		val args = Args.fromJson(Args.fromToml(toml).toJson())
 		visibleArgIds(args, "b1") shouldBe listOf("everywhere", "both")

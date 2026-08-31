@@ -5,6 +5,9 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.TomographyClassSelectionJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
+import edu.duke.bartesaghi.micromon.jobs.svaBlockIteration
+import edu.duke.bartesaghi.micromon.jobs.svaParams
+import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.pyp.SvaThreefoldedness
 import edu.duke.bartesaghi.micromon.sanitizeExceptions
@@ -72,24 +75,34 @@ actual class TomographyClassSelectionService : ITomographyClassSelectionService,
 	private suspend fun classList(job: TomographyClassSelectionJob, includeFolds: Boolean): TomographyClassSelectionClasses {
 		val upstream = job.findUpstream3DAVGJob()
 			?: return TomographyClassSelectionClasses("", 0, 0)
-		val params = upstream.params()
+		val params = upstream.svaParams()
 		val numClasses = params?.numClasses ?: 0
 		val occupancies = job.classOccupancies()
 		val folds = if (includeFolds) job.classThreefoldedness() else emptyMap()
+		val label = SvaThreefoldedness.labelFor(
+			SvaThreefoldedness.Scores(folds),
+			if (upstream.baseConfig.id == SvaFamily.CLASSIFY_ID) upstream.svaBlockIteration() else 1
+		)
 		val classes = (1..numClasses).map { classNum ->
 			TwoDClassData(
 				classNum = classNum,
 				numParticles = occupancies[classNum] ?: 0,
-				metadata = folds[classNum]?.let { mapOf(SvaThreefoldedness.METADATA_LABEL to it) }
+				metadata = folds[classNum]?.let { mapOf(label to it) }
 					?: emptyMap()
 			)
+		}
+		val displayIteration = if (upstream.baseConfig.id == SvaFamily.CLASSIFY_ID) {
+			upstream.svaBlockIteration()
+		} else {
+			0
 		}
 		return TomographyClassSelectionClasses(
 			upstreamJobId = upstream.idOrThrow,
 			numClasses = numClasses,
 			numIterations = params?.numIterations ?: 0,
 			classes = classes,
-			metadataLabels = if (folds.isNotEmpty()) listOf(SvaThreefoldedness.METADATA_LABEL) else emptyList()
+			metadataLabels = listOf(label),
+			displayIteration = displayIteration
 		)
 	}
 

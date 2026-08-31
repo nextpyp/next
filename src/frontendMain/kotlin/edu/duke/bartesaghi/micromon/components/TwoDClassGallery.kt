@@ -12,6 +12,9 @@ import io.kvision.html.*
 import js.getHTMLElement
 import org.w3c.dom.HTMLElement
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 
 
 private const val OVERLAY_CLASS = "class"
@@ -73,7 +76,10 @@ enum class TwoDClassSort(val id: String, val label: String) {
 
 
 class TwoDClassGallery(
-	private val showPills: Boolean = false
+	private val showPills: Boolean = false,
+	private val showReference: Boolean = false,
+	/** Used for overlay/sort when [metadataLabels] is empty (STA class galleries). */
+	private val metadataFallbackLabel: String? = null
 ) : Div(classes = setOf("two-d-class-gallery") + if (showPills) setOf("selectable") else emptySet()) {
 
 	var classes: List<TwoDClassData> = emptyList()
@@ -97,17 +103,37 @@ class TwoDClassGallery(
 
 	var imageUrl: (classNum: Int, size: ImageSize) -> String = { _, _ -> "" }
 
+	var classDownload: ((classNum: Int) -> FileDownloadBadge?)? = null
+		set(value) {
+			field = value
+			if (classes.isNotEmpty()) {
+				renderTiles()
+			}
+		}
+
 	var excludedClassNums: Set<Int> = emptySet()
 		set(value) {
 			field = value
 			if (tilesByClass.isNotEmpty()) {
 				applyExclusionStyles()
+				applyReferenceStyles()
+			} else {
+				renderTiles()
+			}
+		}
+
+	var referenceClassNum: Int? = null
+		set(value) {
+			field = value
+			if (tilesByClass.isNotEmpty()) {
+				applyReferenceStyles()
 			} else {
 				renderTiles()
 			}
 		}
 
 	var onToggle: ((TwoDClassData) -> Unit)? = null
+	var onSetReference: ((TwoDClassData) -> Unit)? = null
 	var onIncludeAll: (() -> Unit)? = null
 	var onExcludeAll: (() -> Unit)? = null
 	var onInvertSelection: (() -> Unit)? = null
@@ -170,6 +196,7 @@ class TwoDClassGallery(
 		classes = setOf("metadata-label", "form-control")
 	).apply {
 		title = "Metadata field shown on tiles and used when sorting by metadata"
+		visible = false
 	}
 	private val histElem = Div(classes = setOf("metadata-hist"))
 
@@ -243,6 +270,7 @@ class TwoDClassGallery(
 		add(emptyIncludedElem)
 		syncSizeButtons()
 		syncIncludedOnly()
+		syncLabelSelect()
 		renderTiles()
 	}
 
@@ -383,7 +411,7 @@ class TwoDClassGallery(
 		val items = mutableListOf(
 			overlayCheckItem(OVERLAY_CLASS, "Class number"),
 			overlayCheckItem(OVERLAY_PARTICLES, "Particles"),
-			overlayCheckItem(OVERLAY_METADATA, "Metadata")
+			overlayCheckItem(OVERLAY_METADATA, metadataUiLabel())
 		)
 		if (showPills) {
 			items += overlayCheckItem(OVERLAY_PILL, "Selected")
@@ -429,6 +457,7 @@ class TwoDClassGallery(
 		when {
 			TwoDClassData.DEFAULT_METADATA_LABEL in metadataLabels -> TwoDClassData.DEFAULT_METADATA_LABEL
 			metadataLabels.isNotEmpty() -> metadataLabels.first()
+			metadataFallbackLabel != null -> metadataFallbackLabel
 			else -> TwoDClassData.DEFAULT_METADATA_LABEL
 		}
 
@@ -439,11 +468,15 @@ class TwoDClassGallery(
 		} else if (metadataLabels.isNotEmpty()) {
 			labelSelect.value = defaultMetadataLabel()
 		}
+		labelSelect.visible = metadataLabels.size > 1
 		val hasScores = classes.any { it.classScore != null }
+		val metadataSort = "By ${metadataUiLabel()}"
 		val sortOptions = TwoDClassSort.values()
 			.filter { showPills || it != TwoDClassSort.Included }
 			.filter { hasScores || it != TwoDClassSort.Score }
-			.map { it.id to it.label }
+			.map { option ->
+				option.id to if (option == TwoDClassSort.Metadata) metadataSort else option.label
+			}
 		if (sortSelect.options != sortOptions) {
 			sortSelect.options = sortOptions
 		}
@@ -453,7 +486,20 @@ class TwoDClassGallery(
 	}
 
 	private fun prettyLabel(label: String): String =
-		label.removePrefix("rln").replace(Regex("([a-z])([A-Z])"), "$1 $2")
+		when (label) {
+			"3-foldedness", "3-fold symmetry score" -> "3-fold symmetry score"
+			"Distance to reference" -> "Distance to reference"
+			else -> label.removePrefix("rln").replace(Regex("([a-z])([A-Z])"), "$1 $2")
+		}
+
+	private fun metadataUiLabel(): String {
+		val names = metadataLabels.map { prettyLabel(it) }.distinct()
+		return when {
+			names.size == 1 -> names.first()
+			names.isEmpty() && metadataFallbackLabel != null -> prettyLabel(metadataFallbackLabel)
+			else -> "Metadata"
+		}
+	}
 
 	private fun formatMetadata(value: Double?): String {
 		if (value == null) return "—"
@@ -461,7 +507,14 @@ class TwoDClassGallery(
 		return when {
 			abs >= 100 -> value.toInt().toString()
 			abs >= 10 -> ((value * 10).toInt() / 10.0).toString()
-			else -> ((value * 100).toInt() / 100.0).toString()
+			abs >= 1 -> ((value * 100).toInt() / 100.0).toString()
+			abs >= 0.0001 -> ((value * 10000).toInt() / 10000.0).toString()
+			abs == 0.0 -> "0"
+			else -> {
+				val exp = floor(log10(abs)).toInt()
+				val mant = value / 10.0.pow(exp.toDouble())
+				"${((mant * 100).toInt() / 100.0)}e$exp"
+			}
 		}
 	}
 
@@ -599,6 +652,20 @@ class TwoDClassGallery(
 			if (status != null) {
 				frame.add(status)
 			}
+			val refBadge = if (showReference) {
+				Span("Ref", classes = setOf("ref-badge")).also { badge ->
+					badge.title = "Reference class. Click another included class to move the reference."
+					badge.onClick { event ->
+						event.stopPropagation()
+						if (cls.classNum !in excludedClassNums) {
+							onSetReference?.invoke(cls)
+						}
+					}
+					frame.add(badge)
+				}
+			} else {
+				null
+			}
 			if (showClass) {
 				frame.span("Class ${cls.classNum}", classes = setOf("thumbnail-overlay"))
 			}
@@ -614,9 +681,15 @@ class TwoDClassGallery(
 				}
 			}
 			tile.add(frame)
+			classDownload?.invoke(cls.classNum)?.let { badge ->
+				badge.addCssClass("class-mrc-download")
+				tile.add(badge)
+				badge.load()
+			}
 			tilesElem.add(tile)
-			tilesByClass[cls.classNum] = TileWidgets(tile, frame, status)
+			tilesByClass[cls.classNum] = TileWidgets(tile, frame, status, refBadge)
 		}
+		applyReferenceStyles()
 		syncIncludedOnly()
 	}
 
@@ -662,9 +735,16 @@ class TwoDClassGallery(
 		val before = ordered.take(index).map { it.classNum }
 		val after = ordered.drop(index + 1).map { it.classNum }
 		RowActionsMenu.closeOpen()
-		RowActionsMenu.toggle(
-			anchor,
-			listOf(
+		val items = mutableListOf<RowActionsMenu.Item>()
+		if (showReference && cls.classNum !in excludedClassNums) {
+			items += RowActionsMenu.Item(
+				label = "Set as reference",
+				iconClass = "fas fa-star",
+				onClick = { onSetReference?.invoke(cls) }
+			)
+			items += RowActionsMenu.Item(label = "", isSeparator = true)
+		}
+		items += listOf(
 				RowActionsMenu.Item(
 					label = "Select all before",
 					iconClass = "fas fa-arrow-up",
@@ -690,8 +770,22 @@ class TwoDClassGallery(
 					enabled = after.isNotEmpty(),
 					onClick = { onDeselectRange?.invoke(after) }
 				)
-			)
 		)
+		RowActionsMenu.toggle(anchor, items)
+	}
+
+	private fun applyReferenceStyles() {
+		if (!showReference) return
+		val ref = referenceClassNum
+		for ((classNum, widgets) in tilesByClass) {
+			val isRef = ref != null && classNum == ref && classNum !in excludedClassNums
+			if (isRef) {
+				widgets.tile.addCssClass("is-reference")
+			} else {
+				widgets.tile.removeCssClass("is-reference")
+			}
+			widgets.refBadge?.visible = isRef
+		}
 	}
 
 	private fun syncInclusion(status: Span, excluded: Boolean) {
@@ -711,6 +805,7 @@ class TwoDClassGallery(
 	private class TileWidgets(
 		val tile: Div,
 		val frame: Div,
-		val status: Span?
+		val status: Span?,
+		val refBadge: Span? = null
 	)
 }

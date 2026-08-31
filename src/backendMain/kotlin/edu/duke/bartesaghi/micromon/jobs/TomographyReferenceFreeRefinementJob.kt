@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceFreeRefinementNodeConfig
@@ -9,8 +11,10 @@ import edu.duke.bartesaghi.micromon.projects.RepresentativeImage
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImageType
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import org.bson.conversions.Bson
+import kotlin.io.path.div
 
 
 class TomographyReferenceFreeRefinementJob(
@@ -98,6 +102,21 @@ class TomographyReferenceFreeRefinementJob(
 		upstreamJob.manualParticlesList()
 			?.let { ParticlesJobs.writeTomography(project.osUsername, upstreamJob, dir, it) }
 
+		// After SVA classification, persist the included classes so PYP runs class-select.
+		upstreamClassify()?.let { classify ->
+			classify.writeSelectedClassesFile()
+			val selected = classify.selectedClassNums()
+			if (classify.allClassNums().isEmpty()) {
+				throw ServiceException("No classes found on the upstream STA classification block")
+			}
+			if (selected.isEmpty()) {
+				throw ServiceException("Include at least one class on the STA classification View tab before running Calculate reconstruction")
+			}
+			dir.createDirsIfNeededAs(project.osUsername)
+			val text = selected.joinToString("\n").let { if (it.isEmpty()) it else "$it\n" }
+			(dir / "selected_classes.txt").writeStringAs(project.osUsername, text)
+		}
+
 		// build the args for PYP
 		val pypArgs = launchArgValues()
 		pypArgs.extractFmt = "frealign"
@@ -107,6 +126,20 @@ class TomographyReferenceFreeRefinementJob(
 		// job was launched, move the args over
 		args.run()
 		update()
+	}
+
+	private fun upstreamClassify(): TomographySvaClassifyJob? {
+		var current: Job? = inMovieRefinement?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
+		while (current != null) {
+			if (current is TomographySvaClassifyJob) {
+				return current
+			}
+			val parents = current.inputs.toList()
+			current = if (parents.size == 1) {
+				try { parents[0].resolveJob<Job>() } catch (_: Exception) { null }
+			} else null
+		}
+		return null
 	}
 
 	private fun latestReconstruction(): Reconstruction? =

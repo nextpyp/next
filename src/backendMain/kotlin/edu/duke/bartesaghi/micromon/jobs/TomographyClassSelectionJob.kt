@@ -131,14 +131,14 @@ class TomographyClassSelectionJob(
 
 	private fun occupancyCacheKey(): String {
 		val upstream = findUpstream3DAVGJob()
-		val params = upstream?.params()
+		val params = upstream?.svaParams()
 		return "${upstream?.idOrThrow ?: idOrThrow}:${params?.numClasses ?: 0}:${params?.numIterations ?: 0}"
 	}
 
-	fun findUpstream3DAVGJob(): Tomography3DAVGJob? {
+	fun findUpstream3DAVGJob(): Job? {
 		var current: Job? = inMovieRefinement?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
 		while (current != null) {
-			if (current is Tomography3DAVGJob) {
+			if (current is Tomography3DAVGJob || current is TomographySvaClassifyJob) {
 				return current
 			}
 			val parentInputs = current.inputs.toList()
@@ -150,7 +150,7 @@ class TomographyClassSelectionJob(
 	}
 
 	fun allClassNums(): List<Int> {
-		val n = findUpstream3DAVGJob()?.params()?.numClasses ?: 0
+		val n = findUpstream3DAVGJob()?.svaParams()?.numClasses ?: 0
 		return if (n > 0) (1..n).toList() else emptyList()
 	}
 
@@ -192,7 +192,7 @@ class TomographyClassSelectionJob(
 	/** Up to four selected-class webps for the diagram node thumbnail. */
 	fun galleryImageURLs(size: ImageSize = ImageSize.Small): List<String> {
 		val upstream = findUpstream3DAVGJob() ?: return emptyList()
-		val iter = (upstream.params()?.numIterations ?: 0).coerceAtLeast(1)
+		val iter = (upstream.svaParams()?.numIterations ?: 0).coerceAtLeast(1)
 		return selectedClassNums().take(4).map { classNum ->
 			ITomography3DAVGService.classImagePath(upstream.idOrThrow, iter, classNum, size)
 		}
@@ -205,6 +205,12 @@ class TomographyClassSelectionJob(
 	suspend fun classOccupancies(): Map<Int, Int> {
 		val key = occupancyCacheKey()
 		occupancyCache[key]?.let { return it }
+		val upstream = findUpstream3DAVGJob()
+		val fromLogs = upstream?.svaClassOccupanciesFromLogs().orEmpty()
+		if (fromLogs.isNotEmpty()) {
+			occupancyCache[key] = fromLogs
+			return fromLogs
+		}
 		val parsed = loadUpstreamParticleList() ?: return emptyMap()
 		val counts = parsed.countsByClass()
 		if (counts.isNotEmpty()) {
@@ -223,6 +229,11 @@ class TomographyClassSelectionJob(
 		val key = occupancyCacheKey()
 		threefoldCache[key]?.let { return it }
 		val upstream = findUpstream3DAVGJob() ?: return emptyMap()
+		val fromLogs = upstream.svaThreefoldednessFromLogs()
+		if (fromLogs.isNotEmpty()) {
+			threefoldCache[key] = fromLogs
+			return fromLogs
+		}
 		val jobs = ClusterJob.getByMicromonJob(upstream.idOrThrow)
 		if (jobs.isEmpty()) {
 			return emptyMap()
@@ -400,7 +411,7 @@ class TomographyClassSelectionJob(
 	private suspend fun loadUpstreamParticleList(): SvaParticleClassFilter.ParsedList? {
 		val upstream = findUpstream3DAVGJob() ?: return null
 		val osUsername = projectOrThrow().osUsername
-		val dirs = listOf(upstream.avgDir(), upstream.dir / "frealign", upstream.dir)
+		val dirs = listOf(upstream.svaAvgDir(), upstream.dir / "frealign", upstream.dir)
 		val ranked = ArrayList<Pair<Int, Path>>()
 		for (folder in dirs) {
 			if (!folder.exists()) continue

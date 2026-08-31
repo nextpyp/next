@@ -53,32 +53,33 @@ class ClassesMovie(
 	}
 
 	fun update(numClasses: Int?) {
+		val n = numClasses ?: 0
+		update(if (n > 0) (1..n).toList() else emptyList())
+	}
 
-		currentNumClasses = numClasses
+	fun update(classNums: List<Int>) {
+
+		currentNumClasses = classNums.size
 
 		contentElem.removeAll()
 
-		@Suppress("NAME_SHADOWING")
-		val numClasses = numClasses
-			?: 0
-		if (numClasses <= 0) {
+		if (classNums.isEmpty()) {
 			div("(No classes to show)", classes = setOf("empty", "spaced"))
 			return
 		}
 
-		// add items for classes if we need more, or remove them if we need fewer
-		// but keep the order of the exising items, which may have been sorted by the user
-		while (classItems.size > numClasses) {
-			classItems.removeLast()
-		}
-		while (classItems.size < numClasses) {
-			val classNum = classItems.size + 1
+		val keep = classNums.toSet()
+		classItems.removeAll { it.classNum !in keep }
+		val present = classItems.map { it.classNum }.toSet()
+		for (classNum in classNums) {
+			if (classNum in present) continue
 			val item = ClassItem(classNum)
 			item.check.switch.onChange = {
 				movie.update()
 			}
 			classItems.add(item)
 		}
+		classItems.sortBy { classNums.indexOf(it.classNum) }
 
 		// layout the content
 		val self = this // Kotlin DSLs are dumb ...

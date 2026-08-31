@@ -94,12 +94,34 @@ class Args(
 		val groups = blockOrThrow(blockId).groupIds
 			.mapNotNull { group(it) }
 
-		val args = groups.flatMap { group ->
+		val groupArgs = groups.flatMap { group ->
 			args(group.groupId)
-				.filter { it.hidden.isVisibleInBlock(blockId) }
 		}
 
-		return Args(emptyList(), groups, args)
+		// Keep hidden args that visible rows condition on (for example sva_mode on the
+		// split SVA blocks). The form hides those controls but still evaluates them.
+		val keepIds = groupArgs
+			.filter { it.hidden.isVisibleInBlock(blockId) }
+			.map { it.fullId }
+			.toMutableSet()
+		var growing = true
+		while (growing) {
+			growing = false
+			for (arg in groupArgs) {
+				if (arg.fullId !in keepIds) {
+					continue
+				}
+				val parentId = arg.condition?.targetFullId(arg.groupId)
+					?: continue
+				if (parentId in keepIds || groupArgs.none { it.fullId == parentId }) {
+					continue
+				}
+				keepIds.add(parentId)
+				growing = true
+			}
+		}
+
+		return Args(emptyList(), groups, groupArgs.filter { it.fullId in keepIds })
 	}
 
 	/** Like [filter], but uses [fallbackBlockId] when [primaryBlockId] is not in the PYP config. */

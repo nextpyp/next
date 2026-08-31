@@ -678,8 +678,9 @@ var ArgValues.prismTrainFft: Boolean?
 
 val Args.svaMode: Arg
 	get() = argOrThrow("sva", "mode")
-val ArgValues.svaMode: String?
+var ArgValues.svaMode: String?
 	get() = get(args.svaMode) as String?
+	set(value) { set(args.svaMode, value) }
 val Args.svaClassNum: Arg
 	get() = argOrThrow("sva_class", "num")
 val ArgValues.svaClassNum: Int
@@ -688,8 +689,14 @@ val Args.svaIterations: Arg
 	get() = argOrThrow("sva_refine", "iter")
 val ArgValues.svaIterations: Int
 	get() = (getOrDefault(args.svaIterations) as Long).toInt()
-val ArgValues.svaRefineIter: Int?
+var ArgValues.svaRefineIter: Int?
 	get() = (get(args.svaIterations) as Long?)?.toInt()
+	set(value) { set(args.svaIterations, value?.toLong()) }
+val Args.svaClassSelection: Arg
+	get() = argOrThrow("sva_class", "selection")
+var ArgValues.svaClassSelection: String?
+	get() = get(args.svaClassSelection) as String?
+	set(value) { set(args.svaClassSelection, value) }
 val Args.svaCenteringIterations: Arg
 	get() = argOrThrow("sva_centering", "iterations")
 val ArgValues.svaCenteringIterations: Int
@@ -702,12 +709,27 @@ val Args.svaApplySymmetry: Arg
 	get() = argOrThrow("sva_centering", "symmetry")
 val ArgValues.svaApplySymmetry: Boolean
 	get() = getOrDefault(args.svaApplySymmetry) as Boolean
+val Args.svaCSymmetry: Arg
+	get() = argOrThrow("sva", "symmetry")
+val ArgValues.svaCSymmetry: Int
+	get() = (getOrDefault(args.svaCSymmetry) as Long).toInt()
 
-fun ArgValues.svaJobInfoString(): String {
-	val parts = mutableListOf<String>()
-	svaMode?.let { parts.add("Mode $it") }
-	svaRefineIter?.let { parts.add("Iteration $it") }
-	return parts.joinToString(": ")
+fun ArgValues.svaJobInfoString(classCount: Int? = null): String {
+	val iter = svaRefineIter ?: svaIterations
+	val extra = when (svaMode) {
+		"0" -> "${svaCenteringIterations} centering iteration(s)"
+		"1", "2" -> {
+			val n = classCount ?: svaClassNum
+			if (n > 0) "$n class(es)" else null
+		}
+		"3" -> "C$svaCSymmetry symmetry"
+		else -> null
+	}
+	return if (extra != null) {
+		"Iteration $iter: $extra"
+	} else {
+		"Iteration $iter"
+	}
 }
 
 /**

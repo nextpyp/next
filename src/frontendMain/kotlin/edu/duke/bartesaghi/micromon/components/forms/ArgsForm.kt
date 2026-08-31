@@ -163,7 +163,7 @@ class ArgsForm(
 			groupArgs.any { arg ->
 				val info = controls[arg]
 					?: return@any false
-				info.control.arg.required && info.control.isDefault()
+				arg.isActiveRequired() && info.control.isDefault()
 			}
 
 		override fun blur() {}
@@ -194,12 +194,41 @@ class ArgsForm(
 		}
 
 		fun areRequiredArgsSpecified(): Boolean =
-			controls.all { !it.control.arg.required || !it.control.isDefault() }
+			controls.none { it.control.arg.isActiveRequired() && it.control.isDefault() }
 
 		fun missingRequiredArgNames(): List<String> =
 			controls
-				.filter { it.control.arg.required && it.control.isDefault() }
+				.filter { it.control.arg.isActiveRequired() && it.control.isDefault() }
 				.map { it.control.arg.name }
+
+		private fun Arg.isActiveRequired(): Boolean {
+			if (!required) {
+				return false
+			}
+			if (fullId in form.excludeArgFullIds) {
+				return false
+			}
+			form.blockId?.let { blockId ->
+				if (!hidden.isVisibleInBlock(blockId)) {
+					return false
+				}
+			}
+			return isConditionSatisfied()
+		}
+
+		private fun Arg.isConditionSatisfied(): Boolean {
+			val condition = condition
+				?: return true
+			val parentControl = controls[condition.targetFullId(groupId)]
+				?: return condition.groupId != null
+			val parentValue = parentControl.control.getValueAsString()
+				?: ""
+			if (parentValue !in condition.values) {
+				return false
+			}
+			val parentArg = parentControl.control.arg
+			return parentArg.condition == null || parentArg.isConditionSatisfied()
+		}
 
 		fun areAtDefaults(): Boolean =
 			controls.all { it.control.isDefault() }
@@ -241,13 +270,23 @@ class ArgsForm(
 				}
 			}
 
-		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs =
-			ArgsInputs(
-				args = if (sectionizeResources) {
-					groupArgs.sortedForResourcesTab(form.resourcesSectionMode)
-				} else {
-					groupArgs
-				},
+		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs {
+			val resolvedArgs = if (sectionizeResources) {
+				groupArgs.sortedForResourcesTab(form.resourcesSectionMode)
+			} else {
+				groupArgs
+			}
+			val blockId = form.blockId
+			val implicitArgFullIds = if (blockId != null) {
+				resolvedArgs
+					.filter { !it.hidden.isVisibleInBlock(blockId) }
+					.map { it.fullId }
+					.toSet()
+			} else {
+				emptySet()
+			}
+			return ArgsInputs(
+				args = resolvedArgs,
 				values = values,
 				controls = controls,
 				outNodes = form.outNodes,
@@ -255,6 +294,7 @@ class ArgsForm(
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
 				excludeArgFullIds = form.excludeArgFullIds,
+				implicitArgFullIds = implicitArgFullIds,
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
 				onValuesChange = {
@@ -267,6 +307,7 @@ class ArgsForm(
 					}
 				},
 			)
+		}
 
 		init {
 			val me = this@Input
@@ -566,12 +607,16 @@ private data class ArgRowLayout(
 	val ancestorArgIds: List<String>,
 )
 
-private fun computeArgRowLayouts(args: List<Arg>, excludeArgFullIds: Set<String>): List<ArgRowLayout> {
+private fun computeArgRowLayouts(
+	args: List<Arg>,
+	excludeArgFullIds: Set<String>,
+	implicitArgFullIds: Set<String> = emptySet(),
+): List<ArgRowLayout> {
 	val conditionTargetStack = ArrayList<String>()
 	val layouts = ArrayList<ArgRowLayout>()
 
 	for (arg in args) {
-		if (arg.fullId in excludeArgFullIds) {
+		if (arg.fullId in excludeArgFullIds || arg.fullId in implicitArgFullIds) {
 			continue
 		}
 
@@ -657,6 +702,8 @@ class ArgsInputs(
 	val showAdvanced: () -> Boolean,
 	val showOnlySpecified: () -> Boolean,
 	val excludeArgFullIds: Set<String> = emptySet(),
+	/** Present for condition evaluation, but not shown as a form row. */
+	val implicitArgFullIds: Set<String> = emptySet(),
 	val sectionizeResources: Boolean = false,
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	val onValuesChange: (() -> Unit)? = null,
@@ -670,7 +717,7 @@ class ArgsInputs(
 		iconStyled("fas fa-filter", classes = setOf("icon"))
 		add(this@ArgsInputs.filteredEmptyText)
 	}
-	private val rowLayouts = computeArgRowLayouts(args, excludeArgFullIds)
+	private val rowLayouts = computeArgRowLayouts(args, excludeArgFullIds, implicitArgFullIds)
 	private val layoutIndexByArg = rowLayouts.withIndex().associate { (index, layout) -> layout.arg to index }
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 	private val tabControlInfos = ArrayList<ControlInfo>()
@@ -690,12 +737,19 @@ class ArgsInputs(
 				continue
 			}
 
-			val rowLayout = layoutIndexByArg[arg]
-				?.let { rowLayouts[it] }
-				?: error("missing row layout for ${arg.fullId}")
-			val depth = rowLayout.depth
+			val implicit = arg.fullId in implicitArgFullIds
+			val depth = if (implicit) {
+				0
+			} else {
+				val rowLayout = layoutIndexByArg[arg]
+					?.let { rowLayouts[it] }
+					?: error("missing row layout for ${arg.fullId}")
+				rowLayout.depth
+			}
 
-			val section = if (sectionizeResources) {
+			val section = if (implicit) {
+				null
+			} else if (sectionizeResources) {
 				ResourcesArgSection.fromArgName(arg.name)
 			} else {
 				null
@@ -826,6 +880,9 @@ class ArgsInputs(
 
 			val info = ControlInfo(control, icon, row)
 			controls[arg] = info
+			if (implicit) {
+				continue
+			}
 			tabControlInfos.add(info)
 			sectionHeaders.lastOrNull()?.members?.add(info)
 			treeContainerStack.parentForDepth(depth).add(row)

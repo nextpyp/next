@@ -12,10 +12,6 @@ import edu.duke.bartesaghi.micromon.pyp.cryodrgnKsample
 import edu.duke.bartesaghi.micromon.pyp.cryodrgnPc
 import edu.duke.bartesaghi.micromon.pyp.cryodrgnEpoch
 import edu.duke.bartesaghi.micromon.pyp.cryodrgnSkipumap
-import edu.duke.bartesaghi.micromon.pyp.svaClassNum
-import edu.duke.bartesaghi.micromon.pyp.svaIterations
-import edu.duke.bartesaghi.micromon.pyp.svaCenteringIterations
-import edu.duke.bartesaghi.micromon.pyp.svaApplySymmetry
 import io.ktor.application.*
 import io.ktor.features.*
 import io.ktor.routing.*
@@ -33,9 +29,9 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 			routing.route("kv/node/${Tomography3DAVGNodeConfig.ID}/{jobId}") {
 
-				fun PipelineContext<Unit, ApplicationCall>.authJob(permission: ProjectPermission): AuthInfo<Tomography3DAVGJob> {
+				fun PipelineContext<Unit, ApplicationCall>.authJob(permission: ProjectPermission): AuthInfo<Job> {
 					val jobId = call.parameters.getOrFail("jobId")
-					return call.authJob(jobId, permission)
+					return call.authSvaAveragingJob(jobId, permission)
 				}
 
 				fun PipelineContext<Unit,ApplicationCall>.parseClassNum(): Int =
@@ -201,11 +197,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 								val classNum = parseClassNum()
 								val size = parseSize()
 								val iteration = parseIteration()
-								val params = job.params()
-									?: throw NotFoundException()
-
-								// serve the image
-								val imagePath = job.avgDir() / "${job.dir.fileName}_iteration_${iteration.formatIter()}_level_${params.classes}_average_${classNum.formatCls()}.webp"
+								val imagePath = job.svaClassVolumePath(iteration, classNum, ext = "webp")
 								val cacheKey = WebCacheDir.Keys.ThreeDavgClass.parameterized("${iteration}_${classNum}")
 								ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 									?.respondPlaceholder(call, size)
@@ -218,11 +210,8 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 								// parse args
 								val job = authJob(ProjectPermission.Read).job
 								val classNum = parseClassNum()
-								val params = job.params()
-									?: throw NotFoundException()
-
 								val iteration = parseIteration()
-								call.respondFileMrc(job.avgDir() / "${job.dir.fileName}_iteration_${iteration.formatIter()}_level_${params.classes}_average_${classNum.formatCls()}.mrc")
+								call.respondFileMrc(job.svaClassVolumePath(iteration, classNum, ext = "mrc"))
 							}
 						}
 					}
@@ -237,11 +226,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 								val classNum = parseClassNum()
 								val size = parseSize()
 								val iteration = parseIteration()
-								val params = job.params()
-									?: throw NotFoundException()
-
-								// serve the image
-								val imagePath = job.avgDir() / "${job.dir.fileName}_iteration_${iteration.formatIter()}_refined_level_${params.classes}_average_${classNum.formatCls()}.webp"
+								val imagePath = job.svaClassVolumePath(iteration, classNum, refined = true, ext = "webp")
 								val cacheKey = WebCacheDir.Keys.ThreeDavgRefinedClass.parameterized("${iteration}_${classNum}")
 								ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 									?.respondPlaceholder(call, size)
@@ -254,11 +239,8 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 								// parse args
 								val job = authJob(ProjectPermission.Read).job
 								val classNum = parseClassNum()
-								val params = job.params()
-									?: throw NotFoundException()
-
 								val iteration = parseIteration()
-								call.respondFileMrc(job.avgDir() / "${job.dir.fileName}_iteration_${iteration.formatIter()}_refined_level_${params.classes}_average_${classNum.formatCls()}.mrc")
+								call.respondFileMrc(job.svaClassVolumePath(iteration, classNum, refined = true, ext = "mrc"))
 							}
 						}
 					}
@@ -298,6 +280,9 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 	private fun String.authJob(permission: ProjectPermission): AuthInfo<Tomography3DAVGJob> =
 		authJob(this, permission)
 
+	private fun String.authSvaJob(permission: ProjectPermission): AuthInfo<Job> =
+		call.authSvaAveragingJob(this, permission)
+
 	override suspend fun edit(jobId: String, args: Tomography3DAVGArgs?): Tomography3DAVGData = sanitizeExceptions {
 
 		val job = jobId.authJob(ProjectPermission.Write).job
@@ -322,27 +307,14 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun getParams(jobId: String): Option<Tomography3DAVGParams> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
-
-		job.pypParameters()
-			?.let {
-				Tomography3DAVGParams(
-					classes = it.svaClassNum,
-					iterations = it.svaIterations,
-					centeringIterations = it.svaCenteringIterations,
-					applySymmetry = it.svaApplySymmetry
-				)
-			}
-			.toOption()
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
+		job.svaParams().toOption()
 	}
 
 	override suspend fun classMrcData(jobId: String, iter: Int, classNum: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
-		val params = job.params()
-			?: throw NotFoundException()
-
-		val path = job.avgDir() / "${job.dir.fileName}_iteration_${iter.formatIter()}_level_${params.classes}_average_${classNum.formatCls()}.mrc"
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
+		val path = job.svaClassVolumePath(iter, classNum, ext = "mrc")
 		return path
 			.toFileDownloadData()
 			.toOption()
@@ -350,11 +322,8 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun refinedClassMrcData(jobId: String, iter: Int, classNum: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
-		val params = job.params()
-			?: throw NotFoundException()
-
-		val path = job.avgDir() / "${job.dir.fileName}_iteration_${iter.formatIter()}_refined_level_${params.classes}_average_${classNum.formatCls()}.mrc"
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
+		val path = job.svaClassVolumePath(iter, classNum, refined = true, ext = "mrc")
 		return path
 			.toFileDownloadData()
 			.toOption()
@@ -362,7 +331,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun averageMrcData(jobId: String, iter: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
 		val path = job.avgDir() / "${job.dir.fileName}_global_average_${iter}.mrc"
 		return path
 			.toFileDownloadData()
@@ -371,7 +340,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun averageSymmetrizedMrcData(jobId: String, iter: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
 		val path = job.avgDir() / "${job.dir.fileName}_global_average_${iter}_symmetrized.mrc"
 		return path
 			.toFileDownloadData()
@@ -380,7 +349,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun testMetricFilterMrcData(jobId: String): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
 		val path = job.avgDir() / "${job.dir.fileName}_test_metric_filtered.mrc"
 		return path
 			.toFileDownloadData()
@@ -389,7 +358,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun referencesMrcData(jobId: String, iter: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
 
 		val path = job.avgDir() / "${job.dir.fileName}_iteration_${iter.formatIter()}_refined_selected_average_0.mrc"
 		return path
@@ -399,7 +368,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 	override suspend fun referencesFilteredMrcData(jobId: String, iter: Int): Option<FileDownloadData> = sanitizeExceptions {
 
-		val job = jobId.authJob(ProjectPermission.Read).job
+		val job = jobId.authSvaJob(ProjectPermission.Read).job
 
 		val path = job.avgDir() / "${job.dir.fileName}_iteration_${iter.formatIter()}_refined_selected_average_0_filtered.mrc"
 		return path

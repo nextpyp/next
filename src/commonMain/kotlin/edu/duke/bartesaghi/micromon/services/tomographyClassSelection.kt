@@ -62,5 +62,16 @@ data class TomographyClassSelectionClasses(
 	val numClasses: Int,
 	val numIterations: Int,
 	val classes: List<TwoDClassData> = emptyList(),
-	val metadataLabels: List<String> = emptyList()
-)
+	val metadataLabels: List<String> = emptyList(),
+	/** When > 0, the gallery shows only this SVA iteration (split classify). */
+	val displayIteration: Int = 0
+) {
+	fun galleryIterations(): List<Int> =
+		if (displayIteration > 0) {
+			listOf(displayIteration)
+		} else if (numIterations > 0) {
+			(1..numIterations).toList()
+		} else {
+			emptyList()
+		}
+}

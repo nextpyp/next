@@ -70,7 +70,10 @@ class TomographyClassSelectionView(
 	private var classesInfo: TomographyClassSelectionClasses? = null
 	private val descriptionElem = Div(classes = setOf("description"))
 	private val summaryElem = Div(classes = setOf("particle-only-summary"))
-	private val gallery = TwoDClassGallery(showPills = true)
+	private val gallery = TwoDClassGallery(
+		showPills = true,
+		metadataFallbackLabel = "3-fold symmetry score"
+	)
 	private val iterations = ArrayList<Int>()
 	private val iterationsNav = BigListNav(
 		iterations,
@@ -130,8 +133,8 @@ class TomographyClassSelectionView(
 
 		classesInfo = info
 		iterations.clear()
-		if (info.numIterations > 0) {
-			iterations.addAll((1..info.numIterations).toList())
+		iterations.addAll(info.galleryIterations())
+		if (iterations.isNotEmpty()) {
 			iterationsNav.showItem(iterations.lastIndex, true)
 		}
 

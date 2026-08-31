@@ -151,6 +151,18 @@ object BlockViewContents {
 		register(Tomography3DAVGNodeConfig) { job ->
 			Tomography3DAVGView.mountBlockContent(this, project, job as Tomography3DAVGData)
 		}
+		register(TomographySvaCenterNodeConfig) { job ->
+			TomographySvaCenterView.mountBlockContent(this, project, job as TomographySvaCenterData)
+		}
+		register(TomographySvaClassifyNodeConfig) { job ->
+			TomographySvaClassifyView.mountBlockContent(this, project, job)
+		}
+		register(TomographySvaRefineNodeConfig) { job ->
+			TomographySvaRefineView.mountBlockContent(this, project, job as TomographySvaRefineData)
+		}
+		register(TomographySvaMraNodeConfig) { job ->
+			TomographySvaMraView.mountBlockContent(this, project, job as TomographySvaMraData)
+		}
 		register(TomographyClassSelectionNodeConfig) { job ->
 			TomographyClassSelectionView.mountBlockContent(this, project, job)
 		}

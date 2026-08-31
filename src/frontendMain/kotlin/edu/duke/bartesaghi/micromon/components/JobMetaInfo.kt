@@ -8,6 +8,11 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
 import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
+import edu.duke.bartesaghi.micromon.services.Tomography3DAVGData
+import edu.duke.bartesaghi.micromon.services.TomographySvaCenterData
+import edu.duke.bartesaghi.micromon.services.TomographySvaClassifyData
+import edu.duke.bartesaghi.micromon.services.TomographySvaMraData
+import edu.duke.bartesaghi.micromon.services.TomographySvaRefineData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
@@ -81,8 +86,14 @@ internal fun JobData.metaInfoLines(): List<String> {
 			else -> infoString
 		}
 		// Detect the refinement format: "Iteration N: X from Y projections|particles"
+		// STA/SVA uses the same "Iteration N: …" shape but the second part is not a map count.
+		val isSva = this is Tomography3DAVGData
+			|| this is TomographySvaCenterData
+			|| this is TomographySvaClassifyData
+			|| this is TomographySvaRefineData
+			|| this is TomographySvaMraData
 		val colonIdx = displayInfo.indexOf(':')
-		if (colonIdx > 0 && displayInfo.startsWith("Iteration ")) {
+		if (colonIdx > 0 && displayInfo.startsWith("Iteration ") && !isSva) {
 			val iterationNumber = displayInfo.substring("Iteration ".length, colonIdx).trim()
 			val countPart = displayInfo.substring(colonIdx + 1).trim()
 			lines.add("Map(s): $countPart")
@@ -97,10 +108,11 @@ internal fun JobData.metaInfoLines(): List<String> {
 		}
 	}
 
-	if (this is SingleParticleClassSelectionData || this is TomographyClassSelectionData) {
+	if (this is SingleParticleClassSelectionData || this is TomographyClassSelectionData || this is TomographySvaClassifyData) {
 		val selected = when (this) {
 			is SingleParticleClassSelectionData -> selectedClassNums
 			is TomographyClassSelectionData -> selectedClassNums
+			is TomographySvaClassifyData -> selectedClassNums
 			else -> emptyList()
 		}
 		if (selected.isEmpty()) {
@@ -109,6 +121,9 @@ internal fun JobData.metaInfoLines(): List<String> {
 			lines.add("Class ${selected.first()} selected")
 		} else {
 			lines.add("Classes ${selected.joinToString(", ")} selected")
+		}
+		if (this is TomographySvaClassifyData) {
+			referenceClassNum?.let { lines.add("Reference class $it") }
 		}
 	}
 
@@ -123,12 +138,13 @@ internal fun JobData.metaInfoLines(): List<String> {
 	}
 
 	val numParticles = (d.numParticles as? Number)?.toLong()
-	if (numParticles != null) {
+	if (numParticles != null && (this !is TomographySvaClassifyData || numParticles > 0L)) {
 		lines.add(
 			when (this) {
 				is SingleParticleClassSelectionData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} segment(s) selected"
-				is TomographyClassSelectionData ->
+				is TomographyClassSelectionData,
+				is TomographySvaClassifyData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
 				is SingleParticleClass2dRefinementData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"

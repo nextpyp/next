@@ -227,7 +227,11 @@ object PypService {
 					is TomographyFlexibleRefinementJob,
 					is TomographyAfterFlexibleRefinementJob -> RefinementJobs.eventListeners.sendParams(job.idOrThrow, values)
 
-					is Tomography3DAVGJob -> {
+					is Tomography3DAVGJob,
+					is TomographySvaCenterJob,
+					is TomographySvaClassifyJob,
+					is TomographySvaRefineJob,
+					is TomographySvaMraJob -> {
 						val jobData = job.data()
 						Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
 							.forEach { it.onJobUpdate(jobData) }

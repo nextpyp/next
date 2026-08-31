@@ -8,9 +8,12 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.ProjectView
+import edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView
+import edu.duke.bartesaghi.micromon.views.TomographySvaRefineView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import kotlinx.coroutines.Job
 import io.kvision.core.Component
@@ -241,6 +244,10 @@ class ProjectJobsPanelHost(
 	 * Keeps the host alive so the shared jobs panel width and websocket state are preserved.
 	 */
 	fun prepareForProjectView() {
+		AppScope.launch {
+			TomographySvaClassifyView.flushActive()
+			TomographySvaRefineView.flushActive()
+		}
 		hideJobsPanel()
 		blockPageActive = false
 		focusJobIdForStatus = null
@@ -421,6 +428,8 @@ class ProjectJobsPanelHost(
 
 		val token = ++blockViewReloadToken
 		blockViewReloadJob?.cancel()
+		TomographySvaClassifyView.discardActive()
+		TomographySvaRefineView.discardActive()
 		blockViewReloadJob = AppScope.launch {
 			clearBlockViewContent(layout)
 
@@ -619,7 +628,8 @@ class ProjectJobsPanelHost(
 										FocusBlockStats.notify(job)
 										if (realtimeMsg.jobId == focusId
 											&& (focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
-												|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID)
+												|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID
+												|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID)
 										) {
 											refreshFocusBlockView(focusNode)
 										}
