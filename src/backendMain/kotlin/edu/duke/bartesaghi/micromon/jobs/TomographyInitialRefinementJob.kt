@@ -98,6 +98,8 @@ class TomographyInitialRefinementJob(
 		upstreamJob.manualParticlesList()
 			?.let { ParticlesJobs.writeTomography(project.osUsername, upstreamJob, dir, it) }
 
+		writeUpstreamClassifySelection("Ab-initio reconstruction")
+
 		// build the args for PYP
 		val pypArgs = launchArgValues()
 		pypArgs.extractFmt = "frealign"

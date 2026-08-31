@@ -7,6 +7,8 @@ import edu.duke.bartesaghi.micromon.nodes.Tomography3DAVGNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyCoarseRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyNewCoarseRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceBasedRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceFreeRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaCenterNodeConfig
@@ -66,26 +68,41 @@ class TestSvaFamily : FunSpec({
 		SvaFamily.compactedClassNums(listOf(1, 3, 5), emptyList()) shouldBe listOf(1, 3, 5)
 	}
 
-	test("centering does not chain to another centering") {
-		compatible(TomographySvaCenterNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
-	}
-
-	test("centering can feed classification and reconstruction") {
+	test("centering only feeds classification and the reconstruction family") {
 		compatible(TomographySvaCenterNodeConfig, TomographySvaClassifyNodeConfig) shouldBe true
 		compatible(TomographySvaCenterNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
+		compatible(TomographySvaCenterNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true
+		compatible(TomographySvaCenterNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe true
+		compatible(TomographySvaCenterNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		compatible(TomographySvaCenterNodeConfig, TomographySvaRefineNodeConfig) shouldBe false
+		compatible(TomographySvaCenterNodeConfig, TomographySvaMraNodeConfig) shouldBe false
+		compatible(TomographySvaCenterNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
+		compatible(TomographySvaCenterNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+		compatible(TomographySvaCenterNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
 	}
 
-	test("classification feeds refine or Calculate reconstruction, not Class Selection") {
+	test("classification feeds refine and the reconstruction family, not Class Selection") {
 		compatible(TomographySvaClassifyNodeConfig, TomographySvaRefineNodeConfig) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
+		compatible(TomographySvaClassifyNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true
+		compatible(TomographySvaClassifyNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
-		compatible(TomographySvaClassifyNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe false
-		compatible(TomographySvaClassifyNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe false
 		compatible(TomographySvaClassifyNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
 	}
 
-	test("legacy SVA can still feed Class Selection") {
+	test("legacy SVA only feeds class selection, reconstruction, itself, and native refinements") {
 		compatible(Tomography3DAVGNodeConfig, TomographyClassSelectionNodeConfig) shouldBe true
+		compatible(Tomography3DAVGNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
+		compatible(Tomography3DAVGNodeConfig, Tomography3DAVGNodeConfig) shouldBe true
+		compatible(Tomography3DAVGNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe true
+		compatible(Tomography3DAVGNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true
+		compatible(Tomography3DAVGNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographySvaClassifyNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographySvaRefineNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographySvaMraNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographyPickingNodeConfig) shouldBe false
 	}
 
 	test("refine and mra stay in the SVA cycle") {

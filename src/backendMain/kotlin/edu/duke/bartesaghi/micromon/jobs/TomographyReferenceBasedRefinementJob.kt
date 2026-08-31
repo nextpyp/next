@@ -98,6 +98,8 @@ class TomographyReferenceBasedRefinementJob(
 		upstreamJob.manualParticlesList()
 			?.let { ParticlesJobs.writeTomography(project.osUsername, upstreamJob, dir, it) }
 
+		writeUpstreamClassifySelection("Reference-based refinement")
+
 		// build the args for PYP
 		val pypArgs = launchArgValues()
 		pypArgs.extractFmt = "frealign"

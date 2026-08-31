@@ -12,13 +12,44 @@ object SvaFamily {
 	val newModeIds = setOf(CENTER_ID, CLASSIFY_ID, REFINE_ID, MRA_ID)
 	val averagingIds = newModeIds + LEGACY_ID
 
+	/** Calculate reconstruction, Ab-initio, and Reference-based. */
+	val reconstructionFamilyIds = setOf(
+		TomographyReferenceFreeRefinementNodeConfig.ID,
+		TomographyInitialRefinementNodeConfig.ID,
+		TomographyReferenceBasedRefinementNodeConfig.ID
+	)
+
+	/** Blocks that may sit immediately after the combined legacy SVA block. */
+	val legacyDownstreamIds = reconstructionFamilyIds + setOf(
+		TomographyClassSelectionNodeConfig.ID,
+		LEGACY_ID
+	)
+
+	/** After centering: classification (0 → 1) or the reconstruction family. */
+	val centerDownstreamIds = reconstructionFamilyIds + CLASSIFY_ID
+
+	/** After classification: refine (1 → 2) or the reconstruction family. */
+	val classifyDownstreamIds = reconstructionFamilyIds + REFINE_ID
+
 	fun isAveraging(nodeId: String): Boolean =
 		nodeId in averagingIds
 
 	fun isNewMode(nodeId: String): Boolean =
 		nodeId in newModeIds
 
-	/** Classify / refine / MRA: stay in the SVA cycle (classify can also feed Calculate reconstruction). */
+	fun isLegacyDownstream(nodeId: String): Boolean =
+		nodeId in legacyDownstreamIds
+
+	fun isReconstructionFamily(nodeId: String): Boolean =
+		nodeId in reconstructionFamilyIds
+
+	fun isCenterDownstream(nodeId: String): Boolean =
+		nodeId in centerDownstreamIds
+
+	fun isClassifyDownstream(nodeId: String): Boolean =
+		nodeId in classifyDownstreamIds
+
+	/** Classify / refine / MRA: stay in the SVA cycle (classify can also feed the reconstruction family). */
 	fun isCycleInternal(nodeId: String): Boolean =
 		nodeId == CLASSIFY_ID || nodeId == REFINE_ID || nodeId == MRA_ID
 

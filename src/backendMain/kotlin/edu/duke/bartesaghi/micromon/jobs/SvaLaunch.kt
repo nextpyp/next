@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.jobs
 
 import edu.duke.bartesaghi.micromon.Backend
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
+import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.pyp.*
@@ -11,6 +13,7 @@ import edu.duke.bartesaghi.micromon.services.ProjectPermission
 import edu.duke.bartesaghi.micromon.services.Tomography3DAVGParams
 import edu.duke.bartesaghi.micromon.services.TomographySvaArgs
 import io.ktor.application.ApplicationCall
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import java.nio.file.Path
 import kotlin.io.path.div
@@ -143,6 +146,39 @@ fun Job.svaClassVolumePath(iter: Int, classNum: Int, refined: Boolean = false, e
 	}
 	return match?.toPath()
 		?: avg / "${dir.fileName}_iteration_${iterTok}_${kind}_${level ?: 0}_average_${clsTok}.$ext"
+}
+
+fun Job.findUpstreamSvaClassify(): TomographySvaClassifyJob? {
+	var current: Job? = inputs.firstOrNull()?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
+	while (current != null) {
+		if (current is TomographySvaClassifyJob) {
+			return current
+		}
+		val parents = current.inputs.toList()
+		current = if (parents.size == 1) {
+			try { parents[0].resolveJob<Job>() } catch (_: Exception) { null }
+		} else null
+	}
+	return null
+}
+
+/** Persist classify-gallery includes so PYP class-select can filter the particle list. */
+suspend fun Job.writeUpstreamClassifySelection(downstreamName: String) {
+	val classify = findUpstreamSvaClassify() ?: return
+	classify.writeSelectedClassesFile()
+	val selected = classify.selectedClassNums()
+	if (classify.allClassNums().isEmpty()) {
+		throw ServiceException("No classes found on the upstream STA classification block")
+	}
+	if (selected.isEmpty()) {
+		throw ServiceException(
+			"Include at least one class on the STA classification View tab before running $downstreamName"
+		)
+	}
+	val project = projectOrThrow()
+	dir.createDirsIfNeededAs(project.osUsername)
+	val text = selected.joinToString("\n").let { if (it.isEmpty()) it else "$it\n" }
+	(dir / "selected_classes.txt").writeStringAs(project.osUsername, text)
 }
 
 fun Job.svaClassSelectionOrder(): List<Int> {

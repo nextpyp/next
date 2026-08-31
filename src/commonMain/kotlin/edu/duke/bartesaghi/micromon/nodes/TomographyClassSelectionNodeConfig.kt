@@ -9,7 +9,6 @@ object TomographyClassSelectionNodeConfig : NodeConfig {
 	override val configId = "tomo_class_select"
 	override val name = "Class Selection"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Legacy
 
 	val movieRefinementIn = NodeConfig.Data("movie-refinement-in", NodeConfig.Data.Type.MovieRefinement)
 	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinement)

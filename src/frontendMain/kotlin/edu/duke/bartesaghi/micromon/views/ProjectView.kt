@@ -496,8 +496,21 @@ class ProjectView(val project: ProjectData) : View {
 
 			try {
 
-				val jobs = Services.projects.getJobs(project.owner.id, project.projectId)
-					.map { JobData.deserialize(it) }
+				val jobs = try {
+					Services.projects.getJobs(project.owner.id, project.projectId)
+						.mapNotNull { serialized ->
+							try {
+								JobData.deserialize(serialized)
+							} catch (t: Throwable) {
+								console.warn("Skipping a block that failed to deserialize", t)
+								null
+							}
+						}
+				} catch (t: Throwable) {
+					t.reportError()
+					Toast.error("Failed to load project blocks: ${t.message ?: "(unknown)"}")
+					emptyList()
+				}
 
 				// make nodes and links in one paint — each node constructor otherwise
 				// triggers a full canvas + minimap refresh
@@ -606,8 +619,9 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			driver.showActiveSecondaryView()
-			driver.refreshMissingRequiredArgs()
-
+			// KVision 4.5 CallAgents cannot overlap requests. Wait for getArgs()
+			// before getJob() so they never share a service in flight.
+			driver.refreshMissingRequiredArgsNow()
 			loadDisplayCounts(diagram)
 		}
 	}
@@ -712,14 +726,6 @@ class ProjectView(val project: ProjectData) : View {
 			}
 			BlockArgsForm.isRunStoppingForBlock = { jobId ->
 				jobsMonitor.isStoppingRunForBlock(jobId)
-			}
-
-			AppScope.launch {
-				try {
-					importWorkflows = Services.projects.workflows()
-				} catch (t: Throwable) {
-					importWorkflowsError = t
-				}
 			}
 
 			stackPanel.visible = true
@@ -911,33 +917,40 @@ class ProjectView(val project: ProjectData) : View {
 			refreshMissingRequiredArgs()
 		}
 
+		fun refreshMissingRequiredArgs() {
+			AppScope.launch {
+				refreshMissingRequiredArgsNow()
+			}
+		}
+
 		/**
 		 * Re-checks which blocks are missing required parameters, and repaints the list or
 		 * gallery if any of them changed. The graph repaints itself node by node.
+		 *
+		 * Same-type blocks share one KVision service; [ServerVal] single-flights the schema
+		 * fetch so those parallel checks do not collide.
 		 */
-		fun refreshMissingRequiredArgs() {
+		suspend fun refreshMissingRequiredArgsNow() {
 			val nodes = diagram.nodes().toList()
 			if (nodes.isEmpty()) {
 				return
 			}
-			AppScope.launch {
-				val changed = coroutineScope {
-					nodes
-						.map { node -> async { node.refreshMissingRequiredArgs() } }
-						.awaitAll()
-				}
-				if (!changed.any { it }) {
-					return@launch
-				}
-				diagram.batch {
-					for ((i, node) in nodes.withIndex()) {
-						if (changed[i]) {
-							node.renderButtons()
-						}
+			val changed = coroutineScope {
+				nodes
+					.map { node -> async { node.refreshMissingRequiredArgs() } }
+					.awaitAll()
+			}
+			if (!changed.any { it }) {
+				return
+			}
+			diagram.batch {
+				for ((i, node) in nodes.withIndex()) {
+					if (changed[i]) {
+						node.renderButtons()
 					}
 				}
-				refreshSecondaryViews()
 			}
+			refreshSecondaryViews()
 		}
 
 		private fun refreshSecondaryViews() {
@@ -3023,17 +3036,20 @@ private suspend fun loadDisplayCounts(diagram: Diagram) {
 		return
 	}
 
+	// Same block type shares one KVision service; request those jobs one at a time.
 	val updates = coroutineScope {
-		nodes.map { node ->
+		nodes.groupBy { it.config.id }.values.map { group ->
 			async {
-				try {
-					node to node.config.clientInfo.getJob(node.jobId)
-				} catch (_: Throwable) {
-					// leave "??" counts in place if the lazy load fails
-					null
+				group.mapNotNull { node ->
+					try {
+						node to node.config.clientInfo.getJob(node.jobId)
+					} catch (_: Throwable) {
+						// leave "??" counts in place if the lazy load fails
+						null
+					}
 				}
 			}
-		}.awaitAll()
+		}.awaitAll().flatten()
 	}
 
 	diagram.batch {

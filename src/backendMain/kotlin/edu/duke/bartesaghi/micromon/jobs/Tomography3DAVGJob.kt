@@ -64,7 +64,13 @@ class Tomography3DAVGJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			pypParametersOrNewestArgs().svaJobInfoString()
+			if (svaHasFinishedRun()) {
+				try {
+					pypParametersOrNewestArgs().svaJobInfoString()
+				} catch (_: Throwable) {
+					""
+				}
+			} else ""
 		)
 
 	override suspend fun launch(runId: Int) {

@@ -255,7 +255,11 @@ actual class ProjectsService : IProjectsService {
 			val jobs = Job.allFromProject(userId, projectId)
 			buildList {
 				for (job in jobs) {
-					add(job.data().serialize())
+					try {
+						add(job.data().serialize())
+					} catch (t: Throwable) {
+						Backend.log.warn("Skipping job ${job.id} during getJobs: ${t.message}", t)
+					}
 				}
 			}
 		}
