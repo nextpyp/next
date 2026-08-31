@@ -7,7 +7,7 @@ object TomographySvaRefineNodeConfig : NodeConfig {
 
 	override val id = ID
 	override val configId = "tomo_sva_align"
-	override val name = "STA refine"
+	override val name = "STA refinement"
 	override val hasFiles = true
 
 	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinement)
