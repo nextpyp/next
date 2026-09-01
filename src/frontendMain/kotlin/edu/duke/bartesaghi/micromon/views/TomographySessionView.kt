@@ -400,6 +400,7 @@ class TomographySessionView(
 					name = "Name",
 					control = nameText,
 					isSpecified = { !nameText.value.isNullOrBlank() },
+					wideControl = true,
 				)
 				wireArgFormFieldRowRefresh(nameRow, nameText)
 
@@ -407,6 +408,7 @@ class TomographySessionView(
 					name = "Location",
 					control = folderInput.locationControl,
 					isSpecified = { !folderInput.locationControl.value.isNullOrBlank() },
+					wideControl = true,
 				)
 				wireArgFormFieldRowRefresh(locationRow, folderInput.locationControl, folderInput.locationPicker)
 
@@ -414,6 +416,7 @@ class TomographySessionView(
 					name = "Folder name",
 					control = folderInput.folderNameText,
 					isSpecified = { !folderInput.folderNameText.value.isNullOrBlank() },
+					wideControl = true,
 				)
 				wireArgFormFieldRowRefresh(folderNameRow, folderInput.folderNameText)
 
@@ -986,7 +989,7 @@ class TomographySessionView(
 		}
 		actions.removeAll()
 
-		SessionActionsMenu.build(
+		val barActions = SessionActionsMenu.build(
 			container = actions,
 			viewport = viewport,
 			session = session,
@@ -997,6 +1000,8 @@ class TomographySessionView(
 			onFilesDeleted = { jobsMonitor?.clearAllJobs() },
 			onDeleted = { SessionsView.go() },
 		)
+		jobsMonitor?.onRunningChanged = { running -> barActions.setRunning(running) }
+		barActions.setRunning(jobsMonitor?.isSessionRunning() == true)
 	}
 
 	private fun applySessionRenamed(updated: TomographySessionData, layout: JobsDockLayout) {

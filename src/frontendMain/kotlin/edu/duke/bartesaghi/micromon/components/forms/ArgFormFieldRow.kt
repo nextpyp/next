@@ -78,7 +78,8 @@ class ArgFormFieldRow(
 	private val required: Boolean = true,
 	private val isSpecified: () -> Boolean,
 	description: String? = null,
-) : Div(classes = setOf("args-form-row")) {
+	wideControl: Boolean = false,
+) : Div(classes = setOf("args-form-row") + if (wideControl) setOf("args-form-row-wide") else emptySet()) {
 
 	val icon = ArgIcon(ArgIcon.State.Required)
 
