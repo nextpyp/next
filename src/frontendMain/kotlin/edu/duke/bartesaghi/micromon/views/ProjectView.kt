@@ -1438,6 +1438,7 @@ class ProjectView(val project: ProjectData) : View {
 		private fun closeRunPanel() {
 			runPanelGeneration++
 			runPanelBuiltKey = null
+			jobsMonitor.onJobFilterChanged = null
 			jobsMonitor.closeRunPanel()
 		}
 
@@ -1474,6 +1475,7 @@ class ProjectView(val project: ProjectData) : View {
 
 		private fun showRunPanelEmpty(contentKey: String) {
 			runPanelGeneration++
+			jobsMonitor.onJobFilterChanged = null
 			jobsMonitor.runFilterContainer().removeAll()
 			jobsMonitor.runFooterContainer().removeAll()
 			val body = jobsMonitor.runBodyContainer()
@@ -2564,7 +2566,7 @@ class ProjectView(val project: ProjectData) : View {
 			setAll: () -> Unit,
 			setNone: () -> Unit,
 			onOnly: (Node) -> Unit
-		) {
+		): Disclosure {
 			val group = Disclosure(
 				label = {
 					span(groupTitle, classes = setOf("jobs-period-label"))
@@ -2613,6 +2615,7 @@ class ProjectView(val project: ProjectData) : View {
 			)
 			add(group)
 			group.open = true
+			return group
 		}
 
 		private fun showRunPanel(nodes: List<Node>, contentKey: String) {
@@ -2620,6 +2623,7 @@ class ProjectView(val project: ProjectData) : View {
 			dismissImportWorkflowModal()
 
 			// Cancel any in-flight build; keep the previous panel visible until this one is ready.
+			jobsMonitor.onJobFilterChanged = null
 			val generation = ++runPanelGeneration
 			val filterContainer = jobsMonitor.runFilterContainer()
 			val bodyContainer = jobsMonitor.runBodyContainer()
@@ -2664,12 +2668,26 @@ class ProjectView(val project: ProjectData) : View {
 				val runFilterPills = LinkedHashMap<RunBlockFilter, Span>()
 				val runFilterCounts = LinkedHashMap<RunBlockFilter, Span>()
 				var runFilter = RunBlockFilter.All
+				val changedJobIds = HashSet<String>().apply {
+					for (node in changedNodes) {
+						add(node.jobId)
+					}
+				}
+				lateinit var changedGroup: Disclosure
+				lateinit var markedGroup: Disclosure
+				lateinit var selectionEmpty: Div
+				lateinit var selectionEmptyText: Span
+				lateinit var runFilterLabel: Span
 
 				fun applyRunBlockFilter() {
+					var anyVisible = false
+					var anyChangedVisible = false
+					var anyMarkedVisible = false
 					for ((jobId, block) in blockElems) {
 						val selected = nodeFlags[jobId] == true
 						val invalid = !nodeValid.getValue(jobId)
-						val wantVisible = when (runFilter) {
+						val inDiagramSelection = jobsMonitor.matchesJobFilter(jobId)
+						val wantVisible = inDiagramSelection && when (runFilter) {
 							RunBlockFilter.All -> true
 							RunBlockFilter.Selected -> selected
 							RunBlockFilter.Unselected -> !selected
@@ -2678,6 +2696,31 @@ class ProjectView(val project: ProjectData) : View {
 						if (block.visible != wantVisible) {
 							block.visible = wantVisible
 						}
+						if (wantVisible) {
+							anyVisible = true
+							if (jobId in changedJobIds) {
+								anyChangedVisible = true
+							} else {
+								anyMarkedVisible = true
+							}
+						}
+					}
+
+					val diagramFilter = jobsMonitor.currentJobFilter()
+					changedGroup.visible = if (changedNodes.isEmpty()) diagramFilter == null else anyChangedVisible
+					markedGroup.visible = if (markedRunnableNodes.isEmpty()) diagramFilter == null else anyMarkedVisible
+
+					val emptyText = when {
+						diagramFilter != null && diagramFilter.size == 1 -> "No pending jobs for this block"
+						diagramFilter != null -> "No pending jobs for the selected blocks"
+						else -> "No blocks match the current filters"
+					}
+					if (selectionEmptyText.content != emptyText) {
+						selectionEmptyText.content = emptyText
+					}
+					val showEmpty = !anyVisible && (changedNodes.isNotEmpty() || markedRunnableNodes.isNotEmpty())
+					if (selectionEmpty.visible != showEmpty) {
+						selectionEmpty.visible = showEmpty
 					}
 				}
 
@@ -2698,10 +2741,25 @@ class ProjectView(val project: ProjectData) : View {
 							span.content = value
 						}
 					}
-					setCount(RunBlockFilter.All, nodes.size.toString())
-					setCount(RunBlockFilter.Selected, nodeFlags.count { it.value }.toString())
-					setCount(RunBlockFilter.Unselected, nodeFlags.count { !it.value }.toString())
-					setCount(RunBlockFilter.Invalid, nodes.count { !nodeValid.getValue(it.jobId) }.toString())
+					val counted = nodes.filter { jobsMonitor.matchesJobFilter(it.jobId) }
+					setCount(RunBlockFilter.All, counted.size.toString())
+					setCount(RunBlockFilter.Selected, counted.count { nodeFlags[it.jobId] == true }.toString())
+					setCount(RunBlockFilter.Unselected, counted.count { nodeFlags[it.jobId] != true }.toString())
+					setCount(RunBlockFilter.Invalid, counted.count { !nodeValid.getValue(it.jobId) }.toString())
+				}
+
+				fun updateRunFilterLabel() {
+					val filter = jobsMonitor.currentJobFilter()
+					runFilterLabel.title = when {
+						filter == null -> "Filters"
+						filter.size == 1 -> "Showing this block"
+						else -> "Showing ${filter.size} selected blocks"
+					}
+					if (filter != null) {
+						runFilterLabel.addCssClass("active")
+					} else {
+						runFilterLabel.removeCssClass("active")
+					}
 				}
 
 				fun buildRunFilterBar() {
@@ -2709,7 +2767,7 @@ class ProjectView(val project: ProjectData) : View {
 					runFilterPills.clear()
 					runFilterCounts.clear()
 
-					filterContainer.span(classes = setOf("jobs-filter-label")) {
+					runFilterLabel = filterContainer.span(classes = setOf("jobs-filter-label")) {
 						title = "Filters"
 						iconStyled("fas fa-filter")
 					}
@@ -2747,17 +2805,18 @@ class ProjectView(val project: ProjectData) : View {
 
 					updateRunFilterPills()
 					updateRunFilterCounts()
+					updateRunFilterLabel()
 				}
 
 				val jobIds = ArrayList<String>()
 				fun update() {
 					jobIds.clear()
 					jobIds.addAll(changedNodes
-						.filter { nodeFlags[it.jobId] == true }
+						.filter { nodeFlags[it.jobId] == true && jobsMonitor.matchesJobFilter(it.jobId) }
 						.map { it.jobId }
 					)
 					jobIds.addAll(markedRunnableNodes
-						.filter { nodeFlags[it.jobId] == true }
+						.filter { nodeFlags[it.jobId] == true && jobsMonitor.matchesJobFilter(it.jobId) }
 						.map { it.jobId }
 					)
 
@@ -2781,6 +2840,7 @@ class ProjectView(val project: ProjectData) : View {
 					}
 
 					updateRunFilterCounts()
+					updateRunFilterLabel()
 					applyRunBlockFilter()
 				}
 
@@ -2792,11 +2852,24 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 
+				fun selectGroup(groupNodes: List<Node>, selected: Boolean) {
+					withRunSelectionUpdate {
+						for (node in groupNodes) {
+							if (!jobsMonitor.matchesJobFilter(node.jobId)) {
+								continue
+							}
+							if (nodeFlags[node.jobId] != selected) {
+								nodeFlags[node.jobId] = selected
+								syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
+							}
+						}
+					}
+				}
+
 				buildRunFilterBar()
-				update()
 
 				bodyContainer.batch {
-					bodyContainer.showRunConfigGroup(
+					changedGroup = bodyContainer.showRunConfigGroup(
 						groupTitle = "New or Changed blocks",
 						nodes = changedNodes,
 						nodeFlags = nodeFlags,
@@ -2809,33 +2882,15 @@ class ProjectView(val project: ProjectData) : View {
 								syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
 							}
 						},
-						setAll = {
-							withRunSelectionUpdate {
-								for (node in changedNodes) {
-									if (nodeFlags[node.jobId] != true) {
-										nodeFlags[node.jobId] = true
-										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
-									}
-								}
-							}
-						},
-						setNone = {
-							withRunSelectionUpdate {
-								for (node in changedNodes) {
-									if (nodeFlags[node.jobId] != false) {
-										nodeFlags[node.jobId] = false
-										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
-									}
-								}
-							}
-						},
+						setAll = { selectGroup(changedNodes, true) },
+						setNone = { selectGroup(changedNodes, false) },
 						onOnly = { node ->
 							withRunSelectionUpdate {
 								applyRunBlockFlags(nodeFlags, pillElems, blockElems) { it == node.jobId }
 							}
 						}
 					)
-					bodyContainer.showRunConfigGroup(
+					markedGroup = bodyContainer.showRunConfigGroup(
 						groupTitle = "Marked runnable blocks",
 						nodes = markedRunnableNodes,
 						nodeFlags = nodeFlags,
@@ -2848,33 +2903,19 @@ class ProjectView(val project: ProjectData) : View {
 								syncRunBlockSelection(pillElems, blockElems, nodeFlags, jobId)
 							}
 						},
-						setAll = {
-							withRunSelectionUpdate {
-								for (node in markedRunnableNodes) {
-									if (nodeFlags[node.jobId] != true) {
-										nodeFlags[node.jobId] = true
-										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
-									}
-								}
-							}
-						},
-						setNone = {
-							withRunSelectionUpdate {
-								for (node in markedRunnableNodes) {
-									if (nodeFlags[node.jobId] != false) {
-										nodeFlags[node.jobId] = false
-										syncRunBlockSelection(pillElems, blockElems, nodeFlags, node.jobId)
-									}
-								}
-							}
-						},
+						setAll = { selectGroup(markedRunnableNodes, true) },
+						setNone = { selectGroup(markedRunnableNodes, false) },
 						onOnly = { node ->
 							withRunSelectionUpdate {
 								applyRunBlockFlags(nodeFlags, pillElems, blockElems) { it == node.jobId }
 							}
 						}
 					)
-
+					selectionEmpty = bodyContainer.div(classes = setOf("empty", "jobs-empty-state")) {
+						iconStyled("fas fa-filter")
+						selectionEmptyText = span("No pending jobs for the selected blocks")
+					}
+					selectionEmpty.visible = false
 				}
 
 				footerContainer.batch {
@@ -2901,6 +2942,16 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					}
 				}
+
+				jobsMonitor.onJobFilterChanged = {
+					if (generation == runPanelGeneration) {
+						jobsMonitor.runPanelContainer().batch {
+							update()
+						}
+					}
+				}
+
+				update()
 
 				runPanelBuiltKey = contentKey
 			}

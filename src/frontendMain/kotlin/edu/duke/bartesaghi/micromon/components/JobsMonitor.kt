@@ -972,6 +972,9 @@ class JobsMonitor(
 
 	var onRunTabActivated: (() -> Unit)? = null
 
+	/** Fired after [filterByJobs] changes the block-selection filter (Jobs list and Run panel). */
+	var onJobFilterChanged: (() -> Unit)? = null
+
 	private val panelDisclosure = Disclosure(
 		label = {
 			headerElem = div(classes = setOf("jobs-panel-header")) {
@@ -1258,10 +1261,14 @@ class JobsMonitor(
 		}
 	}
 
-	private fun matchesJobFilter(jobId: String): Boolean {
+	/** True when [jobId] should appear under the current block-selection filter. */
+	fun matchesJobFilter(jobId: String): Boolean {
 		val filter = jobFilter
 		return filter == null || jobId in filter
 	}
+
+	/** Selected block job IDs, or null when the Jobs/Run lists show every block. */
+	fun currentJobFilter(): Set<String>? = jobFilter
 
 	/** Show a per-status count on each filter badge (total on "All"). */
 	private fun updateFilterCounts() {
@@ -1896,6 +1903,7 @@ class JobsMonitor(
 		updateFilterLabel()
 		updateFilterCounts()
 		applyFilters()
+		onJobFilterChanged?.invoke()
 	}
 
 	private fun setEmptyMessage(icon: String, text: String) {
