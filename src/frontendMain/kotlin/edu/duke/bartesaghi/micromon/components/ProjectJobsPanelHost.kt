@@ -149,6 +149,7 @@ fun Container.installSessionJobsDockLayout(
 	val sessionPage = SessionPage(
 		panelLeft.div(classes = setOf("block-view-content")),
 		barLeft = barLeft,
+		barRight = barRight,
 		initialTab = sessionPageInitialTab,
 	)
 	val content = sessionPage.viewContent

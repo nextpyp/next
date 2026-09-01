@@ -198,30 +198,51 @@ private fun Container.opsCard(
 }
 
 
-/** Start/stop/cancel controls for session daemons, shown in the Daemons panel. */
+private const val SESSION_PAGE_RUN_BTN_STOP_CLASS = "block-page-run-btn-stop"
+
+/** Status-bar Start/Cancel plus Daemons-panel pills for session daemons. */
 class SessionDaemonControls(
 	private val session: SessionData?,
 	private val onClear: (SessionDaemon) -> Unit = {},
+	var onRunningChanged: (Boolean) -> Unit = {},
 ) {
 
 	private val canWrite = session?.let { SessionPermission.Write in it.permissions } ?: true
 
-	private val cancelButton = daemonButton("Cancel", classes = setOf("cancel")).apply {
-		enabled = false
-		title = "Cancels all daemons"
-		onClick { cancel() }
-	}
+	private val runningDaemons = mutableSetOf<SessionDaemon>()
 
-	private val startButtons = listOf(SessionDaemon.mainDaemon()).associateWith { daemon ->
-		daemonButton("Start", classes = setOf("start")).apply {
-			enabled = false
-			onClick { startDaemon(daemon) }
+	/** Daemons a stop was requested for but that have not yet reported finished. */
+	private val stoppingDaemons = mutableSetOf<SessionDaemon>()
+
+	private var canceling = false
+
+	private var runButtonHost: Div? = null
+
+	private var argsValid: Boolean? = null
+
+	private val statusBarButton = Button(
+		"Start",
+		icon = "fas fa-play",
+		classes = setOf("block-action-btn", "block-page-run-btn"),
+	).apply {
+		enabled = false
+		onEvent { mousedown = { it.stopPropagation() } }
+		onClick {
+			it.stopPropagation()
+			if (hasRunningDaemons || canceling) {
+				cancel()
+			} else {
+				startDaemon(SessionDaemon.mainDaemon())
+			}
 		}
 	}
 
 	private val stopButtons = SessionDaemon.values().associateWith { daemon ->
 		daemonButton("Stop", classes = setOf("stop")).apply {
 			enabled = false
+			if (daemon.isMainDaemon) {
+				visible = false
+			}
 			onClick { stopDaemon(daemon) }
 		}
 	}
@@ -247,9 +268,7 @@ class SessionDaemonControls(
 				return@apply
 			}
 			if (daemon.isMainDaemon) {
-				add(startButtons.getValue(daemon))
 				add(stopButtons.getValue(daemon))
-				add(cancelButton)
 			} else {
 				add(restartButtons.getValue(daemon))
 				add(clearButtons.getValue(daemon))
@@ -258,83 +277,143 @@ class SessionDaemonControls(
 		}
 	}
 
-	/** Daemons a stop was requested for but that have not yet reported finished. */
-	private val stoppingDaemons = mutableSetOf<SessionDaemon>()
+	val isSessionRunning: Boolean
+		get() = hasRunningDaemons
 
-	private var canceling = false
+	private val hasRunningDaemons: Boolean
+		get() = runningDaemons.isNotEmpty()
 
 	fun controlsFor(daemon: SessionDaemon): Div =
 		controlsByDaemon.getValue(daemon)
 
-	private fun updateMainStartButton() {
-		val main = SessionDaemon.mainDaemon()
-		val keepDisabled = stoppingDaemons.isNotEmpty() ||
-			SessionDaemon.values().any { stopButtons.getValue(it).enabled }
-		startButtons.getValue(main).enabled = !keepDisabled
+	fun mountRunButton(host: Div) {
+		runButtonHost = host
+		host.removeAll()
+		if (session == null) {
+			host.visible = false
+			return
+		}
+		host.add(statusBarButton)
+		host.visible = true
+		refreshArgsValid()
+		updateStatusBarButton()
 	}
 
 	fun init(msg: RealTimeS2C.SessionStatus) {
+		runningDaemons.clear()
 		stoppingDaemons.clear()
-		clearCancelingState()
+		canceling = false
 		for (daemon in SessionDaemon.values()) {
-			stopButtons.getValue(daemon).enabled = msg.isRunning(daemon)
-			restartButtons[daemon]?.enabled = msg.isRunning(daemon)
-			clearButtons[daemon]?.enabled = msg.isRunning(daemon)
+			if (msg.isRunning(daemon)) {
+				runningDaemons.add(daemon)
+			}
 		}
-		updateMainStartButton()
-		updateCancelButton()
+		refreshArgsValid()
+		updateControls()
 	}
 
 	fun daemonStarted(msg: RealTimeS2C.SessionDaemonStarted) {
 		stoppingDaemons.remove(msg.daemon)
-		stopButtons.getValue(msg.daemon).enabled = true
-		restartButtons[msg.daemon]?.enabled = true
-		clearButtons[msg.daemon]?.enabled = true
-		updateMainStartButton()
-		updateCancelButton()
+		runningDaemons.add(msg.daemon)
+		updateControls()
 	}
 
 	fun daemonFinished(msg: RealTimeS2C.SessionDaemonFinished) {
 		stoppingDaemons.remove(msg.daemon)
-		restartButtons[msg.daemon]?.enabled = false
-		clearButtons[msg.daemon]?.enabled = false
-		stopButtons.getValue(msg.daemon).enabled = false
-		updateMainStartButton()
-		updateCancelButton()
-	}
-
-	private fun clearCancelingState() {
-		canceling = false
-		cancelButton.removeCssClass("canceling")
-		cancelButton.text = "Cancel"
-		cancelButton.title = "Cancels all daemons"
-	}
-
-	private fun setCancelingState() {
-		canceling = true
-		cancelButton.addCssClass("canceling")
-		cancelButton.text = "Canceling…"
-		cancelButton.title = "Click to send the cancel signal again"
-		cancelButton.enabled = true
-	}
-
-	private fun updateCancelButton() {
-		val hasRunningDaemons = SessionDaemon.values().any { daemon ->
-			stopButtons.getValue(daemon).enabled
-		}
-
-		if (!hasRunningDaemons && !canceling) {
-			cancelButton.enabled = false
-			return
-		}
-
+		runningDaemons.remove(msg.daemon)
 		if (!hasRunningDaemons) {
-			clearCancelingState()
-			cancelButton.enabled = false
+			canceling = false
+		}
+		updateControls()
+	}
+
+	private fun updateControls() {
+		updateSubDaemonButtons()
+		updateFileTransferPill()
+		updateStatusBarButton()
+		onRunningChanged(hasRunningDaemons)
+	}
+
+	private fun updateSubDaemonButtons() {
+		for (daemon in SessionDaemon.subDaemons()) {
+			val running = daemon in runningDaemons
+			val stopping = daemon in stoppingDaemons || canceling
+			restartButtons.getValue(daemon).enabled = canWrite && running && !stopping
+			clearButtons.getValue(daemon).enabled = canWrite && running && !stopping
+			stopButtons.getValue(daemon).enabled = canWrite && running && !stopping
+		}
+	}
+
+	private fun updateFileTransferPill() {
+		val main = SessionDaemon.mainDaemon()
+		val pill = stopButtons.getValue(main)
+		val running = main in runningDaemons
+		val stopping = main in stoppingDaemons
+		val show = canWrite && (running || stopping)
+		pill.visible = show
+		pill.enabled = show
+		pill.text = "Stop"
+		if (stopping) {
+			pill.title = "Click to send the stop signal again"
+		} else {
+			pill.title = "Stop file transfer"
+		}
+	}
+
+	private fun updateStatusBarButton() {
+		val host = runButtonHost
+		if (session == null) {
+			host?.visible = false
+			return
+		}
+		host?.visible = true
+
+		if (hasRunningDaemons || canceling) {
+			val stopping = canceling
+			statusBarButton.text = if (stopping) "Canceling…" else "Cancel"
+			statusBarButton.icon = "fas fa-ban"
+			statusBarButton.addCssClass(SESSION_PAGE_RUN_BTN_STOP_CLASS)
+			statusBarButton.enabled = canWrite
+			statusBarButton.title = if (stopping) {
+				"Click to send the cancel signal again"
+			} else {
+				"Cancel this session"
+			}
 			return
 		}
 
-		cancelButton.enabled = true
+		statusBarButton.text = "Start"
+		statusBarButton.icon = "fas fa-play"
+		statusBarButton.removeCssClass(SESSION_PAGE_RUN_BTN_STOP_CLASS)
+		val valid = argsValid == true
+		statusBarButton.enabled = canWrite && valid
+		statusBarButton.title = when {
+			!canWrite -> "Start this session"
+			argsValid == null -> "Loading parameters..."
+			!valid -> "Can't start session, missing some required arguments"
+			else -> "Start this session"
+		}
+	}
+
+	private fun refreshArgsValid() {
+		val session = session ?: return
+		AppScope.launch {
+			val args = try {
+				when (session) {
+					is SingleParticleSessionData -> SingleParticleSessionView.pypArgs.get()
+					is TomographySessionData -> TomographySessionView.pypArgs.get()
+				}
+			} catch (t: Throwable) {
+				argsValid = false
+				updateStatusBarButton()
+				return@launch
+			}
+			val argValues = session.newestArgs?.values?.toArgValues(args)
+			argsValid = argValues != null && args.args.none { arg ->
+				arg.required && argValues[arg] == null
+			}
+			updateStatusBarButton()
+		}
 	}
 
 	private fun daemonButton(label: String, classes: Set<String> = emptySet()): Button =
@@ -349,27 +428,15 @@ class SessionDaemonControls(
 	}
 
 	private fun cancel() {
-		val hasRunningDaemons = SessionDaemon.values().any { daemon ->
-			stopButtons.getValue(daemon).enabled
-		}
-
 		if (!canceling && !hasRunningDaemons) {
 			return
 		}
 
 		if (!canceling) {
-			for (daemon in SessionDaemon.values()) {
-				if (stopButtons.getValue(daemon).enabled) {
-					stoppingDaemons.add(daemon)
-					restartButtons[daemon]?.enabled = false
-					clearButtons[daemon]?.enabled = false
-					stopButtons.getValue(daemon).enabled = false
-				}
-			}
-			updateMainStartButton()
+			stoppingDaemons.addAll(runningDaemons)
 		}
-
-		setCancelingState()
+		canceling = true
+		updateControls()
 
 		AppScope.launch {
 			val sessionId = sessionIdOrWarn() ?: return@launch
@@ -405,14 +472,14 @@ class SessionDaemonControls(
 				return@launch
 			}
 
-			startButtons.getValue(daemon).enabled = false
-			stopButtons.getValue(daemon).enabled = true
-			updateMainStartButton()
-			updateCancelButton()
+			runningDaemons.add(daemon)
+			updateControls()
 
 			try {
 				Services.sessions.start(session.sessionId, daemon)
 			} catch (t: Throwable) {
+				runningDaemons.remove(daemon)
+				updateControls()
 				t.reportError()
 				Toast.error("Failed to start session: " + t.message)
 			}
@@ -428,7 +495,7 @@ class SessionDaemonControls(
 			val button = restartButtons.getValue(daemon)
 			button.enabled = false
 			delay(2000)
-			button.enabled = true
+			button.enabled = daemon in runningDaemons && daemon !in stoppingDaemons && !canceling
 		}
 
 		AppScope.launch {
@@ -451,7 +518,7 @@ class SessionDaemonControls(
 			val button = clearButtons.getValue(daemon)
 			button.enabled = false
 			delay(2000)
-			button.enabled = true
+			button.enabled = daemon in runningDaemons && daemon !in stoppingDaemons && !canceling
 		}
 
 		AppScope.launch {
@@ -468,12 +535,11 @@ class SessionDaemonControls(
 	}
 
 	private fun stopDaemon(daemon: SessionDaemon) {
+		if (daemon !in runningDaemons && daemon !in stoppingDaemons) {
+			return
+		}
 		stoppingDaemons.add(daemon)
-		restartButtons[daemon]?.enabled = false
-		clearButtons[daemon]?.enabled = false
-		stopButtons.getValue(daemon).enabled = false
-		updateMainStartButton()
-		updateCancelButton()
+		updateControls()
 
 		AppScope.launch {
 			val sessionId = sessionIdOrWarn() ?: return@launch
@@ -481,13 +547,7 @@ class SessionDaemonControls(
 				Services.sessions.stop(sessionId, daemon)
 			} catch (t: Throwable) {
 				stoppingDaemons.remove(daemon)
-				stopButtons.getValue(daemon).enabled = true
-				if (daemon.isSubDaemon) {
-					restartButtons.getValue(daemon).enabled = true
-					clearButtons.getValue(daemon).enabled = true
-				}
-				updateMainStartButton()
-				updateCancelButton()
+				updateControls()
 				t.reportError()
 				Toast.error("Failed to stop session: " + t.message)
 			}
@@ -563,8 +623,20 @@ class SessionFilesystemMonitor : Div(classes = setOf("session-filesystem-monitor
 class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? = null, var logArea: Container? = null) : Div(classes = setOf("jobs-monitor", "session-jobs-monitor")) {
 
 	var onClear: (SessionDaemon) -> Unit = {}
+	var onRunningChanged: (Boolean) -> Unit = {}
 
-	private val daemonControls = SessionDaemonControls(session) { onClear(it) }
+	private val daemonControls = SessionDaemonControls(
+		session,
+		onClear = { onClear(it) },
+		onRunningChanged = { onRunningChanged(it) },
+	)
+
+	fun mountStatusBarRunButton(host: Div) {
+		daemonControls.mountRunButton(host)
+	}
+
+	fun isSessionRunning(): Boolean =
+		daemonControls.isSessionRunning
 
 	private fun arraySizeFor(size: Int): Int? =
 		size.takeIf { it > 1 }

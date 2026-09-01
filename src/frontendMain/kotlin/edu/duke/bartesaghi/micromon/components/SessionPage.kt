@@ -25,10 +25,12 @@ enum class SessionPageTab(val title: String, val icon: String) {
 /**
  * Session page shell: data views, inline parameters, and data I/O.
  * When [barLeft] is set, tab controls live in the status bar and [metaHost] sits to their right.
+ * When [barRight] is set, the Start/Cancel chip host is added after the action buttons.
  */
 class SessionPage(
 	contentParent: Container,
 	barLeft: Div,
+	barRight: Div? = null,
 	private val initialTab: SessionPageTab? = null,
 ) : Div(classes = setOf("block-page", "session-page")) {
 
@@ -38,6 +40,17 @@ class SessionPage(
 
 	/** Host for session metadata in the status bar (after the accent divider). */
 	val metaHost = Div(classes = setOf("block-page-meta-host"))
+
+	/** Host for the Start/Cancel control in the session status bar. */
+	val runButtonHost: Div? =
+		if (barRight != null) {
+			Div(classes = setOf("block-page-run-button-host")).also {
+				it.visible = false
+				barRight.add(it)
+			}
+		} else {
+			null
+		}
 
 	private val tabButtons = mutableMapOf<SessionPageTab, Button>()
 	private var activeTab = SessionPageTab.View

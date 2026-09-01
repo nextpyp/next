@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.CreateFolderChooser
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
+import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.components.forms.setSubmitButton
 import edu.duke.bartesaghi.micromon.services.*
@@ -41,7 +42,7 @@ object SessionActionsMenu {
 		onClearData: suspend (SessionDaemon) -> Unit = {},
 		onFilesDeleted: () -> Unit = {},
 		onDeleted: () -> Unit = {},
-	) {
+	): SessionBarActions {
 		val canWrite = SessionPermission.Write in session.permissions
 		val canRead = SessionPermission.Read in session.permissions
 
@@ -76,25 +77,39 @@ object SessionActionsMenu {
 			}
 		}
 
-		if (canWrite) {
+		val deleteFilesTitle = "Delete files and data produced by this session, but keep the session configuration"
+		val deleteSessionTitle = "Delete this session"
+		val deleteFilesButton = if (canWrite) {
 			container.actionButton(icon = "fas fa-eraser") {
-				title = "Delete files and data produced by this session, but keep the session configuration"
+				title = deleteFilesTitle
 				onEvent { mousedown = ::stopBarDismiss }
 				enableClickIf(canWrite) {
 					showDeleteFilesAndData(session, onClearData, onFilesDeleted)
 				}
 			}
+		} else {
+			null
 		}
 
-		if (canWrite) {
+		val deleteSessionButton = if (canWrite) {
 			container.actionButton(icon = "fas fa-trash") {
-				title = "Delete this session"
+				title = deleteSessionTitle
 				onEvent { mousedown = ::stopBarDismiss }
 				enableClickIf(canWrite) {
 					showDelete(session, onDeleted)
 				}
 			}
+		} else {
+			null
 		}
+
+		return SessionBarActions(
+			canWrite = canWrite,
+			deleteFiles = deleteFilesButton,
+			deleteSession = deleteSessionButton,
+			deleteFilesTitle = deleteFilesTitle,
+			deleteSessionTitle = deleteSessionTitle,
+		)
 	}
 
 	private fun showRename(session: SessionData, onRenamed: suspend (SessionData) -> Unit) {
@@ -275,5 +290,24 @@ object SessionActionsMenu {
 				}
 			}
 		}
+	}
+}
+
+/** Lets the session Start/Cancel chip disable delete actions while daemons are running. */
+class SessionBarActions(
+	private val canWrite: Boolean,
+	private val deleteFiles: Button?,
+	private val deleteSession: Button?,
+	private val deleteFilesTitle: String,
+	private val deleteSessionTitle: String,
+) {
+
+	fun setRunning(running: Boolean) {
+		val enabled = canWrite && !running
+		val runningTitle = "Disabled while the session is running"
+		deleteFiles?.enabled = enabled
+		deleteFiles?.title = if (running) runningTitle else deleteFilesTitle
+		deleteSession?.enabled = enabled
+		deleteSession?.title = if (running) runningTitle else deleteSessionTitle
 	}
 }

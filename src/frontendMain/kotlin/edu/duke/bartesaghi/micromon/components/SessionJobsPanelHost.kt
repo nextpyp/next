@@ -42,6 +42,9 @@ class SessionJobsDock(
 		stackPanel.add(jobsMonitor)
 
 		jobsMonitor.logArea = layout.logArea
+		layout.sessionPage?.runButtonHost?.let { host ->
+			jobsMonitor.mountStatusBarRunButton(host)
+		}
 	}
 
 	fun close() {

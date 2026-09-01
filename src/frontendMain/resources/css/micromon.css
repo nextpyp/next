@@ -5635,15 +5635,19 @@ div.project-view div.project-main-left .block-page-meta-host > .pyp-stats {
 	white-space: nowrap;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-view-actions {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-view-actions,
+div.session-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-view-actions {
 	order: 1;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-page-run-button-host {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-page-run-button-host,
+div.session-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .block-page-run-button-host {
 	order: 2;
 }
 
-div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .websocket-control {
+div.project-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .websocket-control,
+div.session-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .websocket-control,
+div.session-view div.project-main-left .block-view-bar-right:has(.block-page-run-button-host) .header {
 	order: 0;
 }
 
@@ -5752,7 +5756,8 @@ div.session-view div.project-main-left .block-view-bar .block-view-actions .drop
 
 div.project-view div.project-main-left .block-view-bar .block-view-actions .btn,
 div.session-view div.project-main-left .block-view-bar .block-view-actions .btn,
-div.project-view div.project-main-left .block-view-bar .block-page-run-button-host .btn.block-page-run-btn {
+div.project-view div.project-main-left .block-view-bar .block-page-run-button-host .btn.block-page-run-btn,
+div.session-view div.project-main-left .block-view-bar .block-page-run-button-host .btn.block-page-run-btn {
 	/* Match the project toolbar buttons: full Bootstrap btn size, not the 0.85em bar scale */
 	font-size: 1rem;
 	/* uniform height across icon-only and labeled buttons */
@@ -9694,6 +9699,10 @@ div.session-view div.jobs-monitor button.jobs-action-btn.stop {
 	color: #c72e2e;
 }
 
+div.session-view div.project-main-left .block-page-run-button-host {
+	--block-page-run-btn-width: calc(1.2rem + 0.35rem + 1em + 11ch);
+}
+
 div.session-view div.jobs-monitor div.session-daemon-controls button.jobs-action-btn.restart,
 div.session-view div.jobs-monitor button.jobs-action-btn.restart {
 	background: #e9f1fc;
@@ -12457,6 +12466,10 @@ div.args-form-popup form:has(.args-form) {
 	padding-left: 9px;
 	border-left: 1px solid #e6e8f0;
 	min-width: 0;
+}
+
+.args-form .args-form-row.args-form-row-wide {
+	--args-control-width: 560px;
 }
 
 .args-form .args-form-row {
