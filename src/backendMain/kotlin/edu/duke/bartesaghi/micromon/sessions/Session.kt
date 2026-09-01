@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.sessions
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
+import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.slurm.toSbatchArgs
 import edu.duke.bartesaghi.micromon.files.Speeds
@@ -203,6 +204,9 @@ sealed class Session(
 
 		val id = id ?: throw IllegalStateException("session has no id")
 
+		// delete cluster jobs and their logs
+		deleteLogs()
+
 		// delete the session from the database
 		Database.instance.sessions.delete(id)
 
@@ -365,6 +369,11 @@ sealed class Session(
 				?: dir / "raw"
 			dir.deleteDirRecursivelyExcept(rawDir.takeIf { it.exists() })
 		}
+	}
+
+	/** delete cluster jobs and logs produced by this session */
+	fun deleteLogs() {
+		Cluster.deleteAll(idOrThrow)
 	}
 
 	/** clear one of the daemons */

@@ -996,6 +996,7 @@ class SingleParticleSessionView(
 				applySessionRenamed(updated as SingleParticleSessionData, layout)
 			},
 			onClearData = { daemon -> clearDaemonUi(daemon) },
+			onFilesDeleted = { jobsMonitor?.clearAllJobs() },
 			onDeleted = { SessionsView.go() },
 		)
 	}

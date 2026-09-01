@@ -39,6 +39,7 @@ object SessionActionsMenu {
 		session: SessionData,
 		onRenamed: suspend (SessionData) -> Unit,
 		onClearData: suspend (SessionDaemon) -> Unit = {},
+		onFilesDeleted: () -> Unit = {},
 		onDeleted: () -> Unit = {},
 	) {
 		val canWrite = SessionPermission.Write in session.permissions
@@ -80,7 +81,7 @@ object SessionActionsMenu {
 				title = "Delete files and data produced by this session, but keep the session configuration"
 				onEvent { mousedown = ::stopBarDismiss }
 				enableClickIf(canWrite) {
-					showDeleteFilesAndData(session, onClearData)
+					showDeleteFilesAndData(session, onClearData, onFilesDeleted)
 				}
 			}
 		}
@@ -217,6 +218,7 @@ object SessionActionsMenu {
 	private fun showDeleteFilesAndData(
 		session: SessionData,
 		onClearData: suspend (SessionDaemon) -> Unit,
+		onFilesDeleted: () -> Unit,
 	) {
 		val win = Modal(
 			caption = "Delete session files and data?",
@@ -240,6 +242,7 @@ object SessionActionsMenu {
 						Services.sessions.clear(session.sessionId, daemon, deleteSessionFiles = true)
 						onClearData(daemon)
 					}
+					onFilesDeleted()
 					Toast.success("Session files and data deleted", options = jobsPanelToastOptions)
 				} catch (t: Throwable) {
 					t.reportError()

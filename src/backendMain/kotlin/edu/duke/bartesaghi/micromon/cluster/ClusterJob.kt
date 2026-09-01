@@ -535,17 +535,38 @@ class ClusterJob(
 
 	fun delete() {
 
-		// delete the database entries
-		Database.instance.cluster.log.delete(idOrThrow)
+		val jobId = idOrThrow
+
+		// delete on-disk cluster output logs
+		deleteLogFiles()
+
+		// delete streamed pyp logs and database entries
+		Database.instance.pypLog.deleteAll(jobId)
+		Database.instance.cluster.log.delete(jobId)
 		commands.arraySize?.let { arraySize ->
 			for (i in 0 until arraySize) {
-				Database.instance.cluster.log.delete(idOrThrow, i)
+				Database.instance.cluster.log.delete(jobId, i)
 			}
 		}
-		Database.instance.cluster.launches.delete(idOrThrow)
+		Database.instance.cluster.launches.delete(jobId)
 
 		// wipe the id
 		id = null
+	}
+
+	private fun deleteLogFiles() {
+		val jobId = idOrThrow
+		val prefix = "out-$jobId"
+		try {
+			for (file in logDir.listFiles()) {
+				val name = file.fileName.toString()
+				if (name == "$prefix.log" || (name.startsWith("$prefix.") && name.endsWith(".log"))) {
+					file.delete()
+				}
+			}
+		} catch (t: Throwable) {
+			Backend.log.warn("Failed to delete cluster job log files for $jobId", t)
+		}
 	}
 
 	data class Dependency(

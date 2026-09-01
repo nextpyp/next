@@ -1443,6 +1443,16 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		initJobs(status.jobsRunning)
 	}
 
+	/** Remove every listed job and close open log viewers after files and data are wiped. */
+	fun clearAllJobs() {
+		infos.clear()
+		clearAllTickers()
+		resetCategoryLayout()
+		jobsLoading = false
+		updateStats()
+		ClusterJobLogViewer.closeAll()
+	}
+
 	private suspend fun initJobs(jobs: List<RealTimeS2C.SessionRunningJob>) {
 		jobsLoading = true
 		statsElem.visible = false

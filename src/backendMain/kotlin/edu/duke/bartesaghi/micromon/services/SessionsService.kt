@@ -271,6 +271,7 @@ actual class SessionsService : ISessionsService, Service {
 		val id = session.idOrThrow
 		if (deleteSessionFiles && daemon == SessionDaemon.Pypd) {
 			session.deleteDataFilesExceptRaw()
+			session.deleteLogs()
 		}
 		when {
 			session is TomographySession && daemon == SessionDaemon.Pypd -> {

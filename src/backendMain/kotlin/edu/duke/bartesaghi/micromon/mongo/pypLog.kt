@@ -38,6 +38,10 @@ class PypLog(db: MongoDatabase) {
 		)
 	}
 
+	fun deleteAll(jobId: String) {
+		collection.deleteMany(Filters.eq("jobId", jobId))
+	}
+
 	fun add(jobId: String, doccer: Document.() -> Unit) {
 		collection.insertOne(
 			Document().apply {

@@ -994,6 +994,7 @@ class TomographySessionView(
 				applySessionRenamed(updated as TomographySessionData, layout)
 			},
 			onClearData = { daemon -> clearDaemonUi(daemon) },
+			onFilesDeleted = { jobsMonitor?.clearAllJobs() },
 			onDeleted = { SessionsView.go() },
 		)
 	}
