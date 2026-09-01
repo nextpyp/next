@@ -138,6 +138,9 @@ class SingleParticleClassSelectionView(
 			next.addAll(classNums)
 			setExcluded(next.toList())
 		}
+		gallery.onSelectOnly = { cls ->
+			setExcluded(currentClasses().map { it.classNum }.filter { it != cls.classNum })
+		}
 
 		content.div(classes = setOf("controls")) {
 			if (list.size > 1) {

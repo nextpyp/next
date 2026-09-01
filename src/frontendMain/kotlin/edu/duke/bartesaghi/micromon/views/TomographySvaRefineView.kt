@@ -152,6 +152,9 @@ class TomographySvaRefineView(
 		gallery.onDeselectRange = { classNums ->
 			setExcluded((localExcluded + classNums).toList())
 		}
+		gallery.onSelectOnly = { cls ->
+			setExcluded(classes.map { it.classNum }.filter { it != cls.classNum })
+		}
 
 		val src = SvaTabSource(job, iterations, iterationsNav) { currentIteration() }
 		content.lazyTabPanel {

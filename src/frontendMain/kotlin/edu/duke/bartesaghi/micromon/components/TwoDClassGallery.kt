@@ -140,6 +140,7 @@ class TwoDClassGallery(
 	var onRestoreAuto: (() -> Unit)? = null
 	var onSelectRange: ((List<Int>) -> Unit)? = null
 	var onDeselectRange: ((List<Int>) -> Unit)? = null
+	var onSelectOnly: ((TwoDClassData) -> Unit)? = null
 
 	var statusLines: List<String> = emptyList()
 		set(value) {
@@ -712,9 +713,9 @@ class TwoDClassGallery(
 
 	private fun tileTitle(excluded: Boolean): String =
 		if (excluded) {
-			"Click to select. Right-click to select or deselect a range."
+			"Click to select. Right-click for more selection options."
 		} else {
-			"Click to deselect. Right-click to select or deselect a range."
+			"Click to deselect. Right-click for more selection options."
 		}
 
 	private fun visibleSortedClasses(): List<TwoDClassData> {
@@ -723,6 +724,16 @@ class TwoDClassGallery(
 			ordered.filter { it.classNum !in excludedClassNums }
 		} else {
 			ordered
+		}
+	}
+
+	private fun selectOnly(cls: TwoDClassData) {
+		onSelectOnly?.invoke(cls) ?: run {
+			val others = classes.map { it.classNum }.filter { it != cls.classNum }
+			onDeselectRange?.invoke(others)
+			if (cls.classNum in excludedClassNums) {
+				onSelectRange?.invoke(listOf(cls.classNum))
+			}
 		}
 	}
 
@@ -744,6 +755,14 @@ class TwoDClassGallery(
 			)
 			items += RowActionsMenu.Item(label = "", isSeparator = true)
 		}
+		val othersSelected = classes.any { it.classNum != cls.classNum && it.classNum !in excludedClassNums }
+		items += RowActionsMenu.Item(
+			label = "Select only this class",
+			iconClass = "fas fa-dot-circle",
+			enabled = othersSelected || cls.classNum in excludedClassNums,
+			onClick = { selectOnly(cls) }
+		)
+		items += RowActionsMenu.Item(label = "", isSeparator = true)
 		items += listOf(
 				RowActionsMenu.Item(
 					label = "Select all before",

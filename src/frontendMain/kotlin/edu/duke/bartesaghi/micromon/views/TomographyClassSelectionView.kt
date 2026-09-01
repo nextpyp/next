@@ -175,6 +175,9 @@ class TomographyClassSelectionView(
 			next.addAll(classNums)
 			setExcluded(next.toList())
 		}
+		gallery.onSelectOnly = { cls ->
+			setExcluded(info.classes.map { it.classNum }.filter { it != cls.classNum })
+		}
 
 		content.div(classes = setOf("controls")) {
 			if (iterations.size > 1) {

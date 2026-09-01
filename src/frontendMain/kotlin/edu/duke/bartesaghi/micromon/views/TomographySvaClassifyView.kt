@@ -158,6 +158,9 @@ class TomographySvaClassifyView(
 		gallery.onDeselectRange = { classNums ->
 			setExcluded((gallery.excludedClassNums + classNums).toList())
 		}
+		gallery.onSelectOnly = { cls ->
+			setExcluded(info.classes.map { it.classNum }.filter { it != cls.classNum })
+		}
 
 		val src = SvaTabSource(job, iterations, iterationsNav) { currentIteration() }
 		val numClasses = evalParams?.classes ?: info.numClasses
