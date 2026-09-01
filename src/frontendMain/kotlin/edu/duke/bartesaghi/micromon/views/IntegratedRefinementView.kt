@@ -16,6 +16,7 @@ private val refinementNodes = listOf(
 	SingleParticleCoarseRefinementNode,
 	SingleParticleHelixInimodel2dNode,
 	SingleParticleInitialRefineRelionNode,
+	SingleParticleRelionClass3dNode,
 	SingleParticleRelionRefinementNode,
 	SingleParticleFlexibleRefinementNode,
 	SingleParticleFineRefinementNode,
@@ -23,6 +24,7 @@ private val refinementNodes = listOf(
 	SingleParticleMaskingNode,
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
+	TomographyRelionClass3dNode,
 	TomographyInitialRefineRelionNode,
 	TomographyMcoreRefineNode,
 	TomographyReferenceFreeRefinementNode,
@@ -402,8 +404,10 @@ class IntegratedRefinementView(
 				val showRelionResolutionPlot = nodeInfo in listOf(
 					SingleParticleHelixInimodel2dNode,
 					SingleParticleInitialRefineRelionNode,
+					SingleParticleRelionClass3dNode,
 					SingleParticleRelionRefinementNode,
 					TomographyInitialRefineRelionNode,
+					TomographyRelionClass3dNode,
 					TomographyRelionRefinementNode
 				)
 				val isMcoreRefine = nodeInfo == TomographyMcoreRefineNode
@@ -423,9 +427,11 @@ class IntegratedRefinementView(
 				SingleParticleCoarseRefinementNode,
 				SingleParticleHelixInimodel2dNode,
 				SingleParticleInitialRefineRelionNode,
+				SingleParticleRelionClass3dNode,
 				SingleParticleRelionRefinementNode,
 				SingleParticleFineRefinementNode,
 				TomographyInitialRefinementNode,
+				TomographyRelionClass3dNode,
 				TomographyRelionRefinementNode,
 				TomographyReferenceFreeRefinementNode,
 				TomographyReferenceBasedRefinementNode,
@@ -446,9 +452,11 @@ class IntegratedRefinementView(
 		val classesMovieLazyTab = if (nodeInfo in listOf(
 				SingleParticleCoarseRefinementNode,
 				SingleParticleInitialRefineRelionNode,
+				SingleParticleRelionClass3dNode,
 				SingleParticleRelionRefinementNode,
 				SingleParticleFineRefinementNode,
 				TomographyInitialRefinementNode,
+				TomographyRelionClass3dNode,
 				TomographyRelionRefinementNode,
 				TomographyReferenceFreeRefinementNode,
 				TomographyReferenceBasedRefinementNode,

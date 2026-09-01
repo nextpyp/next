@@ -4,6 +4,7 @@ import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.*
 import edu.duke.bartesaghi.micromon.Backend
 import edu.duke.bartesaghi.micromon.files.*
+import edu.duke.bartesaghi.micromon.pyp.ArgCheckException
 import edu.duke.bartesaghi.micromon.pyp.ArgValues
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -190,7 +191,13 @@ class Parameters(db: MongoDatabase) {
 					for (key in params.keys) {
 						val arg = args.arg(key)
 							?: continue // old database data might refer to args that were deleted, so ignore missing args
-						this[arg] = params[key]
+						val value = params[key]
+						try {
+							this[arg] = value
+						} catch (_: ArgCheckException) {
+							// Relion GUI regrouping changed some types (path/empty string → bool).
+							// Skip the stored value so existing jobs still load.
+						}
 					}
 				}
 			}

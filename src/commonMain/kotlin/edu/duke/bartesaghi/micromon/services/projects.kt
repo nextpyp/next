@@ -518,6 +518,7 @@ interface JobData {
 					subclass(SingleParticleClassSelectionData::class)
 					subclass(SingleParticleHelixInimodel2dData::class)
 					subclass(SingleParticleInitialRefineRelionData::class)
+					subclass(SingleParticleRelionClass3dData::class)
 					subclass(SingleParticleRelionRefinementData::class)
 					subclass(SingleParticleFineRefinementData::class)
 					subclass(SingleParticleFlexibleRefinementData::class)
@@ -540,6 +541,7 @@ interface JobData {
 					subclass(TomographyPurePreprocessingData::class)
 					subclass(TomographyWarpPreprocessingData::class)
 					subclass(TomographyRelionRefinementData::class)
+					subclass(TomographyRelionClass3dData::class)
 					subclass(TomographyInitialRefineRelionData::class)
 					subclass(TomographyMcoreRefineData::class)
 					subclass(TomographyDenoisingTrainingData::class)
@@ -601,6 +603,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleClassSelectionData -> args
 	is SingleParticleHelixInimodel2dData -> args
 	is SingleParticleInitialRefineRelionData -> args
+	is SingleParticleRelionClass3dData -> args
 	is SingleParticleRelionRefinementData -> args
 	is SingleParticleFineRefinementData -> args
 	is SingleParticleFlexibleRefinementData -> args
@@ -623,6 +626,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographyPurePreprocessingData -> args
 	is TomographyWarpPreprocessingData -> args
 	is TomographyRelionRefinementData -> args
+	is TomographyRelionClass3dData -> args
 	is TomographyInitialRefineRelionData -> args
 	is TomographyMcoreRefineData -> args
 	is TomographyDenoisingTrainingData -> args

@@ -31,6 +31,9 @@ object SvaFamily {
 	/** After classification: refine (1 → 2) or the reconstruction family. */
 	val classifyDownstreamIds = reconstructionFamilyIds + REFINE_ID
 
+	/** After Class Selection: the same reconstruction off-ramps as centering and classification. */
+	val classSelectionDownstreamIds = reconstructionFamilyIds
+
 	fun isAveraging(nodeId: String): Boolean =
 		nodeId in averagingIds
 
@@ -48,6 +51,9 @@ object SvaFamily {
 
 	fun isClassifyDownstream(nodeId: String): Boolean =
 		nodeId in classifyDownstreamIds
+
+	fun isClassSelectionDownstream(nodeId: String): Boolean =
+		nodeId in classSelectionDownstreamIds
 
 	/** Classify / refine / MRA: stay in the SVA cycle (classify can also feed the reconstruction family). */
 	fun isCycleInternal(nodeId: String): Boolean =

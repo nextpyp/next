@@ -784,6 +784,7 @@ class ArgsInputs(
 
 							is SingleParticleCoarseRefinementNode,
 							is SingleParticleInitialRefineRelionNode,
+							is SingleParticleRelionClass3dNode,
 							is SingleParticleRelionRefinementNode,
 							is SingleParticleFineRefinementNode,
 							is SingleParticleFlexibleRefinementNode,
@@ -791,6 +792,7 @@ class ArgsInputs(
 							is SingleParticleMaskingNode,
 							is TomographyInitialRefinementNode,
 							is TomographyRelionRefinementNode,
+							is TomographyRelionClass3dNode,
 							is TomographyInitialRefineRelionNode,
 							is TomographyMcoreRefineNode,
 							is TomographyReferenceFreeRefinementNode,

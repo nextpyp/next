@@ -72,7 +72,11 @@ class SingleParticleInitialRefineRelionJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			jobInfoWithSourceParticleCounts(jobInfoString ?: "")
+			try {
+				jobInfoWithSourceParticleCounts(jobInfoString ?: "")
+			} catch (_: Throwable) {
+				jobInfoString ?: ""
+			}
 		)
 
 	override suspend fun launch(runId: Int) {

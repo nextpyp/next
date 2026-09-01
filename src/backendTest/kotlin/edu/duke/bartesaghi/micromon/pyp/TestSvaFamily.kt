@@ -2,6 +2,14 @@ package edu.duke.bartesaghi.micromon.pyp
 
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.nodes.Tomography3DAVGNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
@@ -105,12 +113,49 @@ class TestSvaFamily : FunSpec({
 		compatible(Tomography3DAVGNodeConfig, TomographyPickingNodeConfig) shouldBe false
 	}
 
+	test("Class Selection only feeds the reconstruction family") {
+		compatible(TomographyClassSelectionNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
+		compatible(TomographyClassSelectionNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true
+		compatible(TomographyClassSelectionNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe true
+		compatible(TomographyClassSelectionNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographySvaClassifyNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographySvaRefineNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographySvaMraNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, Tomography3DAVGNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
+		compatible(TomographyClassSelectionNodeConfig, TomographyPickingNodeConfig) shouldBe false
+	}
+
 	test("refine and mra stay in the SVA cycle") {
 		compatible(TomographySvaRefineNodeConfig, TomographySvaMraNodeConfig) shouldBe true
 		compatible(TomographySvaMraNodeConfig, TomographySvaClassifyNodeConfig) shouldBe true
 		compatible(TomographySvaRefineNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
 		compatible(TomographySvaMraNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe false
 		compatible(TomographySvaRefineNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+	}
+
+	test("SPA 2D Classification only feeds another 2D Classification or Class Selection") {
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe true
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
+	}
+
+	test("SPA Class Selection feeds 2D Classification and Relion 3D blocks, not another Class Selection") {
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
 	}
 
 	test("forceUnrun moves finished args to next when there is no pending set") {
@@ -138,3 +183,8 @@ private fun compatible(outNode: NodeConfig, inNode: NodeConfig): Boolean {
 	val inData = inNode.inputs.firstOrNull { it.type == outData.type } ?: return false
 	return NodeConfigs.isCompatibleConnection(outNode, outData, inNode, inData)
 }
+
+private fun feeds(outNode: NodeConfig, inNode: NodeConfig): Boolean =
+	outNode.outputs.any { outData ->
+		NodeConfigs.findCompatibleConsumers(outNode, outData).any { it.first.id == inNode.id }
+	}

@@ -65,6 +65,7 @@ fun Job.spaDisplayedParticleCount(): Long =
 		}
 		is SingleParticleHelixInimodel2dJob,
 		is SingleParticleRelionRefinementJob,
+		is SingleParticleRelionClass3dJob,
 		is SingleParticleInitialRefineRelionJob ->
 			directParentJob()?.spaDisplayedParticleCount()
 				?: spaSourceCounts().numParticles

@@ -6,9 +6,11 @@ import edu.duke.bartesaghi.micromon.jobs.AuthInfo
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleHelixInimodel2dJob
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleInitialRefineRelionJob
+import edu.duke.bartesaghi.micromon.jobs.SingleParticleRelionClass3dJob
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyInitialRefineRelionJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyMcoreRefineJob
+import edu.duke.bartesaghi.micromon.jobs.TomographyRelionClass3dJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
@@ -355,8 +357,10 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 			// M-core reconstructions are created only by pyp's observer.
 			is SingleParticleHelixInimodel2dJob,
 			is SingleParticleInitialRefineRelionJob,
+			is SingleParticleRelionClass3dJob,
 			is SingleParticleRelionRefinementJob,
 			is TomographyInitialRefineRelionJob,
+			is TomographyRelionClass3dJob,
 			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}
         return Reconstruction.getAll(jobId) { cursor ->
@@ -371,8 +375,10 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 		when (auth.job) {
 			is SingleParticleHelixInimodel2dJob,
 			is SingleParticleInitialRefineRelionJob,
+			is SingleParticleRelionClass3dJob,
 			is SingleParticleRelionRefinementJob,
 			is TomographyInitialRefineRelionJob,
+			is TomographyRelionClass3dJob,
 			is TomographyRelionRefinementJob -> RelionRefinementSync.sync(auth.job)
 		}
         return getReconstructionOrThrow(jobId, reconstructionId)

@@ -28,6 +28,18 @@ class TomographyClassSelectionView(
 			}
 		}
 
+		suspend fun flushActive() {
+			try {
+				active?.commitSelection()
+			} catch (_: Throwable) {
+			}
+		}
+
+		/** Drop the open gallery without writing its selection (used after wipe). */
+		fun discardActive() {
+			active = null
+		}
+
 		override fun register(routing: Routing, viewport: Viewport) {
 			routing.registerParamsList(
 				"^/project/($urlToken)/($urlToken)/${TomographyClassSelectionNode.urlFragment}/($urlToken)$"
@@ -56,6 +68,7 @@ class TomographyClassSelectionView(
 		}
 
 		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
+			flushActive()
 			val data = job as? TomographyClassSelectionData
 				?: TomographyClassSelectionNode.getJob(job.jobId)
 			TomographyClassSelectionView(project, data).mountBlockContent(ctx, project, data)
@@ -87,6 +100,8 @@ class TomographyClassSelectionView(
 	private var latestJob = job
 	private var hasFinishedOutput = false
 	private var finishedExcluded: Set<Int>? = null
+	private var persistInFlight = false
+	private var persistAgain = false
 
 	override fun init(viewport: Viewport) {
 
@@ -357,6 +372,30 @@ class TomographyClassSelectionView(
 
 	private fun setExcluded(excluded: List<Int>) {
 		applyLocalSelection(excluded.distinct().sorted())
+		persistSelection()
+	}
+
+	private fun persistSelection() {
+		if (persistInFlight) {
+			persistAgain = true
+			return
+		}
+		persistInFlight = true
+		AppScope.launch {
+			try {
+				do {
+					persistAgain = false
+					commitSelection()
+				} while (persistAgain)
+			} catch (t: Throwable) {
+				t.reportError("Failed to save class selection")
+			} finally {
+				persistInFlight = false
+				if (persistAgain) {
+					persistSelection()
+				}
+			}
+		}
 	}
 
 	private suspend fun commitSelection() {
@@ -365,6 +404,12 @@ class TomographyClassSelectionView(
 		hasFinishedOutput = state.hasFinishedOutput
 		if (state.hasFinishedOutput && !state.stale) {
 			finishedExcluded = state.excludedClassNums.toSet()
+		}
+	}
+
+	override fun close() {
+		if (active === this) {
+			active = null
 		}
 	}
 }

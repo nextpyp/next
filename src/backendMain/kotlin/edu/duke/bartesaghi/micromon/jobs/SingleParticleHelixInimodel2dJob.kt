@@ -77,7 +77,11 @@ class SingleParticleHelixInimodel2dJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			jobInfoWithSourceParticleCounts(jobInfoString ?: "")
+			try {
+				jobInfoWithSourceParticleCounts(jobInfoString ?: "")
+			} catch (_: Throwable) {
+				jobInfoString ?: ""
+			}
 		)
 
 	fun findUpstreamClass2dJob(): SingleParticleClass2dRefinementJob? {

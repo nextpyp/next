@@ -26,6 +26,7 @@ object NodeConfigs {
 		SingleParticleClassSelectionNodeConfig,
 		SingleParticleHelixInimodel2dNodeConfig,
 		SingleParticleInitialRefineRelionNodeConfig,
+		SingleParticleRelionClass3dNodeConfig,
 		SingleParticleRelionRefinementNodeConfig,
 		SingleParticleFineRefinementNodeConfig,
 		SingleParticleFlexibleRefinementNodeConfig,
@@ -48,6 +49,7 @@ object NodeConfigs {
 		TomographyPurePreprocessingNodeConfig,
 		TomographyWarpPreprocessingNodeConfig,
 		TomographyRelionRefinementNodeConfig,
+		TomographyRelionClass3dNodeConfig,
 		TomographyInitialRefineRelionNodeConfig,
 		TomographyMcoreRefineNodeConfig,
 		TomographyDenoisingTrainingNodeConfig,
@@ -113,11 +115,14 @@ object NodeConfigs {
 	 *
 	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
 	 * - Allowed: Relion refinement → M-core, M-core → M-core
-	 * - Forbidden: Relion initial refinement → M-core, M-core → Relion refinement
-	 * - Relion refinement (tomo) only after native 3D refinement or Calculate reconstruction
-	 *   (or Relion 3D initial reference / another Relion refinement). Not after Sub-tomogram averaging.
+	 * - Forbidden: Relion initial refinement / Class3D → M-core, M-core → Relion refinement
+	 * - Relion refinement / Class3D (tomo) only after native 3D refinement or Calculate reconstruction
+	 *   (or Relion 3D initial reference / Relion refinement / Relion Class3D). Not after Sub-tomogram averaging.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
+	 * - SPA Class Selection only feeds 2D Classification, Relion 3D classification,
+	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection)
 	 * - Tomography Class Selection after legacy Sub-tomogram averaging (needed so that
 	 *   combined SVA can still subset classes before reconstruction)
 	 * - Legacy Sub-tomogram averaging only feeds Class Selection, Calculate reconstruction,
@@ -126,6 +131,8 @@ object NodeConfigs {
 	 *   SVA classification, Class Selection, or legacy Sub-tomogram averaging
 	 * - Centering only feeds classification or the reconstruction family
 	 * - Classification only feeds refine or the reconstruction family
+	 * - Class Selection only feeds the reconstruction family (same off-ramps as
+	 *   centering and classification)
 	 * - New SVA modes follow 0 → 1 → 2 → 3 → 1; no centering → centering
 	 * - Refine / MRA only connect to other new SVA modes
 	 * (Mirrored by the M-core and Relion refinement addNode services.)
@@ -136,20 +143,24 @@ object NodeConfigs {
 		inNodeConfig: NodeConfig,
 		inData: NodeConfig.Data
 	): Boolean {
-		// Relion refinement only after native 3D refinement / Calculate reconstruction,
-		// Relion 3D initial reference, or another Relion refinement.
+		// Relion refinement / Class3D only after native 3D refinement / Calculate reconstruction,
+		// Relion 3D initial reference, Relion refinement, or Relion Class3D.
 		// Forbidden: Sub-tomogram averaging → Relion, M-core → Relion, picking → Relion, etc.
-		if (inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID) {
+		if (inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+			|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
+		) {
 			if (outNodeConfig.id != TomographyNewCoarseRefinementNodeConfig.ID
 				&& outNodeConfig.id != TomographyReferenceFreeRefinementNodeConfig.ID
 				&& outNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
 				&& outNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
+				&& outNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
 			) {
 				return false
 			}
 		}
-		// Forbidden: Relion initial refinement → M-core
-		if (outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+		// Forbidden: Relion initial refinement / Class3D → M-core
+		if ((outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+				|| outNodeConfig.id == TomographyRelionClass3dNodeConfig.ID)
 			&& inNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
 		) {
 			return false
@@ -172,6 +183,30 @@ object NodeConfigs {
 			) {
 				return false
 			}
+		}
+		// SPA 2D Classification only feeds another 2D Classification or Class Selection
+		if (outNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID) {
+			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
+				&& inNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// SPA Class Selection only feeds 2D Classification, Relion 3D classification,
+		// Relion refinement, or Relion helical reconstruction; Class Selection cannot nest
+		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
+			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID
+			if (!allowedConsumer) {
+				return false
+			}
+			if (inData.type == outData.type) {
+				return true
+			}
+			return outData.type == NodeConfig.Data.Type.Refinements
+				&& inData.type == NodeConfig.Data.Type.RelionRefinements
 		}
 		// Legacy combined SVA: only the five reconstruction / class-select off-ramps (and itself).
 		if (outNodeConfig.id == Tomography3DAVGNodeConfig.ID) {
@@ -212,6 +247,10 @@ object NodeConfigs {
 			if (outNodeConfig.id != Tomography3DAVGNodeConfig.ID) {
 				return false
 			}
+		}
+		// Class Selection: Calculate reconstruction, Ab-initio, or Reference-based only.
+		if (outNodeConfig.id == TomographyClassSelectionNodeConfig.ID) {
+			return SvaFamily.isClassSelectionDownstream(inNodeConfig.id) && inData.type == outData.type
 		}
 		// Reconstruction family: mode 0, classification, class selection, or legacy
 		if (inNodeConfig.id == TomographyReferenceFreeRefinementNodeConfig.ID

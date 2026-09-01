@@ -346,20 +346,22 @@ actual fun ArgValuesToml.toArgValues(args: Args): ArgValues {
 
 	for (key in doc.keySetInOrder()) {
 
-		val arg = args.arg(key) ?: continue
+		val direct = args.arg(key)
+		val arg = direct ?: args.argOrRelionGuiAlias(key) ?: continue
 		val value = doc.get(key) ?: continue
-		val translatedValue = value.translateTomlValueForReading(arg)
 
 		try {
+			val translatedValue = value.translateTomlValueForReading(arg)
+				.let { it.translateRelionGuiEnumValue(arg) }
 			values[arg] = arg.type.valueOf(translatedValue)
-		} catch (ex: ArgCheckException) {
+		} catch (ex: Throwable) {
+			// Remapped Relion GUI keys can change type (pad int→bool, scratch path→bool).
+			// Skip those so existing jobs still load instead of disappearing from the project.
+			if (direct == null || ex is ArgCheckException) {
+				continue
+			}
 			val originalType = value::class.simpleName ?: "(unknown type)"
-			val translatedType = translatedValue::class.simpleName ?: "(unknown type)"
-			val typeInfo = when {
-				originalType == translatedType -> originalType
-				else -> "$originalType, translated to $translatedType"
-			} + ", expecting ${arg.type.argTypeId}"
-			argErrors.append("\targ ${arg.fullId} value $value ($typeInfo): ${ex.message}\n")
+			argErrors.append("\targ ${arg.fullId} value $value ($originalType): ${ex.message}\n")
 		}
 	}
 

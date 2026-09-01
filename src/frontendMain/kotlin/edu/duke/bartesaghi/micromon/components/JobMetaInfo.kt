@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleClass2dRefinementData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
+import edu.duke.bartesaghi.micromon.services.SingleParticleRelionClass3dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
 import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
 import edu.duke.bartesaghi.micromon.services.Tomography3DAVGData
@@ -14,6 +15,7 @@ import edu.duke.bartesaghi.micromon.services.TomographySvaClassifyData
 import edu.duke.bartesaghi.micromon.services.TomographySvaMraData
 import edu.duke.bartesaghi.micromon.services.TomographySvaRefineData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
+import edu.duke.bartesaghi.micromon.services.TomographyRelionClass3dData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
 import io.kvision.html.div
@@ -79,8 +81,10 @@ internal fun JobData.metaInfoLines(): List<String> {
 	if (!infoString.isNullOrBlank()) {
 		val displayInfo = when (this) {
 			is TomographyRelionRefinementData,
+			is TomographyRelionClass3dData,
 			is TomographyInitialRefineRelionData,
 			is SingleParticleInitialRefineRelionData,
+			is SingleParticleRelionClass3dData,
 			is SingleParticleRelionRefinementData,
 			is SingleParticleHelixInimodel2dData -> infoString.replace("projections", "particles")
 			else -> infoString

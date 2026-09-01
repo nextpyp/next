@@ -182,7 +182,11 @@ class SingleParticleClass2dRefinementJob(
 	}
 
 	fun classCountFromParams(): Int =
-		pypParametersOrNewestArgs().relionClassifyClassCount()
+		try {
+			pypParametersOrNewestArgs().relionClassifyClassCount()
+		} catch (_: Throwable) {
+			0
+		}
 
 	fun allClassNums(): List<Int> {
 		val k = classCountFromParams()

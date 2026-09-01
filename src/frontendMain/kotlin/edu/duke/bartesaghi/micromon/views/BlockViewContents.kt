@@ -173,6 +173,7 @@ object BlockViewContents {
 		register(SingleParticleCoarseRefinementNodeConfig, integratedRefinement)
 		register(SingleParticleHelixInimodel2dNodeConfig, integratedRefinement)
 		register(SingleParticleInitialRefineRelionNodeConfig, integratedRefinement)
+		register(SingleParticleRelionClass3dNodeConfig, integratedRefinement)
 		register(SingleParticleRelionRefinementNodeConfig, integratedRefinement)
 		register(SingleParticleFlexibleRefinementNodeConfig, integratedRefinement)
 		register(SingleParticleFineRefinementNodeConfig, integratedRefinement)
@@ -180,6 +181,7 @@ object BlockViewContents {
 		register(SingleParticleMaskingNodeConfig, integratedRefinement)
 		register(TomographyInitialRefinementNodeConfig, integratedRefinement)
 		register(TomographyRelionRefinementNodeConfig, integratedRefinement)
+		register(TomographyRelionClass3dNodeConfig, integratedRefinement)
 		register(TomographyInitialRefineRelionNodeConfig, integratedRefinement)
 		register(TomographyMcoreRefineNodeConfig, integratedRefinement)
 		register(TomographyReferenceFreeRefinementNodeConfig, integratedRefinement)
@@ -202,6 +204,9 @@ object BlockViewContents {
 	}
 
 	suspend fun mount(ctx: BlockContentContext): Boolean {
+		TomographyClassSelectionView.flushActive()
+		TomographySvaClassifyView.flushActive()
+		TomographySvaRefineView.flushActive()
 		val loader = loaders[ctx.job.clientInfo.config.id] ?: return false
 		ctx.bar.clearBlockMetaBar()
 		try {

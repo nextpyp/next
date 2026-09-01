@@ -465,7 +465,11 @@ abstract class Job(
 		null
 
 	fun pypParameters(): ArgValues? =
-		Database.instance.parameters.getParams(idOrThrow)
+		try {
+			Database.instance.parameters.getParams(idOrThrow)
+		} catch (_: ArgCheckException) {
+			null
+		}
 
 	fun pypParametersOrThrow(): ArgValues =
 		pypParameters()
@@ -473,7 +477,11 @@ abstract class Job(
 
 	fun pypParametersOrNewestArgs(): ArgValues =
 		pypParameters()
-			?: newestArgValues()?.toArgValues(Backend.instance.pypArgsWithMicromon)
+			?: try {
+				newestArgValues()?.toArgValues(Backend.instance.pypArgsWithMicromon)
+			} catch (_: ArgCheckException) {
+				null
+			}
 			?: ArgValues(Backend.instance.pypArgsWithMicromon)
 
 	abstract fun newestArgValues(): ArgValuesToml?
@@ -552,7 +560,19 @@ abstract class Job(
 				docs
 					// just ignore jobs we can't recognize (like jobs in the database whose code has been deleted)
 					.filter { configFromDoc(it) != null }
-					.map { fromDoc(it) }
+					.mapNotNull { doc ->
+						try {
+							fromDoc(doc)
+						} catch (t: Throwable) {
+							val jobId = try {
+								doc.getObjectId("_id").toStringId()
+							} catch (_: Throwable) {
+								"(unknown)"
+							}
+							log.warn("Skipping job $jobId during allFromProject: ${t.message}", t)
+							null
+						}
+					}
 					.toList()
 			}
 

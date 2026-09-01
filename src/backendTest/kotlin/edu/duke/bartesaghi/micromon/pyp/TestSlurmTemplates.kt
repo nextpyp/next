@@ -24,6 +24,7 @@ class TestSlurmTemplates : FunSpec({
 
 	test("maps relion and warp jobs onto their own resource sections") {
 		slurmResourceSectionForClusterJob(null, "pyp_relion_refine") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_class3d") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_initial_refine") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_classify") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_class_ranker") shouldBe SlurmResourceSection.Relion

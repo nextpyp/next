@@ -8,8 +8,10 @@ import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.services.ReconstructionMetaData
 import edu.duke.bartesaghi.micromon.services.ReconstructionPlots
@@ -36,6 +38,8 @@ object RelionRefinementSync {
 			SingleParticleHelixInimodel2dNodeConfig.id -> "helix"
 			SingleParticleRelionRefinementNodeConfig.id,
 			TomographyRelionRefinementNodeConfig.id -> "refine3d"
+			SingleParticleRelionClass3dNodeConfig.id,
+			TomographyRelionClass3dNodeConfig.id -> "class3d"
 			else -> return
 		}
 

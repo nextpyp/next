@@ -20,7 +20,7 @@ actual fun ArgValuesToml.toArgValues(args: Args): ArgValues {
 
 	val table = TOML.parse(this)
 	for (key in Object.getOwnPropertyNames(table)) {
-		val arg = args.arg(key) ?: continue
+		val arg = args.argOrRelionGuiAlias(key) ?: continue
 
 		var value = table[key]
 
@@ -55,7 +55,7 @@ actual fun ArgValuesToml.toArgValues(args: Args): ArgValues {
 
 		// try to parse the value, if possible
 		val parsedValue = try {
-			arg.type.valueOf(value)
+			arg.type.valueOf((value as Any).translateRelionGuiEnumValue(arg))
 		} catch (ex: ArgCheckException) {
 			console.warn("Value", value, "for PYP arg: $arg could not be parsed:", ex.msg)
 			continue

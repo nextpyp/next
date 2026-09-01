@@ -57,6 +57,7 @@ object MockPyp {
 				+ TomographyPurePreprocessingMockArgs.all
 				+ TomographyWarpPreprocessingMockArgs.all
 				+ TomographyRelionRefinementMockArgs.all
+				+ TomographyRelionClass3dMockArgs.all
 				+ TomographyInitialRefineRelionMockArgs.all
 				+ TomographyMcoreRefineMockArgs.all
 				+ TomographyPickingMockArgs.all
@@ -148,6 +149,15 @@ object TomographyWarpPreprocessingMockArgs : JobMockArgs(TomographyWarpPreproces
 }
 
 object TomographyRelionRefinementMockArgs : JobMockArgs(TomographyRelionRefinementJob) {
+	val numTiltSeries = mockArg("num_tilt_series", ArgType.TInt(), ArgValue.VInt(4))
+	val numTilts = mockArg("num_tilts", ArgType.TInt(), ArgValue.VInt(4))
+	val tomogramWidth = mockArg("tomogram_width", ArgType.TInt(), ArgValue.VInt(8192))
+	val tomogramHeight = mockArg("tomogram_height", ArgType.TInt(), ArgValue.VInt(8192))
+	val tiltAngleMagnitude = mockArg("tilt_angle_magnitude", ArgType.TInt(), ArgValue.VInt(45))
+	val splitMode = mockArg("split_mode", ArgType.TBool(), ArgValue.VBool(false))
+}
+
+object TomographyRelionClass3dMockArgs : JobMockArgs(TomographyRelionClass3dJob) {
 	val numTiltSeries = mockArg("num_tilt_series", ArgType.TInt(), ArgValue.VInt(4))
 	val numTilts = mockArg("num_tilts", ArgType.TInt(), ArgValue.VInt(4))
 	val tomogramWidth = mockArg("tomogram_width", ArgType.TInt(), ArgValue.VInt(8192))
