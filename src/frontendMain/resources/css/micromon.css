@@ -2812,6 +2812,11 @@ div.radio-selection-nav > button:disabled {
     flex-direction: row;
 }
 
+/* Score/weight plots are drawn on a light canvas; the shared gallery tile fill is dark. */
+.refinements-view .refinements-weights .hyper-gallery .thumbnails-hyperlist .thumbnail {
+    background: #fff;
+}
+
 .refinements-view .refinements-tab .single-image-controls button {
     margin: 5px;
 }

@@ -27,7 +27,7 @@ class RefinementsTab(
 	val job: JobData,
 	val state: IntegratedRefinementView.State,
 	val imageType: ImageType
-) : Div(classes = setOf("refinements-tab")), PathableTab {
+) : Div(classes = setOf("refinements-tab", "refinements-${imageType.urlFragment}")), PathableTab {
 
 	enum class Mode(val id: String, val nameSingular: String, val namePlural: String) {
 
