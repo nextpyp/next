@@ -308,11 +308,35 @@ class ProjectBlockContext(
 						null
 					}
 
-				if (upstream != null) {
-					showUseDataForm(upstream.node, upstream.outData, upstream.inData, node.config, node)
-				} else {
-					BlockArgsForm.pendingCopyOperation = true
-					node.config.clientInfo.showImportForm(viewport, requireDiagram(), project, node, ::addSourceNode)
+				AppScope.launch {
+					try {
+						val diagram = requireDiagram()
+						val input = upstream?.let { CommonJobData.DataId(it.node.jobId, it.outData.id) }
+						val inNode = node.config.clientInfo.copyBlock(
+							viewport,
+							diagram,
+							project,
+							input,
+							node,
+						)
+						wireEvents(inNode)
+						inNode.status = when (inNode.baseJob.isChanged()) {
+							true -> Node.Status.Changed
+							false -> Node.Status.Ended
+						}
+						diagram.addNode(inNode)
+						if (upstream != null) {
+							val outPort = upstream.node.getOutPortOrThrow(upstream.outData)
+							val inPort = inNode.getInPortOrThrow(upstream.inData)
+							diagram.addLink(outPort.link(inPort))
+						}
+						diagram.update()
+						PendingBlockPlacement.enqueue(inNode.jobId, listOfNotNull(upstream?.node?.jobId))
+						BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+					} catch (t: Throwable) {
+						t.reportError()
+						Toast.error(t.message ?: "Failed to copy block")
+					}
 				}
 			}
 

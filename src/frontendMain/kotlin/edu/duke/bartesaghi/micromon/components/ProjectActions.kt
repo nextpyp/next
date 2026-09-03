@@ -72,10 +72,11 @@ object ProjectActions {
 	fun addKebabButton(
 		container: Container,
 		classes: Set<String> = setOf("row-actions-trigger", "project-actions-trigger"),
+		title: String = "Project actions",
 		items: () -> List<RowActionsMenu.Item>,
 	): Button {
 		val menuButton = container.button("", icon = "fas fa-ellipsis-v", classes = classes)
-		menuButton.title = "Project actions"
+		menuButton.title = title
 		menuButton.onClick { e ->
 			e.stopPropagation()
 			(menuButton.getElement() as? HTMLElement)?.let { anchor ->

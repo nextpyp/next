@@ -376,6 +376,13 @@ class ProjectJobsPanelHost(
 					return@ensureLoaded
 				}
 				bindBlockPage(node)
+				BlockActionsMenu.buildAddBlockDropdown(
+					container = actions,
+					project = project,
+					node = node,
+				) { inConfig, outNode, outData, inData ->
+					context.createBlock(inConfig, outNode, outData, inData)
+				}
 				BlockActionsMenu.build(
 					container = actions,
 					project = project,
@@ -388,16 +395,8 @@ class ProjectJobsPanelHost(
 						refreshInlineBlockFormActions()
 					},
 					syncRunnableWithRun = true,
-					includeCopy = false,
 					includeEdit = false,
 				)
-				BlockActionsMenu.buildAddBlockDropdown(
-					container = actions,
-					project = project,
-					node = node,
-				) { inConfig, outNode, outData, inData ->
-					context.createBlock(inConfig, outNode, outData, inData)
-				}
 				BlockArgsForm.currentNode = node
 				refreshInlineBlockFormActions()
 				syncJobsMonitorNames()

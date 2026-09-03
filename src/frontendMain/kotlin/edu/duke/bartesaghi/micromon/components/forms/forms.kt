@@ -527,6 +527,27 @@ private fun saveAndRunBlockedByUpToDate(form: FormPanel<*>): Boolean {
 	return !isInlineRunnable(node, form)
 }
 
+/** Enablement for block-page kebab items that depend on write access and run state. */
+data class BlockBarActionState(
+	val canRename: Boolean,
+	val canMakeRunnable: Boolean,
+	val canMarkUpToDate: Boolean,
+	val canMutate: Boolean,
+)
+
+fun blockBarActionState(project: ProjectData, node: Node): BlockBarActionState {
+	val canWrite = project.canWrite()
+	val running = BlockRunState.isRunningOrWaiting(node)
+	val form = inlineFormFor(node)
+	val runnable = isInlineRunnable(node, form)
+	return BlockBarActionState(
+		canRename = canWrite,
+		canMakeRunnable = canWrite && !running && !runnable,
+		canMarkUpToDate = canWrite && !running && runnable,
+		canMutate = canWrite && !running,
+	)
+}
+
 /** Keep block page status bar actions aligned with block run state. */
 fun wireBlockBarRunnableButtons(
 	project: ProjectData,

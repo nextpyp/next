@@ -1,8 +1,9 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.BlockArgsForm
+import edu.duke.bartesaghi.micromon.components.forms.blockBarActionState
 import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
-import edu.duke.bartesaghi.micromon.components.forms.wireBlockBarRunnableButtons
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
@@ -13,7 +14,6 @@ import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.core.Container
-import io.kvision.core.onEvent
 import io.kvision.dropdown.ddLink
 import io.kvision.dropdown.dropDown
 import io.kvision.dropdown.header
@@ -22,20 +22,10 @@ import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import kotlinx.coroutines.delay
-import org.w3c.dom.events.MouseEvent
 
 
-/** Icon and text action buttons shared by the gallery context menu and block view status bar. */
+/** Overflow kebab and Continue-with dropdown for the block page status bar. */
 object BlockActionsMenu {
-
-	private fun Container.actionButton(
-		label: String = "",
-		icon: String? = null,
-		block: Button.() -> Unit = {},
-	): Button = button(label, icon = icon).apply {
-		addCssClass(if (label.isEmpty()) "block-action-btn-icon" else "block-action-btn")
-		block()
-	}
 
 	fun build(
 		container: Container,
@@ -49,113 +39,104 @@ object BlockActionsMenu {
 		onEdit: (() -> Unit)? = null,
 	) {
 		val job = node.baseJob
+		BlockArgsForm.refreshBlockRunnableBarButtons = null
 
-		fun stopBarDismiss(event: MouseEvent) {
-			event.stopPropagation()
-		}
-
-		container.actionButton(icon = "fas fa-i-cursor") {
-			title = "Rename this block"
-			onEvent { mousedown = ::stopBarDismiss }
-			enableClickIf(project.canWrite()) {
-				val win = Modal(
-					caption = "Rename",
-					escape = true,
-					closeButton = true,
-					classes = setOf("dashboard-popup")
-				)
-				val nameText = TextInput(value = job.name)
-				win.add(nameText)
-				val renameButton = Button("Rename")
-				win.addButton(renameButton)
-
-				fun submit() {
-					val name = nameText.value ?: return
-					win.hide()
-					AppScope.launch {
-						onRename(name)
-					}
-				}
-				renameButton.onClick { submit() }
-				nameText.onEnter { submit() }
-				win.show()
-			}
-		}
-
-		if (includeCopy) {
-			container.actionButton(icon = "far fa-clone") {
-				title = "Make a copy of this block"
-				onEvent { mousedown = ::stopBarDismiss }
-				enableClickIf(project.canWrite() && node.onCopyClick != null) {
-					node.onCopyClick?.invoke()
+		fun afterRunnableChange() {
+			if (syncRunnableWithRun) {
+				onRunnableStateChanged()
+			} else {
+				AppScope.launch {
+					delay(500)
+					onRunnableStateChanged()
 				}
 			}
 		}
 
-		if (includeEdit) {
-			container.actionButton(icon = "fas fa-edit") {
-				title = "Edit this block's settings"
-				onEvent { mousedown = ::stopBarDismiss }
-				onClick {
-					stopBarDismiss(it)
-					if (onEdit != null) {
-						onEdit()
+		ProjectActions.addKebabButton(
+			container,
+			classes = setOf("row-actions-trigger", "project-actions-trigger", "block-action-btn-icon"),
+			title = "Block actions",
+		) {
+			val state = blockBarActionState(project, node)
+			val starred = job.jobId in Storage.starredBlockKeys
+			buildList {
+				add(RowActionsMenu.Item(
+					if (starred) "Unstar" else "Star",
+					if (starred) "fas fa-star" else "far fa-star",
+				) {
+					val keys = Storage.starredBlockKeys.toMutableSet()
+					if (starred) {
+						keys.remove(job.jobId)
 					} else {
-						BlockPaths.go(project, job.jobId, BlockPageTab.Parameters)
+						keys.add(job.jobId)
 					}
+					Storage.starredBlockKeys = keys
+					Storage.noteStarredBlocksChanged()
+				})
+				add(RowActionsMenu.Item("Rename", "fas fa-i-cursor", enabled = state.canRename) {
+					showRename(job.name, onRename)
+				})
+				if (includeCopy) {
+					add(RowActionsMenu.Item(
+						"Copy block",
+						"far fa-clone",
+						enabled = project.canWrite() && node.onCopyClick != null,
+					) {
+						node.onCopyClick?.invoke()
+					})
 				}
+				if (includeEdit) {
+					add(RowActionsMenu.Item("Edit settings", "fas fa-edit") {
+						if (onEdit != null) {
+							onEdit()
+						} else {
+							BlockPaths.go(project, job.jobId, BlockPageTab.Parameters)
+						}
+					})
+				}
+				add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
+					PathPopup.show("${job.numberedName} filesystem location", job.common.path)
+				})
+				add(RowActionsMenu.Item("Make runnable", "fas fa-recycle", enabled = state.canMakeRunnable) {
+					node.onMakeRunnableClick?.invoke()
+					afterRunnableChange()
+				})
+				add(RowActionsMenu.Item("Make up-to-date", "fas fa-check-double", enabled = state.canMarkUpToDate) {
+					node.onMakeUpToDateClick?.invoke()
+					afterRunnableChange()
+				})
+				add(RowActionsMenu.Item("Delete files and data", "fas fa-eraser", enabled = state.canMutate) {
+					node.onDeleteFilesClick?.invoke()
+				})
+				add(RowActionsMenu.Item("Delete", "fas fa-trash-alt", enabled = state.canMutate) {
+					node.onDeleteClick?.invoke()
+				})
 			}
 		}
+	}
 
-		container.add(PathPopup.button("${job.numberedName} filesystem location", job.common.path).apply {
-			addCssClass("block-action-btn-icon")
-			onEvent { mousedown = ::stopBarDismiss }
-		})
-
-		val makeRunnableButton = container.actionButton(icon = "fas fa-recycle") {
-			onEvent { mousedown = ::stopBarDismiss }
-		}
-		val markUpToDateButton = container.actionButton(icon = "fas fa-check-double") {
-			onEvent { mousedown = ::stopBarDismiss }
-		}
-		val deleteFilesButton = container.actionButton(icon = "fas fa-eraser") {
-			onEvent { mousedown = ::stopBarDismiss }
-		}
-		val deleteBlockButton = container.actionButton(icon = "fas fa-trash") {
-			onEvent { mousedown = ::stopBarDismiss }
-		}
-		wireBlockBarRunnableButtons(
-			project = project,
-			node = node,
-			makeRunnable = makeRunnableButton,
-			markUpToDate = markUpToDateButton,
-			onMakeRunnable = {
-				node.onMakeRunnableClick?.invoke()
-				if (syncRunnableWithRun) {
-					onRunnableStateChanged()
-				} else {
-					AppScope.launch {
-						delay(500)
-						onRunnableStateChanged()
-					}
-				}
-			},
-			onMarkUpToDate = {
-				node.onMakeUpToDateClick?.invoke()
-				if (syncRunnableWithRun) {
-					onRunnableStateChanged()
-				} else {
-					AppScope.launch {
-						delay(500)
-						onRunnableStateChanged()
-					}
-				}
-			},
-			deleteFiles = deleteFilesButton,
-			onDeleteFiles = { node.onDeleteFilesClick?.invoke() },
-			deleteBlock = deleteBlockButton,
-			onDelete = { node.onDeleteClick?.invoke() },
+	private fun showRename(currentName: String, onRename: suspend (String) -> Unit) {
+		val win = Modal(
+			caption = "Rename",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup")
 		)
+		val nameText = TextInput(value = currentName)
+		win.add(nameText)
+		val renameButton = Button("Rename")
+		win.addButton(renameButton)
+
+		fun submit() {
+			val name = nameText.value ?: return
+			win.hide()
+			AppScope.launch {
+				onRename(name)
+			}
+		}
+		renameButton.onClick { submit() }
+		nameText.onEnter { submit() }
+		win.show()
 	}
 
 	suspend fun defaultRename(node: Node, name: String) {
@@ -170,7 +151,7 @@ object BlockActionsMenu {
 
 	/**
 	 * Downstream blocks that can consume [node]'s outputs — same set as the gallery / status-bar
-	 * "Add Block" dropdown (via [NodeConfigs.findCompatibleConsumers]).
+	 * "Continue with" dropdown (via [NodeConfigs.findCompatibleConsumers]).
 	 */
 	fun listAddBlockEntries(node: Node): List<AddBlockEntry> {
 		val outputDatas = node.config.outputs
@@ -286,7 +267,7 @@ object BlockActionsMenu {
 			emptyList()
 		}
 
-		container.dropDown("Add Block", icon = "fas fa-plus") {
+		container.dropDown("Continue with", icon = "fas fa-plus") {
 
 			fun addEntry(entry: AddBlockEntry) {
 				ddLink(entry.inConfig.name, icon = entry.inConfig.clientInfo.type.iconClass)

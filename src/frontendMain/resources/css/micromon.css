@@ -5755,7 +5755,7 @@ div.session-view div.project-main-left .block-view-bar .block-view-bar-right {
 	flex: 0 0 auto;
 	margin-left: auto;
 	align-self: center;
-	/* visible so Bootstrap dropdown menus (e.g. Add Block) are not clipped by this bar */
+	/* visible so Bootstrap dropdown menus (e.g. Continue with) are not clipped by this bar */
 	overflow: visible;
 }
 
@@ -5798,12 +5798,36 @@ div.session-view div.project-main-left .block-view-bar .block-page-run-button-ho
 	box-sizing: border-box;
 }
 
-/* icon-only buttons: fixed square so they're all the same width regardless of glyph */
+/* Continue with: size to the label instead of the Run button width */
+div.project-view div.project-main-left .block-view-bar .block-view-actions .dropdown > .btn,
+div.session-view div.project-main-left .block-view-bar .block-view-actions .dropdown > .btn {
+	width: auto;
+	min-width: 0;
+	padding: 0 0.75rem;
+}
+
+/* icon-only buttons / kebab: fixed square so they're all the same width regardless of glyph */
 div.project-view div.project-main-left .block-view-bar .block-view-actions .btn.block-action-btn-icon,
 div.session-view div.project-main-left .block-view-bar .block-view-actions .btn.block-action-btn-icon {
 	width: var(--chrome-bar-btn-size);
 	min-width: var(--chrome-bar-btn-size);
 	padding: 0;
+}
+
+div.project-view div.project-main-left .block-view-bar .block-view-actions .btn.project-actions-trigger,
+div.session-view div.project-main-left .block-view-bar .block-view-actions .btn.project-actions-trigger {
+	border: 1px solid #d0d5dd;
+	border-radius: 8px;
+	background: #fff;
+	color: #6b7280;
+	box-shadow: none;
+}
+
+div.project-view div.project-main-left .block-view-bar .block-view-actions .btn.project-actions-trigger:hover,
+div.session-view div.project-main-left .block-view-bar .block-view-actions .btn.project-actions-trigger:hover {
+	background: #f8fafc;
+	color: var(--text-primary);
+	border-color: var(--border-edge);
 }
 
 div.project-view div.project-main-left div.toolbar {
