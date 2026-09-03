@@ -36,6 +36,9 @@ class RearrangeablePanels(
 		const val TOMO_ALIGNMENT = "live:tomo-alignment"
 		const val TOMO_CTF = "live:tomo-ctf"
 		const val TOMO_VOLUME = "live:tomo-volume"
+		const val REFINEMENT_MAPS = "refinement:maps"
+		const val REFINEMENT_MAP = "refinement:map"
+		const val REFINEMENT_CLASSES = "refinement:classes"
 
 		fun mergeOrder(
 			saved: List<String>,

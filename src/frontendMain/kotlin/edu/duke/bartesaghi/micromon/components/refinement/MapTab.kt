@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.components.RearrangeablePanels
+import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleMaskingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
@@ -74,15 +76,15 @@ open class MapTab(
 
 		add(MapDownloads(job, reconstruction, mrcDownloads, maskTargets))
 
-		// show metadata
-		add(MapImage(job.jobId, reconstruction, maskTargets))
-
-		val fsc = if (show_fsc == true){
-			MaskedFSCPlot()
-				.also { add(it) }
-		} else {
-			null
-		}
+		val mapImage = MapImage(job.jobId, reconstruction, maskTargets)
+		val fsc = if (show_fsc == true) MaskedFSCPlot() else null
+		addRearrangeablePanels(
+			RearrangeablePanels.REFINEMENT_MAP,
+			buildList {
+				add("map" to mapImage)
+				fsc?.let { add("resolution" to it) }
+			}
+		)
 
 		if (fsc != null){
 			AppScope.launch {

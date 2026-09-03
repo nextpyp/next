@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.components.refinement
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.ClassesRadio
 import edu.duke.bartesaghi.micromon.components.ContentSizedPanel
+import edu.duke.bartesaghi.micromon.components.RearrangeablePanels
+import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ReconstructionData
@@ -112,8 +114,13 @@ class ClassesTab(
 			}
 
 			div {
-				add(me.fscPlot)
-				add(me.occupancyPlot)
+				addRearrangeablePanels(
+					RearrangeablePanels.REFINEMENT_CLASSES,
+					listOf(
+						"resolution" to me.fscPlot,
+						"occupancy" to me.occupancyPlot
+					)
+				)
 			}
 		}
 

@@ -221,25 +221,14 @@ class MapsTab(
 			.lastOrNull()
 		container.add(MapDownloads(job, reconstruction, downloadTypes(reconstruction, lastIteration)))
 
-		container.add(MapImage(job.jobId, reconstruction))
-
-		val fsc = if (!showRelionResolutionPlot) {
-			FSCPlot().also { container.add(it) }
-		} else {
-			null
-		}
-		val relionResolutionPlot = if (showRelionResolutionPlot) {
-			RelionCurrentResolutionPlot().also { container.add(it) }
-		} else {
-			null
-		}
+		val mapImage = MapImage(job.jobId, reconstruction)
+		val fsc = if (!showRelionResolutionPlot) FSCPlot() else null
+		val relionResolutionPlot = if (showRelionResolutionPlot) RelionCurrentResolutionPlot() else null
 		val hist = OrientationDefocusPlots()
-			.also { container.add(it) }
 		val plot = RefinementStatistics()
-			.also { container.add(it) }
 
 		// show the per-particle scores, if needed
-		if (showPerParticleScores) {
+		val scoresPanel = if (showPerParticleScores) {
 			val panel = SizedPanel(
 				"Per-Particle Scores",
 				Storage.perParticleScoresSize ?: ImageSize.Medium
@@ -268,8 +257,21 @@ class MapsTab(
 					}
 				}
 			}
-			container.add(panel)
+			panel
+		} else {
+			null
 		}
+
+		container.addRearrangeablePanels(
+			RearrangeablePanels.REFINEMENT_MAPS,
+			buildList {
+				add("map" to mapImage)
+				(fsc ?: relionResolutionPlot)?.let { add("resolution" to it) }
+				add("orientation" to hist)
+				add("statistics" to plot)
+				scoresPanel?.let { add("scores" to it) }
+			}
+		)
 
 		AppScope.launch {
 
