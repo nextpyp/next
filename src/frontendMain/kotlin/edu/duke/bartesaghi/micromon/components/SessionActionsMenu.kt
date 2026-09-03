@@ -16,7 +16,6 @@ import io.kvision.form.formPanel
 import io.kvision.form.text.Text
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
-import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
 import org.w3c.dom.events.MouseEvent
@@ -268,15 +267,21 @@ object SessionActionsMenu {
 		win.show()
 	}
 
-	private fun showDelete(session: SessionData, onDeleted: () -> Unit) {
+	fun confirmDelete(session: SessionData, onConfirm: () -> Unit) {
 		val sessionName = session.numberedName
 		val groupName = session.newestDisplay?.groupName ?: "(unknown)"
-		Confirm.show(
-			"Really delete this session?",
-			"Are you sure you want to delete the session: \"$sessionName\" for $groupName?\n"
-				+ "This action will delete all associated data from the database and the filesystem, "
-				+ "INCLUDING THE RAW DATA (if you selected the option to *move* the raw data)! It cannot be undone."
-		) {
+		confirmDeleteWithWarning(
+			caption = "Delete session?",
+			question = "Are you sure you want to delete the session: \"$sessionName\" for $groupName?",
+			warning = "This action will delete all associated data from the database and the filesystem, "
+				+ "INCLUDING THE RAW DATA (if you selected the option to *move* the raw data)! "
+				+ "This operation cannot be undone.",
+			onConfirm = onConfirm,
+		)
+	}
+
+	private fun showDelete(session: SessionData, onDeleted: () -> Unit) {
+		confirmDelete(session) {
 			AppScope.launch {
 				try {
 					when (session) {

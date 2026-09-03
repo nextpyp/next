@@ -11,7 +11,6 @@ import io.kvision.form.select.SelectInput
 import io.kvision.form.text.Text
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
-import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.navbar.navLink
 import io.kvision.toast.Toast
@@ -904,14 +903,7 @@ class SessionsView : View {
 	}
 
 	private fun deleteSession(session: SessionData) {
-		val sessionName = session.numberedName
-		val groupName = session.newestDisplay?.groupName ?: "(unknown)"
-		Confirm.show(
-			"Really delete this session?",
-			"Are you sure you want to delete the session: \"$sessionName\" for $groupName?\n"
-				+ "This action will delete all associated data from the database and the filesystem, "
-				+ "INCLUDING THE RAW DATA (if you selected the option to *move* the raw data)! It cannot be undone."
-		) {
+		SessionActionsMenu.confirmDelete(session) {
 			session.isDeleting = true
 			updateResults()
 

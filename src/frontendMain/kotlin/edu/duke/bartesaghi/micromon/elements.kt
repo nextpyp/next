@@ -7,6 +7,7 @@ import io.kvision.core.*
 import io.kvision.html.*
 import io.kvision.html.Image
 import io.kvision.modal.Alert
+import io.kvision.modal.Modal
 import io.kvision.navbar.*
 import io.kvision.navbar.Nav
 import io.kvision.panel.SimplePanel
@@ -68,6 +69,28 @@ fun Container.warningMessage(msg: String) =
 		iconStyled("fas fa-exclamation-triangle")
 		span(msg)
 	}
+
+fun confirmDeleteWithWarning(
+	caption: String,
+	question: String,
+	warning: String,
+	onConfirm: () -> Unit,
+) {
+	val win = Modal(
+		caption = caption,
+		escape = true,
+		closeButton = true,
+		classes = setOf("dashboard-popup")
+	)
+	win.div(question)
+	win.warningMessage(warning)
+	win.addButton(Button("Cancel").onClick { win.hide() })
+	win.addButton(Button("Delete").onClick {
+		win.hide()
+		onConfirm()
+	})
+	win.show()
+}
 
 /** Toast placement that avoids covering the jobs panel on the right side of project views. */
 val jobsPanelToastOptions = ToastOptions(

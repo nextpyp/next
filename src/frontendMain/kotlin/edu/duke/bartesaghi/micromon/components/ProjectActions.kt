@@ -138,17 +138,11 @@ object ProjectActions {
 				1 -> "This will delete 1 block in the project."
 				else -> "This will delete $blockCount blocks in the project."
 			}
-			val win = Modal(
+			confirmDeleteWithWarning(
 				caption = "Delete project?",
-				escape = true,
-				closeButton = true,
-				classes = setOf("dashboard-popup")
-			)
-			win.div("Are you sure you want to delete the project: ${project.numberedName}")
-			win.warningMessage("$blocksWarning This operation cannot be undone.")
-			win.addButton(Button("Cancel").onClick { win.hide() })
-			win.addButton(Button("Delete").onClick {
-				win.hide()
+				question = "Are you sure you want to delete the project: ${project.numberedName}",
+				warning = "$blocksWarning This operation cannot be undone.",
+			) {
 				AppScope.launch delete@{
 					try {
 						Services.projects.delete(project.owner.id, project.projectId)
@@ -162,8 +156,7 @@ object ProjectActions {
 					setStarred(project, false)
 					onDeleted()
 				}
-			})
-			win.show()
+			}
 		}
 	}
 
