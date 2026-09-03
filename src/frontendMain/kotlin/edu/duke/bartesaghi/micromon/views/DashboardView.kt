@@ -8,15 +8,11 @@ import edu.duke.bartesaghi.micromon.views.admin.Admin
 import io.kvision.core.*
 import edu.duke.bartesaghi.micromon.components.LabeledToggle
 import io.kvision.form.select.SelectInput
-import io.kvision.form.select.SelectRemoteInput
 import io.kvision.form.text.TextInput
 import io.kvision.form.text.text
 import io.kvision.html.*
-import io.kvision.modal.Alert
-import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.navbar.navLink
-import io.kvision.toast.Toast
 import io.kvision.utils.perc
 import kotlinext.js.jsObject
 import kotlinx.coroutines.async
@@ -198,19 +194,13 @@ class DashboardView : View {
 	private var sizeRequestId = 0
 
 	private fun projectKey(project: ProjectData): String =
-		"${project.owner.id}/${project.projectId}"
+		ProjectActions.key(project)
 
 	private fun isStarred(project: ProjectData): Boolean =
-		projectKey(project) in Storage.starredProjectKeys
+		ProjectActions.isStarred(project)
 
 	private fun setStarred(project: ProjectData, starred: Boolean) {
-		val keys = Storage.starredProjectKeys.toMutableSet()
-		if (starred) {
-			keys.add(projectKey(project))
-		} else {
-			keys.remove(projectKey(project))
-		}
-		Storage.starredProjectKeys = keys
+		ProjectActions.setStarred(project, starred)
 	}
 
 	override fun init(viewport: Viewport) {
@@ -471,12 +461,7 @@ class DashboardView : View {
 				}
 
 				win.hide()
-
-				projects.add(0, project)
-
-				searchBox.value = null
-				updateSearchResults()
-				select(project)
+				routing.go(ProjectView.path(project))
 			}
 		}
 
@@ -656,48 +641,37 @@ class DashboardView : View {
 				cancelPendingSizeRequest()
 				routing.go(ProjectView.path(project))
 			})
-			if (project.canWrite()) {
-				add(RowActionsMenu.Item("Sharing", "fas fa-share-alt") {
-					showSharingPopup(project)
-				})
-			}
-			add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
-				PathPopup.show("Project filesystem location", project.path)
-			})
-			if (project.canWrite()) {
-				add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
-					confirmDeleteProject(project)
-				})
-			}
+			addAll(ProjectActions.menuItems(
+				project,
+				includeStar = false,
+				onRenamed = { updated -> replaceProject(updated) },
+				onDeleted = { afterProjectDeleted(project) },
+			))
 		}
 
-	private fun confirmDeleteProject(project: ProjectData) {
-		Confirm.show(
-			caption = "Delete project?",
-			text = "Are you sure you want to delete the project: ${project.numberedName}"
-		) {
-			AppScope.launch {
-
-				try {
-					Services.projects.delete(project.owner.id, project.projectId)
-				} catch (t: Throwable) {
-					Alert.show(
-						caption = "Error deleting project",
-						text = t.message ?: "Unknown error"
-					)
-					return@launch
-				}
-
-				projects.remove(project)
-				projectStats.remove(project.projectId)
-				projectSizes.remove(project.projectId)
-				setStarred(project, false)
-				if (selectedProject?.projectId == project.projectId) {
-					selectNothing()
-				}
-				updateSearchResults()
-			}
+	private fun replaceProject(updated: ProjectData) {
+		val idx = projects.indexOfFirst {
+			it.owner.id == updated.owner.id && it.projectId == updated.projectId
 		}
+		if (idx >= 0) {
+			projects[idx] = updated
+		}
+		if (selectedProject?.owner?.id == updated.owner.id && selectedProject?.projectId == updated.projectId) {
+			selectedProject = updated
+		}
+		updateSearchResults()
+	}
+
+	private fun afterProjectDeleted(project: ProjectData) {
+		projects.removeAll {
+			it.owner.id == project.owner.id && it.projectId == project.projectId
+		}
+		projectStats.remove(project.projectId)
+		projectSizes.remove(project.projectId)
+		if (selectedProject?.owner?.id == project.owner.id && selectedProject?.projectId == project.projectId) {
+			selectNothing()
+		}
+		updateSearchResults()
 	}
 
 	private fun addStarButton(container: Container, project: ProjectData) {
@@ -1050,142 +1024,5 @@ class DashboardView : View {
 		projectSizes[project.projectId] = sizes
 
 		return sizes
-	}
-
-	private fun showSharingPopup(project: ProjectData) {
-		Modal(
-			caption = "Project sharing",
-			escape = true,
-			closeButton = true,
-			classes = setOf("dashboard-popup", "project-sharing-popup")
-		).apply modal@{
-
-			h1("Project:")
-			p(project.numberedName)
-
-			h1("Shared With:")
-			val sharedUsersElem = P(classes = setOf("shared-users"))
-			add(sharedUsersElem)
-			val notSharedElem = Span("This project is not shared with anyone", classes = setOf("empty"))
-
-			val userSelect = SelectRemoteInput(
-				FormServiceManager,
-				IFormService::users
-			)
-			val addUserButton = Button("Add", icon = "fas fa-user-plus", classes = setOf("add-user-button")).apply {
-				enabled = false
-			}
-			div(classes = setOf("add-user")) {
-				add(userSelect)
-				add(addUserButton)
-			}
-
-			AppScope.launch load@{
-
-				val loading = sharedUsersElem.loading("loading ...")
-				val sharedUsers = try {
-					Services.projects.getSharedUsers(project.owner.id, project.projectId)
-						.toMutableList()
-				} catch (t: Throwable) {
-					sharedUsersElem.errorMessage(t)
-					return@load
-				} finally {
-					sharedUsersElem.remove(loading)
-				}
-
-				fun updateEmpty() {
-					val showingEmpty = sharedUsersElem.getChildren().any { it === notSharedElem }
-					val showingOthers = sharedUsersElem.getChildren().any { it !== notSharedElem }
-					if (!showingOthers && !showingEmpty) {
-						sharedUsersElem.add(notSharedElem)
-					} else if (showingOthers && showingEmpty) {
-						sharedUsersElem.remove(notSharedElem)
-					}
-				}
-
-				fun showUserChip(user: UserData): ButtonChip {
-
-					val chip = sharedUsersElem.buttonChip("fas fa-times") {
-						content = user.name ?: "(unknown user with id = ${user.id})"
-					}
-					updateEmpty()
-
-					chip.button.onClick {
-
-						chip.waiting = true
-
-						AppScope.launch {
-
-							try {
-								Services.projects.unsetSharedUser(project.owner.id, project.projectId, user.id)
-							} catch (t: Throwable) {
-								t.reportError()
-								Toast.error("Failed to unshare with user:", t.message ?: "(unknown reason)")
-								return@launch
-							}
-
-							sharedUsers.remove(user)
-							sharedUsersElem.remove(chip)
-							updateEmpty()
-						}
-					}
-
-					return chip
-				}
-
-				for (user in sharedUsers) {
-					showUserChip(user)
-				}
-
-				userSelect.onEvent {
-					change = {
-						addUserButton.enabled = userSelect.value != null
-					}
-				}
-				addUserButton.onClick {
-
-					val userId = userSelect.value
-						?: return@onClick
-					val userName = userSelect.valueOption
-						?.textContent
-						?: return@onClick
-					val user = UserData(userId, userName)
-
-					if (user in sharedUsers) {
-						return@onClick
-					}
-
-					userSelect.value = null
-					addUserButton.enabled = false
-
-					val chip = showUserChip(user)
-					chip.waiting = true
-
-					AppScope.launch set@{
-
-						try {
-							Services.projects.setSharedUser(project.owner.id, project.projectId, user.id)
-						} catch (t: Throwable) {
-							t.reportError()
-							Toast.error("Failed to share with user:", t.message ?: "(unknown reason)")
-							sharedUsersElem.remove(chip)
-							updateEmpty()
-							return@set
-						}
-
-						sharedUsers.add(user)
-						chip.waiting = false
-					}
-				}
-			}
-
-			val okButton = Button("Ok")
-			okButton.onClick {
-				this@modal.hide()
-			}
-			addButton(okButton)
-
-			show()
-		}
 	}
 }

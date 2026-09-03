@@ -197,6 +197,20 @@ class ProjectView(val project: ProjectData) : View {
 			title = "Gallery View"
 		}
 
+		var currentProject = project
+		ProjectActions.addKebabButton(toolbarRight) {
+			ProjectActions.menuItems(
+				currentProject,
+				onRenamed = { updated ->
+					currentProject = updated
+					viewport.updateFocusJobName(updated.numberedName)
+				},
+				onDeleted = {
+					DashboardView.go()
+				},
+			)
+		}
+
 		// Only useful in the graph view, since picking a result zooms the graph; the list and
 		// gallery views reach the same place through each block's actions menu instead.
 		val blockFindSearch = BlockFindSearch { diagram.nodes() }

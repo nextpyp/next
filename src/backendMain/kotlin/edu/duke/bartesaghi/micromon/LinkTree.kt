@@ -52,7 +52,6 @@ object LinkTree {
 		projectPath.createDirsIfNeededAs(project.osUsername)
 	}
 
-	// NOTE: currently, projects can't be renamed, so we don't need this just yet
 	suspend fun projectRenamed(oldName: String, project: Project) {
 
 		// projects without numbers won't have links, so there's nothing to rename
@@ -60,6 +59,9 @@ object LinkTree {
 			?: return
 		val oldPath = projectPath(project.userId, project.osUsername, projectNumber, oldName)
 		val newFilename = projectFilename(projectNumber, project.name)
+		if (oldPath.fileName.toString() == newFilename) {
+			return
+		}
 
 		// make the filesystem change
 		oldPath.renameAs(project.osUsername, newFilename)

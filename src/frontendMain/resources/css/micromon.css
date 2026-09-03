@@ -58,6 +58,9 @@
 	--color-error-icon: #c51818;
 	--color-error-text: #710b0b;
 
+	--color-warning-icon: #c48a00;
+	--color-warning-text: #7a5300;
+
 	--color-success-icon: #5ec518;
 	--color-success-text: #39710b;
 
@@ -1656,6 +1659,20 @@ div.error-message span.icon {
 
 div.error-message span {
 	color: var(--color-error-text);
+	font-style: italic;
+}
+
+div.warning-message {
+	margin-top: 0.75em;
+}
+
+div.warning-message span.icon {
+	color: var(--color-warning-icon);
+	margin-right: 8px;
+}
+
+div.warning-message span {
+	color: var(--color-warning-text);
 	font-style: italic;
 }
 
@@ -5900,6 +5917,23 @@ div.project-view div.toolbar .view-mode-toggle .view-mode-btn:hover {
 div.project-view div.toolbar .view-mode-toggle .view-mode-btn.active {
 	background: rgba(0, 123, 255, 0.1);
 	color: var(--primary);
+}
+
+div.project-view div.toolbar .project-actions-trigger {
+	padding: 6px 10px;
+	height: 34px;
+	min-width: 2.25rem;
+	border: 1px solid #d0d5dd;
+	border-radius: 8px;
+	background: #fff;
+	color: #6b7280;
+	box-shadow: none;
+}
+
+div.project-view div.toolbar .project-actions-trigger:hover {
+	background: #f8fafc;
+	color: var(--text-primary);
+	border-color: var(--border-edge);
 }
 
 /* Keep dropdowns from collapsing (Selection, etc.) */

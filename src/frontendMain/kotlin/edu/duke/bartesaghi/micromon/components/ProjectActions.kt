@@ -1,0 +1,306 @@
+package edu.duke.bartesaghi.micromon.components
+
+import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.*
+import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Container
+import io.kvision.core.onEvent
+import io.kvision.form.select.SelectRemoteInput
+import io.kvision.form.text.TextInput
+import io.kvision.html.*
+import io.kvision.modal.Alert
+import io.kvision.modal.Modal
+import io.kvision.toast.Toast
+import org.w3c.dom.HTMLElement
+
+
+/** Shared project actions for the dashboard kebab and the project-page toolbar menu. */
+object ProjectActions {
+
+	fun key(project: ProjectData): String =
+		"${project.owner.id}/${project.projectId}"
+
+	fun isStarred(project: ProjectData): Boolean =
+		key(project) in Storage.starredProjectKeys
+
+	fun setStarred(project: ProjectData, starred: Boolean) {
+		val keys = Storage.starredProjectKeys.toMutableSet()
+		if (starred) {
+			keys.add(key(project))
+		} else {
+			keys.remove(key(project))
+		}
+		Storage.starredProjectKeys = keys
+	}
+
+	fun menuItems(
+		project: ProjectData,
+		includeStar: Boolean = true,
+		onStarredChanged: (Boolean) -> Unit = {},
+		onRenamed: (ProjectData) -> Unit = {},
+		onDeleted: () -> Unit = {},
+	): List<RowActionsMenu.Item> = buildList {
+		if (includeStar) {
+			val starred = isStarred(project)
+			add(RowActionsMenu.Item(
+				if (starred) "Unstar" else "Star",
+				if (starred) "fas fa-star" else "far fa-star",
+			) {
+				val nowStarred = !isStarred(project)
+				setStarred(project, nowStarred)
+				onStarredChanged(nowStarred)
+			})
+		}
+		if (project.canWrite()) {
+			add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") {
+				showRename(project, onRenamed)
+			})
+			add(RowActionsMenu.Item("Sharing", "fas fa-share-alt") {
+				showSharing(project)
+			})
+		}
+		add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
+			PathPopup.show("Project filesystem location", project.path)
+		})
+		if (project.canWrite()) {
+			add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
+				confirmDelete(project, onDeleted)
+			})
+		}
+	}
+
+	fun addKebabButton(
+		container: Container,
+		classes: Set<String> = setOf("row-actions-trigger", "project-actions-trigger"),
+		items: () -> List<RowActionsMenu.Item>,
+	): Button {
+		val menuButton = container.button("", icon = "fas fa-ellipsis-v", classes = classes)
+		menuButton.title = "Project actions"
+		menuButton.onClick { e ->
+			e.stopPropagation()
+			(menuButton.getElement() as? HTMLElement)?.let { anchor ->
+				RowActionsMenu.toggle(anchor, items())
+			}
+		}
+		return menuButton
+	}
+
+	fun showRename(project: ProjectData, onRenamed: (ProjectData) -> Unit) {
+		val win = Modal(
+			caption = "Rename project",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup")
+		)
+		val nameText = TextInput(value = project.projectName)
+		win.add(nameText)
+		val errorsElem = win.div()
+		val renameButton = Button("Rename")
+		win.addButton(renameButton)
+
+		fun submit() {
+			val name = nameText.value?.trim().orEmpty()
+			if (name.isEmpty()) {
+				return
+			}
+			renameButton.disabled = true
+			AppScope.launch {
+				try {
+					val updated = Services.projects.rename(project.owner.id, project.projectId, name)
+					win.hide()
+					onRenamed(updated)
+					Toast.success("Project renamed")
+				} catch (t: Throwable) {
+					errorsElem.removeAll()
+					errorsElem.errorMessage(t)
+				} finally {
+					renameButton.disabled = false
+				}
+			}
+		}
+
+		renameButton.onClick { submit() }
+		nameText.onEnter { submit() }
+		win.show()
+	}
+
+	fun confirmDelete(project: ProjectData, onDeleted: () -> Unit) {
+		AppScope.launch {
+			val blockCount = try {
+				Services.projects.getProjectStats(project.owner.id, project.projectId).blockCount
+			} catch (t: Throwable) {
+				t.reportError()
+				null
+			}
+			val blocksWarning = when (blockCount) {
+				null -> "This will delete all blocks in the project."
+				0 -> "This project has no blocks."
+				1 -> "This will delete 1 block in the project."
+				else -> "This will delete $blockCount blocks in the project."
+			}
+			val win = Modal(
+				caption = "Delete project?",
+				escape = true,
+				closeButton = true,
+				classes = setOf("dashboard-popup")
+			)
+			win.div("Are you sure you want to delete the project: ${project.numberedName}")
+			win.warningMessage("$blocksWarning This operation cannot be undone.")
+			win.addButton(Button("Cancel").onClick { win.hide() })
+			win.addButton(Button("Delete").onClick {
+				win.hide()
+				AppScope.launch delete@{
+					try {
+						Services.projects.delete(project.owner.id, project.projectId)
+					} catch (t: Throwable) {
+						Alert.show(
+							caption = "Error deleting project",
+							text = t.message ?: "Unknown error"
+						)
+						return@delete
+					}
+					setStarred(project, false)
+					onDeleted()
+				}
+			})
+			win.show()
+		}
+	}
+
+	fun showSharing(project: ProjectData) {
+		Modal(
+			caption = "Project sharing",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup", "project-sharing-popup")
+		).apply modal@{
+
+			h1("Project:")
+			p(project.numberedName)
+
+			h1("Shared With:")
+			val sharedUsersElem = P(classes = setOf("shared-users"))
+			add(sharedUsersElem)
+			val notSharedElem = Span("This project is not shared with anyone", classes = setOf("empty"))
+
+			val userSelect = SelectRemoteInput(
+				FormServiceManager,
+				IFormService::users
+			)
+			val addUserButton = Button("Add", icon = "fas fa-user-plus", classes = setOf("add-user-button")).apply {
+				enabled = false
+			}
+			div(classes = setOf("add-user")) {
+				add(userSelect)
+				add(addUserButton)
+			}
+
+			AppScope.launch load@{
+
+				val loading = sharedUsersElem.loading("loading ...")
+				val sharedUsers = try {
+					Services.projects.getSharedUsers(project.owner.id, project.projectId)
+						.toMutableList()
+				} catch (t: Throwable) {
+					sharedUsersElem.errorMessage(t)
+					return@load
+				} finally {
+					sharedUsersElem.remove(loading)
+				}
+
+				fun updateEmpty() {
+					val showingEmpty = sharedUsersElem.getChildren().any { it === notSharedElem }
+					val showingOthers = sharedUsersElem.getChildren().any { it !== notSharedElem }
+					if (!showingOthers && !showingEmpty) {
+						sharedUsersElem.add(notSharedElem)
+					} else if (showingOthers && showingEmpty) {
+						sharedUsersElem.remove(notSharedElem)
+					}
+				}
+
+				fun showUserChip(user: UserData): ButtonChip {
+
+					val chip = sharedUsersElem.buttonChip("fas fa-times") {
+						content = user.name ?: "(unknown user with id = ${user.id})"
+					}
+					updateEmpty()
+
+					chip.button.onClick {
+
+						chip.waiting = true
+
+						AppScope.launch {
+
+							try {
+								Services.projects.unsetSharedUser(project.owner.id, project.projectId, user.id)
+							} catch (t: Throwable) {
+								t.reportError()
+								Toast.error("Failed to unshare with user:", t.message ?: "(unknown reason)")
+								return@launch
+							}
+
+							sharedUsers.remove(user)
+							sharedUsersElem.remove(chip)
+							updateEmpty()
+						}
+					}
+
+					return chip
+				}
+
+				for (user in sharedUsers) {
+					showUserChip(user)
+				}
+
+				userSelect.onEvent {
+					change = {
+						addUserButton.enabled = userSelect.value != null
+					}
+				}
+				addUserButton.onClick {
+
+					val userId = userSelect.value
+						?: return@onClick
+					val userName = userSelect.valueOption
+						?.textContent
+						?: return@onClick
+					val user = UserData(userId, userName)
+
+					if (user in sharedUsers) {
+						return@onClick
+					}
+
+					userSelect.value = null
+					addUserButton.enabled = false
+
+					val chip = showUserChip(user)
+					chip.waiting = true
+
+					AppScope.launch set@{
+
+						try {
+							Services.projects.setSharedUser(project.owner.id, project.projectId, user.id)
+						} catch (t: Throwable) {
+							t.reportError()
+							Toast.error("Failed to share with user:", t.message ?: "(unknown reason)")
+							sharedUsersElem.remove(chip)
+							updateEmpty()
+							return@set
+						}
+
+						sharedUsers.add(user)
+						chip.waiting = false
+					}
+				}
+			}
+
+			val okButton = Button("Ok")
+			okButton.onClick {
+				this@modal.hide()
+			}
+			addButton(okButton)
+
+			show()
+		}
+	}
+}

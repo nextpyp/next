@@ -63,6 +63,12 @@ fun Container.errorMessage(msg: String) =
 fun Container.errorMessage(t: Throwable) =
 	errorMessage(t.message ?: "Unknown error")
 
+fun Container.warningMessage(msg: String) =
+	div(classes = setOf("warning-message")) {
+		iconStyled("fas fa-exclamation-triangle")
+		span(msg)
+	}
+
 /** Toast placement that avoids covering the jobs panel on the right side of project views. */
 val jobsPanelToastOptions = ToastOptions(
 	positionClass = ToastPosition.BOTTOMLEFT,

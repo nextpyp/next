@@ -170,6 +170,19 @@ actual class ProjectsService : IProjectsService {
 		return name.toSafeFileName()
 	}
 
+	override suspend fun rename(userId: String, projectId: String, name: String): ProjectData = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		val project = user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+		val trimmed = name.trim()
+		if (trimmed.isEmpty()) {
+			throw ServiceException("Project name cannot be empty")
+		}
+
+		project.rename(trimmed)
+		return project.toData(user)
+	}
+
 	override suspend fun delete(userId: String, projectId: String) = sanitizeExceptions {
 
 		// authenticate the user for this project

@@ -171,6 +171,18 @@ class Project(
 		LinkTree.projectCreated(this)
 	}
 
+	suspend fun rename(newName: String) {
+		val oldName = name
+		if (oldName == newName) {
+			return
+		}
+		name = newName
+		Database.instance.projects.update(userId, projectId,
+			set("name", newName)
+		)
+		LinkTree.projectRenamed(oldName, this)
+	}
+
 	suspend fun delete() {
 
 		// delete all related cluster jobs

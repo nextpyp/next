@@ -42,6 +42,9 @@ interface IProjectsService {
 	@KVBindingRoute("projects/delete")
 	suspend fun delete(userId: String, projectId: String)
 
+	@KVBindingRoute("projects/rename")
+	suspend fun rename(userId: String, projectId: String, name: String): ProjectData
+
 	@KVBindingRoute("projects/get")
 	suspend fun get(userId: String, projectId: String): ProjectData
 
