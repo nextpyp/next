@@ -2,8 +2,6 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.CreateFolderChooser
-import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
-import edu.duke.bartesaghi.micromon.components.forms.enabled
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.components.forms.setSubmitButton
 import edu.duke.bartesaghi.micromon.services.*
@@ -11,27 +9,16 @@ import edu.duke.bartesaghi.micromon.views.SingleParticleSessionView
 import edu.duke.bartesaghi.micromon.views.TomographySessionView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.core.Container
-import io.kvision.core.onEvent
 import io.kvision.form.formPanel
 import io.kvision.form.text.Text
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
-import org.w3c.dom.events.MouseEvent
 
 
-/** Icon action buttons for session views, matching the block view status bar. */
+/** Overflow kebab for session views, matching the block page status bar. */
 object SessionActionsMenu {
-
-	private fun Container.actionButton(
-		label: String = "",
-		icon: String? = null,
-		block: Button.() -> Unit = {},
-	): Button = button(label, icon = icon).apply {
-		addCssClass(if (label.isEmpty()) "block-action-btn-icon" else "block-action-btn")
-		block()
-	}
 
 	fun build(
 		container: Container,
@@ -44,71 +31,61 @@ object SessionActionsMenu {
 	): SessionBarActions {
 		val canWrite = SessionPermission.Write in session.permissions
 		val canRead = SessionPermission.Read in session.permissions
+		val barActions = SessionBarActions()
 
-		fun stopBarDismiss(event: MouseEvent) {
-			event.stopPropagation()
-		}
-
-		if (canWrite) {
-			container.actionButton(icon = "fas fa-i-cursor") {
-				title = "Rename this session"
-				onEvent { mousedown = ::stopBarDismiss }
-				enableClickIf(canWrite) {
-					showRename(session, onRenamed)
+		ProjectActions.addKebabButton(
+			container,
+			classes = setOf("row-actions-trigger", "project-actions-trigger", "block-action-btn-icon"),
+			title = "Session actions",
+		) {
+			val canMutate = canWrite && !barActions.running
+			val starred = session.sessionId in Storage.starredSessionKeys
+			buildList {
+				add(RowActionsMenu.Item(
+					if (starred) "Unstar" else "Star",
+					if (starred) "fas fa-star" else "far fa-star",
+				) {
+					val keys = Storage.starredSessionKeys.toMutableSet()
+					if (starred) {
+						keys.remove(session.sessionId)
+					} else {
+						keys.add(session.sessionId)
+					}
+					Storage.starredSessionKeys = keys
+				})
+				if (canWrite) {
+					add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") {
+						showRename(session, onRenamed)
+					})
+					add(RowActionsMenu.Item("Copy settings", "far fa-clone") {
+						showCopy(viewport, session)
+					})
+				}
+				if (canRead) {
+					add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
+						PathPopup.show("${session.numberedName} filesystem location", session.path)
+					})
+				}
+				if (canWrite) {
+					add(RowActionsMenu.Item(
+						"Delete files and data",
+						"fas fa-eraser",
+						enabled = canMutate,
+					) {
+						showDeleteFilesAndData(session, onClearData, onFilesDeleted)
+					})
+					add(RowActionsMenu.Item(
+						"Delete",
+						"fas fa-trash-alt",
+						enabled = canMutate,
+					) {
+						showDelete(session, onDeleted)
+					})
 				}
 			}
 		}
 
-		if (canRead) {
-			container.add(PathPopup.button("${session.numberedName} filesystem location", session.path).apply {
-				addCssClass("block-action-btn-icon")
-				onEvent { mousedown = ::stopBarDismiss }
-			})
-		}
-
-		if (canWrite) {
-			container.actionButton(icon = "far fa-clone") {
-				title = "Make a copy of this session's settings"
-				onEvent { mousedown = ::stopBarDismiss }
-				enableClickIf(canWrite) {
-					showCopy(viewport, session)
-				}
-			}
-		}
-
-		val deleteFilesTitle = "Delete files and data produced by this session, but keep the session configuration"
-		val deleteSessionTitle = "Delete this session"
-		val deleteFilesButton = if (canWrite) {
-			container.actionButton(icon = "fas fa-eraser") {
-				title = deleteFilesTitle
-				onEvent { mousedown = ::stopBarDismiss }
-				enableClickIf(canWrite) {
-					showDeleteFilesAndData(session, onClearData, onFilesDeleted)
-				}
-			}
-		} else {
-			null
-		}
-
-		val deleteSessionButton = if (canWrite) {
-			container.actionButton(icon = "fas fa-trash") {
-				title = deleteSessionTitle
-				onEvent { mousedown = ::stopBarDismiss }
-				enableClickIf(canWrite) {
-					showDelete(session, onDeleted)
-				}
-			}
-		} else {
-			null
-		}
-
-		return SessionBarActions(
-			canWrite = canWrite,
-			deleteFiles = deleteFilesButton,
-			deleteSession = deleteSessionButton,
-			deleteFilesTitle = deleteFilesTitle,
-			deleteSessionTitle = deleteSessionTitle,
-		)
+		return barActions
 	}
 
 	private fun showRename(session: SessionData, onRenamed: suspend (SessionData) -> Unit) {
@@ -298,21 +275,12 @@ object SessionActionsMenu {
 	}
 }
 
-/** Lets the session Start/Cancel chip disable delete actions while daemons are running. */
-class SessionBarActions(
-	private val canWrite: Boolean,
-	private val deleteFiles: Button?,
-	private val deleteSession: Button?,
-	private val deleteFilesTitle: String,
-	private val deleteSessionTitle: String,
-) {
+/** Lets the session kebab disable delete actions while daemons are running. */
+class SessionBarActions {
+	var running: Boolean = false
+		private set
 
 	fun setRunning(running: Boolean) {
-		val enabled = canWrite && !running
-		val runningTitle = "Disabled while the session is running"
-		deleteFiles?.enabled = enabled
-		deleteFiles?.title = if (running) runningTitle else deleteFilesTitle
-		deleteSession?.enabled = enabled
-		deleteSession?.title = if (running) runningTitle else deleteSessionTitle
+		this.running = running
 	}
 }
