@@ -166,7 +166,11 @@ object BlockActionsMenu {
 					.map { (cfg, input) -> AddBlockEntry(data, input, cfg) }
 			)
 		}
-		return entries.distinctBy { it.inConfig.configId }
+		// One entry per block. Prefer an exact-type input over a cross-type bridge
+		// (e.g. MiLoPYP (train) matching both MiloCoordinates and MovieRefinement).
+		return entries
+			.sortedByDescending { it.inData.type == it.outData.type }
+			.distinctBy { it.inConfig.configId }
 	}
 
 	/** Nested menu items for [listAddBlockEntries], grouped Regular / Legacy / Preview. */
