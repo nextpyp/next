@@ -7736,19 +7736,22 @@ div.movie-grouping-preview-wrap {
 	background: var(--bs-body-bg, #fff);
 	flex: 1 1 auto;
 	min-height: 12rem;
+	min-width: 0;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
+	gap: 6px;
 }
 
 div.movie-grouping-preview-wrap > .movie-grouping-assembled-tabs {
-	flex: 1 1 auto;
+	flex: 0 1 auto;
 	min-height: 0;
+	min-width: 0;
 }
 
 div.movie-grouping-preview-footer {
-	margin-top: 6px;
 	flex: 0 0 auto;
+	margin-top: 2px;
 }
 
 div.movie-grouping-examples {

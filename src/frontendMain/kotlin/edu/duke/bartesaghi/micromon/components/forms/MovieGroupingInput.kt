@@ -1092,6 +1092,7 @@ class MovieGroupingInput(
 			else -> preview.series.size
 		}
 		return section("Preview") {
+			val parseNotes = preview?.warnings.orEmpty().filter { it.startsWith("Preview parsed ") }
 			Div(classes = setOf("movie-grouping-preview-wrap")).apply {
 				when {
 					mdocPreviewLoading ->
@@ -1112,7 +1113,6 @@ class MovieGroupingInput(
 						val shownSeries = preview.series
 							.sortedByDescending { it.tilts.size }
 							.take(MDOC_PREVIEW_SERIES_LIMIT)
-						val parseNotes = preview.warnings.filter { it.startsWith("Preview parsed ") }
 						val otherWarnings = preview.warnings.filterNot { it.startsWith("Preview parsed ") }
 						otherWarnings.take(8).forEach { warning ->
 							div(warning, classes = setOf("movie-grouping-warning"))
@@ -1144,12 +1144,12 @@ class MovieGroupingInput(
 								}
 							}
 						})
-						parseNotes.forEach { note ->
-							div(note, classes = setOf("movie-grouping-hint", "movie-grouping-preview-footer"))
-						}
 					}
 				}
 			}.also { add(it) }
+			parseNotes.forEach { note ->
+				div(note, classes = setOf("movie-grouping-hint", "movie-grouping-preview-footer"))
+			}
 		}
 	}
 
