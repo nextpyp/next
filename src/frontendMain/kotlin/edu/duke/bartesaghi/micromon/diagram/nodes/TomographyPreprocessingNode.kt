@@ -95,7 +95,20 @@ class TomographyPreprocessingNode(
 					}
 				)
 
-				add(TomographyPreprocessingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(
+					TomographyPreprocessingArgs::values,
+					ArgsForm(
+						pypArgs,
+						listOf(upstreamNode),
+						enabled,
+						config.configId,
+						excludeArgFullIds = excludeMovieArgsWhenNoFrames(
+							pypArgs,
+							upstreamNode,
+							args?.newest()?.args?.values,
+						),
+					)
+				)
 			}
 
 			// use the none filter option for the particles name in the form,

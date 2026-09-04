@@ -97,6 +97,7 @@ class Args(
 		val groupArgs = groups.flatMap { group ->
 			args(group.groupId)
 		}
+			.distinctBy { it.fullId }
 
 		// Keep hidden args that visible rows condition on (for example sva_mode on the
 		// split SVA blocks). The form hides those controls but still evaluates them.
@@ -143,10 +144,15 @@ class Args(
 	}
 
 	fun appendAll(args: List<Arg>): Args {
+		val existing = this.args.map { it.fullId }.toHashSet()
+		val additions = args.filter { it.fullId !in existing }
+		if (additions.isEmpty()) {
+			return this
+		}
 		return Args(
 			blocks,
 			groups,
-			this.args + args
+			this.args + additions
 		)
 	}
 
@@ -684,7 +690,11 @@ class ArgValues(val args: Args) {
 	 */
 	fun toToml(): ArgValuesToml =
 		StringBuilder().apply {
+			val written = HashSet<String>()
 			for (arg in args.args) {
+				if (!written.add(arg.fullId)) {
+					continue
+				}
 				val value = get(arg) ?: continue
 
 				append(arg.fullId)
@@ -722,6 +732,35 @@ private fun String.quote() = "\"$this\""
  * Signals that this string is actually a TOML-serialized instance of ArgValues
  */
 typealias ArgValuesToml = String
+
+/**
+ * Remove duplicate top-level `key = value` assignments from flat ArgValues TOML.
+ * Keeps the last value for each key so previously corrupted saves can still load.
+ */
+fun ArgValuesToml.dedupeFlatTomlKeys(): ArgValuesToml {
+	if (isEmpty()) {
+		return this
+	}
+	val valuesByKey = LinkedHashMap<String, String>()
+	for (raw in split('\n')) {
+		val line = raw.trimEnd('\r')
+		val trimmed = line.trim()
+		val eq = trimmed.indexOf('=')
+		if (eq <= 0 || trimmed.startsWith('#') || trimmed.startsWith('[')) {
+			continue
+		}
+		val key = trimmed.substring(0, eq).trim().trimStart('\uFEFF')
+		if (key.isEmpty() || key.any { it.isWhitespace() }) {
+			continue
+		}
+		valuesByKey[key] = line
+	}
+	if (valuesByKey.isEmpty()) {
+		return this
+	}
+	val joined = valuesByKey.values.joinToString("\n")
+	return if (endsWith('\n')) "$joined\n" else joined
+}
 
 /**
  * De-serialize the ArgValues instance.

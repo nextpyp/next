@@ -10,8 +10,21 @@ import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.linux.Filesystem
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globListAsOrNull
 import edu.duke.bartesaghi.micromon.linux.userprocessor.listFolderFastAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringHeadAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
+import edu.duke.bartesaghi.micromon.pyp.MdocPreview
+import edu.duke.bartesaghi.micromon.pyp.MoviePatternPreview
+import edu.duke.bartesaghi.micromon.pyp.MoviePatternSuggestion
+import edu.duke.bartesaghi.micromon.pyp.buildMdocPreview
+import edu.duke.bartesaghi.micromon.pyp.buildMdocScopePreview
+import edu.duke.bartesaghi.micromon.pyp.markMdocMoviesFound
+import edu.duke.bartesaghi.micromon.pyp.parseMdocScopeHeader
+import edu.duke.bartesaghi.micromon.pyp.parseMdocText
+import edu.duke.bartesaghi.micromon.pyp.previewMoviePattern as previewMoviePatternFiles
+import edu.duke.bartesaghi.micromon.pyp.suggestMoviePatterns as suggestMoviePatternFiles
 import edu.duke.bartesaghi.micromon.mongo.Database
 import io.ktor.application.*
 import io.ktor.http.*
@@ -21,9 +34,26 @@ import io.ktor.routing.*
 import io.ktor.util.pipeline.*
 import io.kvision.remote.RemoteOption
 import io.kvision.remote.ServiceException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.nio.file.FileSystems
+import java.nio.file.Path
 import java.nio.file.Paths
+
+
+/** How many mdocs to fully parse for Grouping Preview tabs. */
+private const val MDOC_PREVIEW_PARSE_LIMIT = 24
+/** Max mdoc paths collected from directory listing. */
+private const val MDOC_PREVIEW_LIST_LIMIT = 2000
+/** Sample size for header-only microscope-parameter reads. */
+private const val MDOC_SCOPE_SAMPLE_LIMIT = 32
+/** Bytes to read from each mdoc for scope headers. */
+private const val MDOC_SCOPE_HEAD_BYTES = 16 * 1024
+/** Movie basenames for mdoc↔movie cross-check (same-dir listing preferred). */
+private const val MDOC_PREVIEW_MOVIE_LIMIT = 20000
 
 
 actual class FormService : IFormService, Service {
@@ -142,6 +172,251 @@ actual class FormService : IFormService, Service {
 
 		return p.globCountAsOrNull(user.osUsername, recursive)
 			?: GlobCount(0, 0)
+	}
+
+	override suspend fun globPickerList(path: String, recursive: Boolean, limit: Int): GlobFileList = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val p = path.allowedPathOrThrow(user)
+		return p.globListAsOrNull(user.osUsername, recursive, limit)
+			?: GlobFileList(emptyList(), emptyList(), 0, false)
+	}
+
+	override suspend fun previewMoviePattern(paths: List<MoviePreviewPath>, pattern: String): MoviePatternPreview = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val listed = listPreviewFiles(user, paths)
+		return previewMoviePatternFiles(listed.names, pattern, listed.truncated)
+	}
+
+	override suspend fun suggestMoviePatterns(paths: List<MoviePreviewPath>): List<MoviePatternSuggestion> = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val listed = listPreviewFiles(user, paths)
+		return suggestMoviePatternFiles(listed.names)
+	}
+
+	override suspend fun previewMdoc(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double?,
+		prefixWithMdoc: Boolean,
+		prefixSeparator: String
+	): MdocPreview = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val dirCache = FolderListCache(user)
+		val mdocFiles = listMdocFilesCached(user, mdocPaths, moviePaths, dirCache)
+		val listedMdocCount = mdocFiles.size
+		val mdocFilesToRead = mdocFiles.take(MDOC_PREVIEW_PARSE_LIMIT)
+		val multipleMdocs = listedMdocCount != 1
+		val movies = listPreviewFilesCached(user, moviePaths, limit = MDOC_PREVIEW_MOVIE_LIMIT, dirCache)
+		val movieNames = movies.names.toSet()
+		val crossCheckMovies = movieNames.isNotEmpty() && !movies.truncated
+		val parsed = coroutineScope {
+			mdocFilesToRead.map { path ->
+				async {
+					val text = try {
+						Paths.get(path).readStringAs(user.osUsername)
+					} catch (t: Throwable) {
+						return@async parseMdocText(path, "", multipleMdocs = multipleMdocs).copy(
+							errors = listOf("Could not read $path")
+						)
+					}
+					val parsedDoc = parseMdocText(path, text, multipleMdocs = multipleMdocs)
+					if (crossCheckMovies) {
+						markMdocMoviesFound(
+							parsedDoc,
+							movieNames,
+							prefixWithMdoc = prefixWithMdoc,
+							separator = prefixSeparator.ifBlank { "_" }
+						)
+					} else {
+						parsedDoc
+					}
+				}
+			}.awaitAll()
+		}
+		val preview = buildMdocPreview(parsed, scopeTiltAxis, listedMdocCount = listedMdocCount)
+		val extraWarnings = ArrayList<String>()
+		if (movies.truncated) {
+			extraWarnings.add(
+				"Movie list for cross-checking was truncated (${movies.matched}+ files); skipped missing-movie checks."
+			)
+		} else if (movieNames.isEmpty() && moviePaths.any { it.path.isNotBlank() }) {
+			extraWarnings.add("No movie files found to cross-check SubFramePath names.")
+		}
+		if (extraWarnings.isEmpty()) {
+			preview
+		} else {
+			preview.copy(warnings = (extraWarnings + preview.warnings).distinct())
+		}
+	}
+
+	override suspend fun previewMdocScope(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double?
+	): MdocPreview = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val dirCache = FolderListCache(user)
+		val mdocFiles = listMdocFilesCached(user, mdocPaths, moviePaths, dirCache)
+		val sampled = mdocFiles.take(MDOC_SCOPE_SAMPLE_LIMIT)
+		val scopes = coroutineScope {
+			sampled.map { path ->
+				async {
+					val text = try {
+						Paths.get(path).readStringHeadAs(user.osUsername, MDOC_SCOPE_HEAD_BYTES)
+					} catch (t: Throwable) {
+						return@async null
+					}
+					parseMdocScopeHeader(text)
+				}
+			}.awaitAll().filterNotNull()
+		}
+		val warnings = ArrayList<String>()
+		if (mdocFiles.size > sampled.size) {
+			warnings.add("Sampled ${sampled.size} of ${mdocFiles.size} mdoc files for microscope parameters.")
+		}
+		if (sampled.isNotEmpty() && scopes.size < sampled.size) {
+			warnings.add("Could not read ${sampled.size - scopes.size} mdoc file(s).")
+		}
+		buildMdocScopePreview(scopes, mdocCount = mdocFiles.size, warnings = warnings, scopeTiltAxis = scopeTiltAxis)
+	}
+
+	private suspend fun listPreviewFiles(user: User, paths: List<MoviePreviewPath>, limit: Int = 2000): GlobFileList =
+		listPreviewFilesCached(user, paths, limit, FolderListCache(user))
+
+	private suspend fun listPreviewFilesCached(
+		user: User,
+		paths: List<MoviePreviewPath>,
+		limit: Int,
+		dirCache: FolderListCache,
+	): GlobFileList {
+		val names = ArrayList<String>()
+		val fullPaths = ArrayList<String>()
+		var matched = 0
+		var truncated = false
+		for (entry in paths) {
+			if (entry.path.isBlank()) {
+				continue
+			}
+			val p = try {
+				entry.path.allowedPathOrThrow(user)
+			} catch (t: Throwable) {
+				continue
+			}
+			val listed = if (!entry.recursive) {
+				dirCache.glob(p, limit - names.size)
+			} else {
+				p.globListAsOrNull(user.osUsername, recursive = true, limit = limit - names.size)
+			} ?: continue
+			matched += listed.matched
+			for (i in listed.names.indices) {
+				if (names.size >= limit) {
+					truncated = true
+					break
+				}
+				names.add(listed.names[i])
+				fullPaths.add(listed.paths[i])
+			}
+			if (listed.truncated || names.size >= limit) {
+				truncated = true
+				break
+			}
+		}
+		return GlobFileList(names, fullPaths, matched, truncated)
+	}
+
+	private suspend fun listMdocFilesCached(
+		user: User,
+		mdocPaths: List<String>,
+		moviePaths: List<MoviePreviewPath>,
+		dirCache: FolderListCache,
+	): List<String> {
+		val found = LinkedHashSet<String>()
+		for (path in mdocPaths.filter { it.isNotBlank() }) {
+			val p = try {
+				path.allowedPathOrThrow(user)
+			} catch (t: Throwable) {
+				continue
+			}
+			val listed = dirCache.glob(p, MDOC_PREVIEW_LIST_LIMIT - found.size) ?: continue
+			found.addAll(listed.paths)
+			if (found.size >= MDOC_PREVIEW_LIST_LIMIT) {
+				break
+			}
+		}
+		if (found.isEmpty()) {
+			for (entry in moviePaths) {
+				val parent = entry.path.substringBeforeLast('/', "")
+				if (parent.isBlank()) {
+					continue
+				}
+				val fallback = try {
+					"$parent/*.mdoc".allowedPathOrThrow(user)
+				} catch (t: Throwable) {
+					continue
+				}
+				val listed = dirCache.glob(fallback, MDOC_PREVIEW_LIST_LIMIT - found.size) ?: continue
+				found.addAll(listed.paths)
+				if (found.size >= MDOC_PREVIEW_LIST_LIMIT) {
+					break
+				}
+			}
+		}
+		return found.toList()
+	}
+
+	/**
+	 * Per-request cache: one listFolder per directory, then filter globs in memory.
+	 * Avoids listing a 50k-file folder twice for `*.tif` and `*.mdoc`.
+	 */
+	private class FolderListCache(private val user: User) {
+		private val listings = HashMap<String, List<Filesystem.File>>()
+
+		suspend fun listing(dir: Path): List<Filesystem.File>? {
+			val key = dir.toString()
+			listings[key]?.let { return it }
+			val files = try {
+				dir.listFolderFastAs(user.osUsername)
+					?.filter { it.name != "." && it.name != ".." }
+					?.sortedBy { it.name }
+			} catch (t: Throwable) {
+				Backend.log.warn("Failed to list folder for mdoc preview: $dir", t.cleanupStackTrace())
+				null
+			}
+			if (files != null) {
+				listings[key] = files
+			}
+			return files
+		}
+
+		suspend fun glob(globPath: Path, limit: Int): GlobFileList? {
+			if (limit <= 0) {
+				return GlobFileList(emptyList(), emptyList(), 0, truncated = true)
+			}
+			val parentDir = globPath.parent ?: return null
+			val pattern = globPath.fileName?.toString() ?: return null
+			val files = listing(parentDir) ?: return globPath.globListAsOrNull(user.osUsername, recursive = false, limit)
+			val matcher = FileSystems.getDefault().getPathMatcher("glob:$pattern")
+			val names = ArrayList<String>()
+			val paths = ArrayList<String>()
+			var matched = 0
+			for (file in files) {
+				when (file.type) {
+					Filesystem.File.Type.Reg,
+					Filesystem.File.Type.Lnk -> {
+						if (!matcher.matches(Paths.get(file.name))) {
+							continue
+						}
+						matched += 1
+						if (names.size < limit) {
+							names.add(file.name)
+							paths.add(parentDir.resolve(file.name).toString())
+						}
+					}
+					else -> {}
+				}
+			}
+			return GlobFileList(names, paths, matched, truncated = matched > names.size)
+		}
 	}
 
 

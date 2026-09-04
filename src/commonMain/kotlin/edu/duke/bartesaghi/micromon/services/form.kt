@@ -1,6 +1,9 @@
 package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.div
+import edu.duke.bartesaghi.micromon.pyp.MdocPreview
+import edu.duke.bartesaghi.micromon.pyp.MoviePatternPreview
+import edu.duke.bartesaghi.micromon.pyp.MoviePatternSuggestion
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
 import io.kvision.remote.RemoteOption
@@ -21,6 +24,32 @@ interface IFormService {
 
 	@KVBindingRoute("form/globPicker/count")
 	suspend fun globPickerCount(path: String, recursive: Boolean = false): GlobCount
+
+	@KVBindingRoute("form/globPicker/list")
+	suspend fun globPickerList(path: String, recursive: Boolean = false, limit: Int = 2000): GlobFileList
+
+	@KVBindingRoute("form/moviePattern/preview")
+	suspend fun previewMoviePattern(paths: List<MoviePreviewPath>, pattern: String): MoviePatternPreview
+
+	@KVBindingRoute("form/moviePattern/suggest")
+	suspend fun suggestMoviePatterns(paths: List<MoviePreviewPath>): List<MoviePatternSuggestion>
+
+	@KVBindingRoute("form/mdoc/preview")
+	suspend fun previewMdoc(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double? = null,
+		prefixWithMdoc: Boolean = false,
+		prefixSeparator: String = "_"
+	): MdocPreview
+
+	/** Header-only microscope fields from mdocs (no movie listing / tilt parsing). */
+	@KVBindingRoute("form/mdoc/scope")
+	suspend fun previewMdocScope(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double? = null
+	): MdocPreview
 
 	@KVBindingRoute("form/clusterTemplates")
 	suspend fun clusterTemplates(): List<TemplateData>
@@ -61,6 +90,20 @@ data class FileBrowserFile(
 data class GlobCount(
 	val matched: Int,
 	val total: Int
+)
+
+@Serializable
+data class GlobFileList(
+	val names: List<String>,
+	val paths: List<String>,
+	val matched: Int,
+	val truncated: Boolean
+)
+
+@Serializable
+data class MoviePreviewPath(
+	val path: String,
+	val recursive: Boolean = false
 )
 
 

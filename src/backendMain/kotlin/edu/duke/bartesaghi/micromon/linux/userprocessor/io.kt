@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.linux.Filesystem
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.services.GlobCount
+import edu.duke.bartesaghi.micromon.services.GlobFileList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.nio.file.FileSystems
@@ -261,6 +262,108 @@ suspend fun Path.globCountAsOrNull(username: String?, recursive: Boolean = false
 		globCountAs(username, recursive)
 	} catch (t: Throwable) {
 		Backend.log.warn("Failed to count GLOB: $this", t.cleanupStackTrace())
+		null
+	}
+
+
+suspend fun Path.globListAs(username: String?, recursive: Boolean = false, limit: Int = 2000): GlobFileList {
+	val parentDir = parent
+		?: return GlobFileList(emptyList(), emptyList(), 0, false)
+	val pattern = fileName.toString()
+	val matcher = FileSystems.getDefault().getPathMatcher("glob:$pattern")
+	val names = ArrayList<String>()
+	val paths = ArrayList<String>()
+	var matched = 0
+	var stoppedEarly = false
+
+	suspend fun consider(dir: Path, fileName: String): Boolean {
+		if (!matcher.matches(Paths.get(fileName))) {
+			return false
+		}
+		matched += 1
+		if (names.size < limit) {
+			names.add(fileName)
+			paths.add(dir.resolve(fileName).toString())
+		}
+		return names.size >= limit
+	}
+
+	suspend fun walk(current: Path): Boolean {
+		val listing = if (username != null) {
+			Backend.instance.userProcessors.get(username)
+				.listFolder(current)
+				.map { it.toFile() }
+				.toList()
+		} else {
+			Filesystem.listFolderFast(current.toString())
+				?: emptyList()
+		}
+		for (file in listing.sortedBy { it.name }) {
+			when (file.type) {
+				Filesystem.File.Type.Reg,
+				Filesystem.File.Type.Lnk -> {
+					if (consider(current, file.name)) {
+						stoppedEarly = true
+						return true
+					}
+				}
+				Filesystem.File.Type.Dir -> {
+					if (recursive && file.name != "." && file.name != "..") {
+						if (walk(current.resolve(file.name))) {
+							return true
+						}
+					}
+				}
+				else -> {}
+			}
+		}
+		return false
+	}
+
+	walk(parentDir)
+	return GlobFileList(names, paths, matched, truncated = stoppedEarly || matched > names.size)
+}
+
+
+/**
+ * Read at most [maxBytes] of a file as UTF-8 (drains the rest of the userprocessor stream).
+ * Useful for mdoc headers without transferring multi‑MB tilt metadata.
+ */
+suspend fun Path.readStringHeadAs(username: String?, maxBytes: Int): String {
+	require(maxBytes > 0)
+	if (username != null) {
+		return Backend.instance.userProcessors.get(username)
+			.readFile(this)
+			.use { reader ->
+				val out = java.io.ByteArrayOutputStream(maxBytes.coerceAtMost(64 * 1024))
+				while (out.size() < maxBytes) {
+					val chunk = reader.read() ?: break
+					val remaining = maxBytes - out.size()
+					if (chunk.size <= remaining) {
+						out.write(chunk)
+					} else {
+						out.write(chunk, 0, remaining)
+						break
+					}
+				}
+				while (reader.read() != null) {
+					// drain so closeAll succeeds
+				}
+				out.toString(Charsets.UTF_8.name())
+			}
+	}
+	return slowIOs {
+		val bytes = readBytes()
+		val n = minOf(maxBytes, bytes.size)
+		bytes.copyOf(n).toString(Charsets.UTF_8)
+	}
+}
+
+suspend fun Path.globListAsOrNull(username: String?, recursive: Boolean = false, limit: Int = 2000): GlobFileList? =
+	try {
+		globListAs(username, recursive, limit)
+	} catch (t: Throwable) {
+		Backend.log.warn("Failed to list GLOB: $this", t.cleanupStackTrace())
 		null
 	}
 

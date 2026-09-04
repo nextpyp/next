@@ -337,7 +337,7 @@ actual fun ArgValuesToml.toArgValues(args: Args): ArgValues {
 
 	val values = ArgValues(args)
 
-	val doc = Toml.parse(this)
+	val doc = Toml.parse(dedupeFlatTomlKeys())
 	if (doc.hasErrors()) {
 		throw TomlParseException("TOML parsing failure:\n${doc.errors().joinToString("\n")}")
 	}

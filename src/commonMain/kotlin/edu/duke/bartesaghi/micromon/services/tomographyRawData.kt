@@ -46,5 +46,6 @@ data class TomographyRawDataArgs(
 
 @Serializable
 data class TomographyRawDataDisplay(
-	val numTiltSeries: Int?
+	val numTiltSeries: Int?,
+	val numFiles: Int? = null
 )

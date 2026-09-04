@@ -259,6 +259,14 @@ button.btn-primary-chip.active:hover:not(:disabled),
 			top: -2.2em !important;
 		}
 	}
+
+	/* Grouping tab: that relative overlay sits on the next rows and looks “stuck”. */
+	.movie-grouping-input .dropdown.bootstrap-select > .dropdown-menu.show {
+		position: absolute !important;
+		top: 100% !important;
+		left: 0 !important;
+		z-index: 2000;
+	}
 }
 
 
@@ -7473,6 +7481,605 @@ div.args-form div.data-paths-tab > .data-paths-input {
 	box-sizing: border-box;
 }
 
+div.args-form div.movie-grouping-tab {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: visible;
+}
+
+/* No extra inset: ArgFormFieldRow already uses --args-row-padding-x/y like other tabs. */
+div.args-form div.movie-grouping-tab > .movie-grouping-input {
+	box-sizing: border-box;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: visible;
+}
+
+div.movie-grouping-input {
+	min-width: 420px;
+}
+
+div.movie-grouping-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: visible;
+}
+
+div.movie-grouping-layout {
+	/* Reuses ArgsForm .param-grid row geometry; keep vertical spacing for custom nested blocks. */
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: visible;
+}
+
+div.movie-grouping-layout > .args-tree-children {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: visible;
+}
+
+div.movie-grouping-mode-body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+div.movie-grouping-mdoc-match {
+	margin: 0;
+	flex: 0 0 auto;
+}
+
+/* Grouping rows use the same name / control / description tracks as Microscope and other param tabs. */
+div.movie-grouping-input .args-form-row {
+	display: grid;
+	grid-template-columns: var(--args-label-width) var(--args-control-width) minmax(0, 1fr);
+}
+
+div.movie-grouping-input .param-control,
+div.movie-grouping-input .param-control > .form-group,
+div.movie-grouping-input .param-control .bootstrap-select {
+	width: var(--args-control-width, 320px) !important;
+	max-width: var(--args-control-width, 320px) !important;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+div.movie-grouping-input .param-control .form-control,
+div.movie-grouping-input .param-control input.form-control,
+div.movie-grouping-input .param-control .bootstrap-select > .dropdown-toggle {
+	width: 100% !important;
+	max-width: 100% !important;
+	box-sizing: border-box;
+}
+
+div.movie-grouping-detail-tabs {
+	min-width: 0;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.movie-grouping-detail-tabs > .tabs-nested,
+div.movie-grouping-assembled-tabs > .tabs-nested {
+	margin-top: 0;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.movie-grouping-detail-tabs .tabs > ul.nav-tabs + div,
+div.movie-grouping-detail-tabs .tabs > div,
+div.movie-grouping-assembled-tabs .tabs > ul.nav-tabs + div,
+div.movie-grouping-assembled-tabs .tabs > div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.movie-grouping-detail-tabs .tabs > ul.nav-tabs + div > div,
+div.movie-grouping-assembled-tabs .tabs > ul.nav-tabs + div > div {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+div.movie-grouping-series-panel {
+	padding-top: 4px;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+div.movie-grouping-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 0 0 auto;
+	min-width: 0;
+}
+
+div.movie-grouping-mode-body > .movie-grouping-section:has(.movie-grouping-preview-wrap) {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+span.movie-grouping-section-label {
+	font-weight: 600;
+	font-size: 92%;
+	opacity: 0.9;
+	flex: 0 0 auto;
+}
+
+span.movie-grouping-hint {
+	font-size: 90%;
+	opacity: 0.8;
+}
+
+span.movie-grouping-summary {
+	font-size: 95%;
+	font-weight: normal;
+}
+
+div.movie-grouping-status {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	background: var(--bs-body-bg, #fff);
+	flex: 0 0 auto;
+}
+
+span.movie-grouping-status-ok {
+	font-size: 90%;
+	opacity: 0.85;
+	color: var(--bs-success, #198754);
+}
+
+div.movie-grouping-warning,
+span.movie-grouping-warning {
+	color: var(--bs-warning-text-emphasis, #997404);
+	font-size: 90%;
+}
+
+div.movie-grouping-toggle-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+span.movie-grouping-toggle-label {
+	color: #5c6675;
+	font-weight: normal;
+}
+
+div.movie-grouping-source {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+button.movie-grouping-source-chip,
+button.movie-grouping-token-chip {
+	font-size: 85%;
+	padding: 2px 10px;
+}
+
+div.movie-grouping-token-toggles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+div.movie-grouping-pattern-secondary {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 4px;
+}
+
+div.movie-grouping-pattern-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+div.movie-grouping-field-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+span.movie-grouping-field-label {
+	flex-shrink: 0;
+	width: 9.5rem;
+	font-size: 85%;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+div.movie-grouping-scheme-table-wrap {
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	padding: 6px 10px;
+	background: var(--bs-body-bg, #fff);
+	max-height: 22rem;
+	overflow-y: auto;
+}
+
+div.movie-grouping-preview-wrap {
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	padding: 6px 10px;
+	background: var(--bs-body-bg, #fff);
+	flex: 1 1 auto;
+	min-height: 12rem;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+}
+
+div.movie-grouping-preview-wrap > .movie-grouping-assembled-tabs {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+div.movie-grouping-preview-footer {
+	margin-top: 6px;
+	flex: 0 0 auto;
+}
+
+div.movie-grouping-examples {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-top: 4px;
+	padding: 8px 10px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	background: var(--bs-body-bg, #fff);
+}
+
+div.movie-grouping-example {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 90%;
+}
+
+span.movie-grouping-example-label {
+	font-weight: 600;
+	opacity: 0.9;
+}
+
+span.movie-grouping-example-line {
+	opacity: 0.85;
+	font-family: var(--bs-font-monospace, monospace);
+}
+
+span.movie-grouping-example-result {
+	opacity: 0.85;
+	font-family: var(--bs-font-monospace, monospace);
+}
+
+table.movie-grouping-scheme-table {
+	border-collapse: collapse;
+	font-size: 90%;
+	margin: 4px 0 8px;
+	width: 100%;
+}
+
+table.movie-grouping-scheme-table th,
+table.movie-grouping-scheme-table td {
+	padding: 4px 12px 4px 0;
+	text-align: left;
+	vertical-align: middle;
+}
+
+div.movie-grouping-scheme-table-wrap tr:nth-child(even),
+div.movie-grouping-preview-wrap table.movie-grouping-tilts tr:nth-child(even) {
+	background: rgba(0, 0, 0, 0.03);
+}
+
+input.movie-grouping-scheme-input {
+	width: 8em;
+	font-family: var(--bs-font-monospace, monospace);
+	font-size: 90%;
+}
+
+div.movie-grouping-annotate-legend {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+span.movie-grouping-legend-swatch {
+	border-radius: 4px;
+	padding: 1px 6px;
+	font-size: 85%;
+	font-family: var(--bs-font-monospace, monospace);
+}
+
+span.movie-grouping-legend-swatch.series {
+	background: #dbeafe;
+}
+
+span.movie-grouping-legend-swatch.scanord {
+	background: #dcfce7;
+}
+
+span.movie-grouping-legend-swatch.angle {
+	background: #fef3c7;
+}
+
+span.movie-grouping-legend-swatch.ignore {
+	background: #e9d5ff;
+}
+
+span.movie-grouping-legend-swatch.none {
+	border: 1px dashed var(--bs-border-color, #ccc);
+	opacity: 0.8;
+}
+
+span.movie-grouping-pattern-value,
+input.movie-grouping-pattern-input {
+	font-family: var(--bs-font-monospace, monospace);
+	font-size: 90%;
+}
+
+div.movie-grouping-pattern-edit {
+	width: min(100%, 42rem);
+	max-width: 42rem;
+}
+
+div.movie-grouping-pattern-edit > input.movie-grouping-pattern-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: auto;
+	box-sizing: border-box;
+}
+
+div.movie-grouping-chip-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+button.movie-grouping-mini,
+button.movie-grouping-chip-remove {
+	font-size: 85%;
+	padding: 2px 8px;
+	width: auto;
+	align-self: flex-start;
+}
+
+div.movie-grouping-filename-wrap {
+	width: min(100%, 28rem);
+	max-width: 28rem;
+	box-sizing: border-box;
+}
+
+div.movie-grouping-filename-wrap > .form-group {
+	width: 100%;
+	max-width: 100%;
+	margin-bottom: 0;
+}
+
+div.movie-grouping-filename-wrap .dropdown.bootstrap-select,
+div.movie-grouping-filename-wrap .bootstrap-select {
+	width: 100% !important;
+	max-width: 100%;
+	margin-bottom: 0;
+}
+
+div.movie-grouping-filename-wrap .bootstrap-select > .dropdown-toggle {
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+	padding-right: 2.5rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	text-align: left;
+	font-family: var(--bs-font-monospace, monospace);
+	font-size: 90%;
+}
+
+.movie-grouping-filename,
+select.movie-grouping-filename,
+div.movie-grouping-filename-wrap > select,
+div.movie-grouping-filename-wrap select.movie-grouping-filename,
+div.movie-grouping-section select.movie-grouping-filename {
+	display: block;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	font-family: var(--bs-font-monospace, monospace);
+	font-size: 90%;
+}
+
+span.movie-grouping-filename {
+	display: block;
+	overflow-wrap: anywhere;
+	word-break: break-all;
+}
+
+div.movie-grouping-annotate {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	font-family: var(--bs-font-monospace, monospace);
+}
+
+span.movie-grouping-seg {
+	border-radius: 4px;
+	padding: 1px 4px;
+	cursor: pointer;
+}
+
+span.movie-grouping-seg.series {
+	background: #dbeafe;
+}
+
+span.movie-grouping-seg.scanord {
+	background: #dcfce7;
+}
+
+span.movie-grouping-seg.angle {
+	background: #fef3c7;
+}
+
+span.movie-grouping-seg.ignore {
+	background: #e9d5ff;
+}
+
+span.movie-grouping-delim {
+	opacity: 0.6;
+}
+
+div.movie-grouping-suggestions {
+	display: grid;
+	grid-template-columns: max-content minmax(0, max-content);
+	column-gap: 10px;
+	row-gap: 8px;
+	align-items: center;
+	margin-top: 4px;
+	padding: 8px 10px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	background: var(--bs-body-bg, #fff);
+	width: max-content;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+div.movie-grouping-suggestions > .movie-grouping-hint {
+	grid-column: 1 / -1;
+}
+
+div.movie-grouping-suggestion {
+	display: contents;
+}
+
+div.movie-grouping-suggestion > button.movie-grouping-mini {
+	font-family: var(--bs-font-monospace, monospace);
+	justify-self: start;
+}
+
+div.movie-grouping-suggestion > .movie-grouping-hint {
+	justify-self: start;
+}
+
+table.movie-grouping-tilts {
+	border-collapse: collapse;
+	font-size: 90%;
+	margin: 4px 0 10px;
+	width: 100%;
+}
+
+table.movie-grouping-tilts th,
+table.movie-grouping-tilts td {
+	padding: 2px 8px 2px 0;
+	text-align: left;
+}
+
+/* Microscope tab: mdoc-derived scope banner */
+div.args-form div.mdoc-scope-banner-host {
+	padding-left: var(--args-row-padding-x);
+	padding-right: var(--args-row-padding-x);
+	box-sizing: border-box;
+	margin-bottom: 10px;
+}
+
+div.mdoc-scope-banner-layout {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	background: var(--bs-body-bg, #fff);
+}
+
+span.mdoc-scope-banner-label {
+	font-weight: 600;
+	font-size: 92%;
+	opacity: 0.9;
+}
+
+span.mdoc-scope-banner-hint {
+	font-size: 90%;
+	opacity: 0.8;
+}
+
+span.mdoc-scope-banner-warning {
+	color: var(--bs-warning-text-emphasis, #997404);
+	font-size: 90%;
+}
+
+div.mdoc-scope-banner-row {
+	display: grid;
+	grid-template-columns: 12.5rem 7.5rem auto;
+	justify-content: start;
+	align-items: center;
+	column-gap: 8px;
+	font-size: 90%;
+	padding-left: 12px;
+	width: max-content;
+	max-width: 100%;
+}
+
+span.mdoc-scope-banner-field-label {
+	font-size: 85%;
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+span.mdoc-scope-banner-value {
+	opacity: 0.85;
+	font-variant-numeric: tabular-nums;
+}
+
+button.mdoc-scope-banner-apply,
+span.mdoc-scope-banner-apply-spacer {
+	box-sizing: border-box;
+	font-size: 85%;
+	padding: 2px 8px;
+	min-height: 1.6em;
+	white-space: nowrap;
+	width: auto;
+	justify-self: start;
+}
+
+span.mdoc-scope-banner-apply-spacer {
+	visibility: hidden;
+	pointer-events: none;
+}
+
 div.import-data-popup {
 	padding: 6px;
 }
@@ -12374,8 +12981,11 @@ div.args-form-popup form:has(.args-form) {
 	--args-secondary-font-size: 0.9375rem;
 	--args-row-padding-y: 7px;
 	--args-row-padding-x: 8px;
-	--args-label-width: 260px;
+	--args-label-width-base: 260px;
+	--args-label-width: var(--args-label-width-base);
 	--args-control-width: 320px;
+	/* Horizontal shift added by one .args-tree-children level (its margin-left + padding-left) */
+	--args-tree-indent-step: 14px;
 
 	display: flex;
 	flex-direction: column;
@@ -12523,12 +13133,41 @@ div.args-form-popup form:has(.args-form) {
 	font-style: normal;
 }
 
-/* Nested parameter groups: vertical guide lines like the Jobs panel tree */
+/*
+ * Nested parameter groups: vertical guide lines like the Jobs panel tree.
+ *
+ * Each level takes its indent out of the (right-aligned) name column instead of pushing the whole
+ * row over, so names, controls, and descriptions stay on the same vertical lines at every depth and
+ * only the R/D/S icon and the guide line step to the right. Without this, tabs whose parameters are
+ * all nested (e.g. Grouping) don't line up with tabs whose parameters are top-level.
+ */
 .args-form .args-tree-children {
 	margin-left: 5px;
-	padding-left: 9px;
+	/* margin-left + padding-left must stay equal to --args-tree-indent-step */
+	padding-left: calc(var(--args-tree-indent-step) - 5px);
 	border-left: 1px solid #e6e8f0;
 	min-width: 0;
+	--args-label-width: calc(var(--args-label-width-base) - 1 * var(--args-tree-indent-step));
+}
+
+.args-form .args-tree-children .args-tree-children {
+	--args-label-width: calc(var(--args-label-width-base) - 2 * var(--args-tree-indent-step));
+}
+
+.args-form .args-tree-children .args-tree-children .args-tree-children {
+	--args-label-width: calc(var(--args-label-width-base) - 3 * var(--args-tree-indent-step));
+}
+
+.args-form .args-tree-children .args-tree-children .args-tree-children .args-tree-children {
+	--args-label-width: calc(var(--args-label-width-base) - 4 * var(--args-tree-indent-step));
+}
+
+.args-form .args-tree-children .args-tree-children .args-tree-children .args-tree-children .args-tree-children {
+	--args-label-width: calc(var(--args-label-width-base) - 5 * var(--args-tree-indent-step));
+}
+
+.args-form .args-tree-children .args-tree-children .args-tree-children .args-tree-children .args-tree-children .args-tree-children {
+	--args-label-width: calc(var(--args-label-width-base) - 6 * var(--args-tree-indent-step));
 }
 
 .args-form .args-form-row.args-form-row-wide {
@@ -12688,6 +13327,8 @@ div.args-form-popup form:has(.args-form) {
 	line-height: var(--args-control-height);
 	overflow: hidden;
 	text-overflow: ellipsis;
+	background-color: #fff;
+	border: 1px solid var(--bs-border-color, #ced4da);
 }
 
 .bootstrap-touchspin {

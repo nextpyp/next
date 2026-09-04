@@ -18,7 +18,25 @@ actual fun ArgValuesToml.toArgValues(args: Args): ArgValues {
 
 	val values = ArgValues(args)
 
-	val table = TOML.parse(this)
+	val cleaned = dedupeFlatTomlKeys()
+	val table = try {
+		TOML.parse(cleaned)
+	} catch (t: Throwable) {
+		// js-toml rejects duplicate keys; scrub again after normalizing whitespace and retry once
+		val retry = cleaned
+			.split('\n')
+			.map { it.trimEnd('\r').trim() }
+			.filter { it.isNotEmpty() && !it.startsWith('#') }
+			.mapNotNull { line ->
+				val eq = line.indexOf('=')
+				if (eq <= 0) return@mapNotNull null
+				line.substring(0, eq).trim() to line
+			}
+			.toMap(LinkedHashMap())
+			.values
+			.joinToString("\n")
+		TOML.parse(retry)
+	}
 	for (key in Object.getOwnPropertyNames(table)) {
 		val arg = args.argOrRelionGuiAlias(key) ?: continue
 

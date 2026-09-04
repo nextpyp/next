@@ -136,7 +136,11 @@ class EphemeralConfig(configurator: Configurator.() -> Unit = {}) : AutoCloseabl
 
 
 	fun argsToml(block: ArgValues.() -> Unit): ArgValuesToml =
-		ArgValues(pypArgs.appendAll(MicromonArgs.slurmResourceArgs)).apply {
+		ArgValues(
+			pypArgs
+				.appendAll(MicromonArgs.slurmResourceArgs)
+				.appendAll(MicromonArgs.movieGroupingArgs)
+		).apply {
 			block()
 		}.toToml()
 }

@@ -78,7 +78,20 @@ class TomographyWarpPreprocessingNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<TomographyWarpPreprocessingArgs>().apply {
-				add(TomographyWarpPreprocessingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(
+					TomographyWarpPreprocessingArgs::values,
+					ArgsForm(
+						pypArgs,
+						listOf(upstreamNode),
+						enabled,
+						config.configId,
+						excludeArgFullIds = excludeMovieArgsWhenNoFrames(
+							pypArgs,
+							upstreamNode,
+							args?.newest()?.args?.values,
+						),
+					)
+				)
 			}
 
 			form.init(args)

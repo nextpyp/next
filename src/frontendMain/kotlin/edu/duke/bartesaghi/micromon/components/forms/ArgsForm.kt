@@ -18,12 +18,15 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.onClick
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.pyp.dedupeFlatTomlKeys
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import io.kvision.core.Container
 import io.kvision.form.*
 import io.kvision.html.*
 import io.kvision.panel.tabPanel
+import js.getHTMLElement
 import kotlinx.browser.window
+import org.w3c.dom.HTMLElement
 
 
 class ArgsForm(
@@ -32,6 +35,8 @@ class ArgsForm(
 	val enabled: Boolean = true,
 	val blockId: String? = null,
 	val extraTabs: List<ExtraTab> = emptyList(),
+	/** Extra UI prepended/appended inside a parameter group tab (by [GroupTabExtra.groupId]). */
+	val groupTabExtras: List<GroupTabExtra> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 ) : StringFormControl, Div(classes = setOf("args-form")) {
@@ -71,7 +76,7 @@ class ArgsForm(
 			get() = values.toToml()
 			set(value) {
 
-				val newValues = (value ?: "").toArgValues(form.args)
+				val newValues = (value ?: "").dedupeFlatTomlKeys().toArgValues(form.args)
 
 				values.clear()
 				values.setAll(newValues)
@@ -191,6 +196,51 @@ class ArgsForm(
 			for (tab in tabs.values) {
 				tab.updateVisibility(animate)
 			}
+			refreshConditionallyEmptyTabs()
+		}
+
+		/**
+		 * Hide parameter-group tabs whose every row is inactive due to conditions
+		 * (e.g. Frame alignment when movie.no_frames is true). Filter toggles alone
+		 * do not hide tabs.
+		 */
+		private fun refreshConditionallyEmptyTabs() {
+			val panel = tabsPanel ?: return
+			val root = panel.getHTMLElement() ?: return
+			var activeHidden = false
+			val active = panel.activeIndex
+
+			for (info in parameterTabInfos) {
+				val tab = tabs[info.groupId] ?: continue
+				val item = root.querySelector("ul.nav-tabs > li:nth-child(${info.tabIndex + 1})") as? HTMLElement
+					?: continue
+				val show = tab.hasConditionEligibleRows()
+				item.style.display = if (show) "" else "none"
+				if (!show && info.tabIndex == active) {
+					activeHidden = true
+				}
+			}
+
+			if (activeHidden) {
+				val firstVisible = parameterTabInfos.firstOrNull { info ->
+					val item = root.querySelector("ul.nav-tabs > li:nth-child(${info.tabIndex + 1})") as? HTMLElement
+						?: return@firstOrNull false
+					item.style.display != "none"
+				}
+				if (firstVisible != null) {
+					panel.activeIndex = firstVisible.tabIndex
+				} else {
+					// Fall back to any non-parameter tab (extras) still visible.
+					for (i in 0 until tabCount) {
+						val item = root.querySelector("ul.nav-tabs > li:nth-child(${i + 1})") as? HTMLElement
+							?: continue
+						if (item.style.display != "none") {
+							panel.activeIndex = i
+							break
+						}
+					}
+				}
+			}
 		}
 
 		fun areRequiredArgsSpecified(): Boolean =
@@ -249,6 +299,10 @@ class ArgsForm(
 			update(values)
 		}
 
+		fun refreshControlValues() {
+			asToml = asToml
+		}
+
 		/**
 		 * Arguments that some other tab's rows are conditioned on, by full id. Conditions chain
 		 * through their parents, so everything up the chain counts: unchecking a grandparent can
@@ -269,6 +323,22 @@ class ArgsForm(
 					}
 				}
 			}
+
+		private fun wrapGroupTabExtra(groupId: String?, tab: ArgsInputs): io.kvision.core.Widget {
+			val extras = form.groupTabExtras.filter { it.groupId == groupId }
+			if (extras.isEmpty()) {
+				return tab
+			}
+			return Div(classes = setOf("args-form-group-tab")).apply {
+				for (extra in extras.filter { it.position == GroupTabExtra.Position.Before }) {
+					add(extra.elem)
+				}
+				add(tab)
+				for (extra in extras.filter { it.position == GroupTabExtra.Position.After }) {
+					add(extra.elem)
+				}
+			}
+		}
 
 		private fun makeArgsInputs(groupArgs: List<Arg>, sectionizeResources: Boolean = false): ArgsInputs {
 			val resolvedArgs = if (sectionizeResources) {
@@ -336,7 +406,7 @@ class ArgsForm(
 					}
 					extraTab?.tabIndex = nextTabIndex
 					if (!groupArgs.isNullOrEmpty()) {
-						parameterTabInfos.add(ArgsFormParameterTabInfo(nextTabIndex, groupArgs))
+						parameterTabInfos.add(ArgsFormParameterTabInfo(nextTabIndex, groupId, groupArgs))
 					}
 					nextTabIndex++
 				}
@@ -353,11 +423,15 @@ class ArgsForm(
 							if (groupArgs.isEmpty()) {
 								continue
 							}
+							if (groupArgs.all { it.fullId in me.form.excludeArgFullIds }) {
+								continue
+							}
 							val sectionize = isResourcesTab(group.name, group.groupId, groupArgs)
 							val tab = me.makeArgsInputs(groupArgs, sectionizeResources = sectionize)
 							me.tabs[group.groupId] = tab
 							trackTab(group.name, group.groupId, groupArgs)
-							addArgsFormTab(group.name, tab, group.groupId, groupArgs)
+							val tabContent = me.wrapGroupTabExtra(group.groupId, tab)
+							addArgsFormTab(group.name, tabContent, group.groupId, groupArgs)
 						}
 					} else if (me.form.args.args.isNotEmpty()) {
 						val sectionize = isResourcesTab("Parameters", null, me.form.args.args)
@@ -427,6 +501,10 @@ class ArgsForm(
 		onValuesChange?.invoke()
 	}
 
+	fun refreshControlValues() {
+		input.refreshControlValues()
+	}
+
 	fun refreshResourcesTabSeparation() {
 		input.refreshResourcesTabSeparation()
 	}
@@ -461,6 +539,21 @@ class ArgsForm(
 
 		/** When set, the tab link turns red while this returns true. */
 		var hasMissingRequired: (() -> Boolean)? = null
+
+		enum class Position {
+			Before,
+			After
+		}
+	}
+
+	/** Content inserted into an existing parameter-group tab (not a separate ExtraTab). */
+	class GroupTabExtra(
+		val groupId: String,
+		val position: Position = Position.Before,
+		classes: Set<String> = emptySet(),
+		val initer: Container.() -> Unit,
+	) {
+		val elem = Div(classes = classes).apply(initer)
 
 		enum class Position {
 			Before,
@@ -513,6 +606,7 @@ internal fun Container.forEachArgsForm(block: (ArgsForm) -> Unit) {
 
 private data class ArgsFormParameterTabInfo(
 	val tabIndex: Int,
+	val groupId: String?,
 	val groupArgs: List<Arg>,
 )
 
@@ -625,6 +719,7 @@ private fun computeArgRowLayouts(
 			?.takeIf { it.groupId == null }
 		var depth = 0
 		var ancestorArgIds = emptyList<String>()
+		var foundParent = true
 
 		if (parentRowCondition != null) {
 			var found = false
@@ -637,6 +732,7 @@ private fun computeArgRowLayouts(
 				}
 				conditionTargetStack.removeLast()
 			}
+			foundParent = found
 			if (!found) {
 				val src = arg.fullId
 				val dst = "${arg.groupId}_${parentRowCondition.argId}"
@@ -656,8 +752,10 @@ private fun computeArgRowLayouts(
 			)
 		)
 
-		// cross-tab conditions leave the row at the root, so it can still parent rows below it
-		if (parentRowCondition == null || depth > 0) {
+		// Root rows (no same-tab parent, cross-tab condition, or parent skipped as
+		// implicit/hidden) can still parent subsequent conditional rows — e.g. movie.ali
+		// when movie.no_frames is hidden on preprocess.
+		if (parentRowCondition == null || depth > 0 || !foundParent) {
 			conditionTargetStack.add(arg.argId)
 		}
 	}
@@ -1006,6 +1104,12 @@ class ArgsInputs(
 				showAdvanced,
 				showOnlySpecified,
 			)
+		}
+
+	/** True when at least one non-implicit row can show given current condition values. */
+	fun hasConditionEligibleRows(): Boolean =
+		tabControlInfos.any { info ->
+			isEligibleByCondition(info.control.arg)
 		}
 
 	private fun isEligibleByCondition(arg: Arg): Boolean {

@@ -222,6 +222,35 @@ val ArgValues.scopeDoseRate: Double?
 val ArgValues.scopeDoseRateOrDefault: Double
 	get() = getOrDefault(args.scopeDoseRate) as Double
 
+val Args.scopeTiltAxis: Arg?
+	get() = arg("scope", "tilt_axis")
+val ArgValues.scopeTiltAxis: Double?
+	get() = args.scopeTiltAxis?.let { get(it) as Double? }
+
+val Args.movieNoFrames: Arg?
+	get() = arg("movie", "no_frames")
+val ArgValues.movieNoFrames: Boolean?
+	get() = args.movieNoFrames?.let { get(it) as Boolean? }
+
+val Args.movieSource: Arg?
+	get() = arg("movie", "source")
+val ArgValues.movieSource: String?
+	get() = args.movieSource?.let { get(it) as String? }
+
+val Args.moviePattern: Arg?
+	get() = arg("movie", "pattern")
+val ArgValues.moviePattern: String?
+	get() = args.moviePattern?.let { get(it) as String? }
+
+val ArgValues.movieMdocPrefix: Boolean
+	get() = get(MicromonArgs.movieMdocPrefix) as Boolean? ?: false
+
+val ArgValues.movieMdocPrefixSep: String
+	get() = (get(MicromonArgs.movieMdocPrefixSep) as String?)?.ifBlank { null } ?: "_"
+
+val ArgValues.movieTiltScheme: String
+	get() = (get(MicromonArgs.movieTiltScheme) as String?) ?: ""
+
 val Args.dataBin: Arg
 	get() = argOrThrow("data", "bin")
 val ArgValues.dataBin: Long?
@@ -842,6 +871,50 @@ object MicromonArgs {
 		required = false,
 		advanced = true,
 		target = ArgTarget.Micromon
+	)
+
+	val movieMdocPrefix = Arg(
+		groupId = "movie",
+		argId = "mdoc_prefix",
+		name = "Prefix SubFramePath with mdoc name",
+		description = "Look up movies as <mdoc name>_<SubFramePath filename> in the Sources folder",
+		type = ArgType.TBool(),
+		default = ArgValue.VBool(false),
+		required = false,
+		// Grouping UI on tomo raw-data import; PYP preprocess reads this from pyp_params.toml
+		hidden = ArgHidden.only(listOf("tomo_import_raw")),
+		target = ArgTarget.Micromon
+	)
+
+	val movieMdocPrefixSep = Arg(
+		groupId = "movie",
+		argId = "mdoc_prefix_sep",
+		name = "Mdoc name prefix separator",
+		description = "Text inserted between the mdoc name and the SubFramePath filename",
+		type = ArgType.TStr(),
+		default = ArgValue.VStr("_"),
+		required = false,
+		// Consumed by PYP resolve_mdoc_frame_path when movie_mdoc_prefix is set
+		hidden = ArgHidden.only(listOf("tomo_import_raw")),
+		target = ArgTarget.Micromon
+	)
+
+	val movieTiltScheme = Arg(
+		groupId = "movie",
+		argId = "tilt_scheme",
+		name = "Tilt scheme",
+		description = "Tilt angles in acquisition order, used when SCANORD or ANGLE is missing from filenames",
+		type = ArgType.TStr(),
+		default = ArgValue.VStr(""),
+		required = false,
+		hidden = ArgHidden.only(listOf("tomo_import_raw")),
+		target = ArgTarget.Micromon
+	)
+
+	val movieGroupingArgs = listOf(
+		movieMdocPrefix,
+		movieMdocPrefixSep,
+		movieTiltScheme
 	)
 
 	val slurmLaunch = listOf(

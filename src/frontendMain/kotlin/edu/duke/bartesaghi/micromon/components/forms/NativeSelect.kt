@@ -9,6 +9,7 @@ import io.kvision.utils.obj
 import js.UnshadowedWidget
 import kotlinx.browser.document
 import kotlinx.html.dom.create
+import kotlinx.html.js.option
 import kotlinx.html.js.select
 import org.w3c.dom.CustomEventInit
 import org.w3c.dom.HTMLSelectElement
@@ -16,6 +17,7 @@ import org.w3c.dom.HTMLSelectElement
 
 open class NativeSelect(
 	name: String? = null,
+	options: List<Pair<String, String>> = emptyList(),
 	value: String? = null,
 	label: String? = null,
 	init: (NativeSelect.() -> Unit)? = null
@@ -29,7 +31,8 @@ open class NativeSelect(
 	final override val input = NativeSelectInput(
 		name,
 		value,
-		classes = setOf("form-control")
+		classes = setOf("form-control"),
+		options = options,
 	)
 	final override val flabel: FieldLabel = FieldLabel(idc, label, false, setOf("control-label"))
 	final override val invalidFeedback: InvalidFeedback =
@@ -122,6 +125,17 @@ class BodySelectInput(
 		super.buildAttributeSet(attributeSetBuilder)
 		attributeSetBuilder.add("data-container", "body")
 	}
+
+	override fun afterDestroy() {
+		// KVision never tears down the bootstrap-select instance, and data-container="body" keeps the
+		// menu in document.body, so removing this widget while the menu is open leaves the menu on the
+		// page as an overlay that nothing can close.
+		val jq = getElementJQueryD()
+		if (jq != null && jq.data("selectpicker") != null) {
+			jq.selectpicker("destroy")
+		}
+		super.afterDestroy()
+	}
 }
 
 
@@ -129,6 +143,7 @@ open class NativeSelectInput(
 	name: String? = null,
 	value: String? = null,
 	classes: Set<String> = emptySet(),
+	options: List<Pair<String, String>> = emptyList(),
 	init: (NativeSelectInput.() -> Unit)? = null
 ) : UnshadowedWidget(classes), GenericFormComponent<String?>, FormInput {
 
@@ -163,8 +178,20 @@ open class NativeSelectInput(
 
 	init {
 		this.name = name
+		setOptions(options)
 		this.value = value
 		this.id?.let { select.id = it }
 		init?.invoke()
+	}
+
+	fun setOptions(options: List<Pair<String, String>>) {
+		select.innerHTML = ""
+		for ((optValue, label) in options) {
+			select.appendChild(
+				document.create.option(content = label).apply {
+					this.value = optValue
+				}
+			)
+		}
 	}
 }

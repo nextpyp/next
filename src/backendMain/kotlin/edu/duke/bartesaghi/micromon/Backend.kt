@@ -57,7 +57,9 @@ class Backend(config: Config, val pypArgs: Args) {
 	}
 
 	val pypArgsWithMicromon get() =
-		pypArgs.appendAll(MicromonArgs.slurmResourceArgs)
+		pypArgs
+			.appendAll(MicromonArgs.slurmResourceArgs)
+			.appendAll(MicromonArgs.movieGroupingArgs)
 
 
 	/** the current working directory */

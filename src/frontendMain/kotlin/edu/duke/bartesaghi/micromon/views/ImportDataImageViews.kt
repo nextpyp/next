@@ -172,7 +172,7 @@ private suspend fun tomographyRawDataInfo(job: TomographyRawDataData): ImportDat
 	val values = args.values.toArgValues(pypArgs)
 	return ImportDataImageViewInfo(
 		path = values.dataPath,
-		fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} file(s)",
+		fileCount = "${display.numTiltSeries?.formatWithDigitGroupsSeparator() ?: "??"} tilt-series",
 		supportsGainCheck = true,
 		hasGainReference = values.hasGainReference,
 		gainTransform = values.toGainTransform(),

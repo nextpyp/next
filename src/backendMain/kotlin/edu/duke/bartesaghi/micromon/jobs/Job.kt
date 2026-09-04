@@ -354,6 +354,8 @@ abstract class Job(
 				null
 			}
 
+		val launchingBlockId = baseConfig.configId
+
 		// iterate jobs in stream order, so downstream jobs overwrite upstream jobs
 		for (job in ancestry().reversed()) {
 
@@ -367,22 +369,55 @@ abstract class Job(
 			// combine values from the job
 			val jobValues = (job.newestArgValues() ?: "")
 				.toArgValues(job.baseConfig.jobInfo.args())
+			val jobBlockId = job.baseConfig.configId
 			for (arg in values.args.args) {
 
-				// skip args shared with the launching job,
-				// so we can't overwrite the launching job's values with anything from upstream
-				if (job !== this && launchingArgs.hasArg(arg)) {
-					continue
-				}
+				val inLaunching = launchingArgs.hasArg(arg)
+				val visibleOnLaunching = arg.hidden.isVisibleInBlock(launchingBlockId)
 
 				// skip args that aren't in the job
 				if (!jobValues.args.hasArg(arg)) {
 					continue
 				}
 
+				val visibleOnJob = arg.hidden.isVisibleInBlock(jobBlockId)
+				val presentOnJob = arg in jobValues
+				val raw = jobValues[arg]
+
+				// Args hidden on the launching block are owned upstream (e.g. movie.no_frames
+				// on preprocess). First claim in stream order wins:
+				//  - a block where the arg is visible may claim even an explicit default
+				//    (import saved no_frames=false after migration)
+				//  - a block where it's hidden only contributes non-defaults (legacy preprocess)
+				if (inLaunching && !visibleOnLaunching) {
+					if (arg in values) {
+						continue
+					}
+					val claim = when {
+						visibleOnJob && presentOnJob -> raw
+						else -> raw?.takeIf { arg.default == null || it != arg.default.value }
+					} ?: continue
+
+					if (Backend.log.isDebugEnabled) {
+						if (values[arg] != claim) {
+							debugMsg?.append("""
+								|
+								|    ${arg.fullId} = $claim
+							""".trimMargin())
+						}
+					}
+					values[arg] = claim
+					continue
+				}
+
+				// Upstream must not overwrite args the user can edit on this block.
+				if (job !== this && inLaunching && visibleOnLaunching) {
+					continue
+				}
+
 				// copy the value, but remove any explicit defaults
 				// NOTE: this allows default values to override upstream values by removing them
-				val value = jobValues[arg]
+				val value = raw
 					?.takeIf { arg.default == null || it != arg.default.value }
 
 				if (Backend.log.isDebugEnabled) {

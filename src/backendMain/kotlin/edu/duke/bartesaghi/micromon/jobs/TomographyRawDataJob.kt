@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globListAsOrNull
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyRawDataNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
@@ -84,17 +85,67 @@ class TomographyRawDataJob(
 		}
 
 		val project = this@TomographyRawDataJob.projectOrThrow()
-		var total = 0
-		var countedAny = false
-		for (storedPath in paths) {
-			val (displayPath, recursive) = parseDisplayDataPath(storedPath)
-			Paths.get(displayPath).globCountAsOrNull(project.osUsername, recursive)?.matched?.let { matched ->
-				total += matched
-				countedAny = true
+		val movieSource = values.movieSource ?: "pattern"
+		val moviePattern = values.moviePattern ?: "TILTSERIES_SCANORD_ANGLE.tif"
+		val noFrames = values.movieNoFrames == true
+
+		suspend fun countDataPathFiles(): Pair<Int, Boolean> {
+			var total = 0
+			var countedAny = false
+			for (storedPath in paths) {
+				val (displayPath, recursive) = parseDisplayDataPath(storedPath)
+				Paths.get(displayPath).globCountAsOrNull(project.osUsername, recursive)?.matched?.let { matched ->
+					total += matched
+					countedAny = true
+				}
+			}
+			return total to countedAny
+		}
+
+		if (!noFrames && movieSource == "mdoc") {
+			val mdocs = parseCommaSeparatedAligned(values.dataPathMdoc).filter { it.isNotEmpty() }
+			var mdocTotal = 0
+			var countedMdocs = false
+			for (mdocPath in mdocs) {
+				Paths.get(mdocPath).globCountAsOrNull(project.osUsername, recursive = false)?.matched?.let { matched ->
+					mdocTotal += matched
+					countedMdocs = true
+				}
+			}
+			if (countedMdocs) {
+				val (fileTotal, countedFiles) = countDataPathFiles()
+				return TomographyRawDataDisplay(
+					numTiltSeries = mdocTotal,
+					numFiles = fileTotal.takeIf { countedFiles }
+				)
 			}
 		}
 
-		return TomographyRawDataDisplay(total.takeIf { countedAny })
+		if (!noFrames && movieSource != "mdoc" && moviePattern.isNotBlank()) {
+			val names = ArrayList<String>()
+			for (storedPath in paths) {
+				val (displayPath, recursive) = parseDisplayDataPath(storedPath)
+				Paths.get(displayPath).globListAsOrNull(project.osUsername, recursive, 5000)?.let { listed ->
+					names.addAll(listed.names)
+				}
+			}
+			if (names.isNotEmpty()) {
+				val matched = names.mapNotNull { matchMovieFilename(moviePattern, it) }
+				val series = matched.mapNotNull { it.series }.toSet()
+				if (series.isNotEmpty()) {
+					return TomographyRawDataDisplay(
+						numTiltSeries = series.size,
+						numFiles = matched.size
+					)
+				}
+			}
+		}
+
+		val (total, countedAny) = countDataPathFiles()
+		return TomographyRawDataDisplay(
+			numTiltSeries = total.takeIf { countedAny },
+			numFiles = total.takeIf { countedAny }
+		)
 	}
 
 	override suspend fun launch(runId: Int) {

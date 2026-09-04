@@ -115,6 +115,8 @@ class TomographyWarpPreprocessingJob(
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"
 
+		MovieTiltSchemeJobs.write(this, project.osUsername, pypArgs)
+
 		Pyp.wrp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
 		// job was launched, move the args over
