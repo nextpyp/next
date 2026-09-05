@@ -74,6 +74,9 @@ fun Job.spaDisplayedParticleCount(): Long =
 		else -> spaSourceCounts().numParticles
 	}
 
+fun formatParticleCount(n: Long): String =
+	NumberFormat.getIntegerInstance(Locale.US).format(n)
+
 fun Job.jobInfoWithSourceParticleCounts(raw: String): String {
 	if (raw.isBlank() || !raw.startsWith("Iteration ")) {
 		return raw
@@ -87,10 +90,9 @@ fun Job.jobInfoWithSourceParticleCounts(raw: String): String {
 	if (used <= 0L && total <= 0L) {
 		return raw
 	}
-	val formatter = NumberFormat.getIntegerInstance(Locale.US)
 	val iteration = raw.substring("Iteration ".length, colon).trim()
-	val usedText = formatter.format(used.coerceAtMost(total.coerceAtLeast(used)))
-	val totalText = formatter.format(total.coerceAtLeast(used))
+	val usedText = formatParticleCount(used.coerceAtMost(total.coerceAtLeast(used)))
+	val totalText = formatParticleCount(total.coerceAtLeast(used))
 	return "Iteration $iteration: $usedText from $totalText particles"
 }
 

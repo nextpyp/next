@@ -106,7 +106,7 @@ class SingleParticleRelionCtfRefineJob(
 		}
 		return try {
 			val n = spaDisplayedParticleCount()
-			if (n > 0L) "$n particles" else ""
+			if (n > 0L) "${formatParticleCount(n)} particles" else ""
 		} catch (_: Throwable) {
 			""
 		}
