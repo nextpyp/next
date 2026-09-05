@@ -88,4 +88,19 @@ object DiagramLayout {
 		)
 		return Node.Pos(pos.x, pos.y)
 	}
+
+	/**
+	 * Translation that places [sources] as a rigid set against [occupied].
+	 * Apply the same (dx, dy) to every copy so relative positions stay put.
+	 */
+	fun placeSet(
+		sources: List<Node>,
+		occupied: Iterable<Node>,
+	): Node.Pos {
+		val pos = DiagramPlacement.placeSet(
+			occupied = occupied.map { it.toBlock() },
+			members = sources.map { it.toBlock() },
+		)
+		return Node.Pos(pos.x, pos.y)
+	}
 }

@@ -61,4 +61,49 @@ class TestDiagramPlacement : FunSpec({
 		pos.x shouldBe (childX + w + gap)
 		pos.y shouldBe 50.0
 	}
+
+	test("placeSet keeps relative offsets and sits to the right when free") {
+		val a = block(50.0, 80.0)
+		val b = block(50.0 + w + gap, 200.0)
+		val offset = DiagramPlacement.placeSet(occupied = listOf(a, b), members = listOf(a, b))
+
+		val copyA = DiagramPlacement.Pos(a.x + offset.x, a.y + offset.y)
+		val copyB = DiagramPlacement.Pos(b.x + offset.x, b.y + offset.y)
+		(copyB.x - copyA.x) shouldBe (b.x - a.x)
+		(copyB.y - copyA.y) shouldBe (b.y - a.y)
+		copyA.x shouldBe (b.x + w + gap)
+		copyA.y shouldBe 80.0
+		copyB.x shouldBe (copyA.x + w + gap)
+		copyB.y shouldBe 200.0
+	}
+
+	test("placeSet of one member sits to the right") {
+		val a = block(50.0, 80.0)
+		val offset = DiagramPlacement.placeSet(occupied = listOf(a), members = listOf(a))
+		(a.x + offset.x) shouldBe (50.0 + w + gap)
+		(a.y + offset.y) shouldBe 80.0
+	}
+
+	test("placeSet does not overlap occupied when the preferred slot is taken") {
+		val a = block(50.0, 80.0)
+		val b = block(50.0 + w + gap, 80.0)
+		val blocker = block(b.x + w + gap, 80.0)
+		val occupied = listOf(a, b, blocker)
+		val offset = DiagramPlacement.placeSet(occupied = occupied, members = listOf(a, b))
+
+		val copyA = block(a.x + offset.x, a.y + offset.y, a.width, a.height)
+		val copyB = block(b.x + offset.x, b.y + offset.y, b.width, b.height)
+		(copyB.x - copyA.x) shouldBe (b.x - a.x)
+		(copyB.y - copyA.y) shouldBe (b.y - a.y)
+
+		fun overlaps(left: DiagramPlacement.Block, right: DiagramPlacement.Block): Boolean =
+			left.x < right.x + right.width &&
+				left.x + left.width > right.x &&
+				left.y < right.y + right.height &&
+				left.y + left.height > right.y
+
+		for (copy in listOf(copyA, copyB)) {
+			occupied.none { overlaps(copy, it) } shouldBe true
+		}
+	}
 })

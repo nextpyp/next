@@ -373,6 +373,41 @@ class Diagram(
 	}
 
 	/**
+	 * Place [members] as one collection: each copy keeps the same offset from
+	 * the others as its [Node] source did. The set is shifted together into
+	 * the nearest open slot (preferring immediately to the right).
+	 */
+	fun placeSet(members: List<Pair<Node, Node>>, onPlaced: (() -> Unit)? = null) {
+		if (members.isEmpty()) {
+			onPlaced?.invoke()
+			return
+		}
+		val copies = members.map { it.first }.toSet()
+		val sources = members.map { it.second }
+		val offset = DiagramLayout.placeSet(
+			sources,
+			nodes.values.filter { it !in copies },
+		)
+		for ((copy, source) in members) {
+			val newPos = Node.Pos(source.layoutX + offset.x, source.layoutY + offset.y)
+			copy.pos = newPos
+			copy.baseJob.common.x = newPos.x
+			copy.baseJob.common.y = newPos.y
+		}
+		update()
+
+		AppScope.launch {
+			try {
+				Services.projects.positionJobs(members.map { (copy, _) ->
+					JobPosition(copy.jobId, copy.x, copy.y)
+				})
+			} finally {
+				onPlaced?.invoke()
+			}
+		}
+	}
+
+	/**
 	 * Prefer live links; if they are not registered yet (common on the hidden
 	 * block-view diagram), fall back to the job's saved input pointers.
 	 */

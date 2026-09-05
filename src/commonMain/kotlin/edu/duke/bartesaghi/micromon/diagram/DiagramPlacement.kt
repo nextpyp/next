@@ -101,6 +101,32 @@ object DiagramPlacement {
 		return findOpenPosition(preferred, width, height, occupiedRects, minX = null, minY = null)
 	}
 
+	/**
+	 * Place [members] as a rigid set: one shared translation, relative
+	 * positions unchanged. Prefers the open slot immediately to the right of
+	 * the collection. Returns the (dx, dy) to add to every member origin.
+	 */
+	fun placeSet(occupied: List<Block>, members: List<Block>): Pos {
+		if (members.isEmpty()) {
+			return Pos(0.0, 0.0)
+		}
+		val minX = members.minOf { it.x }
+		val minY = members.minOf { it.y }
+		val maxX = members.maxOf { it.x + it.width }
+		val maxY = members.maxOf { it.y + it.height }
+		val preferred = Pos(maxX + H_GAP, minY)
+		val occupiedRects = occupied.map { occupiedRect(it) }
+		val origin = findOpenPosition(
+			preferred,
+			maxX - minX,
+			maxY - minY,
+			occupiedRects,
+			minX = null,
+			minY = null,
+		)
+		return Pos(origin.x - minX, origin.y - minY)
+	}
+
 	private fun preferredDownstreamPosition(upstream: List<Block>, height: Double): Pos {
 		val prefX = minXDownstreamOf(upstream)
 		val baseY = if (upstream.size == 1) {
