@@ -9,6 +9,8 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionCtfRefineNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionPolishNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.nodes.Tomography3DAVGNodeConfig
@@ -152,10 +154,46 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
+	}
+
+	test("SPA Relion CTF refine and Polish follow Refine3D and each other") {
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe true
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe true
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe true
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe true
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe true
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe true
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+	}
+
+	test("SPA Relion CTF refine and Polish reject initial, Class3D, helical, Class Selection, and native parents") {
+		feeds(SingleParticleInitialRefineRelionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleInitialRefineRelionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe false
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe false
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 	}
 
 	test("forceUnrun moves finished args to next when there is no pending set") {

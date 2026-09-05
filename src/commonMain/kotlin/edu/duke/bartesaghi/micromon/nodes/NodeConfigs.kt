@@ -28,6 +28,8 @@ object NodeConfigs {
 		SingleParticleInitialRefineRelionNodeConfig,
 		SingleParticleRelionClass3dNodeConfig,
 		SingleParticleRelionRefinementNodeConfig,
+		SingleParticleRelionCtfRefineNodeConfig,
+		SingleParticleRelionPolishNodeConfig,
 		SingleParticleFineRefinementNodeConfig,
 		SingleParticleFlexibleRefinementNodeConfig,
 		SingleParticlePostprocessingNodeConfig,
@@ -120,6 +122,7 @@ object NodeConfigs {
 	 *   (or Relion 3D initial reference / Relion refinement / Relion Class3D). Not after Sub-tomogram averaging.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
 	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
 	 * - SPA Class Selection only feeds 2D Classification, Relion 3D classification,
 	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection)
@@ -175,6 +178,17 @@ object NodeConfigs {
 			&& inNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
 		) {
 			return false
+		}
+		// SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
+		if (inNodeConfig.id == SingleParticleRelionCtfRefineNodeConfig.ID
+			|| inNodeConfig.id == SingleParticleRelionPolishNodeConfig.ID
+		) {
+			if (outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleRelionCtfRefineNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleRelionPolishNodeConfig.ID
+			) {
+				return false
+			}
 		}
 		// Relion helical reconstruction only after 2D Classification or Class Selection
 		if (inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID) {

@@ -884,6 +884,8 @@ class ArgsInputs(
 							is SingleParticleInitialRefineRelionNode,
 							is SingleParticleRelionClass3dNode,
 							is SingleParticleRelionRefinementNode,
+							is SingleParticleRelionCtfRefineNode,
+							is SingleParticleRelionPolishNode,
 							is SingleParticleFineRefinementNode,
 							is SingleParticleFlexibleRefinementNode,
 							is SingleParticlePostprocessingNode,

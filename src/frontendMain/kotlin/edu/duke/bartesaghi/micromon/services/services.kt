@@ -51,6 +51,8 @@ object Services {
 	val singleParticleInitialRefineRelion = SingleParticleInitialRefineRelionService()
 	val singleParticleRelionClass3d = SingleParticleRelionClass3dService()
 	val singleParticleRelionRefinement = SingleParticleRelionRefinementService()
+	val singleParticleRelionCtfRefine = SingleParticleRelionCtfRefineService()
+	val singleParticleRelionPolish = SingleParticleRelionPolishService()
 	val singleParticleFineRefinement = SingleParticleFineRefinementService()
 	val singleParticleFlexibleRefinement = SingleParticleFlexibleRefinementService()
 	val singleParticlePostprocessing = SingleParticlePostprocessingService()

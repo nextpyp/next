@@ -1029,6 +1029,8 @@ fun slurmResourceSectionForClusterJob(type: String?, clusterName: String?): Slur
 private val RELION_CLUSTER_JOB_NAMES = setOf(
 	"relion_refine",
 	"relion_class3d",
+	"relion_ctfrefine",
+	"relion_polish",
 	"relion_initial_refine",
 	"relion_classify",
 	"relion_class_ranker",

@@ -32,6 +32,8 @@ object Jobs {
 		SingleParticleInitialRefineRelionNodeConfig to SingleParticleInitialRefineRelionJob.Companion,
 		SingleParticleRelionClass3dNodeConfig to SingleParticleRelionClass3dJob.Companion,
 		SingleParticleRelionRefinementNodeConfig to SingleParticleRelionRefinementJob.Companion,
+		SingleParticleRelionCtfRefineNodeConfig to SingleParticleRelionCtfRefineJob.Companion,
+		SingleParticleRelionPolishNodeConfig to SingleParticleRelionPolishJob.Companion,
 		SingleParticleFineRefinementNodeConfig to SingleParticleFineRefinementJob.Companion,
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementJob.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingJob.Companion,

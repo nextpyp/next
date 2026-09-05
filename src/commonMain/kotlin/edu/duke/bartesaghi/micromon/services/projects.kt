@@ -523,6 +523,8 @@ interface JobData {
 					subclass(SingleParticleInitialRefineRelionData::class)
 					subclass(SingleParticleRelionClass3dData::class)
 					subclass(SingleParticleRelionRefinementData::class)
+					subclass(SingleParticleRelionCtfRefineData::class)
+					subclass(SingleParticleRelionPolishData::class)
 					subclass(SingleParticleFineRefinementData::class)
 					subclass(SingleParticleFlexibleRefinementData::class)
 					subclass(SingleParticlePostprocessingData::class)
@@ -608,6 +610,8 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleInitialRefineRelionData -> args
 	is SingleParticleRelionClass3dData -> args
 	is SingleParticleRelionRefinementData -> args
+	is SingleParticleRelionCtfRefineData -> args
+	is SingleParticleRelionPolishData -> args
 	is SingleParticleFineRefinementData -> args
 	is SingleParticleFlexibleRefinementData -> args
 	is SingleParticlePostprocessingData -> args

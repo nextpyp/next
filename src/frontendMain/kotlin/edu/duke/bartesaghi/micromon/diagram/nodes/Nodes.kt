@@ -35,6 +35,8 @@ object Nodes {
 		SingleParticleInitialRefineRelionNodeConfig to SingleParticleInitialRefineRelionNode.Companion,
 		SingleParticleRelionClass3dNodeConfig to SingleParticleRelionClass3dNode.Companion,
 		SingleParticleRelionRefinementNodeConfig to SingleParticleRelionRefinementNode.Companion,
+		SingleParticleRelionCtfRefineNodeConfig to SingleParticleRelionCtfRefineNode.Companion,
+		SingleParticleRelionPolishNodeConfig to SingleParticleRelionPolishNode.Companion,
 		SingleParticleFineRefinementNodeConfig to SingleParticleFineRefinementNode.Companion,
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementNode.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingNode.Companion,

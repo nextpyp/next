@@ -7,6 +7,8 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionClass3dData
+import edu.duke.bartesaghi.micromon.services.SingleParticleRelionCtfRefineData
+import edu.duke.bartesaghi.micromon.services.SingleParticleRelionPolishData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
 import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
 import edu.duke.bartesaghi.micromon.services.Tomography3DAVGData
@@ -86,6 +88,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 			is SingleParticleInitialRefineRelionData,
 			is SingleParticleRelionClass3dData,
 			is SingleParticleRelionRefinementData,
+			is SingleParticleRelionCtfRefineData,
+			is SingleParticleRelionPolishData,
 			is SingleParticleHelixInimodel2dData -> infoString.replace("projections", "particles")
 			else -> infoString
 		}

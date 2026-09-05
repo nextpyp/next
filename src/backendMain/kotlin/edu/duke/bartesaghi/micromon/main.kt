@@ -200,6 +200,8 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(SingleParticleInitialRefineRelionServiceManager)
 		applyRoutes(SingleParticleRelionClass3dServiceManager)
 		applyRoutes(SingleParticleRelionRefinementServiceManager)
+		applyRoutes(SingleParticleRelionCtfRefineServiceManager)
+		applyRoutes(SingleParticleRelionPolishServiceManager)
 		applyRoutes(SingleParticleFineRefinementServiceManager)
 		applyRoutes(SingleParticleFlexibleRefinementServiceManager)
 		applyRoutes(SingleParticlePostprocessingServiceManager)
