@@ -48,7 +48,9 @@ object MockPyp {
 						target = it.target,
 						copyToNewBlock = it.copyToNewBlock,
 						advanced = it.advanced,
-						condition = it.condition
+						condition = it.condition,
+						relionFlag = it.relionFlag,
+						relionOmitIf = it.relionOmitIf
 					)
 				}
 				// blocks

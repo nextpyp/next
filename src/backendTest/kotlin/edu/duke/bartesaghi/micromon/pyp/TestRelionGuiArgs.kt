@@ -137,6 +137,236 @@ class TestRelionGuiArgs : FunSpec({
 		args.arg("relion_gui_compute", "pad")!!.hidden.isVisibleInBlock("tomo_relion_refine") shouldBe true
 	}
 
+	test("relion_flag and relion_omit_if parse from TOML") {
+		val args = Args.fromToml(
+			"""
+			|[blocks.tomo_initial_refine_relion]
+			|name = "Initial"
+			|description = "initial"
+			|tabs = [ "relion_initial_optimize" ]
+			|
+			|[tabs.relion_initial_optimize]
+			|_name = "Optimization"
+			|_description = "opt"
+			|
+			|[tabs.relion_initial_optimize.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			|[tabs.relion_initial_optimize.sigma_tilt]
+			|name = "Prior width on tilt angle (degrees)"
+			|description = "tilt"
+			|type = "float"
+			|default = -1
+			|relion_flag = "--sigma_tilt"
+			|relion_omit_if = -1
+			|visible = [ "tomo_initial_refine_relion" ]
+			|
+			""".trimMargin()
+		)
+		val diameter = args.arg("relion_initial_optimize", "particle_diameter")!!
+		diameter.relionFlag shouldBe "--particle_diameter"
+		(diameter.default as ArgValue.VFloat).value shouldBe 200.0
+		val tilt = args.arg("relion_initial_optimize", "sigma_tilt")!!
+		tilt.relionFlag shouldBe "--sigma_tilt"
+		tilt.relionOmitIf shouldBe -1.0
+		tilt.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe true
+		tilt.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
+	}
+
+	test("inheritRelionFlagsFrom copies 130 by relion_flag onto Refine") {
+		val parentArgs = Args.fromToml(
+			"""
+			|[blocks.spr_initial_refine_relion]
+			|name = "Initial"
+			|description = "initial"
+			|tabs = [ "relion_initial_optimize" ]
+			|
+			|[tabs.relion_initial_optimize]
+			|_name = "Optimization"
+			|_description = "opt"
+			|
+			|[tabs.relion_initial_optimize.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val destArgs = Args.fromToml(
+			"""
+			|[blocks.spr_relion_refine]
+			|name = "Refine"
+			|description = "refine"
+			|tabs = [ "relion_gui_optim" ]
+			|
+			|[tabs.relion_gui_optim]
+			|_name = "Optimization"
+			|_description = "optim"
+			|
+			|[tabs.relion_gui_optim.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val parent = ArgValues(parentArgs)
+		parent["relion_initial_optimize", "particle_diameter"] = 130.0
+		val dest = ArgValues(destArgs)
+		dest.inheritRelionFlagsFrom(parent)
+		dest["relion_gui_optim", "particle_diameter"] shouldBe 130.0
+	}
+
+	test("inheritRelionFlagsFrom keeps child override") {
+		val parentArgs = Args.fromToml(
+			"""
+			|[blocks.spr_initial_refine_relion]
+			|name = "Initial"
+			|description = "initial"
+			|tabs = [ "relion_initial_optimize" ]
+			|
+			|[tabs.relion_initial_optimize]
+			|_name = "Optimization"
+			|_description = "opt"
+			|
+			|[tabs.relion_initial_optimize.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val destArgs = Args.fromToml(
+			"""
+			|[blocks.spr_relion_class3d]
+			|name = "Class3D"
+			|description = "class3d"
+			|tabs = [ "relion_gui_optim" ]
+			|
+			|[tabs.relion_gui_optim]
+			|_name = "Optimization"
+			|_description = "optim"
+			|
+			|[tabs.relion_gui_optim.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val parent = ArgValues(parentArgs)
+		parent["relion_initial_optimize", "particle_diameter"] = 130.0
+		val dest = ArgValues(destArgs)
+		dest["relion_gui_optim", "particle_diameter"] = 150.0
+		dest.inheritRelionFlagsFrom(parent)
+		dest["relion_gui_optim", "particle_diameter"] shouldBe 150.0
+	}
+
+	test("inheritRelionFlagsFrom skips parent default 200 onto Class2D default 100") {
+		val parentArgs = Args.fromToml(
+			"""
+			|[blocks.spr_initial_refine_relion]
+			|name = "Initial"
+			|description = "initial"
+			|tabs = [ "relion_initial_optimize" ]
+			|
+			|[tabs.relion_initial_optimize]
+			|_name = "Optimization"
+			|_description = "opt"
+			|
+			|[tabs.relion_initial_optimize.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 200
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val destArgs = Args.fromToml(
+			"""
+			|[blocks.spr_class_refine]
+			|name = "Class2D"
+			|description = "class2d"
+			|tabs = [ "relion_classify_optimize" ]
+			|
+			|[tabs.relion_classify_optimize]
+			|_name = "Optimization"
+			|_description = "class2d"
+			|
+			|[tabs.relion_classify_optimize.particle_diameter]
+			|name = "Mask diameter (A)"
+			|description = "diameter"
+			|type = "float"
+			|default = 100
+			|relion_flag = "--particle_diameter"
+			|
+			""".trimMargin()
+		)
+		val parent = ArgValues(parentArgs)
+		parent["relion_initial_optimize", "particle_diameter"] = 200.0
+		val dest = ArgValues(destArgs)
+		dest.inheritRelionFlagsFrom(parent)
+		(dest["relion_classify_optimize", "particle_diameter"] == null) shouldBe true
+	}
+
+	test("Relion block tabs fields defaults and visibility match pyp_config") {
+		val config = listOf(
+			java.io.File("../pyp/config/pyp_config.toml"),
+			java.io.File("/nfs/bartesaghilab/ab690/nextpyp/pyp/config/pyp_config.toml")
+		).firstOrNull { it.exists() } ?: return@test
+		val args = Args.fromToml(config.readText())
+
+		args.blockOrThrow("spr_initial_refine_relion").groupIds shouldBe listOf(
+			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
+		)
+		args.blockOrThrow("tomo_initial_refine_relion").groupIds shouldBe listOf(
+			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
+		)
+		args.blockOrThrow("spr_relion_refine").groupIds shouldBe listOf(
+			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
+			"relion_gui_autosampling", "relion_gui_helix", "relion_gui_compute", "slurm"
+		)
+		args.blockOrThrow("spr_relion_class3d").groupIds shouldBe listOf(
+			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
+			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "slurm"
+		)
+		args.blockOrThrow("spr_class_refine").groupIds shouldBe listOf(
+			"extract", "relion_classify_ctf", "relion_classify_optimize",
+			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"
+		)
+
+		val class2d = args.arg("relion_classify_optimize", "particle_diameter")!!
+		(class2d.default as ArgValue.VFloat).value shouldBe 100.0
+		class2d.relionFlag shouldBe "--particle_diameter"
+
+		val initial = args.arg("relion_initial_optimize", "particle_diameter")!!
+		(initial.default as ArgValue.VFloat).value shouldBe 200.0
+		initial.relionFlag shouldBe "--particle_diameter"
+
+		val refine = args.arg("relion_gui_optim", "particle_diameter")!!
+		(refine.default as ArgValue.VFloat).value shouldBe 200.0
+		refine.relionFlag shouldBe "--particle_diameter"
+
+		val tilt = args.arg("relion_initial_optimize", "sigma_tilt")!!
+		tilt.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe true
+		tilt.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
+
+		args.arg("relion_classify_optimize", "blush")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe false
+	}
+
 	test("Reference-tab keys hop from I/O and legacy refine ids") {
 		RELION_GUI_KEY_ALIASES["relion_refine_init_firstiter_cc"] shouldBe "relion_gui_io_firstiter_cc"
 		RELION_GUI_KEY_ALIASES["relion_gui_io_firstiter_cc"] shouldBe "relion_gui_ref_firstiter_cc"

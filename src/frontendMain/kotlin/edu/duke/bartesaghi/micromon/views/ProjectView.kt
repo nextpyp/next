@@ -2398,7 +2398,7 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			// copy the nodes
-			val copiedNodes = HashMap<String,Node>()
+			val copiedBySourceJobId = HashMap<String,Node>()
 			val nodesToCopy = selectedNodes
 				.toMutableList()
 			diagram.beginUpdate()
@@ -2441,7 +2441,7 @@ class ProjectView(val project: ProjectData) : View {
 					val argValuesCopy = node.newestArgValues() ?: ""
 					val jobCopy = node.config.clientInfo.makeJob(project, argValuesCopy, upstream?.outDataId())
 					val nodeCopy = node.config.clientInfo.makeNode(viewport, diagram, project, jobCopy)
-					copiedNodes[nodeCopy.jobId] = nodeCopy
+					copiedBySourceJobId[node.jobId] = nodeCopy
 
 					// if we have any downstream nodes, update their upstream signals with the newly-copied node
 					signalsByUpstreamJobId[node.jobId]
@@ -2464,19 +2464,19 @@ class ProjectView(val project: ProjectData) : View {
 						val inPort = nodeCopy.getInPortOrThrow(upstream.inData)
 						diagram.addLink(outPort.link(inPort))
 					}
-
-					// place the copy near the source without overlapping it
-					diagram.placeNear(
-						nodeCopy,
-						Node.Pos(node.x + 40.0, node.y + 40.0)
-					)
 				}
 			}
 
+			// place the copies as one collection so relative positions stay put
+			val copiedNodes = selectedNodes.mapNotNull { source ->
+				copiedBySourceJobId[source.jobId]?.let { it to source }
+			}
+			diagram.placeSet(copiedNodes)
+
 			// move the selection to the copied nodes
 			selectedNodes.forEach { it.selected = false }
-			copiedNodes.values.forEach { it.selected = true }
-			diagram.onSelectionChanged(copiedNodes.values.toList())
+			copiedNodes.forEach { (copy, _) -> copy.selected = true }
+			diagram.onSelectionChanged(copiedNodes.map { it.first })
 			} finally {
 				diagram.endUpdate()
 			}

@@ -212,7 +212,11 @@ class Arg(
 	val condition: ArgCondition? = null,
 	val min: Double? = null,
 	val max: Double? = null,
-	val step: Double? = null
+	val step: Double? = null,
+	/** Relion CLI flag for this field, e.g. `--particle_diameter`. Not shown in the form. */
+	val relionFlag: String? = null,
+	/** Sentinel that means "do not pass this Relion flag", e.g. -1. */
+	val relionOmitIf: Double? = null
 ) {
 
 	companion object {

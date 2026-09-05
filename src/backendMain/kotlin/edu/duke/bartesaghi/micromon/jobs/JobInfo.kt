@@ -46,9 +46,11 @@ interface JobInfo {
 		// iterate jobs in stream order, so downstream jobs overwrite upstream jobs
 		for (job in upstreamJob.ancestry().reversed()) {
 
-			// combine values from the job
+			// parse the ancestor with its own args so Relion keys on a different
+			// tab (e.g. Initial Model mask diameter) stay visible
+			val parentArgs = job.baseConfig.jobInfo.args()
 			val jobValues = (job.newestArgValues() ?: "")
-				.toArgValues(values.args)
+				.toArgValues(parentArgs)
 
 			// but only look at the groups for this block, not args from all groups
 			val block = Backend.instance.pypArgs.block(job.baseConfig.configId)
@@ -76,6 +78,8 @@ interface JobInfo {
 						?.takeIf { arg.default == null || it != arg.default.value }
 				}
 			}
+
+			values.inheritRelionFlagsFrom(jobValues)
 
 			if (Backend.log.isDebugEnabled) {
 				debugMsg?.append("""

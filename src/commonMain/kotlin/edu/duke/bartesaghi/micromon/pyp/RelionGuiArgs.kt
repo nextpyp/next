@@ -159,3 +159,36 @@ fun Args.argOrRelionGuiAlias(key: String): Arg? {
 	arg(aliased)?.let { return it }
 	return RELION_GUI_KEY_ALIASES[aliased]?.let { arg(it) }
 }
+
+/**
+ * Copy parent values onto dest fields that share the same [Arg.relionFlag]
+ * and are still unset. Skips values that equal the dest field's default.
+ */
+fun ArgValues.inheritRelionFlagsFrom(parent: ArgValues) {
+	val destByFlag = args.args
+		.filter { it.relionFlag != null && it.copyToNewBlock }
+		.groupBy { it.relionFlag }
+	for (parentArg in parent.args.args) {
+		val flag = parentArg.relionFlag
+			?: continue
+		if (!parentArg.copyToNewBlock) {
+			continue
+		}
+		val raw = parent[parentArg]
+			?: continue
+		// Parent left their own default (e.g. Initial Model 200): do not force
+		// that onto a child whose default differs (Class2D 100).
+		if (parentArg.default != null && raw == parentArg.default.value) {
+			continue
+		}
+		for (destArg in destByFlag[flag].orEmpty()) {
+			if (destArg in this) {
+				continue
+			}
+			if (destArg.default != null && raw == destArg.default.value) {
+				continue
+			}
+			this[destArg] = raw
+		}
+	}
+}

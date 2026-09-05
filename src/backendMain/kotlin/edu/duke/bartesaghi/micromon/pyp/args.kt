@@ -97,7 +97,9 @@ fun Args.Companion.fromToml(toml: String): Args {
 				condition = argTable.getCondition("condition"),
 				min = argTable.getBound("min"),
 				max = argTable.getBound("max"),
-				step = argTable.getBound("step")
+				step = argTable.getBound("step"),
+				relionFlag = argTable.getString("relion_flag"),
+				relionOmitIf = argTable.getBound("relion_omit_if")
 			))
 		}
 
