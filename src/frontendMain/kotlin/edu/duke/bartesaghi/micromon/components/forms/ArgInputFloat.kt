@@ -49,8 +49,35 @@ class ArgInputFloat(override val arg: Arg) : ArgInputControl, Text(
 		val str = value ?: return
 
 		// just try to parse as a float, or delete the value
-		val f = str.toDoubleOrNull()
+		val raw = str.toDoubleOrNull()
+		if (raw == null) {
+			value = null
+			return
+		}
+		value = clampToArgBounds(raw).toString()
+	}
 
-		value = f?.toString()
+	private fun clampToArgBounds(raw: Double): Double {
+		var f = raw
+		val min = arg.min
+		val max = arg.max
+		if (min != null) {
+			f = maxOf(f, min)
+		}
+		if (max != null) {
+			f = minOf(f, max)
+		}
+		val step = arg.step
+		if (step != null && step > 0) {
+			val origin = min ?: 0.0
+			f = origin + kotlin.math.round((f - origin) / step) * step
+			if (min != null) {
+				f = maxOf(f, min)
+			}
+			if (max != null) {
+				f = minOf(f, max)
+			}
+		}
+		return f
 	}
 }

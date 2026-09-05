@@ -94,7 +94,10 @@ fun Args.Companion.fromToml(toml: String): Args {
 				hidden = argTable.getArgHidden("hidden", "visible"),
 				copyToNewBlock = argTable.getBoolean("copyToNewBlock") ?: true,
 				advanced = argTable.getBoolean("advanced") ?: false,
-				condition = argTable.getCondition("condition")
+				condition = argTable.getCondition("condition"),
+				min = argTable.getBound("min"),
+				max = argTable.getBound("max"),
+				step = argTable.getBound("step")
 			))
 		}
 
@@ -285,6 +288,14 @@ private fun TomlTable.getBlockIds(key: String): List<String>? {
 
 	return array.toList()
 		.map { it as? String ?: throw TomlParseException("block name not a string: $it", pos) }
+}
+
+fun TomlTable.getBound(key: String): Double? {
+	val value = get(key) ?: return null
+	return when (value) {
+		is Number -> value.toDouble()
+		else -> throw TomlParseException("$key must be a number, but was: $value", inputPositionOf(key))
+	}
 }
 
 fun TomlTable.getCondition(key: String): ArgCondition? {

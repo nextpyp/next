@@ -9,8 +9,28 @@ val RELION_GUI_KEY_ALIASES: Map<String, String> = mapOf(
 	"relion_refine_init_ref" to "relion_gui_io_ref",
 	"relion_refine_general_solvent_mask" to "relion_gui_io_solvent_mask",
 	"relion_refine_init_firstiter_cc" to "relion_gui_io_firstiter_cc",
+	"relion_gui_io_firstiter_cc" to "relion_gui_ref_firstiter_cc",
 	"relion_refine_expert_trust_ref_size" to "relion_gui_io_trust_ref_size",
+	"relion_gui_io_trust_ref_size" to "relion_gui_ref_trust_ref_size",
 	"relion_refine_init_ini_high" to "relion_gui_io_ini_high",
+	"relion_gui_io_ini_high" to "relion_gui_ref_ini_high",
+	"relion_gui_io_sym" to "relion_gui_ref_sym",
+	"relion_classify_general_ctf" to "relion_classify_ctf_ctf",
+	"relion_classify_general_intact_first_peak" to "relion_classify_ctf_intact_first_peak",
+	"relion_classify_general_skip_align" to "relion_classify_sampling_skip_align",
+	"relion_classify_general_psi_step" to "relion_classify_sampling_psi_step",
+	"relion_classify_general_offset_range" to "relion_classify_sampling_offset_range",
+	"relion_classify_general_offset_step" to "relion_classify_sampling_offset_step",
+	"relion_classify_general_allow_coarser_sampling" to "relion_classify_sampling_allow_coarser_sampling",
+	"relion_classify_general_helix" to "relion_classify_helix_helix",
+	"relion_classify_general_helical_outer_diameter" to "relion_classify_helix_helical_outer_diameter",
+	"relion_classify_general_bimodal_psi" to "relion_classify_helix_bimodal_psi",
+	"relion_classify_general_search_range" to "relion_classify_helix_search_range",
+	"relion_classify_general_ignore_helical_symmetry" to "relion_classify_helix_ignore_helical_symmetry",
+	"relion_classify_general_helical_rise_initial" to "relion_classify_helix_helical_rise_initial",
+	"relion_classify_general_helical_selection_by_dendrogram" to "relion_classify_helix_helical_selection_by_dendrogram",
+	"relion_classify_general_helical_selection_threshold" to "relion_classify_helix_helical_selection_threshold",
+	"relion_classify_general_helical_selection_classmin" to "relion_classify_helix_helical_selection_classmin",
 	"relion_refine_corrections_ctf" to "relion_gui_ctf_ctf",
 	"relion_refine_corrections_ctf_intact_first_peak" to "relion_gui_ctf_ctf_intact_first_peak",
 	"relion_refine_general_k" to "relion_gui_optim_k",
@@ -52,7 +72,13 @@ val RELION_GUI_KEY_ALIASES: Map<String, String> = mapOf(
 
 /** Relion 5.1 GUI names that cannot be TOML enum ids (dots). */
 fun Any.translateRelionGuiEnumValue(arg: Arg): Any {
-	if (arg.type !is ArgType.TEnum || this !is String) {
+	if (arg.type !is ArgType.TEnum) {
+		return this
+	}
+	if (arg.argId == "auto_local_healpix_order" || arg.argId == "healpix_order") {
+		relionHealpixToEnumId(this)?.let { return it }
+	}
+	if (this !is String) {
 		return this
 	}
 	return when (this) {
@@ -61,6 +87,71 @@ fun Any.translateRelionGuiEnumValue(arg: Arg): Any {
 		else -> this
 	}
 }
+
+/** Saved healpix orders (0–8) or degree labels → auto-sampling enum ids. */
+fun relionHealpixToEnumId(value: Any): String? {
+	return when (value) {
+		is Number -> {
+			val degrees = value.toDouble()
+			val whole = degrees == kotlin.math.floor(degrees)
+			if (whole) {
+				val order = degrees.toInt()
+				if (order == 15 || order == 30) {
+					relionHealpixDegreesToEnumId(degrees)
+				} else {
+					relionHealpixOrderToEnumId(order)
+				}
+			} else {
+				relionHealpixDegreesToEnumId(degrees)
+			}
+		}
+		is String -> {
+			value.toIntOrNull()?.let { relionHealpixOrderToEnumId(it) }
+				?: relionHealpixDegreesToEnumId(value.toDoubleOrNull())
+				?: when (value) {
+					"0.1", "0_1" -> "0_1"
+					"0.2", "0_2" -> "0_2"
+					"0.5", "0_5" -> "0_5"
+					"0.9", "0_9" -> "0_9"
+					"1.8", "1_8" -> "1_8"
+					"3.7", "3_7" -> "3_7"
+					"7.5", "7_5" -> "7_5"
+					"15", "15.0" -> "15"
+					"30", "30.0" -> "30"
+					else -> null
+				}
+		}
+		else -> null
+	}
+}
+
+private fun relionHealpixOrderToEnumId(order: Int): String? =
+	when (order) {
+		0 -> "30"
+		1 -> "15"
+		2 -> "7_5"
+		3 -> "3_7"
+		4 -> "1_8"
+		5 -> "0_9"
+		6 -> "0_5"
+		7 -> "0_2"
+		8 -> "0_1"
+		else -> null
+	}
+
+private fun relionHealpixDegreesToEnumId(degrees: Double?): String? =
+	when (degrees) {
+		0.1 -> "0_1"
+		0.2 -> "0_2"
+		0.5 -> "0_5"
+		0.9 -> "0_9"
+		1.8 -> "1_8"
+		3.7 -> "3_7"
+		7.5 -> "7_5"
+		15.0 -> "15"
+		30.0 -> "30"
+		else -> null
+	}
 
 fun Args.argOrRelionGuiAlias(key: String): Arg? {
 	arg(key)?.let { return it }

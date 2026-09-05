@@ -209,7 +209,10 @@ class Arg(
 	val target: ArgTarget = ArgTarget.Pyp,
 	val copyToNewBlock: Boolean = true,
 	val advanced: Boolean = false,
-	val condition: ArgCondition? = null
+	val condition: ArgCondition? = null,
+	val min: Double? = null,
+	val max: Double? = null,
+	val step: Double? = null
 ) {
 
 	companion object {

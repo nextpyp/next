@@ -9,7 +9,9 @@ import io.kvision.form.spinner.Spinner
 class ArgInputInt(override val arg: Arg) : ArgInputControl, Spinner(
 	name = arg.fullId,
 	decimals = 0,
-	step = 1.0
+	step = arg.step ?: 1.0,
+	min = arg.min,
+	max = arg.max
 ) {
 
 	val default get() = when (arg.default) {

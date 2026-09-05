@@ -191,9 +191,11 @@ fun ArgValues.relionClassifyClassCount(): Int {
 	return (raw as? Number)?.toInt() ?: 0
 }
 
-/** Helical dendrogram clustering (`relion_classify_general.helical_selection_by_dendrogram`). */
+/** Helical dendrogram clustering (`relion_classify_helix.helical_selection_by_dendrogram`). */
 fun ArgValues.relionClassifyHelicalSelectionByDendrogram(): Boolean {
-	val arg = args.arg("relion_classify_general", "helical_selection_by_dendrogram") ?: return false
+	val arg = args.arg("relion_classify_helix", "helical_selection_by_dendrogram")
+		?: args.arg("relion_classify_general", "helical_selection_by_dendrogram")
+		?: return false
 	val raw = get(arg) ?: arg.default?.value
 	return raw as? Boolean ?: false
 }
