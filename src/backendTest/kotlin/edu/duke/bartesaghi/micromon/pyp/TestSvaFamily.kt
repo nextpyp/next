@@ -154,10 +154,10 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
-		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
 	}

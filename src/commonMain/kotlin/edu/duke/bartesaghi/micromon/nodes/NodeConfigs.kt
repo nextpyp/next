@@ -206,10 +206,12 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// SPA Class Selection only feeds 2D Classification, Relion 3D classification,
-		// Relion refinement, or Relion helical reconstruction; Class Selection cannot nest
+		// SPA Class Selection only feeds 2D Classification, Relion 3D initial
+		// reference / classification / refinement, or Relion helical reconstruction;
+		// Class Selection cannot nest
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID
