@@ -18144,6 +18144,78 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	border: none;
 }
 
+.block-page-view.relion-ctfrefine-view {
+	overflow: hidden;
+}
+
+.relion-ctfrefine-view .pdf-viewer {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+	height: auto;
+}
+
+.relion-ctfrefine-view .pdf-embed {
+	flex: 1 1 0;
+	min-height: 0;
+	height: auto;
+	width: 100%;
+}
+
+.relion-ctfrefine-view .pdf-embed iframe {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border: none;
+}
+
+.relion-polish-view {
+	overflow: auto;
+	padding: 16px 20px 28px;
+}
+
+.relion-polish-view > h3 {
+	margin: 20px 0 10px;
+	font-size: 1.05rem;
+}
+
+.relion-polish-summary,
+.relion-polish-tracks {
+	display: grid;
+	gap: 16px;
+}
+
+.relion-polish-summary {
+	grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+.relion-polish-tracks {
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.relion-polish-card {
+	background: #fff;
+	border: 1px solid #d8dee8;
+	border-radius: 8px;
+	padding: 10px 12px 12px;
+	min-width: 0;
+}
+
+.relion-polish-card h3 {
+	margin: 0 0 8px;
+	font-size: 0.95rem;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.relion-polish-img {
+	display: block;
+	width: 100%;
+	height: auto;
+	background: #fff;
+}
+
 
 /* BIG LIST NAV — segmented chip pager, consistent with the app toolbar controls */
 

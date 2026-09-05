@@ -93,7 +93,7 @@ class SingleParticleRelionCtfRefineJob(
 	}
 
 	fun diagramImageURL(): String =
-		"img/placeholder/${ImageSize.Small.id}"
+		ISingleParticleRelionCtfRefineService.logfileThumbPath(idOrThrow, ImageSize.Small)
 
 	private fun particleCountInfo(): String {
 		val stored = jobInfoString?.takeIf { it.isNotBlank() }

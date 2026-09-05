@@ -21,6 +21,12 @@ interface ISingleParticleRelionPolishService {
 
 	@KVBindingRoute("node/${SingleParticleRelionPolishNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String
+
+	companion object {
+
+		fun plotImagePath(jobId: String, plotId: String, size: ImageSize = ImageSize.Large): String =
+			"/kv/node/${SingleParticleRelionPolishNodeConfig.ID}/$jobId/plot/$plotId/${size.id}"
+	}
 }
 
 
@@ -31,11 +37,20 @@ data class SingleParticleRelionPolishArgs(
 
 
 @Serializable
+data class RelionPolishPlot(
+	val id: String,
+	val title: String,
+	val kind: String
+)
+
+
+@Serializable
 data class SingleParticleRelionPolishData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticleRelionPolishArgs>,
 	val imageURL: String,
-	val jobInfoString: String
+	val jobInfoString: String,
+	val plots: List<RelionPolishPlot> = emptyList()
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

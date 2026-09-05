@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionCtfRefineNodeConfi
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
+import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.Viewport
 import io.kvision.form.formPanel
@@ -92,7 +93,11 @@ class SingleParticleRelionCtfRefineNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			img(job.imageURL, className = dynamicImageClassName)
+			nodeImageButton(this@SingleParticleRelionCtfRefineNode, className = "image-button", onSingleClick = {
+				BlockPaths.go(project, job)
+			}) {
+				img(job.imageURL, className = dynamicImageClassName)
+			}
 			if (job.jobInfoString.isNotBlank()) {
 				div {
 					text(job.jobInfoString)

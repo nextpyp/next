@@ -162,6 +162,11 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
 	}
 
+	test("SPA Relion helical reconstruction feeds Relion refinement and Class3D") {
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+	}
+
 	test("SPA Relion CTF refine and Polish follow Refine3D and each other") {
 		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe true
 		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe true

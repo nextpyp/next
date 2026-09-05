@@ -72,6 +72,12 @@ object BlockViewContents {
 		register(SingleParticleClassSelectionNodeConfig) { job ->
 			SingleParticleClassSelectionView.mountBlockContent(this, project, job)
 		}
+		register(SingleParticleRelionCtfRefineNodeConfig) { job ->
+			SingleParticleRelionCtfRefineView.mountBlockContent(this, job as SingleParticleRelionCtfRefineData)
+		}
+		register(SingleParticleRelionPolishNodeConfig) { job ->
+			SingleParticleRelionPolishView.mountBlockContent(this, job as SingleParticleRelionPolishData)
+		}
 
 		register(TomographyRawDataNodeConfig) { job ->
 			TomographyRawDataView.mountBlockContent(this, project, job as TomographyRawDataData)

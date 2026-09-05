@@ -21,6 +21,15 @@ interface ISingleParticleRelionCtfRefineService {
 
 	@KVBindingRoute("node/${SingleParticleRelionCtfRefineNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String
+
+	companion object {
+
+		fun logfilePdfPath(jobId: String): String =
+			"/kv/node/${SingleParticleRelionCtfRefineNodeConfig.ID}/$jobId/relion/CtfRefine/job001/logfile.pdf"
+
+		fun logfileThumbPath(jobId: String, size: ImageSize = ImageSize.Small): String =
+			"/kv/node/${SingleParticleRelionCtfRefineNodeConfig.ID}/$jobId/relion/CtfRefine/job001/logfile/${size.id}"
+	}
 }
 
 

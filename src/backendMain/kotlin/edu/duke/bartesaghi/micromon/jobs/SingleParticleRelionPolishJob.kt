@@ -64,7 +64,8 @@ class SingleParticleRelionPolishJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			particleCountInfo()
+			particleCountInfo(),
+			listRelionPolishPlots(this)
 		)
 
 	override suspend fun launch(runId: Int) {
@@ -93,7 +94,7 @@ class SingleParticleRelionPolishJob(
 	}
 
 	fun diagramImageURL(): String =
-		"img/placeholder/${ImageSize.Small.id}"
+		ISingleParticleRelionPolishService.plotImagePath(idOrThrow, "bfactors", ImageSize.Small)
 
 	private fun particleCountInfo(): String {
 		val stored = jobInfoString?.takeIf { it.isNotBlank() }
