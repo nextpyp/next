@@ -84,6 +84,26 @@ class TestDiagramPlacement : FunSpec({
 		(a.y + offset.y) shouldBe 80.0
 	}
 
+	test("import with no upstream stays at origin when canvas is empty") {
+		val pos = DiagramPlacement.place(occupied = emptyList(), upstream = emptyList())
+		pos.x shouldBe 50.0
+		pos.y shouldBe 50.0
+	}
+
+	test("import does not take the default origin when it sits above existing blocks") {
+		val existing = block(50.0, 400.0)
+		val pos = DiagramPlacement.place(occupied = listOf(existing), upstream = emptyList())
+		pos.x shouldBe 50.0
+		pos.y shouldBeGreaterThan(existing.y + existing.height - 1.0)
+	}
+
+	test("import does not take a free cell left of a shifted graph") {
+		val existing = block(400.0, 80.0)
+		val pos = DiagramPlacement.place(occupied = listOf(existing), upstream = emptyList())
+		pos.x shouldBeGreaterThan(399.0)
+		pos.y shouldBeGreaterThan(79.0)
+	}
+
 	test("placeSet does not overlap occupied when the preferred slot is taken") {
 		val a = block(50.0, 80.0)
 		val b = block(50.0 + w + gap, 80.0)

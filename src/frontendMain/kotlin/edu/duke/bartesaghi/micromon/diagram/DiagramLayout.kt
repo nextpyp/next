@@ -11,6 +11,8 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
  * parent's child column — so a gap under a sibling (right of the parent)
  * wins over stretching the graph several columns to the right. Connected
  * children are never placed to the left of or above their upstream block(s).
+ * New import / source blocks are never placed to the left of or above
+ * existing blocks.
  *
  * The block being placed always reserves a full card. Occupied blocks use
  * their painted size when known, so a short placeholder sibling does not

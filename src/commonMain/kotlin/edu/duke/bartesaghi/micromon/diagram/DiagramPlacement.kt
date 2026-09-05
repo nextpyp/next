@@ -8,7 +8,9 @@ import kotlin.math.abs
  * Scoring prefers the parent's child column (stack under a sibling) over jumping
  * several columns right, while still allowing a free next-column cell to win
  * over a deep stack. Connected children are never placed left of or above
- * their upstream block(s).
+ * their upstream block(s). Sourceless import blocks stay at or to the right
+ * of and below the existing graph: they are never placed left of or above
+ * occupied blocks.
  */
 object DiagramPlacement {
 
@@ -82,14 +84,23 @@ object DiagramPlacement {
 		val height = cardHeight()
 		val occupiedRects = occupied.map { occupiedRect(it) }
 
-		val preferred = if (upstream.isNotEmpty()) {
-			preferredDownstreamPosition(upstream, height)
+		val preferred: Pos
+		val minX: Double?
+		val minY: Double?
+		if (upstream.isNotEmpty()) {
+			preferred = preferredDownstreamPosition(upstream, height)
+			minX = minXDownstreamOf(upstream)
+			minY = upstream.minOf { it.y }
+		} else if (occupied.isNotEmpty()) {
+			// New import / source: do not sit left of or above the existing graph.
+			preferred = Pos(occupied.minOf { it.x }, occupied.minOf { it.y })
+			minX = occupied.minOf { it.x }
+			minY = occupied.minOf { it.y }
 		} else {
-			Pos(50.0, 50.0)
+			preferred = Pos(50.0, 50.0)
+			minX = null
+			minY = null
 		}
-
-		val minX = if (upstream.isNotEmpty()) minXDownstreamOf(upstream) else null
-		val minY = if (upstream.isNotEmpty()) upstream.minOf { it.y } else null
 
 		return findOpenPosition(preferred, width, height, occupiedRects, minX, minY)
 	}
