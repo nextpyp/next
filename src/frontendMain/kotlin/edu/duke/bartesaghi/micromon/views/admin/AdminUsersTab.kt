@@ -431,6 +431,14 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						headerSort = false
 					),
 					ColumnDefinition(
+						"Display name",
+						formatterComponentFunction = { _, _, key ->
+							val user = proxy.resolve(key)
+							Span(user.name)
+						},
+						headerSort = false
+					),
+					ColumnDefinition(
 						"Permissions",
 						formatterComponentFunction = { _, _, key ->
 							val user = proxy.resolve(key)
