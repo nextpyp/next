@@ -7,9 +7,13 @@ import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobOwner
 import edu.duke.bartesaghi.micromon.jobs.ProjectRun
+import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.LinkTree
+import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteDirRecursivelyAsyncAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.renameAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.UserData
@@ -203,9 +207,34 @@ class Project(
 			Database.instance.projectReaders.unset(readerUserId, userId, projectId)
 		}
 
-		// delete the files and folders, asynchronously
-		dir.deleteDirRecursivelyAsyncAs(osUsername)
+		// Avoid reverse-proxy timeouts on large NFS trees: rename aside + async delete.
+		deleteFilesNonBlocking()
 		LinkTree.projectDeleted(this)
+	}
+
+	/**
+	 * Remove the project folder without waiting for a slow NFS recursive delete.
+	 * Renames the directory aside, then deletes the old tree in the background —
+	 * same idea as [Job.wipeFilesNonBlocking].
+	 */
+	private suspend fun deleteFilesNonBlocking() {
+		val projectDir = dir
+		val exists = when (projectDir.statAs(osUsername)) {
+			Stat.NotFound -> false
+			else -> true
+		}
+		if (!exists) {
+			return
+		}
+
+		try {
+			val name = ".wipe-${projectId}-${System.currentTimeMillis()}"
+			projectDir.renameAs(osUsername, name)
+			WipeTrash.deleteAsync(projectDir.parent / name, osUsername)
+		} catch (t: Throwable) {
+			Backend.log.warn("Failed to sideline project dir $projectDir; falling back to async delete", t)
+			projectDir.deleteDirRecursivelyAsyncAs(osUsername)
+		}
 	}
 
 	fun deleteJobRuns(jobId: String) {

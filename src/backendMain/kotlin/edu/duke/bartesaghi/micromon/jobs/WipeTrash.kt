@@ -18,7 +18,7 @@ import kotlin.io.path.div
 
 
 /**
- * Restart-safe cleanup for sidelined `.wipe-*` job folders.
+ * Restart-safe cleanup for sidelined `.wipe-*` job and project folders.
  *
  * Prefer a host-processor `rm -rf` so deletion keeps running if the website JVM
  * restarts. Fall back to the in-process/user-processor delete, and also scan for
@@ -120,6 +120,12 @@ object WipeTrash {
 			for (userDir in root.listDirs()) {
 				val projectsDir = userDir / "projects"
 				for (projectDir in projectsDir.listDirs()) {
+					// Whole project sidelined at users/.../projects/.wipe-<projectId>-...
+					if (isWipeTrashName(projectDir.fileName.toString())) {
+						found.add(projectDir)
+						continue
+					}
+					// Job wipe leftovers inside a still-present project.
 					for (child in projectDir.listDirs()) {
 						if (isWipeTrashName(child.fileName.toString())) {
 							found.add(child)
@@ -139,6 +145,7 @@ object WipeTrash {
 		}
 		val rel = shared.relativize(abs)
 		// os-users/<osUsername>/projects/<projectId>/.wipe-...
+		// os-users/<osUsername>/projects/.wipe-<projectId>-...
 		if (rel.nameCount >= 2 && rel.getName(0).toString() == "os-users") {
 			return rel.getName(1).toString()
 		}

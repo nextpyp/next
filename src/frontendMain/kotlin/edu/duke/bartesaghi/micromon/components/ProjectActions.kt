@@ -11,6 +11,7 @@ import io.kvision.html.*
 import io.kvision.modal.Alert
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
+import kotlinx.coroutines.delay
 import org.w3c.dom.HTMLElement
 
 
@@ -145,17 +146,33 @@ object ProjectActions {
 				warning = "$blocksWarning This operation cannot be undone.",
 			) {
 				AppScope.launch delete@{
+					val projectLabel = project.projectNumber?.let { "P$it" } ?: "P??"
+					val progress = try {
+						ProjectDeleteProgressToast(projectLabel)
+					} catch (t: Throwable) {
+						t.reportError()
+						null
+					}
+					if (progress != null) {
+						delay(50)
+					}
 					try {
 						Services.projects.delete(project.owner.id, project.projectId)
 					} catch (t: Throwable) {
+						progress?.close()
 						Alert.show(
 							caption = "Error deleting project",
 							text = t.message ?: "Unknown error"
 						)
 						return@delete
 					}
+					progress?.close()
 					setStarred(project, false)
 					onDeleted()
+					Toast.success(
+						"Project deleted. File cleanup may continue in the background.",
+						options = bottomLeftToastOptions,
+					)
 				}
 			}
 		}
