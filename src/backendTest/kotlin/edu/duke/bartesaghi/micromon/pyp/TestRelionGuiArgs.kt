@@ -364,7 +364,15 @@ class TestRelionGuiArgs : FunSpec({
 		tilt.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe true
 		tilt.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
 
+		val threadsPerRank = args.arg("slurm", "relion_j")!!
+		threadsPerRank.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
+		threadsPerRank.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe false
+		threadsPerRank.hidden.isVisibleInBlock("spr_relion_refine") shouldBe true
+		threadsPerRank.hidden.isVisibleInBlock("tomo_relion_refine") shouldBe true
+
 		args.arg("relion_classify_optimize", "blush")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe false
+		args.arg("relion_gui_compute", "gpu")!!.copyToNewBlock shouldBe false
+		args.arg("relion_initial_compute", "gpu")!!.copyToNewBlock shouldBe false
 
 		val interval = args.arg("relion_gui_sampling", "healpix_order")!!
 		val initialSampling = args.arg("relion_gui_autosampling", "healpix_order")!!
