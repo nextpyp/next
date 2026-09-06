@@ -365,6 +365,14 @@ class TestRelionGuiArgs : FunSpec({
 		tilt.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
 
 		args.arg("relion_classify_optimize", "blush")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe false
+
+		val interval = args.arg("relion_gui_sampling", "healpix_order")!!
+		val initialSampling = args.arg("relion_gui_autosampling", "healpix_order")!!
+		(interval.type as ArgType.TEnum).values.map { it.id } shouldBe
+			listOf("0_1", "0_2", "0_5", "0_9", "1_8", "3_7", "7_5", "15", "30")
+		(initialSampling.type as ArgType.TEnum).values.map { it.id } shouldBe
+			(interval.type as ArgType.TEnum).values.map { it.id }
+		(initialSampling.default as ArgValue.VEnum).value shouldBe "7_5"
 	}
 
 	test("Reference-tab keys hop from I/O and legacy refine ids") {
