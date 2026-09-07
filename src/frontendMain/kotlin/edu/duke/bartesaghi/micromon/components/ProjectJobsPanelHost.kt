@@ -376,13 +376,18 @@ class ProjectJobsPanelHost(
 					return@ensureLoaded
 				}
 				bindBlockPage(node)
+				WorkflowCatalog.prefetch()
 				BlockActionsMenu.buildAddBlockDropdown(
 					container = actions,
 					project = project,
 					node = node,
-				) { inConfig, outNode, outData, inData ->
-					context.createBlock(inConfig, outNode, outData, inData)
-				}
+					onCreate = { inConfig, outNode, outData, inData ->
+						context.createBlock(inConfig, outNode, outData, inData)
+					},
+					onCreateWorkflow = { workflow, outNode, outData, inData ->
+						context.createWorkflow(workflow, outNode, outData, inData)
+					},
+				)
 				BlockActionsMenu.build(
 					container = actions,
 					project = project,

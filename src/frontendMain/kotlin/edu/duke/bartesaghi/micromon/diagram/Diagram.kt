@@ -416,9 +416,15 @@ class Diagram(
 	 * Place newly created nodes as one collection, the same way a multi-block
 	 * copy keeps relative positions. First lays the nodes out among themselves
 	 * (as if the canvas were empty), then translates that set into one open
-	 * slot just below the existing graph.
+	 * slot. Standalone imports sit just below the existing graph; when
+	 * [downstreamOf] is set, the set sits to the right of that block.
 	 */
-	fun placeNewSet(members: List<Node>, onPlaced: (() -> Unit)? = null) {
+	fun placeNewSet(
+		members: List<Node>,
+		downstreamOf: Node? = null,
+		root: Node? = null,
+		onPlaced: (() -> Unit)? = null,
+	) {
 		if (members.isEmpty()) {
 			onPlaced?.invoke()
 			return
@@ -434,7 +440,14 @@ class Diagram(
 			laidOut.add(node)
 		}
 		val occupied = nodes.values.filter { it !in memberSet }
-		val origin = DiagramLayout.originBelowOccupied(occupied, members)
+		val origin = if (downstreamOf != null) {
+			val attachRoot = root
+				?: members.firstOrNull { resolveUpstream(it).any { up -> up.jobId == downstreamOf.jobId } }
+				?: members.first()
+			DiagramLayout.originRightOf(downstreamOf, members, attachRoot)
+		} else {
+			DiagramLayout.originBelowOccupied(occupied, members)
+		}
 		placeSet(members.map { it to it }, preferredOrigin = origin, onPlaced = onPlaced)
 	}
 

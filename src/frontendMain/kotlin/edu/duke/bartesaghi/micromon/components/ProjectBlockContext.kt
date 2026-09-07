@@ -11,6 +11,8 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.views.ProjectView
@@ -612,6 +614,67 @@ class ProjectBlockContext(
 		close()
 		routing.show(ProjectView.path(project))
 		viewport.setView(ProjectView(project))
+	}
+
+	fun createWorkflow(
+		workflow: WorkflowData,
+		outNode: Node,
+		outData: NodeConfig.Data,
+		@Suppress("UNUSED_PARAMETER") inData: NodeConfig.Data,
+	) {
+		WorkflowApply.promptThenApply(workflow) { wf, args ->
+			applyWorkflowAndGoToProject(wf, args, outNode, outData)
+		}
+	}
+
+	private fun applyWorkflowAndGoToProject(
+		workflow: WorkflowData,
+		askArgValues: ArgValuesToml,
+		outNode: Node,
+		outData: NodeConfig.Data,
+	) {
+		AppScope.launch {
+			try {
+				if (!loaded) {
+					loadDiagram()
+					loaded = true
+				}
+				val diagram = requireDiagram()
+				diagram.beginUpdate()
+				val result = try {
+					WorkflowApply.apply(
+						workflow = workflow,
+						askArgValues = askArgValues,
+						project = project,
+						viewport = viewport,
+						diagram = diagram,
+						wireEvents = ::wireEvents,
+						attachFrom = outNode,
+						attachOutData = outData,
+					)
+				} finally {
+					diagram.endUpdate()
+				}
+				enqueueWorkflowThenGoToProject(result, outNode)
+			} catch (t: Throwable) {
+				Toast.error(t.message ?: "Failed to add workflow")
+			}
+		}
+	}
+
+	private fun enqueueWorkflowThenGoToProject(result: WorkflowApply.Result, attachFrom: Node) {
+		val createdIds = result.created.map { it.jobId }.toSet()
+		for (node in result.created) {
+			val upstreamIds = if (node.jobId == result.attachedRoot?.jobId) {
+				listOf(attachFrom.jobId)
+			} else {
+				node.baseJob.common.inputs.values
+					.mapNotNull { it?.jobId }
+					.filter { it in createdIds || it == attachFrom.jobId }
+			}
+			PendingBlockPlacement.enqueue(node.jobId, upstreamIds)
+		}
+		goToProject()
 	}
 
 	fun createBlock(

@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.forms.BodySelectInput
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import io.kvision.core.onEvent
@@ -58,6 +59,12 @@ class BlocksTable(
 	val onFocusInGraph: ((jobId: String) -> Unit)? = null,
 	val onAddBlock: ((
 		inConfig: NodeConfig,
+		outNode: Node,
+		outData: NodeConfig.Data,
+		inData: NodeConfig.Data,
+	) -> Unit)? = null,
+	val onAddWorkflow: ((
+		workflow: WorkflowData,
 		outNode: Node,
 		outData: NodeConfig.Data,
 		inData: NodeConfig.Data,
@@ -600,7 +607,7 @@ class BlocksTable(
 		}
 		val addChildren = onAddBlock?.let { cb ->
 			if (project.canWrite()) {
-				BlockActionsMenu.addBlockMenuChildren(row.node, cb)
+				BlockActionsMenu.addBlockMenuChildren(row.node, cb, onAddWorkflow)
 			} else {
 				emptyList()
 			}

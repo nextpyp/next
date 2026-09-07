@@ -83,7 +83,105 @@ data class WorkflowData(
 			type = type,
 			blocks = blocks
 		)
+
+	/** Blocks with no parent inside the template. */
+	fun rootBlocks(): List<Workflow.BlockInstance> =
+		blocks.filter { it.parentInstanceId == null }
+
+	/** The sole root, or null when the template is empty or has multiple roots. */
+	fun singleRootOrNull(): Workflow.BlockInstance? =
+		rootBlocks().singleOrNull()
+
+	fun rootConfigOrNull(): NodeConfig? =
+		singleRootOrNull()?.let { NodeConfigs[it.blockId] }
+
+	/** Toolbar Import Workflow: one root that is a data-import / source block. */
+	fun isStandalone(): Boolean =
+		rootConfigOrNull()?.inputs?.isEmpty() == true
+
+	/** Downstream Workflows section: one root that needs an upstream input. */
+	fun isAttachable(): Boolean =
+		rootConfigOrNull()?.inputs?.isNotEmpty() == true
+
+	/**
+	 * Compatible input on the attachable root for [outData] from [outNodeConfig],
+	 * preferring an exact type match. Null when this template cannot attach there.
+	 */
+	fun compatibleAttachInput(
+		outNodeConfig: NodeConfig,
+		outData: NodeConfig.Data
+	): NodeConfig.Data? {
+		val rootConfig = rootConfigOrNull() ?: return null
+		if (rootConfig.inputs.isEmpty()) {
+			return null
+		}
+		return rootConfig.inputs
+			.filter { inData ->
+				NodeConfigs.isCompatibleConnection(outNodeConfig, outData, rootConfig, inData)
+			}
+			.sortedByDescending { it.type == outData.type }
+			.firstOrNull()
+	}
+
+	/** Title used in attach menus: `Name (N)`. */
+	fun attachableTitle(): String =
+		"$name (${blocks.size})"
+
+	/** First line of the saved description, trimmed and shortened for menus. */
+	fun shortDescription(maxLen: Int = 80): String? {
+		val text = description?.lineSequence()
+			?.map { it.trim() }
+			?.firstOrNull { it.isNotEmpty() }
+			?: return null
+		if (text.length <= maxLen) {
+			return text
+		}
+		val cut = text.lastIndexOf(' ', maxLen).takeIf { it > maxLen / 2 } ?: maxLen
+		return text.substring(0, cut).trimEnd() + "…"
+	}
+
 }
+
+
+/** Attachable workflow plus the source output / root input used to wire it. */
+data class CompatibleWorkflow(
+	val workflow: WorkflowData,
+	val outData: NodeConfig.Data,
+	val inData: NodeConfig.Data
+)
+
+
+fun List<WorkflowData>.standalone(): List<WorkflowData> =
+	filter { it.isStandalone() }
+
+fun List<WorkflowData>.attachable(): List<WorkflowData> =
+	filter { it.isAttachable() }
+
+/** Attachable templates whose root can consume [outData] from [outNodeConfig]. */
+fun List<WorkflowData>.compatibleWith(
+	outNodeConfig: NodeConfig,
+	outData: NodeConfig.Data
+): List<Pair<WorkflowData, NodeConfig.Data>> =
+	attachable()
+		.mapNotNull { workflow ->
+			workflow.compatibleAttachInput(outNodeConfig, outData)?.let { workflow to it }
+		}
+		.sortedBy { it.first.name }
+
+/**
+ * Attachable templates that can consume any output of [outNodeConfig].
+ * One entry per workflow; prefers an exact-type match when several outputs work.
+ */
+fun List<WorkflowData>.compatibleWith(outNodeConfig: NodeConfig): List<CompatibleWorkflow> =
+	outNodeConfig.outputs
+		.flatMap { outData ->
+			compatibleWith(outNodeConfig, outData).map { (workflow, inData) ->
+				CompatibleWorkflow(workflow, outData, inData)
+			}
+		}
+		.sortedByDescending { it.inData.type == it.outData.type }
+		.distinctBy { it.workflow.id }
+		.sortedBy { it.workflow.name }
 
 
 /**

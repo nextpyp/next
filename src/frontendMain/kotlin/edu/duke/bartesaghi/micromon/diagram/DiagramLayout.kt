@@ -118,4 +118,14 @@ object DiagramLayout {
 		)
 		return Node.Pos(pos.x, pos.y)
 	}
+
+	/** Top-left so [root] sits immediately to the right of [anchor]. */
+	fun originRightOf(anchor: Node, members: List<Node>, root: Node): Node.Pos {
+		val pos = DiagramPlacement.originRightOf(
+			anchor = anchor.toBlock(),
+			members = members.map { it.toBlock() },
+			root = root.toBlock(),
+		)
+		return Node.Pos(pos.x, pos.y)
+	}
 }

@@ -133,6 +133,25 @@ object DiagramPlacement {
 	}
 
 	/**
+	 * Top-left for a continuation set so [root] sits immediately to the
+	 * right of [anchor], aligned with it. Relative layout of [members] is
+	 * unchanged.
+	 */
+	fun originRightOf(anchor: Block, members: List<Block>, root: Block): Pos {
+		if (members.isEmpty()) {
+			return Pos(0.0, 0.0)
+		}
+		val prefX = anchor.x + anchor.width + H_GAP
+		val prefY = anchor.y
+		val minX = members.minOf { it.x }
+		val minY = members.minOf { it.y }
+		return Pos(
+			prefX - (root.x - minX),
+			prefY - (root.y - minY),
+		)
+	}
+
+	/**
 	 * Place [members] as a rigid set: one shared translation, relative
 	 * positions unchanged. By default prefers the open slot immediately to
 	 * the right of the collection (copy). Pass [preferredOrigin] to try

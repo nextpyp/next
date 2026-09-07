@@ -15,6 +15,8 @@ import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
+import edu.duke.bartesaghi.micromon.nodes.compatibleWith
+import edu.duke.bartesaghi.micromon.nodes.standalone
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.admin.Admin
@@ -182,6 +184,7 @@ class ProjectView(val project: ProjectData) : View {
 		// layout the toolbar
 		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope")
 		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward")
+		WorkflowCatalog.prefetch()
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
 
 		// View toggle: right-aligned icon-only buttons (match Dashboard/Sessions)
@@ -704,12 +707,10 @@ class ProjectView(val project: ProjectData) : View {
 		private var useDataPopupSource: UseDataPopupSource? = null
 		private var importDataModal: Modal? = null
 		private var importWorkflowModal: Modal? = null
-		private var importWorkflows: List<WorkflowData>? = null
-		private var importWorkflowsError: Throwable? = null
 
 		fun invalidateImportWorkflowsCache() {
-			importWorkflows = null
-			importWorkflowsError = null
+			WorkflowCatalog.invalidate()
+			WorkflowCatalog.prefetch()
 		}
 		private var runPanelGeneration = 0
 		/** Content fingerprint of the last successfully built Run panel; skip rebuild when unchanged. */
@@ -1093,6 +1094,9 @@ class ProjectView(val project: ProjectData) : View {
 				onAddBlock = { inConfig, outNode, outData, inData ->
 					createBlock(inConfig, outNode, outData, inData)
 				},
+				onAddWorkflow = { workflow, outNode, outData, _ ->
+					importAttachedWorkflow(workflow, outNode, outData)
+				},
 				onSelectionChanged = { row ->
 					loadBlockSelectionMeta(
 						jobId = row?.jobId,
@@ -1169,6 +1173,9 @@ class ProjectView(val project: ProjectData) : View {
 				},
 				onAddBlock = { inConfig, outNode, outData, inData ->
 					createBlock(inConfig, outNode, outData, inData)
+				},
+				onAddWorkflow = { workflow, outNode, outData, _ ->
+					importAttachedWorkflow(workflow, outNode, outData)
 				}
 			)
 			cardView.setNodes(diagram.nodes().toList())
@@ -1623,11 +1630,7 @@ class ProjectView(val project: ProjectData) : View {
 					workflows.forEachIndexed { i, workflow ->
 						workflowImportOptionCard(workflow, i + 1) {
 							onClose()
-							if (workflow.blocks.all { it.askArgs.isEmpty() }) {
-								addWorkflow(workflow, "")
-							} else {
-								WorkflowImportDialog(workflow).show(::addWorkflow)
-							}
+							WorkflowApply.promptThenApply(workflow, ::addWorkflow)
 						}
 					}
 				} else {
@@ -1799,15 +1802,14 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			when {
-				importWorkflowsError != null -> win.errorMessage(importWorkflowsError!!)
-				importWorkflows != null -> win.importWorkflowTabs(importWorkflows!!, closeModal)
+				WorkflowCatalog.peek() != null ->
+					win.importWorkflowTabs(WorkflowCatalog.peek()!!.standalone(), closeModal)
 				else -> {
 					val loading = win.loading("Loading workflows ...")
 					AppScope.launch {
 						val workflows = try {
-							Services.projects.workflows().also { importWorkflows = it }
+							WorkflowCatalog.get()
 						} catch (t: Throwable) {
-							importWorkflowsError = t
 							if (importWorkflowModal === win) {
 								win.remove(loading)
 								win.errorMessage(t)
@@ -1817,7 +1819,7 @@ class ProjectView(val project: ProjectData) : View {
 
 						if (importWorkflowModal === win) {
 							win.remove(loading)
-							win.importWorkflowTabs(workflows, closeModal)
+							win.importWorkflowTabs(workflows.standalone(), closeModal)
 						}
 					}
 				}
@@ -1869,90 +1871,47 @@ class ProjectView(val project: ProjectData) : View {
 			addCreatedBlockToDiagram(node)
 		}
 
-		private fun addWorkflow(workflow: WorkflowData, askArgValues: ArgValuesToml) = AppScope.launch {
+		private fun importAttachedWorkflow(
+			workflow: WorkflowData,
+			attachFrom: Node,
+			attachOutData: NodeConfig.Data,
+		) {
+			WorkflowApply.promptThenApply(workflow) { wf, args ->
+				addWorkflow(wf, args, attachFrom, attachOutData)
+			}
+		}
 
-			val nodes = HashMap<String,Node>()
-			val created = ArrayList<Node>()
-
+		private fun addWorkflow(
+			workflow: WorkflowData,
+			askArgValues: ArgValuesToml,
+			attachFrom: Node? = null,
+			attachOutData: NodeConfig.Data? = null,
+		) = AppScope.launch {
 			diagram.beginUpdate()
 			try {
-			// add all the nodes in the workflow
-			for (block in workflow.blocks) {
-
-				// get node info for this block
-				val inNodeConfig = NodeConfigs[block.blockId]
-					?: throw NoSuchElementException("No node with id=${block.blockId} for block instance with id=${block.instanceId}")
-
-				// build the arg values
-				val argValues = ArgValues(inNodeConfig.clientInfo.pypArgs.get())
-				argValues.setAll(block.argValues)
-				argValues.setAll(askArgValues.toArgValues(argValues.args))
-
-				// get the upstream node, and the data connection, if any
-				data class UpstreamInfo(
-					val outNode: Node,
-					val outData: NodeConfig.Data,
-					val inData: NodeConfig.Data,
-					val jobInput: CommonJobData.DataId
+				val result = WorkflowApply.apply(
+					workflow = workflow,
+					askArgValues = askArgValues,
+					project = project,
+					viewport = viewport,
+					diagram = diagram,
+					wireEvents = ::wireEvents,
+					attachFrom = attachFrom,
+					attachOutData = attachOutData,
 				)
-				val upstream = block.parentInstanceId?.let { parentInstanceId ->
 
-					val outNode = nodes[parentInstanceId]
-						?: throw Error("no block instance found with instanceId=$parentInstanceId")
+				// Standalone imports sit below the graph; continuation fragments
+				// sit to the right of the block they attach to.
+				diagram.placeNewSet(
+					result.created,
+					downstreamOf = attachFrom,
+					root = result.attachedRoot,
+				)
 
-					// Pick a parent output / child input pair via NodeConfigs.isCompatibleConnection
-					// (type match, MiLoPYP bridge, Relion/M-core pairs, Relion-after-native-refine).
-					val candidates = outNode.config.outputs.flatMap { outData ->
-						inNodeConfig.inputs
-							.filter { inData ->
-								NodeConfigs.isCompatibleConnection(outNode.config, outData, inNodeConfig, inData)
-							}
-							.map { inData -> outData to inData }
-					}
-					val (outData, inData) = when (candidates.size) {
-						0 -> throw Error(
-							"No compatible output from block ${outNode.config.id} for inputs of ${inNodeConfig.id}"
-						)
-						else -> candidates.first()
-					}
-
-					val jobInput = CommonJobData.DataId(
-						jobId = outNode.jobId,
-						dataId = outData.id
-					)
-
-					UpstreamInfo(outNode, outData, inData, jobInput)
-				}
-
-				// create the new node
-				val job = inNodeConfig.clientInfo.makeJob(project, argValues.toToml(), upstream?.jobInput)
-				val inNode = inNodeConfig.clientInfo.makeNode(viewport, diagram, project, job)
-				nodes[block.instanceId] = inNode
-				created.add(inNode)
-
-				// wire up events before doing anything to the node that would trigger a render,
-				// since the render logic depends on which events are connected
-				wireEvents(inNode)
-
-				// add the node to the diagram
-				inNode.status = Node.Status.Changed
-				diagram.addNode(inNode)
-
-				// add a linker to the source node, if any
-				if (upstream != null) {
-					val outPort = upstream.outNode.getOutPortOrThrow(upstream.outData)
-					val inPort = inNode.getInPortOrThrow(upstream.inData)
-					diagram.addLink(outPort.link(inPort))
-				}
-			}
-
-			// place the imported blocks as one collection so relative positions stay put
-			diagram.placeNewSet(created)
-
-			// select all newly created workflow blocks (same as copy-selected)
-			diagram.nodes().forEach { it.selected = false }
-			created.forEach { it.selected = true }
-			diagram.onSelectionChanged(created)
+				// select all newly created workflow blocks (same as copy-selected)
+				diagram.nodes().forEach { it.selected = false }
+				result.created.forEach { it.selected = true }
+				diagram.onSelectionChanged(result.created)
 			} finally {
 				diagram.endUpdate()
 			}
@@ -1977,6 +1936,24 @@ class ProjectView(val project: ProjectData) : View {
 					) {
 						closePopup()
 						createBlock(usingNode, sourceNode, sourceData, input)
+					}
+				}
+			}
+		}
+
+		private fun useDataWorkflowOptionsElem(
+			closePopup: () -> Unit,
+			sourceNode: Node,
+			sourceData: NodeConfig.Data,
+			workflows: List<WorkflowData>,
+		): Div = Div(classes = setOf("use-data-popup", "import-data-options")).apply {
+			if (workflows.isEmpty()) {
+				div("No workflows available.", classes = setOf("import-data-empty"))
+			} else {
+				workflows.forEachIndexed { i, workflow ->
+					attachableWorkflowOptionCard(workflow, i + 1) {
+						closePopup()
+						importAttachedWorkflow(workflow, sourceNode, sourceData)
 					}
 				}
 			}
@@ -2060,6 +2037,22 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		private fun showUseDataPopup(node: Node, data: NodeConfig.Data) {
+			val cached = WorkflowCatalog.peek()
+			if (cached == null) {
+				AppScope.launch {
+					runCatching { WorkflowCatalog.get() }
+					showUseDataPopupReady(node, data, WorkflowCatalog.peek().orEmpty())
+				}
+				return
+			}
+			showUseDataPopupReady(node, data, cached)
+		}
+
+		private fun showUseDataPopupReady(
+			node: Node,
+			data: NodeConfig.Data,
+			allWorkflows: List<WorkflowData>,
+		) {
 
 			val source = UseDataPopupSource(node.jobId, data.id)
 
@@ -2086,7 +2079,14 @@ class ProjectView(val project: ProjectData) : View {
 					)
 				}
 
-			if (regularNodes.isEmpty() && legacyNodes.isEmpty() && previewNodes.isEmpty()) {
+			val attachableWorkflows = allWorkflows.compatibleWith(node.config, data).map { it.first }
+			val showPreviewTab = previewNodes.isNotEmpty() && (Admin.info.peek()?.debug == true)
+
+			if (regularNodes.isEmpty()
+				&& legacyNodes.isEmpty()
+				&& !showPreviewTab
+				&& attachableWorkflows.isEmpty()
+			) {
 				return
 			}
 
@@ -2121,31 +2121,34 @@ class ProjectView(val project: ProjectData) : View {
 			)
 			closeUseDataPopup = closePopup
 
-			fun showTabs(showPreviewTab: Boolean) {
-				win.div(classes = setOf("use-data-popup-tabs")) {
-					tabPanel(classes = setOf("tabs")) {
+			win.div(classes = setOf("use-data-popup-tabs")) {
+				tabPanel(classes = setOf("tabs")) {
+					if (regularNodes.isNotEmpty() || attachableWorkflows.isEmpty()) {
 						addTab(
 							"Create new",
 							useDataOptionsElem(closePopup, node, data, regularNodes)
 						)
-						if (legacyNodes.isNotEmpty()) {
-							addTab(
-								"Legacy",
-								useDataOptionsElem(closePopup, node, data, legacyNodes)
-							)
-						}
-						if (showPreviewTab) {
-							addTab(
-								"Preview",
-								useDataOptionsElem(closePopup, node, data, previewNodes)
-							)
-						}
+					}
+					if (attachableWorkflows.isNotEmpty()) {
+						addTab(
+							"Workflows",
+							useDataWorkflowOptionsElem(closePopup, node, data, attachableWorkflows)
+						)
+					}
+					if (legacyNodes.isNotEmpty()) {
+						addTab(
+							"Legacy",
+							useDataOptionsElem(closePopup, node, data, legacyNodes)
+						)
+					}
+					if (showPreviewTab) {
+						addTab(
+							"Preview",
+							useDataOptionsElem(closePopup, node, data, previewNodes)
+						)
 					}
 				}
 			}
-
-			val showPreviewTab = previewNodes.isNotEmpty() && (Admin.info.peek()?.debug == true)
-			showTabs(showPreviewTab)
 			win.show()
 		}
 

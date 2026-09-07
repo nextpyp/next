@@ -8502,6 +8502,12 @@ div.project-view div.use-data-popup .use-data-option .import-data-option-graphic
 	font-size: 14px;
 }
 
+div.project-view div.use-data-popup .use-data-option span.import-data-option-index {
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
 div.project-view div.use-data-popup .use-data-option .import-data-option-text {
 	display: flex;
 	flex-direction: column;

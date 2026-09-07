@@ -188,4 +188,28 @@ class TestDiagramPlacement : FunSpec({
 		copyA.y shouldBeGreaterThan (existing.y + existing.height - 1.0)
 		copyA.x shouldBeLessThan (existing.x + existing.width)
 	}
+
+	test("continuation chain sits to the right of the source block") {
+		val source = block(50.0, 80.0)
+		val a = block(50.0, 50.0)
+		val b = block(50.0 + w + gap, 50.0)
+		val members = listOf(a, b)
+		val preferred = DiagramPlacement.originRightOf(
+			anchor = source,
+			members = members,
+			root = a,
+		)
+		val offset = DiagramPlacement.placeSet(
+			occupied = listOf(source),
+			members = members,
+			preferredOrigin = preferred,
+		)
+
+		val copyA = DiagramPlacement.Pos(a.x + offset.x, a.y + offset.y)
+		val copyB = DiagramPlacement.Pos(b.x + offset.x, b.y + offset.y)
+		(copyB.x - copyA.x) shouldBe (b.x - a.x)
+		(copyB.y - copyA.y) shouldBe (b.y - a.y)
+		copyA.x shouldBe (source.x + w + gap)
+		copyA.y shouldBe source.y
+	}
 })

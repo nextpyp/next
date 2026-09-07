@@ -196,3 +196,20 @@ fun Container.workflowImportOptionCard(workflow: WorkflowData, number: Int, onSe
 		onClick { onSelect() }
 	}
 }
+
+
+/** Attachable-workflow card: numbered graphic, name (block count), and a short description. */
+fun Container.attachableWorkflowOptionCard(workflow: WorkflowData, number: Int, onSelect: () -> Unit) {
+	div(classes = setOf("import-data-option", "use-data-option")) {
+		div(classes = setOf("import-data-option-graphic")) {
+			span(number.toString(), classes = setOf("import-data-option-index"))
+		}
+		div(classes = setOf("import-data-option-text")) {
+			span(workflow.attachableTitle(), classes = setOf("import-data-option-title"))
+			workflow.shortDescription()?.let { desc ->
+				span(desc, classes = setOf("import-data-option-description"))
+			}
+		}
+		onClick { onSelect() }
+	}
+}

@@ -7,8 +7,11 @@ import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.nodes.CompatibleWorkflow
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.compatibleWith
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
@@ -173,7 +176,7 @@ object BlockActionsMenu {
 			.distinctBy { it.inConfig.configId }
 	}
 
-	/** Nested menu items for [listAddBlockEntries], grouped Regular / Legacy / Preview. */
+	/** Nested menu items for [listAddBlockEntries], grouped Regular / Workflows / Legacy / Preview. */
 	fun addBlockMenuChildren(
 		node: Node,
 		onCreate: (
@@ -182,9 +185,20 @@ object BlockActionsMenu {
 			outData: NodeConfig.Data,
 			inData: NodeConfig.Data,
 		) -> Unit,
+		onCreateWorkflow: ((
+			workflow: WorkflowData,
+			outNode: Node,
+			outData: NodeConfig.Data,
+			inData: NodeConfig.Data,
+		) -> Unit)? = null,
 	): List<RowActionsMenu.Item> {
 		val distinctEntries = listAddBlockEntries(node)
-		if (distinctEntries.isEmpty()) {
+		val workflows = if (onCreateWorkflow != null) {
+			WorkflowCatalog.peek().orEmpty().compatibleWith(node.config)
+		} else {
+			emptyList()
+		}
+		if (distinctEntries.isEmpty() && workflows.isEmpty()) {
 			return emptyList()
 		}
 
@@ -199,7 +213,7 @@ object BlockActionsMenu {
 		} else {
 			emptyList()
 		}
-		if (regular.isEmpty() && legacy.isEmpty() && preview.isEmpty()) {
+		if (regular.isEmpty() && legacy.isEmpty() && preview.isEmpty() && workflows.isEmpty()) {
 			return emptyList()
 		}
 
@@ -211,12 +225,28 @@ object BlockActionsMenu {
 			onCreate(entry.inConfig, node, entry.outData, entry.inData)
 		}
 
+		fun workflowItem(entry: CompatibleWorkflow) = RowActionsMenu.Item(
+			label = entry.workflow.attachableTitle(),
+			iconClass = "fas fa-forward",
+		) {
+			onCreateWorkflow?.invoke(entry.workflow, node, entry.outData, entry.inData)
+		}
+
 		return buildList {
 			for (entry in regular) {
 				add(entryItem(entry))
 			}
-			if (legacy.isNotEmpty()) {
+			if (workflows.isNotEmpty()) {
 				if (regular.isNotEmpty()) {
+					add(RowActionsMenu.Item("", "", isSeparator = true))
+				}
+				add(RowActionsMenu.Item("Workflows", "", isHeader = true))
+				for (entry in workflows) {
+					add(workflowItem(entry))
+				}
+			}
+			if (legacy.isNotEmpty()) {
+				if (regular.isNotEmpty() || workflows.isNotEmpty()) {
 					add(RowActionsMenu.Item("", "", isSeparator = true))
 				}
 				add(RowActionsMenu.Item("Legacy", "", isHeader = true))
@@ -225,7 +255,7 @@ object BlockActionsMenu {
 				}
 			}
 			if (preview.isNotEmpty()) {
-				if (regular.isNotEmpty() || legacy.isNotEmpty()) {
+				if (regular.isNotEmpty() || workflows.isNotEmpty() || legacy.isNotEmpty()) {
 					add(RowActionsMenu.Item("", "", isSeparator = true))
 				}
 				add(RowActionsMenu.Item("Preview", "", isHeader = true))
@@ -247,12 +277,18 @@ object BlockActionsMenu {
 			outData: NodeConfig.Data,
 			inData: NodeConfig.Data,
 		) -> Unit,
+		onCreateWorkflow: ((
+			workflow: WorkflowData,
+			outNode: Node,
+			outData: NodeConfig.Data,
+			inData: NodeConfig.Data,
+		) -> Unit)? = null,
 	) {
 		if (!project.canWrite()) {
 			return
 		}
 
-		val children = addBlockMenuChildren(node, onCreate)
+		val children = addBlockMenuChildren(node, onCreate, onCreateWorkflow)
 		if (children.isEmpty()) {
 			return
 		}
@@ -270,6 +306,11 @@ object BlockActionsMenu {
 		} else {
 			emptyList()
 		}
+		val workflows = if (onCreateWorkflow != null) {
+			WorkflowCatalog.peek().orEmpty().compatibleWith(node.config)
+		} else {
+			emptyList()
+		}
 
 		container.dropDown("Continue with", icon = "fas fa-plus") {
 
@@ -280,11 +321,27 @@ object BlockActionsMenu {
 					}
 			}
 
+			fun addWorkflow(entry: CompatibleWorkflow) {
+				ddLink(entry.workflow.attachableTitle(), icon = "fas fa-forward")
+					.onClick {
+						onCreateWorkflow?.invoke(entry.workflow, node, entry.outData, entry.inData)
+					}
+			}
+
 			for (entry in regular) {
 				addEntry(entry)
 			}
-			if (legacy.isNotEmpty()) {
+			if (workflows.isNotEmpty()) {
 				if (regular.isNotEmpty()) {
+					separator()
+				}
+				header("Workflows")
+				for (entry in workflows) {
+					addWorkflow(entry)
+				}
+			}
+			if (legacy.isNotEmpty()) {
+				if (regular.isNotEmpty() || workflows.isNotEmpty()) {
 					separator()
 				}
 				header("Legacy")
@@ -293,7 +350,7 @@ object BlockActionsMenu {
 				}
 			}
 			if (preview.isNotEmpty()) {
-				if (regular.isNotEmpty() || legacy.isNotEmpty()) {
+				if (regular.isNotEmpty() || workflows.isNotEmpty() || legacy.isNotEmpty()) {
 					separator()
 				}
 				header("Preview")
