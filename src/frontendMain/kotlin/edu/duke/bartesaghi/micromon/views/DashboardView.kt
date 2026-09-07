@@ -50,6 +50,12 @@ class DashboardView : View {
 			routing.go(path())
 		}
 
+		/** Swap to the dashboard now, without waiting for hash-route handlers. */
+		fun goNow(viewport: Viewport) {
+			routing.show(path())
+			viewport.replaceView(DashboardView())
+		}
+
 		private var live: DashboardView? = null
 
 		/** Put a project back if an optimistic delete failed after this dashboard was shown. */

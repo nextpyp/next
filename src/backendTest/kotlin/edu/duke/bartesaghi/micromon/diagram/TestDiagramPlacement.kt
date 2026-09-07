@@ -126,4 +126,66 @@ class TestDiagramPlacement : FunSpec({
 			occupied.none { overlaps(copy, it) } shouldBe true
 		}
 	}
+
+	test("placeSet with preferred origin stays put on an empty canvas") {
+		val a = block(50.0, 50.0)
+		val b = block(50.0 + w + gap, 50.0)
+		val offset = DiagramPlacement.placeSet(
+			occupied = emptyList(),
+			members = listOf(a, b),
+			preferredOrigin = DiagramPlacement.Pos(50.0, 50.0),
+		)
+		offset.x shouldBe 0.0
+		offset.y shouldBe 0.0
+	}
+
+	test("placeSet with preferred origin keeps relative offsets and avoids occupied") {
+		val existing = block(50.0, 50.0)
+		val a = block(50.0, 50.0)
+		val b = block(50.0 + w + gap, 200.0)
+		val offset = DiagramPlacement.placeSet(
+			occupied = listOf(existing),
+			members = listOf(a, b),
+			preferredOrigin = DiagramPlacement.Pos(50.0, 50.0),
+		)
+
+		val copyA = block(a.x + offset.x, a.y + offset.y, a.width, a.height)
+		val copyB = block(b.x + offset.x, b.y + offset.y, b.width, b.height)
+		(copyB.x - copyA.x) shouldBe (b.x - a.x)
+		(copyB.y - copyA.y) shouldBe (b.y - a.y)
+
+		fun overlaps(left: DiagramPlacement.Block, right: DiagramPlacement.Block): Boolean =
+			left.x < right.x + right.width &&
+				left.x + left.width > right.x &&
+				left.y < right.y + right.height &&
+				left.y + left.height > right.y
+
+		overlaps(copyA, existing) shouldBe false
+		overlaps(copyB, existing) shouldBe false
+	}
+
+	test("imported chain sits below existing blocks, not to the right") {
+		val existing = block(50.0, 80.0)
+		val a = block(50.0, 50.0)
+		val b = block(50.0 + w + gap, 50.0)
+		val c = block(50.0 + 2 * (w + gap), 50.0)
+		val members = listOf(a, b, c)
+		val preferred = DiagramPlacement.originBelowOccupied(
+			occupied = listOf(existing),
+			members = members,
+		)
+		val offset = DiagramPlacement.placeSet(
+			occupied = listOf(existing),
+			members = members,
+			preferredOrigin = preferred,
+		)
+
+		val copyA = DiagramPlacement.Pos(a.x + offset.x, a.y + offset.y)
+		val copyB = DiagramPlacement.Pos(b.x + offset.x, b.y + offset.y)
+		(copyB.x - copyA.x) shouldBe (b.x - a.x)
+		(copyB.y - copyA.y) shouldBe (b.y - a.y)
+		copyA.x shouldBe existing.x
+		copyA.y shouldBeGreaterThan (existing.y + existing.height - 1.0)
+		copyA.x shouldBeLessThan (existing.x + existing.width)
+	}
 })

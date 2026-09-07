@@ -377,7 +377,11 @@ class Diagram(
 	 * the others as its [Node] source did. The set is shifted together into
 	 * the nearest open slot (preferring immediately to the right).
 	 */
-	fun placeSet(members: List<Pair<Node, Node>>, onPlaced: (() -> Unit)? = null) {
+	fun placeSet(
+		members: List<Pair<Node, Node>>,
+		preferredOrigin: Node.Pos? = null,
+		onPlaced: (() -> Unit)? = null,
+	) {
 		if (members.isEmpty()) {
 			onPlaced?.invoke()
 			return
@@ -387,6 +391,7 @@ class Diagram(
 		val offset = DiagramLayout.placeSet(
 			sources,
 			nodes.values.filter { it !in copies },
+			preferredOrigin = preferredOrigin,
 		)
 		for ((copy, source) in members) {
 			val newPos = Node.Pos(source.layoutX + offset.x, source.layoutY + offset.y)
@@ -405,6 +410,32 @@ class Diagram(
 				onPlaced?.invoke()
 			}
 		}
+	}
+
+	/**
+	 * Place newly created nodes as one collection, the same way a multi-block
+	 * copy keeps relative positions. First lays the nodes out among themselves
+	 * (as if the canvas were empty), then translates that set into one open
+	 * slot just below the existing graph.
+	 */
+	fun placeNewSet(members: List<Node>, onPlaced: (() -> Unit)? = null) {
+		if (members.isEmpty()) {
+			onPlaced?.invoke()
+			return
+		}
+		val memberSet = members.toSet()
+		val laidOut = ArrayList<Node>()
+		for (node in members) {
+			val upstream = resolveUpstream(node).filter { it in memberSet }
+			val pos = DiagramLayout.place(node, laidOut, upstream)
+			node.pos = pos
+			node.baseJob.common.x = pos.x
+			node.baseJob.common.y = pos.y
+			laidOut.add(node)
+		}
+		val occupied = nodes.values.filter { it !in memberSet }
+		val origin = DiagramLayout.originBelowOccupied(occupied, members)
+		placeSet(members.map { it to it }, preferredOrigin = origin, onPlaced = onPlaced)
 	}
 
 	/**

@@ -164,7 +164,7 @@ internal fun JobData.metaInfoLines(): List<String> {
 
 	val numTiltSeries = (d.numTiltSeries as? Number)?.toLong()
 	if (numTiltSeries != null) {
-		lines.add("$numTiltSeries tilt-series")
+		lines.add("${numTiltSeries.formatWithDigitGroupsSeparator()} tilt-series")
 	}
 
 	return lines.distinct()

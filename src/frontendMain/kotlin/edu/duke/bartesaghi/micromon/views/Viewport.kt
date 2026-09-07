@@ -88,6 +88,21 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 		}
 	}
 
+	/**
+	 * Hide the current page, then [setView]. Use this when the old page must stop
+	 * being interactive immediately (for example after confirming a project delete),
+	 * because [View.close] can take a moment to tear down a large diagram.
+	 */
+	fun replaceView(view: View) {
+		currentView?.elem?.visible = false
+		projectJobsShell.visible = false
+		try {
+			setView(view)
+		} finally {
+			projectJobsShell.visible = true
+		}
+	}
+
 	fun setView(view: View) {
 
 		// safety: check that this view is registered in the app

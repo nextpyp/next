@@ -206,7 +206,7 @@ class ProjectView(val project: ProjectData) : View {
 					viewport.updateFocusJobName(updated.numberedName)
 				},
 				onDeleted = {
-					DashboardView.go()
+					DashboardView.goNow(viewport)
 				},
 				onDeleteFailed = {
 					DashboardView.restoreIfHidden(currentProject)
@@ -1872,6 +1872,7 @@ class ProjectView(val project: ProjectData) : View {
 		private fun addWorkflow(workflow: WorkflowData, askArgValues: ArgValuesToml) = AppScope.launch {
 
 			val nodes = HashMap<String,Node>()
+			val created = ArrayList<Node>()
 
 			diagram.beginUpdate()
 			try {
@@ -1927,6 +1928,7 @@ class ProjectView(val project: ProjectData) : View {
 				val job = inNodeConfig.clientInfo.makeJob(project, argValues.toToml(), upstream?.jobInput)
 				val inNode = inNodeConfig.clientInfo.makeNode(viewport, diagram, project, job)
 				nodes[block.instanceId] = inNode
+				created.add(inNode)
 
 				// wire up events before doing anything to the node that would trigger a render,
 				// since the render logic depends on which events are connected
@@ -1942,15 +1944,15 @@ class ProjectView(val project: ProjectData) : View {
 					val inPort = inNode.getInPortOrThrow(upstream.inData)
 					diagram.addLink(outPort.link(inPort))
 				}
-
-				// automatically position the node somewhere useful (hopefully)
-				diagram.place(inNode, listOfNotNull(upstream?.outNode))
 			}
+
+			// place the imported blocks as one collection so relative positions stay put
+			diagram.placeNewSet(created)
 
 			// select all newly created workflow blocks (same as copy-selected)
 			diagram.nodes().forEach { it.selected = false }
-			nodes.values.forEach { it.selected = true }
-			diagram.onSelectionChanged(nodes.values.toList())
+			created.forEach { it.selected = true }
+			diagram.onSelectionChanged(created)
 			} finally {
 				diagram.endUpdate()
 			}

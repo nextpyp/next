@@ -160,6 +160,10 @@ object ProjectActions {
 				warning = "$blocksWarning This operation cannot be undone.",
 			) {
 				AppScope.launch delete@{
+					// Hide the card/page before the toast or RPC so a second delete
+					// cannot be issued while cleanup is still running.
+					markPendingDelete(project)
+					onDeleted()
 					val projectLabel = project.projectNumber?.let { "P$it" } ?: "P??"
 					val progress = try {
 						ProjectDeleteProgressToast(projectLabel)
@@ -170,10 +174,6 @@ object ProjectActions {
 					if (progress != null) {
 						delay(50)
 					}
-					// Hide the card/page immediately so a second delete cannot be issued
-					// while the RPC (and background file cleanup) is still running.
-					markPendingDelete(project)
-					onDeleted()
 					try {
 						Services.projects.delete(project.owner.id, project.projectId)
 					} catch (t: Throwable) {

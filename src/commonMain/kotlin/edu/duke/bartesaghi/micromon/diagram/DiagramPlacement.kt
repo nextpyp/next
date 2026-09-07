@@ -113,11 +113,37 @@ object DiagramPlacement {
 	}
 
 	/**
-	 * Place [members] as a rigid set: one shared translation, relative
-	 * positions unchanged. Prefers the open slot immediately to the right of
-	 * the collection. Returns the (dx, dy) to add to every member origin.
+	 * Top-left for an imported set: keep the standalone layout on an empty
+	 * canvas, otherwise sit just below the existing graph, left-aligned
+	 * with it. Long chains stay readable instead of stretching further right.
 	 */
-	fun placeSet(occupied: List<Block>, members: List<Block>): Pos {
+	fun originBelowOccupied(occupied: List<Block>, members: List<Block>): Pos {
+		if (members.isEmpty()) {
+			return Pos(0.0, 0.0)
+		}
+		val minX = members.minOf { it.x }
+		val minY = members.minOf { it.y }
+		if (occupied.isEmpty()) {
+			return Pos(minX, minY)
+		}
+		return Pos(
+			occupied.minOf { it.x },
+			occupied.maxOf { it.y + it.height } + verticalSpacing(),
+		)
+	}
+
+	/**
+	 * Place [members] as a rigid set: one shared translation, relative
+	 * positions unchanged. By default prefers the open slot immediately to
+	 * the right of the collection (copy). Pass [preferredOrigin] to try
+	 * that top-left instead (import). Returns the (dx, dy) to add to every
+	 * member origin.
+	 */
+	fun placeSet(
+		occupied: List<Block>,
+		members: List<Block>,
+		preferredOrigin: Pos? = null,
+	): Pos {
 		if (members.isEmpty()) {
 			return Pos(0.0, 0.0)
 		}
@@ -125,7 +151,7 @@ object DiagramPlacement {
 		val minY = members.minOf { it.y }
 		val maxX = members.maxOf { it.x + it.width }
 		val maxY = members.maxOf { it.y + it.height }
-		val preferred = Pos(maxX + H_GAP, minY)
+		val preferred = preferredOrigin ?: Pos(maxX + H_GAP, minY)
 		val occupiedRects = occupied.map { occupiedRect(it) }
 		val origin = findOpenPosition(
 			preferred,

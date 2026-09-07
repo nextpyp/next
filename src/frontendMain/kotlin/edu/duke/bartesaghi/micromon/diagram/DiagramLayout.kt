@@ -94,14 +94,27 @@ object DiagramLayout {
 	/**
 	 * Translation that places [sources] as a rigid set against [occupied].
 	 * Apply the same (dx, dy) to every copy so relative positions stay put.
+	 * When [preferredOrigin] is set, try that top-left for the set instead
+	 * of the default slot to the right of [sources].
 	 */
 	fun placeSet(
 		sources: List<Node>,
 		occupied: Iterable<Node>,
+		preferredOrigin: Node.Pos? = null,
 	): Node.Pos {
 		val pos = DiagramPlacement.placeSet(
 			occupied = occupied.map { it.toBlock() },
 			members = sources.map { it.toBlock() },
+			preferredOrigin = preferredOrigin?.let { DiagramPlacement.Pos(it.x, it.y) },
+		)
+		return Node.Pos(pos.x, pos.y)
+	}
+
+	/** Top-left for [placeNewSet]: below existing cards, or the standalone origin if none. */
+	fun originBelowOccupied(occupied: Iterable<Node>, members: List<Node>): Node.Pos {
+		val pos = DiagramPlacement.originBelowOccupied(
+			occupied = occupied.map { it.toBlock() },
+			members = members.map { it.toBlock() },
 		)
 		return Node.Pos(pos.x, pos.y)
 	}
