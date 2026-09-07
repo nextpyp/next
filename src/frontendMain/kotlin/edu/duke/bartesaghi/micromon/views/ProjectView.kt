@@ -208,6 +208,9 @@ class ProjectView(val project: ProjectData) : View {
 				onDeleted = {
 					DashboardView.go()
 				},
+				onDeleteFailed = {
+					DashboardView.restoreIfHidden(currentProject)
+				},
 			)
 		}
 

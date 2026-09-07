@@ -49,6 +49,13 @@ class DashboardView : View {
 		fun go() {
 			routing.go(path())
 		}
+
+		private var live: DashboardView? = null
+
+		/** Put a project back if an optimistic delete failed after this dashboard was shown. */
+		fun restoreIfHidden(project: ProjectData) {
+			live?.restoreDeletedProject(project)
+		}
 	}
 
 	enum class SharingOption(
@@ -317,6 +324,7 @@ class DashboardView : View {
 			setViewMode(ViewMode.List)
 		}
 
+		live = this
 		loadProjects {
 			selectNothing()
 		}
@@ -324,6 +332,9 @@ class DashboardView : View {
 	}
 
 	override fun close() {
+		if (live === this) {
+			live = null
+		}
 		RowActionsMenu.closeOpen()
 		runningJobsPanel.close()
 	}
@@ -551,9 +562,10 @@ class DashboardView : View {
 					return@launch
 				}
 
+				val visible = projects.filter { !ProjectActions.isPendingDelete(it) }
 				this@DashboardView.projects.apply {
 					clear()
-					addAll(projects)
+					addAll(visible)
 				}
 				sharingSelect.options = sharingOptions()
 				val currentValue = sharingSelect.value
@@ -565,10 +577,10 @@ class DashboardView : View {
 
 				// Resolve Blocks/Last-run stats (and fill card meta) before the first paint so
 				// cards are not shown in a placeholder order and then reshuffled as stats arrive.
-				if (projects.isNotEmpty()) {
+				if (visible.isNotEmpty()) {
 					loadingElem.removeAll()
 					loadingElem.span("Loading project details", classes = setOf("loading-label"))
-					awaitProjectStats(projects)
+					awaitProjectStats(visible)
 				}
 
 				updateSearchResults()
@@ -646,6 +658,7 @@ class DashboardView : View {
 				includeStar = false,
 				onRenamed = { updated -> replaceProject(updated) },
 				onDeleted = { afterProjectDeleted(project) },
+				onDeleteFailed = { restoreDeletedProject(project) },
 			))
 		}
 
@@ -670,6 +683,16 @@ class DashboardView : View {
 		projectSizes.remove(project.projectId)
 		if (selectedProject?.owner?.id == project.owner.id && selectedProject?.projectId == project.projectId) {
 			selectNothing()
+		}
+		updateSearchResults()
+	}
+
+	private fun restoreDeletedProject(project: ProjectData) {
+		val exists = projects.any {
+			it.owner.id == project.owner.id && it.projectId == project.projectId
+		}
+		if (!exists) {
+			projects.add(project)
 		}
 		updateSearchResults()
 	}

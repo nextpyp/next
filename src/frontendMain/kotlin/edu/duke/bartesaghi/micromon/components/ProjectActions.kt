@@ -18,8 +18,21 @@ import org.w3c.dom.HTMLElement
 /** Shared project actions for the dashboard kebab and the project-page toolbar menu. */
 object ProjectActions {
 
+	private val pendingDeleteKeys = mutableSetOf<String>()
+
 	fun key(project: ProjectData): String =
 		"${project.owner.id}/${project.projectId}"
+
+	fun isPendingDelete(project: ProjectData): Boolean =
+		key(project) in pendingDeleteKeys
+
+	private fun markPendingDelete(project: ProjectData) {
+		pendingDeleteKeys.add(key(project))
+	}
+
+	private fun clearPendingDelete(project: ProjectData) {
+		pendingDeleteKeys.remove(key(project))
+	}
 
 	fun isStarred(project: ProjectData): Boolean =
 		key(project) in Storage.starredProjectKeys
@@ -40,6 +53,7 @@ object ProjectActions {
 		onStarredChanged: (Boolean) -> Unit = {},
 		onRenamed: (ProjectData) -> Unit = {},
 		onDeleted: () -> Unit = {},
+		onDeleteFailed: () -> Unit = {},
 	): List<RowActionsMenu.Item> = buildList {
 		if (includeStar) {
 			val starred = isStarred(project)
@@ -63,9 +77,9 @@ object ProjectActions {
 		add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
 			PathPopup.show("Project filesystem location", project.path)
 		})
-		if (project.canWrite()) {
+		if (project.canWrite() && !isPendingDelete(project)) {
 			add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
-				confirmDelete(project, onDeleted)
+				confirmDelete(project, onDeleted, onDeleteFailed)
 			})
 		}
 	}
@@ -126,7 +140,7 @@ object ProjectActions {
 		win.show()
 	}
 
-	fun confirmDelete(project: ProjectData, onDeleted: () -> Unit) {
+	fun confirmDelete(project: ProjectData, onDeleted: () -> Unit, onDeleteFailed: () -> Unit = {}) {
 		AppScope.launch {
 			val blockCount = try {
 				Services.projects.getProjectStats(project.owner.id, project.projectId).blockCount
@@ -156,19 +170,25 @@ object ProjectActions {
 					if (progress != null) {
 						delay(50)
 					}
+					// Hide the card/page immediately so a second delete cannot be issued
+					// while the RPC (and background file cleanup) is still running.
+					markPendingDelete(project)
+					onDeleted()
 					try {
 						Services.projects.delete(project.owner.id, project.projectId)
 					} catch (t: Throwable) {
+						clearPendingDelete(project)
 						progress?.close()
 						Alert.show(
 							caption = "Error deleting project",
 							text = t.message ?: "Unknown error"
 						)
+						onDeleteFailed()
 						return@delete
 					}
 					progress?.close()
 					setStarred(project, false)
-					onDeleted()
+					clearPendingDelete(project)
 					Toast.success(
 						"Project deleted. File cleanup may continue in the background.",
 						options = bottomLeftToastOptions,
