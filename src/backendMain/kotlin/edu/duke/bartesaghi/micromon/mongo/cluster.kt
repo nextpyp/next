@@ -28,6 +28,9 @@ class ClusterJobs(db: MongoDatabase) {
 			collection.createIndex(Document().apply {
 				this["name"] = 1
 			})
+			collection.createIndex(Document().apply {
+				this["clusterName"] = 1
+			})
 		}
 
 		fun clear() =
@@ -44,13 +47,16 @@ class ClusterJobs(db: MongoDatabase) {
 		fun find(
 			ownerId: String? = null,
 			clusterName: String? = null,
+			clusterNames: List<String>? = null,
 			notClusterName: List<String>? = null
 		): List<Document> {
 			val predicates = mutableListOf<Bson>()
 			if (ownerId != null) {
 				predicates.add(Filters.eq("owner", ownerId))
 			}
-			if (clusterName != null) {
+			if (clusterNames != null) {
+				predicates.add(Filters.`in`("clusterName", clusterNames))
+			} else if (clusterName != null) {
 				predicates.add(Filters.eq("clusterName", clusterName))
 			}
 			if (notClusterName != null) {
@@ -144,6 +150,15 @@ class ClusterJobs(db: MongoDatabase) {
 			collection.find(filter(clusterJobId, arrayId)).useCursor { cursor ->
 				cursor.firstOrNull()
 			}
+
+		fun getMany(clusterJobIds: Collection<String>): Map<String, Document> {
+			if (clusterJobIds.isEmpty()) {
+				return emptyMap()
+			}
+			return collection.find(Filters.`in`("_id", clusterJobIds.toList())).useCursor { cursor ->
+				cursor.associateBy { it.getString("_id") }
+			}
+		}
 
 		fun findArrayIdsByResultType(clusterJobId: String, resultType: ClusterJobResultType): List<Int> {
 			val filter = Filters.and(

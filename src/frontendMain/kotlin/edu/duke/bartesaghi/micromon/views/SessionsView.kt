@@ -21,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 
+
 fun Widget.onGoToSessions() {
 	onGo(SessionsView.path())
 }
@@ -464,49 +465,64 @@ class SessionsView : View {
 		sessionsElem.removeAll()
 		AppScope.launch {
 			val loadingElem = sessionsElem.loading("Fetching sessions ...")
-			var runningSessions: RunningSessions? = null
 			try {
 				coroutineScope {
+					val groupsDeferred = async { Services.sessions.groups() }
+					val spaDeferred = async { Services.singleParticleSessions.list() }
+					val tomoDeferred = async { Services.tomographySessions.list() }
 					val runningDeferred = async { Services.sessions.running() }
+
 					delayAtLeast(200) {
-						groupSelect.options = Services.sessions.groups()
+						groupSelect.options = groupsDeferred.await()
 							.map { it.idOrThrow to it.name }
 							.let { listOf("" to "All groups") + it }
 						sessions.clear()
 						sessions.addAll(
-							(Services.singleParticleSessions.list() + Services.tomographySessions.list())
+							(spaDeferred.await() + tomoDeferred.await())
 								.sortedByDescending { it.created }
 						)
 					}
-					runningSessions = try {
+
+					sessionsElem.remove(loadingElem)
+					updateStartButtons()
+					updateRunningFilters()
+					selectNothing()
+
+					val runningSessions = try {
 						runningDeferred.await()
 					} catch (t: Throwable) {
 						Toast.error("failed to load running sessions: $t")
 						null
 					}
+					applyRunningSessions(runningSessions)
 				}
 			} catch (t: Throwable) {
-				sessionsElem.errorMessage(t)
-				return@launch
-			} finally {
 				sessionsElem.remove(loadingElem)
+				sessionsElem.errorMessage(t)
 			}
-
-			runningSessionIds = runningSessions?.let { running ->
-				buildSet {
-					running.singleParticle.forEach { add(it.sessionId) }
-					running.tomography.forEach { add(it.sessionId) }
-				}
-			} ?: emptySet()
-
-			allRunningSessions = runningSessions?.let { running ->
-				running.singleParticle + running.tomography
-			} ?: emptyList()
-
-			updateStartButtons()
-			updateRunningFilters()
-			selectNothing()
 		}
+	}
+
+	private fun applyRunningSessions(runningSessions: RunningSessions?) {
+		runningSessionIds = runningSessions?.let { running ->
+			buildSet {
+				running.singleParticle.forEach { add(it.sessionId) }
+				running.tomography.forEach { add(it.sessionId) }
+			}
+		} ?: emptySet()
+
+		allRunningSessions = if (runningSessionIds.isEmpty()) {
+			emptyList()
+		} else {
+			val listed = sessions.filter { it.sessionId in runningSessionIds }
+			val listedIds = listed.map { it.sessionId }.toSet()
+			val extras = runningSessions?.let { running ->
+				(running.singleParticle + running.tomography).filter { it.sessionId !in listedIds }
+			} ?: emptyList()
+			listed + extras
+		}
+
+		updateRunningFilters()
 	}
 
 	private fun matchesTypeAndGroup(session: SessionData): Boolean {

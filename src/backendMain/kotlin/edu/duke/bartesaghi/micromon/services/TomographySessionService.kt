@@ -356,15 +356,10 @@ actual class TomographySessionService : ITomographySessionService, Service {
 	override suspend fun list(): List<TomographySessionData> = sanitizeExceptions {
 
 		val user = call.authOrThrow()
-
-		return Database.instance.sessions.getGroupsByType(TomographySession.id) { cursor ->
-			cursor
-				.filter { user.isAdmin || (it.newestGroupId?.let { gid -> user.hasGroup(gid) } == true) }
-				.mapNotNull { TomographySession.fromId(it.sessionId) }
-				.filter { it.isReadableBy(user) }
-				.map { it.data(user) }
-				.toList()
-		}
+		val groupsById = Database.instance.groups.getAll().associateBy { it.idOrThrow }
+		return Session.listReadableByType(user, TomographySession)
+			.filterIsInstance<TomographySession>()
+			.map { it.data(user, groupsById) }
 	}
 
 	override suspend fun create(args: TomographySessionArgs): TomographySessionData = sanitizeExceptions {

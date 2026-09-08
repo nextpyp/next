@@ -349,6 +349,8 @@ object PypService {
 
 			is ClusterJobOwner.Session -> {
 
+				Database.instance.sessions.markListStatsStale(owner.id)
+
 				// notify any listening clients
 				SingleParticleSession.events.getListeners(owner.id)
 					.forEach { it.onMicrograph?.invoke(micrographId) }
@@ -557,6 +559,8 @@ object PypService {
 			}
 
 			is ClusterJobOwner.Session -> {
+
+				Database.instance.sessions.markListStatsStale(owner.id)
 
 				// notify any listening clients
 				TomographySession.events.getListeners(owner.id)

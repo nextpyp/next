@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.files.Speeds
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession.Companion.StreampypListener
@@ -54,6 +55,9 @@ sealed class Session(
 
 	var created: Instant? = null
 	val createdOrThrow get() = created ?: throw NoSuchElementException("session has not been created yet")
+
+	var listStats: SessionListStats? = null
+	var listStatsStale: Boolean = true
 
 
 	interface Type {
@@ -103,6 +107,17 @@ sealed class Session(
 			return type.fromDoc(doc)
 		}
 
+		fun listReadableByType(user: User, type: Type): List<Session> {
+			val sessions = Database.instance.sessions.getAllByType(type.id) { docs ->
+				docs
+					.map { fromDoc(it) }
+					.filter { it.isReadableBy(user) }
+					.toList()
+			}
+			SessionListStats.refreshStale(sessions)
+			return sessions
+		}
+
 		fun headerFromDoc(doc: Document) = Header(
 			sessionId = doc.getObjectId("_id").toStringId(),
 			userId = doc.getString("userId")
@@ -142,6 +157,39 @@ sealed class Session(
 	protected fun fromDoc(doc: Document) {
 		sessionNumber = doc.getInteger("sessionNumber")
 		created = Instant.ofEpochMilli(doc.getLong("created"))
+		listStats = doc.getDocument("listStats")?.let { SessionListStats.fromDoc(it) }
+		listStatsStale = doc.getBoolean("listStatsStale", listStats == null)
+	}
+
+	fun storeListStats(stats: SessionListStats) {
+		listStats = stats
+		listStatsStale = false
+		Database.instance.sessions.setListStats(idOrThrow, stats)
+	}
+
+	fun resolvedListStats(): SessionListStats {
+		val cached = listStats
+		if (cached != null && !listStatsStale) {
+			return cached
+		}
+		val computed = computeListStats()
+		storeListStats(computed)
+		return computed
+	}
+
+	protected abstract fun computeListStats(): SessionListStats
+
+	fun groupNameFor(groupId: String, groupsById: Map<String, Group>?): String =
+		groupsById?.get(groupId)?.name
+			?: Database.instance.groups.get(groupId)?.name
+			?: "(unknown group)"
+
+	fun representativeImageUrls(dataId: String? = resolvedListStats().recentDataId): List<String> {
+		val id = dataId ?: return emptyList()
+		return listOf(
+			"/kv/sessions/$idOrThrow/data/$id/image/${ImageSize.Small.id}",
+			"/kv/sessions/$idOrThrow/data/$id/ctffind/${ImageSize.Small.id}"
+		)
 	}
 
 	/**

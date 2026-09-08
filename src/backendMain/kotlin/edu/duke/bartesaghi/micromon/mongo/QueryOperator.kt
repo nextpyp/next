@@ -15,5 +15,12 @@ object AggregationOperator {
 			Document().apply {
 				this["\$size"] = "\$$fieldName"
 			}
+
+		fun sizeOrEmpty(fieldName: String) =
+			Document().apply {
+				this["\$size"] = Document().apply {
+					this["\$ifNull"] = listOf("\$$fieldName", emptyList<Any>())
+				}
+			}
 	}
 }

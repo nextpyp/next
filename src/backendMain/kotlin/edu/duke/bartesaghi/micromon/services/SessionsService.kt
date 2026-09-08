@@ -225,29 +225,29 @@ actual class SessionsService : ISessionsService, Service {
 
 		val user = call.authOrThrow()
 
-		// find all running session daemons (Streampyp, Pypd, Fypd) so we don't miss sessions
-		// that are running e.g. only Pypd while Streampyp has stopped
-		val jobs = SessionDaemon.values().flatMap { daemon ->
-			ClusterJob.find(clusterName = daemon.clusterJobClusterName)
-				.filter { it.getLog()?.status() == ClusterJob.Status.Started }
+		// One launch query for all session daemons, then one log query — not N getLog() calls
+		// against every historical pyp_sess_* job.
+		val jobs = ClusterJob.find(clusterNames = SessionDaemon.values().map { it.clusterJobClusterName })
+		val logs = ClusterJob.getLogs(jobs.map { it.idOrThrow })
+		val startedOwnerIds = jobs.mapNotNull { job ->
+			val log = logs[job.idOrThrow] ?: return@mapNotNull null
+			if (log.status() == ClusterJob.Status.Started) job.ownerId else null
+		}.toSet()
+
+		val sessions = startedOwnerIds.mapNotNull { Session.fromId(it) }
+			.filter { it.isReadableBy(user) }
+		SessionListStats.refreshStale(sessions)
+		val groupsById = Database.instance.groups.getAll().associateBy { it.idOrThrow }
+		val data = sessions.map { session ->
+			when (session) {
+				is SingleParticleSession -> session.data(user, groupsById)
+				is TomographySession -> session.data(user, groupsById)
+			}
 		}
 
-		// convert to session data and deduplicate by session id (same session can have multiple daemons running)
-		val seenSessionIds = mutableSetOf<String>()
-		val sessions = jobs.mapNotNull { job ->
-			val sessionId = job.ownerId ?: return@mapNotNull null
-			if (sessionId in seenSessionIds) return@mapNotNull null
-			seenSessionIds.add(sessionId)
-			Database.instance.sessions.get(sessionId)
-				?.let { Session.fromDoc(it) }
-				?.takeIf { it.isReadableBy(user) }
-				?.data(user)
-		}
-
-		// split into single-particle and tomography, so we don't have to deal with polymorphic serialization
 		return RunningSessions(
-			singleParticle = sessions.filterIsInstance<SingleParticleSessionData>(),
-			tomography = sessions.filterIsInstance<TomographySessionData>()
+			singleParticle = data.filterIsInstance<SingleParticleSessionData>(),
+			tomography = data.filterIsInstance<TomographySessionData>()
 		)
 	}
 
@@ -284,6 +284,7 @@ actual class SessionsService : ISessionsService, Service {
 				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.TABLE.name}")
 				Database.instance.particleLists.deleteAll(id)
 				Database.instance.particles.deleteAllParticles(id)
+				Database.instance.sessions.setListStats(id, SessionListStats.empty())
 			}
 			session is SingleParticleSession && daemon == SessionDaemon.Pypd -> {
 				// Match SingleParticlePreprocessingJob wipe so reload and websocket large data stay empty.
@@ -294,6 +295,7 @@ actual class SessionsService : ISessionsService, Service {
 				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PRISMPYP.name}")
 				Database.instance.particleLists.deleteAll(id)
 				Database.instance.particles.deleteAllParticles(id)
+				Database.instance.sessions.setListStats(id, SessionListStats.empty())
 			}
 		}
 		session.clear(daemon)

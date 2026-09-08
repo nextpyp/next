@@ -103,15 +103,11 @@ class SingleParticleSession(
 	override fun newestPypValues(): ArgValues =
 		args.newestOrThrow().args.values.toArgValues(Backend.instance.pypArgsWithMicromon)
 
-	override fun data(user: User?): SingleParticleSessionData {
-		val (numMicrographs, numFrames) = Database.instance.micrographs.counts(idOrThrow)
-		val recentIds = Database.instance.micrographs.recentIds(idOrThrow, 1)
-		val images = buildList {
-			for (dataId in recentIds) {
-				add("/kv/sessions/$idOrThrow/data/$dataId/image/${ImageSize.Small.id}")
-				add("/kv/sessions/$idOrThrow/data/$dataId/ctffind/${ImageSize.Small.id}")
-			}
-		}
+	override fun data(user: User?): SingleParticleSessionData =
+		data(user, groupsById = null)
+
+	fun data(user: User?, groupsById: Map<String, Group>?): SingleParticleSessionData {
+		val stats = resolvedListStats()
 		return SingleParticleSessionData(
 			userId,
 			idOrThrow,
@@ -120,15 +116,23 @@ class SingleParticleSession(
 			user.permissions(this),
 			dir.toString(),
 			args,
-			args.map { args ->
-				val group = Database.instance.groups.get(args.groupId)
+			args.map { sessionArgs ->
 				SingleParticleSessionDisplay(
-					groupName = group?.name ?: "(unknown group)"
+					groupName = groupNameFor(sessionArgs.groupId, groupsById)
 				)
 			},
-			numMicrographs = numMicrographs,
-			numFrames = numFrames,
-			images = images
+			numMicrographs = stats.numItems,
+			numFrames = stats.numFramesOrTilts,
+			images = representativeImageUrls(stats.recentDataId)
+		)
+	}
+
+	override fun computeListStats(): SessionListStats {
+		val counts = Database.instance.micrographs.counts(idOrThrow)
+		return SessionListStats(
+			numItems = counts.numMicrographs,
+			numFramesOrTilts = counts.numFrames,
+			recentDataId = Database.instance.micrographs.recentIds(idOrThrow, 1).firstOrNull()
 		)
 	}
 

@@ -110,30 +110,46 @@ class DriftMetadata(db: MongoDatabase, collectionName: String) {
 			?.readDMD()
 
 	fun countTilts(ownerId: String, dataId: String? = null): Long {
-
-		val filter = if (dataId != null) {
-			collection.filter(ownerId, dataId)
-		} else {
-			collection.filterAll(ownerId)
+		if (dataId != null) {
+			val results = collection.collection.aggregate(listOf(
+				Aggregates.match(collection.filter(ownerId, dataId)),
+				Aggregates.project(Document().apply {
+					this["driftMetadata.tilts"] = 1
+				}),
+				Aggregates.group(
+					"numTilts",
+					listOf(
+						Accumulators.sum("numTilts", AggregationOperator.Array.sizeOrEmpty("driftMetadata.tilts"))
+					)
+				)
+			))
+			return results.firstOrNull()
+				?.getNumberAsLong("numTilts")
+				?: 0
 		}
+		return countTiltsByOwnerIds(listOf(ownerId))[ownerId] ?: 0
+	}
 
-		// do the aggregate query inside of the database engine, to try to get the best performance
+	fun countTiltsByOwnerIds(ownerIds: Collection<String>): Map<String, Long> {
+		if (ownerIds.isEmpty()) {
+			return emptyMap()
+		}
 		val results = collection.collection.aggregate(listOf(
-			Aggregates.match(filter),
+			Aggregates.match(Filters.`in`("ownerId", ownerIds.toList())),
 			Aggregates.project(Document().apply {
+				this["ownerId"] = 1
 				this["driftMetadata.tilts"] = 1
 			}),
 			Aggregates.group(
-				"numTilts",
+				"\$ownerId",
 				listOf(
-					Accumulators.sum("numTilts", AggregationOperator.Array.size("driftMetadata.tilts"))
+					Accumulators.sum("numTilts", AggregationOperator.Array.sizeOrEmpty("driftMetadata.tilts"))
 				)
 			)
 		))
-
-		return results.firstOrNull()
-			?.getInteger("numTilts")?.toLong()
-			?: 0
+		return results.associate { doc ->
+			doc.getString("_id") to (doc.getNumberAsLong("numTilts") ?: 0L)
+		}
 	}
 
 	fun write(ownerId: String, dataId: String, dmd: DMD) {
@@ -245,6 +261,10 @@ class Micrographs(db: MongoDatabase) {
 		collection.createIndex(Document().apply {
 			this["jobId"] = 1
 		})
+		collection.createIndex(Document().apply {
+			this["jobId"] = 1
+			this["timestamp"] = -1
+		})
 	}
 
 	fun clear() =
@@ -288,26 +308,52 @@ class Micrographs(db: MongoDatabase) {
 		val numFrames: Long
 	)
 
-	fun counts(jobId: String): Counts {
+	fun counts(jobId: String): Counts =
+		countsByJobIds(listOf(jobId))[jobId] ?: Counts(0, 0)
 
-		// do the aggregate query inside of the database engine, to try to get the best performance
+	fun countsByJobIds(jobIds: Collection<String>): Map<String, Counts> {
+		if (jobIds.isEmpty()) {
+			return emptyMap()
+		}
 		val results = collection.aggregate(listOf(
-			Aggregates.match(filterAll(jobId)),
+			Aggregates.match(Filters.`in`("jobId", jobIds.toList())),
 			Aggregates.project(Document().apply {
+				this["jobId"] = 1
 				this["xf"] = 1
 			}),
 			Aggregates.group(
-				"counts",
+				"\$jobId",
 				listOf(
 					Accumulators.sum("numMicrographs", 1),
-					Accumulators.sum("numFrames", AggregationOperator.Array.size("xf.samples"))
+					Accumulators.sum("numFrames", AggregationOperator.Array.sizeOrEmpty("xf.samples"))
 				)
 			)
 		))
+		return results.associate { doc ->
+			doc.getString("_id") to Counts(
+				numMicrographs = doc.getNumberAsLong("numMicrographs") ?: 0L,
+				numFrames = doc.getNumberAsLong("numFrames") ?: 0L
+			)
+		}
+	}
 
-		return results.firstOrNull()
-			?.let { Counts(it.getInteger("numMicrographs").toLong(), it.getInteger("numFrames").toLong()) }
-			?: Counts(0, 0)
+	fun recentIdsByJobIds(jobIds: Collection<String>, limit: Int = 1): Map<String, List<String>> {
+		if (jobIds.isEmpty()) {
+			return emptyMap()
+		}
+		val results = collection.aggregate(listOf(
+			Aggregates.match(Filters.`in`("jobId", jobIds.toList())),
+			Aggregates.sort(Sorts.descending("timestamp")),
+			Aggregates.group(
+				"\$jobId",
+				listOf(
+					Accumulators.first("recentId", "\$micrographId")
+				)
+			)
+		))
+		return results.associate { doc ->
+			doc.getString("_id") to listOfNotNull(doc.getString("recentId")).take(limit)
+		}
 	}
 
 	/**
@@ -404,6 +450,10 @@ class TiltSerieses(db: MongoDatabase) {
 		collection.createIndex(Document().apply {
 			this["jobId"] = 1
 		})
+		collection.createIndex(Document().apply {
+			this["jobId"] = 1
+			this["timestamp"] = -1
+		})
 	}
 
 	fun clear() =
@@ -433,6 +483,24 @@ class TiltSerieses(db: MongoDatabase) {
 	fun count(jobId: String): Long =
 		collection.countDocuments(filterAll(jobId))
 
+	fun countsByJobIds(jobIds: Collection<String>): Map<String, Long> {
+		if (jobIds.isEmpty()) {
+			return emptyMap()
+		}
+		val results = collection.aggregate(listOf(
+			Aggregates.match(Filters.`in`("jobId", jobIds.toList())),
+			Aggregates.group(
+				"\$jobId",
+				listOf(
+					Accumulators.sum("numTiltSeries", 1)
+				)
+			)
+		))
+		return results.associate { doc ->
+			doc.getString("_id") to (doc.getNumberAsLong("numTiltSeries") ?: 0L)
+		}
+	}
+
 	/** Newest tilt-series IDs for a session/job, for representative thumbnails. */
 	fun recentIds(jobId: String, limit: Int = 3): List<String> =
 		collection.find(filterAll(jobId))
@@ -441,6 +509,25 @@ class TiltSerieses(db: MongoDatabase) {
 			.useCursor { cursor ->
 				cursor.mapNotNull { it.getString("tiltSeriesId") }.toList()
 			}
+
+	fun recentIdsByJobIds(jobIds: Collection<String>, limit: Int = 1): Map<String, List<String>> {
+		if (jobIds.isEmpty()) {
+			return emptyMap()
+		}
+		val results = collection.aggregate(listOf(
+			Aggregates.match(Filters.`in`("jobId", jobIds.toList())),
+			Aggregates.sort(Sorts.descending("timestamp")),
+			Aggregates.group(
+				"\$jobId",
+				listOf(
+					Accumulators.first("recentId", "\$tiltSeriesId")
+				)
+			)
+		))
+		return results.associate { doc ->
+			doc.getString("_id") to listOfNotNull(doc.getString("recentId")).take(limit)
+		}
+	}
 
 	/**
 	 * Creates or completely overwrites a micrograph document.

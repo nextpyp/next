@@ -6,6 +6,7 @@ import com.mongodb.client.model.Projections
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.services.SessionData
+import edu.duke.bartesaghi.micromon.sessions.SessionListStats
 import org.bson.Document
 import org.bson.conversions.Bson
 import java.util.NoSuchElementException
@@ -37,6 +38,22 @@ class Sessions(db: MongoDatabase) {
 		collection.find().useCursor { cursor ->
 			block(cursor)
 		}
+
+	fun <R> getAllByType(type: String, block: (Sequence<Document>) -> R): R =
+		collection.find(Filters.eq("type", type)).useCursor { cursor ->
+			block(cursor)
+		}
+
+	fun setListStats(sessionId: String, stats: SessionListStats) {
+		update(sessionId,
+			Updates.set("listStats", stats.toDoc()),
+			Updates.set("listStatsStale", false)
+		)
+	}
+
+	fun markListStatsStale(sessionId: String) {
+		update(sessionId, Updates.set("listStatsStale", true))
+	}
 
 	data class Groups(
 		val sessionId: String,

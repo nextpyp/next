@@ -28,15 +28,10 @@ actual class SingleParticleSessionService : ISingleParticleSessionService, Servi
 	override suspend fun list(): List<SingleParticleSessionData> = sanitizeExceptions {
 
 		val user = call.authOrThrow()
-
-		return Database.instance.sessions.getGroupsByType(SingleParticleSession.id) { cursor ->
-			cursor
-				.filter { user.isAdmin || (it.newestGroupId?.let { gid -> user.hasGroup(gid) } == true) }
-				.mapNotNull { SingleParticleSession.fromId(it.sessionId) }
-				.filter { it.isReadableBy(user) }
-				.map { it.data(user) }
-				.toList()
-		}
+		val groupsById = Database.instance.groups.getAll().associateBy { it.idOrThrow }
+		return Session.listReadableByType(user, SingleParticleSession)
+			.filterIsInstance<SingleParticleSession>()
+			.map { it.data(user, groupsById) }
 	}
 
 	override suspend fun create(args: SingleParticleSessionArgs): SingleParticleSessionData = sanitizeExceptions {

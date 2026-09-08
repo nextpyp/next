@@ -103,14 +103,11 @@ class TomographySession(
 	override fun newestPypValues(): ArgValues =
 	args.newestOrThrow().args.values.toArgValues(Backend.instance.pypArgsWithMicromon)
 
-	override fun data(user: User?): TomographySessionData {
-		val recentIds = Database.instance.tiltSeries.recentIds(idOrThrow, 1)
-		val images = buildList {
-			for (dataId in recentIds) {
-				add("/kv/sessions/$idOrThrow/data/$dataId/image/${ImageSize.Small.id}")
-				add("/kv/sessions/$idOrThrow/data/$dataId/ctffind/${ImageSize.Small.id}")
-			}
-		}
+	override fun data(user: User?): TomographySessionData =
+		data(user, groupsById = null)
+
+	fun data(user: User?, groupsById: Map<String, Group>?): TomographySessionData {
+		val stats = resolvedListStats()
 		return TomographySessionData(
 			userId,
 			idOrThrow,
@@ -119,17 +116,23 @@ class TomographySession(
 			user.permissions(this),
 			dir.toString(),
 			args,
-			args.map { args ->
-				val group = Database.instance.groups.get(args.groupId)
+			args.map { sessionArgs ->
 				TomographySessionDisplay(
-					groupName = group?.name ?: "(unknown group)"
+					groupName = groupNameFor(sessionArgs.groupId, groupsById)
 				)
 			},
-			numTiltSeries = Database.instance.tiltSeries.count(idOrThrow),
-			numTilts = Database.instance.tiltSeriesDriftMetadata.countTilts(idOrThrow),
-			images = images
+			numTiltSeries = stats.numItems,
+			numTilts = stats.numFramesOrTilts,
+			images = representativeImageUrls(stats.recentDataId)
 		)
 	}
+
+	override fun computeListStats(): SessionListStats =
+		SessionListStats(
+			numItems = Database.instance.tiltSeries.count(idOrThrow),
+			numFramesOrTilts = Database.instance.tiltSeriesDriftMetadata.countTilts(idOrThrow),
+			recentDataId = Database.instance.tiltSeries.recentIds(idOrThrow, 1).firstOrNull()
+		)
 
 	override fun createDoc(doc: Document) {
 		super.createDoc(doc)

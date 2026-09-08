@@ -210,6 +210,16 @@ fun Document.getNumberAsIntOrThrow(key: String): Int =
 	getNumberAsInt(key)
 		?: throw NoSuchElementException("Document had no value for key: $key")
 
+fun Document.getNumberAsLong(key: String): Long? =
+	when (val v = get(key)) {
+		null -> null
+		is Long -> v
+		is Int -> v.toLong()
+		is Float -> v.toLong()
+		is Double -> v.toLong()
+		else -> throw IllegalArgumentException("value could not be converted to a long: ${v::class.simpleName}")
+	}
+
 fun Document.getListOfDocuments(key: String): List<Document>? =
 	getList(key, Document::class.java)
 

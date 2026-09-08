@@ -667,9 +667,10 @@ class ClusterJob(
 		fun find(
 			ownerId: String? = null,
 			clusterName: String? = null,
+			clusterNames: List<String>? = null,
 			notClusterName: List<String>? = null
 		): List<ClusterJob> =
-			Database.instance.cluster.launches.find(ownerId, clusterName, notClusterName)
+			Database.instance.cluster.launches.find(ownerId, clusterName, clusterNames, notClusterName)
 				.mapNotNull { fromDoc(it) }
 
 		fun fromDoc(doc: Document?): ClusterJob? {
@@ -703,6 +704,10 @@ class ClusterJob(
 		fun getLog(clusterJobId: String, arrayId: Int? = null): Log? =
 			Database.instance.cluster.log.get(clusterJobId, arrayId)
 				?.let { Log.fromDoc(it) }
+
+		fun getLogs(clusterJobIds: Collection<String>): Map<String, Log> =
+			Database.instance.cluster.log.getMany(clusterJobIds)
+				.mapValues { Log.fromDoc(it.value) }
 
 		private fun List<HistoryEntry>.toDBList() =
 			map { it.toDBList() }
