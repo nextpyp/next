@@ -47,8 +47,12 @@ object Class2dStarParser {
 		val table = parseClassLoop(modelStar)
 			?: return Class2dStarTable.empty
 		val dataStar = locateStar(class2dDir, twoDClassesId, listOf("_data.star"))
-		val totalParticles = dataStar?.let { countParticleRows(it) } ?: 0
-		return applyParticleCounts(table, totalParticles)
+		val byClass = dataStar?.let { countParticlesByClass(it) }.orEmpty()
+		val totalParticles = when {
+			byClass.isNotEmpty() -> byClass.values.sum()
+			else -> dataStar?.let { countParticleRows(it) } ?: 0
+		}
+		return applyParticleCounts(table, totalParticles, byClass)
 	}
 
 	/**
@@ -126,29 +130,93 @@ object Class2dStarParser {
 
 	fun locateStar(dir: Path, stem: String, suffixes: List<String>): Path? {
 		if (!dir.exists()) return null
-		for (suffix in suffixes) {
-			val exact = dir / "$stem$suffix"
-			if (exact.exists() && exact.isRegularFile()) {
-				return exact
+		val stems = listOf(stem, stem.removeSuffix("_classes")).distinct()
+		for (id in stems) {
+			for (suffix in suffixes) {
+				val exact = dir / "$id$suffix"
+				if (exact.exists() && exact.isRegularFile()) {
+					return exact
+				}
 			}
 		}
-		val matches = dir.listDirectoryEntries()
-			.filter { it.isRegularFile() && suffixes.any { suffix -> it.name.endsWith(suffix) } }
-			.filter { it.name.contains(stem) }
-			.sortedByDescending { it.name }
-		return matches.firstOrNull()
-			?: dir.listDirectoryEntries()
-				.filter { it.isRegularFile() && it.name.endsWith("_model.star") }
+		val files = dir.listDirectoryEntries().filter { it.isRegularFile() }
+		val suffixMatches = files.filter { file -> suffixes.any { suffix -> file.name.endsWith(suffix) } }
+		for (id in stems) {
+			suffixMatches
+				.filter { it.name.contains(id) }
 				.maxByOrNull { it.name }
+				?.let { return it }
+		}
+		val fallbackSuffix = suffixes.firstOrNull { it != ".star" } ?: return null
+		return files
+			.filter { it.name.endsWith(fallbackSuffix) }
+			.maxByOrNull { it.name }
 	}
 
-	private fun applyParticleCounts(table: Class2dStarTable, totalParticles: Int): Class2dStarTable {
+	fun countParticlesByClass(starFile: Path): Map<Int, Int> {
+		if (!starFile.exists() || !starFile.isRegularFile()) {
+			return emptyMap()
+		}
+		val counts = linkedMapOf<Int, Int>()
+		var currentData = ""
+		var inLoop = false
+		val headers = mutableListOf<String>()
+		var classCol = -1
+		var collecting = false
+
+		starFile.toFile().forEachLine { line ->
+			val trimmed = line.trim()
+			when {
+				trimmed.startsWith("data_") -> {
+					inLoop = false
+					collecting = false
+					headers.clear()
+					classCol = -1
+					currentData = trimmed
+				}
+				trimmed == "loop_" -> {
+					inLoop = true
+					collecting = false
+					headers.clear()
+					classCol = -1
+				}
+				inLoop && trimmed.startsWith("_") -> {
+					val header = trimmed.split(Regex("\\s+"))[0]
+					headers.add(header)
+					if (header.removePrefix("_") == "rlnClassNumber") {
+						classCol = headers.lastIndex
+					}
+				}
+				inLoop && headers.isNotEmpty() && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> {
+					if (!collecting) {
+						collecting = currentData == "data_particles" || currentData == "data_"
+						if (!collecting || classCol < 0) {
+							inLoop = false
+							return@forEachLine
+						}
+					}
+					val parts = trimmed.split(Regex("\\s+"))
+					val num = parts.getOrNull(classCol)?.toIntOrNull() ?: return@forEachLine
+					counts[num] = (counts[num] ?: 0) + 1
+				}
+			}
+		}
+		return counts
+	}
+
+	private fun applyParticleCounts(
+		table: Class2dStarTable,
+		totalParticles: Int,
+		byClass: Map<Int, Int> = emptyMap()
+	): Class2dStarTable {
 		val classes = table.classes.map { row ->
+			val fromClass = byClass[row.classNum]
 			val fromSamples = row.metadata["rlnNrOfSignificantSamples"]?.toInt()
 			val fromDistribution = row.metadata["rlnClassDistribution"]
 				?.takeIf { totalParticles > 0 }
 				?.let { kotlin.math.round(it * totalParticles).toInt() }
 			val numParticles = when {
+				fromClass != null && fromClass > 0 -> fromClass
 				row.numParticles > 0 -> row.numParticles
 				fromSamples != null && fromSamples > 0 -> fromSamples
 				fromDistribution != null -> fromDistribution

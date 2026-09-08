@@ -113,10 +113,17 @@ class TwoDClassGallery(
 
 	var excludedClassNums: Set<Int> = emptySet()
 		set(value) {
+			if (value == field) {
+				return
+			}
+			val previous = field
 			field = value
 			if (tilesByClass.isNotEmpty()) {
-				applyExclusionStyles()
+				applyExclusionStyles(previous)
 				applyReferenceStyles()
+				if (sort == TwoDClassSort.Included) {
+					applySortOrder()
+				}
 			} else {
 				renderTiles()
 			}
@@ -439,9 +446,19 @@ class TwoDClassGallery(
 		emptyIncludedElem.visible = showPills && showIncludedOnly && classes.isNotEmpty() && !anyIncluded
 	}
 
-	private fun applyExclusionStyles() {
-		for ((classNum, widgets) in tilesByClass) {
+	private fun applyExclusionStyles(previous: Set<Int>? = null) {
+		val changed = if (previous == null) {
+			tilesByClass.keys
+		} else {
+			(previous - excludedClassNums) + (excludedClassNums - previous)
+		}
+		for (classNum in changed) {
+			val widgets = tilesByClass[classNum] ?: continue
 			val excluded = classNum in excludedClassNums
+			if (widgets.excluded == excluded) {
+				continue
+			}
+			widgets.excluded = excluded
 			if (excluded) {
 				widgets.tile.addCssClass("excluded")
 			} else {
@@ -688,7 +705,7 @@ class TwoDClassGallery(
 				badge.load()
 			}
 			tilesElem.add(tile)
-			tilesByClass[cls.classNum] = TileWidgets(tile, frame, status, refBadge)
+			tilesByClass[cls.classNum] = TileWidgets(tile, frame, status, refBadge, excluded)
 		}
 		applyReferenceStyles()
 		syncIncludedOnly()
@@ -808,8 +825,16 @@ class TwoDClassGallery(
 	}
 
 	private fun syncInclusion(status: Span, excluded: Boolean) {
+		val alreadyExcluded = status.hasCssClass("excluded")
+		val alreadyIncluded = status.hasCssClass("included")
 		status.title = tileTitle(excluded)
 		status.setAttribute("aria-label", if (excluded) "Deselected" else "Selected")
+		if (excluded && alreadyExcluded && !alreadyIncluded) {
+			return
+		}
+		if (!excluded && alreadyIncluded && !alreadyExcluded) {
+			return
+		}
 		if (excluded) {
 			status.addCssClass("excluded")
 			status.removeCssClass("included")
@@ -825,6 +850,7 @@ class TwoDClassGallery(
 		val tile: Div,
 		val frame: Div,
 		val status: Span?,
-		val refBadge: Span? = null
+		val refBadge: Span? = null,
+		var excluded: Boolean = false
 	)
 }

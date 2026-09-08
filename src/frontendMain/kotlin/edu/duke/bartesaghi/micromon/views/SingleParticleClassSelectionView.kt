@@ -20,6 +20,27 @@ class SingleParticleClassSelectionView(
 
 	companion object : Routed {
 
+		private var active: SingleParticleClassSelectionView? = null
+
+		suspend fun commitPendingFor(jobIds: Collection<String>) {
+			val view = active ?: return
+			if (view.job.jobId in jobIds) {
+				view.commitSelection()
+			}
+		}
+
+		suspend fun flushActive() {
+			try {
+				active?.commitSelection()
+			} catch (_: Throwable) {
+			}
+		}
+
+		/** Drop the open gallery without writing its selection (used after wipe). */
+		fun discardActive() {
+			active = null
+		}
+
 		override fun register(routing: Routing, viewport: Viewport) {
 			routing.registerParamsList(
 				"^/project/($urlToken)/($urlToken)/${SingleParticleClassSelectionNode.urlFragment}/($urlToken)$"
@@ -48,6 +69,7 @@ class SingleParticleClassSelectionView(
 		}
 
 		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
+			flushActive()
 			val data = job as? SingleParticleClassSelectionData
 				?: SingleParticleClassSelectionNode.getJob(job.jobId)
 			SingleParticleClassSelectionView(project, data).mountBlockContent(ctx, project, data)
@@ -67,7 +89,12 @@ class SingleParticleClassSelectionView(
 	private var nav: BigListNav? = null
 	private var statusBar: Div? = null
 	private var blockNode: Node? = null
-	private var saving = false
+	private var hasFinishedOutput = false
+	private var finishedExcluded: Set<Int>? = null
+	private var persistInFlight = false
+	private var persistAgain = false
+	private var lastStatusMessage: String? = null
+	private var lastServerParticles: Long = 0
 
 	override fun init(viewport: Viewport) {
 
@@ -96,6 +123,7 @@ class SingleParticleClassSelectionView(
 		content.addCssClass("class-selection-view")
 		statusBar = ctx.bar
 		blockNode = ctx.node
+		active = this
 
 		val loadingElem = content.loading("Fetching class selection ...")
 		val (twoDClasses, selection) = try {
@@ -174,7 +202,46 @@ class SingleParticleClassSelectionView(
 	}
 
 	private fun applySelection(state: ClassSelectionState) {
-		gallery.excludedClassNums = state.excludedClassNums.toSet()
+		hasFinishedOutput = state.hasFinishedOutput
+		if (state.hasFinishedOutput && !state.stale) {
+			finishedExcluded = state.excludedClassNums.toSet()
+		}
+		lastStatusMessage = state.statusMessage
+		lastServerParticles = state.numParticles
+		applyLocalSelection(
+			excluded = state.excludedClassNums,
+			statusMessage = state.statusMessage,
+			serverParticles = state.numParticles
+		)
+	}
+
+	private fun applyLocalSelection(
+		excluded: List<Int>,
+		statusMessage: String? = null,
+		serverParticles: Long? = null
+	) {
+		val excludedSet = excluded.toSet()
+		gallery.excludedClassNums = excludedSet
+		val classes = currentClasses()
+		val total = classes.size
+		val included = classes.count { it.classNum !in excludedSet }
+		val stale = localStale(excludedSet)
+		val particles = localParticles(excludedSet, stale, serverParticles)
+		val state = ClassSelectionState(
+			excludedClassNums = excluded.distinct().sorted(),
+			selectionSource = ClassSelectionSource.MANUAL,
+			includedCount = included,
+			totalCount = total,
+			statusMessage = statusMessage ?: lastStatusMessage ?: localStatus(included, total),
+			stale = stale,
+			hasFinishedOutput = hasFinishedOutput,
+			numParticles = particles
+		)
+		showStatus(state)
+		syncRunnableState(state)
+	}
+
+	private fun showStatus(state: ClassSelectionState) {
 		val lines = statusLines(state)
 		statusBar?.setJobMetaInfoLines(lines)
 		gallery.statusLines = if (lines.size <= 1) {
@@ -188,7 +255,33 @@ class SingleParticleClassSelectionView(
 			null
 		}
 		summaryElem.visible = state.totalCount <= 0 || !state.hasFinishedOutput
-		syncRunnableState(state)
+	}
+
+	private fun localStale(excluded: Set<Int>): Boolean {
+		val finished = finishedExcluded ?: return hasFinishedOutput
+		return excluded != finished
+	}
+
+	private fun localParticles(excluded: Set<Int>, stale: Boolean, serverParticles: Long?): Long {
+		if (hasFinishedOutput && !stale) {
+			val fromServer = serverParticles ?: lastServerParticles
+			if (fromServer > 0L) {
+				return fromServer
+			}
+		}
+		return currentClasses()
+			.filter { it.classNum !in excluded }
+			.fold(0L) { acc, cls -> acc + cls.numParticles }
+	}
+
+	private fun localStatus(@Suppress("UNUSED_PARAMETER") included: Int, total: Int): String? {
+		if (!hasFinishedOutput) {
+			return "Run the block to apply class selection"
+		}
+		if (total <= 0) {
+			return "Manual selection saved. Run the block to write the particle subset."
+		}
+		return "Manual selection"
 	}
 
 	private fun statusLines(state: ClassSelectionState): List<String> {
@@ -255,33 +348,65 @@ class SingleParticleClassSelectionView(
 	}
 
 	private fun restoreAuto() {
-		if (saving) return
-		saving = true
 		AppScope.launch {
 			try {
 				val state = Services.singleParticleClassSelection.restoreSelection(job.jobId)
 				applySelection(state)
 			} catch (t: Throwable) {
 				t.reportError("Failed to restore automatic class selection")
-			} finally {
-				saving = false
 			}
 		}
 	}
 
 	private fun setExcluded(excluded: List<Int>) {
-		if (saving) return
-		saving = true
-		gallery.excludedClassNums = excluded.toSet()
+		lastStatusMessage = localStatus(
+			included = currentClasses().count { it.classNum !in excluded },
+			total = currentClasses().size
+		)
+		applyLocalSelection(excluded.distinct().sorted(), lastStatusMessage)
+		persistSelection()
+	}
+
+	private fun persistSelection() {
+		if (persistInFlight) {
+			persistAgain = true
+			return
+		}
+		persistInFlight = true
 		AppScope.launch {
 			try {
-				val state = Services.singleParticleClassSelection.setSelection(job.jobId, excluded.distinct().sorted())
-				applySelection(state)
+				do {
+					persistAgain = false
+					commitSelection()
+				} while (persistAgain)
 			} catch (t: Throwable) {
 				t.reportError("Failed to save class selection")
 			} finally {
-				saving = false
+				persistInFlight = false
+				if (persistAgain) {
+					persistSelection()
+				}
 			}
+		}
+	}
+
+	private suspend fun commitSelection() {
+		val excluded = gallery.excludedClassNums.toList().distinct().sorted()
+		val state = Services.singleParticleClassSelection.setSelection(job.jobId, excluded)
+		hasFinishedOutput = state.hasFinishedOutput
+		if (state.hasFinishedOutput && !state.stale) {
+			finishedExcluded = state.excludedClassNums.toSet()
+		}
+		lastStatusMessage = state.statusMessage
+		lastServerParticles = state.numParticles
+		if (state.excludedClassNums.toSet() != gallery.excludedClassNums) {
+			applyLocalSelection(state.excludedClassNums, state.statusMessage, state.numParticles)
+		}
+	}
+
+	override fun close() {
+		if (active === this) {
+			active = null
 		}
 	}
 }

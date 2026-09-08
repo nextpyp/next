@@ -92,22 +92,27 @@ class TwoDClasses(
 			job.dir / "relion" / "Class2D"
 
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses): TwoDClasses {
-			if (twoDClasses.classes.isNotEmpty()) {
+			val needsEnrichment = twoDClasses.classes.isEmpty()
+				|| twoDClasses.classes.all { it.numParticles == 0 }
+			if (!needsEnrichment) {
 				return twoDClasses
 			}
 			val table = Class2dStarParser.parseClassTable(class2dDir(job), twoDClasses.twoDClassesId)
 			if (table.classes.isEmpty()) {
 				return twoDClasses
 			}
+			val existingByNum = twoDClasses.classes.associateBy { it.classNum }
 			val enriched = twoDClasses.copy(
-				classes = table.classes.map {
+				classes = table.classes.map { row ->
+					val existing = existingByNum[row.classNum]
 					TwoDClassData(
-						classNum = it.classNum,
-						numParticles = it.numParticles,
-						metadata = it.metadata
+						classNum = row.classNum,
+						numParticles = if (row.numParticles > 0) row.numParticles else existing?.numParticles ?: 0,
+						metadata = row.metadata.ifEmpty { existing?.metadata.orEmpty() },
+						classScore = existing?.classScore
 					)
 				},
-				metadataLabels = table.labels
+				metadataLabels = table.labels.ifEmpty { twoDClasses.metadataLabels }
 			)
 			enriched.write()
 			return enriched

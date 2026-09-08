@@ -210,6 +210,7 @@ object BlockViewContents {
 	}
 
 	suspend fun mount(ctx: BlockContentContext): Boolean {
+		SingleParticleClassSelectionView.flushActive()
 		TomographyClassSelectionView.flushActive()
 		TomographySvaClassifyView.flushActive()
 		TomographySvaRefineView.flushActive()

@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.ProjectView
+import edu.duke.bartesaghi.micromon.views.SingleParticleClassSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView
 import edu.duke.bartesaghi.micromon.views.TomographySvaRefineView
@@ -247,6 +248,7 @@ class ProjectJobsPanelHost(
 	 */
 	fun prepareForProjectView() {
 		AppScope.launch {
+			SingleParticleClassSelectionView.flushActive()
 			TomographyClassSelectionView.flushActive()
 			TomographySvaClassifyView.flushActive()
 			TomographySvaRefineView.flushActive()
@@ -435,6 +437,7 @@ class ProjectJobsPanelHost(
 
 		val token = ++blockViewReloadToken
 		blockViewReloadJob?.cancel()
+		SingleParticleClassSelectionView.discardActive()
 		TomographyClassSelectionView.discardActive()
 		TomographySvaClassifyView.discardActive()
 		TomographySvaRefineView.discardActive()
