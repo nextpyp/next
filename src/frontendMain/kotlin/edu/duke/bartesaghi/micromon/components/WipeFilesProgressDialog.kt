@@ -57,7 +57,7 @@ class WipeFilesProgressDialog(
 
 		Toast.info(
 			message = html,
-			title = "Deleting files and data — $projectLabel",
+			title = "Deleting files and data",
 			options = ToastOptions(
 				positionClass = ToastPosition.BOTTOMLEFT,
 				escapeHtml = false,
@@ -107,7 +107,7 @@ class WipeFilesProgressDialog(
 		bindElements()
 		when (val d = display) {
 			is Display.Starting -> {
-				titleElem?.textContent = "Deleting files and data — $projectLabel"
+				titleElem?.textContent = "Deleting files and data"
 				statusElem?.textContent = "Preparing to delete files and data…"
 				if (totalBlocks > 1) {
 					countElem?.textContent = "0 of $totalBlocks complete"
@@ -115,7 +115,7 @@ class WipeFilesProgressDialog(
 			}
 			is Display.Current -> {
 				val label = describe(d.blockLabel)
-				titleElem?.textContent = "Deleting files and data — $label"
+				titleElem?.textContent = "Deleting files and data"
 				statusElem?.textContent = "Clearing files and data for $label…"
 				if (totalBlocks > 1) {
 					// Prefer an explicit completed count when set; otherwise show the
@@ -126,7 +126,7 @@ class WipeFilesProgressDialog(
 			}
 			is Display.Cleanup -> {
 				val label = describe(d.blockLabel)
-				titleElem?.textContent = "Deleting files and data — $label"
+				titleElem?.textContent = "Deleting files and data"
 				statusElem?.textContent =
 					"Removing files for $label from disk… this can take a while."
 				if (totalBlocks > 1) {
