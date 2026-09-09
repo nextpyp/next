@@ -123,6 +123,8 @@ object NodeConfigs {
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
 	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
+	 * - Forbidden: SPA 2D Classification / Class Selection / Relion 3D initial reference
+	 *   after native Particle refinement, Particle filtering, or Movie refinement
 	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
 	 * - SPA Class Selection only feeds 2D Classification, Relion 3D classification,
 	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection)
@@ -194,6 +196,19 @@ object NodeConfigs {
 		if (inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID) {
 			if (outNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// SPA 2D Classification / Class Selection / Relion 3D initial reference
+		// cannot follow native nextPYP refinements
+		if (inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+			|| inNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID
+			|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+		) {
+			if (outNodeConfig.id == SingleParticleCoarseRefinementNodeConfig.ID
+				|| outNodeConfig.id == SingleParticleFineRefinementNodeConfig.ID
+				|| outNodeConfig.id == SingleParticleFlexibleRefinementNodeConfig.ID
 			) {
 				return false
 			}

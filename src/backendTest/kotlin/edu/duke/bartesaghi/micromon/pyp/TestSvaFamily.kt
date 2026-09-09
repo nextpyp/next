@@ -6,8 +6,10 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeCon
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleFlexibleRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionCtfRefineNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionPolishNodeConfig
@@ -136,6 +138,21 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographySvaRefineNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
 		compatible(TomographySvaMraNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe false
 		compatible(TomographySvaRefineNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+	}
+
+	test("SPA native refinements do not feed 2D Classification, Class Selection, or Relion 3D initial reference") {
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticlePickingNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
+		feeds(SingleParticlePickingNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
+		feeds(SingleParticlePickingNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 	}
 
 	test("SPA 2D Classification only feeds another 2D Classification or Class Selection") {
