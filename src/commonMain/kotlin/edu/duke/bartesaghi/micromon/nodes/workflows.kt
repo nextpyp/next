@@ -95,9 +95,14 @@ data class WorkflowData(
 	fun rootConfigOrNull(): NodeConfig? =
 		singleRootOrNull()?.let { NodeConfigs[it.blockId] }
 
-	/** Toolbar Import Workflow: one root that is a data-import / source block. */
-	fun isStandalone(): Boolean =
-		rootConfigOrNull()?.inputs?.isEmpty() == true
+	/** Toolbar Import Workflow: every root is a data-import / source block. */
+	fun isStandalone(): Boolean {
+		val roots = rootBlocks()
+		if (roots.isEmpty()) {
+			return false
+		}
+		return roots.all { NodeConfigs[it.blockId]?.inputs?.isEmpty() == true }
+	}
 
 	/** Downstream Workflows section: one root that needs an upstream input. */
 	fun isAttachable(): Boolean =

@@ -63,10 +63,28 @@ class TestWorkflowAttach : FunSpec({
 		wf.isAttachable() shouldBe true
 	}
 
-	test("multiple roots are neither standalone nor attachable") {
+	test("multiple processing roots are neither standalone nor attachable") {
 		val wf = workflow(
 			block("prep", SingleParticlePurePreprocessingNodeConfig.ID),
 			block("pick", SingleParticlePickingNodeConfig.ID)
+		)
+		wf.isStandalone() shouldBe false
+		wf.isAttachable() shouldBe false
+	}
+
+	test("multiple import roots are standalone, not attachable") {
+		val wf = workflow(
+			block("spr", SingleParticleRelionDataNodeConfig.ID),
+			block("tomo", TomographyRelionDataNodeConfig.ID)
+		)
+		wf.isStandalone() shouldBe true
+		wf.isAttachable() shouldBe false
+	}
+
+	test("mixed import and processing roots are neither standalone nor attachable") {
+		val wf = workflow(
+			block("raw", SingleParticleRawDataNodeConfig.ID),
+			block("prep", SingleParticlePurePreprocessingNodeConfig.ID)
 		)
 		wf.isStandalone() shouldBe false
 		wf.isAttachable() shouldBe false
