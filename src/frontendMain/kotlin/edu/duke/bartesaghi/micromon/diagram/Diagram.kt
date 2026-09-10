@@ -184,6 +184,13 @@ class Diagram(
 		elem.addEventListener("contextmenu", { e: dynamic ->
 			e.preventDefault()
 		})
+		// Canvas pan/move must not start a native text or image selection.
+		elem.addEventListener("selectstart", { e: dynamic ->
+			e.preventDefault()
+		})
+		elem.addEventListener("dragstart", { e: dynamic ->
+			e.preventDefault()
+		})
 
 		MicromonDiagrams.setSelectionChangedHandler {
 			update()

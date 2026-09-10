@@ -353,6 +353,8 @@ class MicromonDiagramState extends State {
 							event.event.preventDefault();
 							this.transitionWithEvent(this.selectionBox, event);
 						} else if (button === 0) {
+							// Stop the browser from treating canvas pan as a text/image selection.
+							event.event.preventDefault();
 							this.transitionWithEvent(this.dragCanvas, event);
 						}
 						return;
@@ -362,6 +364,7 @@ class MicromonDiagramState extends State {
 						return;
 					}
 
+					event.event.preventDefault();
 					if (element instanceof PortModel) {
 						this.transitionWithEvent(this.dragNewLink, event);
 					} else {
@@ -411,6 +414,8 @@ export function configureDiagramInteractions(engine) {
 			const canvas = engine.getCanvas();
 			if (canvas) {
 				canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+				canvas.addEventListener("selectstart", (e) => e.preventDefault());
+				canvas.addEventListener("dragstart", (e) => e.preventDefault());
 			}
 		}
 	});
