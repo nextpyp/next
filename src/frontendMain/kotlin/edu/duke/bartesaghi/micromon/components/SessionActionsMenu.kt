@@ -15,6 +15,7 @@ import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
+import kotlinx.coroutines.delay
 
 
 /** Overflow kebab for session views, matching the block page status bar. */
@@ -228,6 +229,17 @@ object SessionActionsMenu {
 		win.addButton(Button("Delete").onClick {
 			win.hide()
 			AppScope.launch {
+				val sessionLabel = session.sessionNumber?.let { "S$it" } ?: "S??"
+				val progress = try {
+					SessionWipeFilesProgressToast(sessionLabel)
+				} catch (t: Throwable) {
+					t.reportError()
+					null
+				}
+				// Let the browser paint the progress toast before the (possibly long) RPC.
+				if (progress != null) {
+					delay(50)
+				}
 				try {
 					for (daemon in SessionDaemon.subDaemons()) {
 						Services.sessions.clear(session.sessionId, daemon, deleteSessionFiles = true)
@@ -238,6 +250,8 @@ object SessionActionsMenu {
 				} catch (t: Throwable) {
 					t.reportError()
 					Toast.error(t.message ?: "Failed to delete session files and data", options = jobsPanelToastOptions)
+				} finally {
+					progress?.close()
 				}
 			}
 		})

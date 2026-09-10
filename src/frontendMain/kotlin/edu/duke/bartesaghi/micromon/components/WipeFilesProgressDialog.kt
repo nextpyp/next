@@ -280,6 +280,92 @@ class CopyFilesProgressToast(
 
 
 /**
+ * Sticky toast while a session "Delete files and data" RPC runs.
+ * Recursive NFS deletes can take a while; this matches [WipeFilesProgressDialog]
+ * visuals (indeterminate bar) so the UI is not silent during the wait.
+ *
+ * [sessionLabel] is a short id like `S12`.
+ */
+class SessionWipeFilesProgressToast(
+	sessionLabel: String,
+) {
+
+	private val toastId = "session-wipe-progress-${nextId()}"
+	private var toastElem: HTMLElement? = null
+	private var closed = false
+
+	init {
+		val html =
+			"""
+			<div id="$toastId" class="wipe-toast-body">
+				<div class="wipe-toast-status">Clearing files and data for $sessionLabel… this can take a while.</div>
+				<div class="wipe-toast-track"><div class="wipe-toast-fill indeterminate"></div></div>
+			</div>
+			""".trimIndent()
+
+		Toast.info(
+			message = html,
+			title = "Deleting files and data — $sessionLabel",
+			options = ToastOptions(
+				positionClass = ToastPosition.BOTTOMLEFT,
+				escapeHtml = false,
+				timeOut = 0,
+				extendedTimeOut = 0,
+				closeButton = false,
+				progressBar = false,
+				onShown = {
+					if (!closed) {
+						bindToast()
+					}
+				},
+			)
+		)
+
+		window.setTimeout({
+			if (!closed) {
+				bindToast()
+			}
+		}, 0)
+	}
+
+	fun close() {
+		closed = true
+		bindToast()
+		val toast = toastElem
+		if (toast != null) {
+			clearStickyToast(toast)
+		} else {
+			(document.getElementById(toastId) as? HTMLElement)
+				?.let { findStickyToastRoot(it) }
+				?.let { clearStickyToast(it) }
+		}
+	}
+
+	private fun bindToast() {
+		if (toastElem != null) {
+			return
+		}
+		val body = document.getElementById(toastId) as? HTMLElement ?: return
+		toastElem = findStickyToastRoot(body)
+		toastElem?.let { root ->
+			root.onclick = { event ->
+				event.stopPropagation()
+				event.preventDefault()
+			}
+		}
+	}
+
+	companion object {
+		private var idSeq = 0
+		private fun nextId(): Int {
+			idSeq += 1
+			return idSeq
+		}
+	}
+}
+
+
+/**
  * Sticky toast while a project delete RPC runs. File trees are sidelined and
  * cleaned up in the background, but metadata cleanup can still take a moment.
  *
