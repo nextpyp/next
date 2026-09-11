@@ -169,6 +169,15 @@ class TestLogSeverity : DescribeSpec({
 		it("does not treat nonsense or missing levels as problems") {
 			logSeverityOf(-10) shouldBe LogSeverity.Normal
 		}
+
+		it("does not treat a tqdm bar logged at WARNING as a warning") {
+			// IsoNet2 writes tqdm to stderr; stream_shell_command used to stamp that WARNING.
+			val bar = "Epoch 20:   2%|\u258F         | 6/374 [00:01<01:53,  3.25 batch/s, Loss: 1.61203, Learning rate: 3.0000e-04]"
+			val line = pyp("WARNING", 33, bar)
+			classifyLogSeverity(line) shouldBe LogSeverity.Normal
+			streamedLineSeverity(30, bar) shouldBe LogSeverity.Normal
+			countProblems(listOf(line)) shouldBe 0
+		}
 	}
 
 	describe("record level") {

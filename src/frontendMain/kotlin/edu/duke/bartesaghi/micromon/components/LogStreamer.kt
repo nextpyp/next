@@ -401,7 +401,13 @@ class LogStreamer(
 		}
 
 		initHistory.addAll(msgInit.messages)
-		addMsgs(msgInit.messages)
+		// A finished element is about to be replaced by its output file. Painting the stream
+		// first is a slow-motion replay of every tqdm tick Mongo still holds — IsoNet training
+		// stored tens of thousands of them as WARNING. Keep the history only as a fallback if
+		// that file is empty.
+		if (msgInit.resultType == null) {
+			addMsgs(msgInit.messages)
+		}
 		historyPending = !msgInit.last
 
 		if (!msgInit.last) {
@@ -487,9 +493,15 @@ class LogStreamer(
 					}
 				}
 
-				// Nothing was captured, so the stream is all there is, and it is already on screen -
-				// either as the history replayed for this element, or as its own live output.
-				streamedHistory == null || streamedHistory.isNotEmpty() -> Unit
+				// Live output is already on screen; a finished element whose file is missing still
+				// has its stream history, which was not painted so the file could replace it.
+				streamedHistory == null -> Unit
+
+				streamedHistory.isNotEmpty() -> {
+					if (!logView.hasLines) {
+						addMsgs(streamedHistory)
+					}
+				}
 
 				failure != null -> logView.errorMessage(failure)
 

@@ -164,10 +164,30 @@ fun classifyLogSeverity(line: String, levelPrefix: String? = null): LogSeverity 
 		return LogSeverity.Error
 	}
 
+	// A tqdm bar that rode in on stderr is often stamped WARNING, because that pipe is logged a
+	// level higher. The bar is still just progress: counting tens of thousands of them as warnings
+	// is what made IsoNet training logs unreadable.
+	if (NativeProgressInfo.isProgress(line)) {
+		return LogSeverity.Normal
+	}
+
 	val level = levelNumbersByToken[logLevelToken(line, levelPrefix)]
 		?: return LogSeverity.Normal
 	return logSeverityOf(level)
 }
+
+
+/**
+ * Severity of one streamed record: the numeric level pyp sent, or whatever the text itself says,
+ * whichever is worse — except a progress bar, which is never a problem even when it arrived as
+ * WARNING.
+ */
+fun streamedLineSeverity(level: Int, text: String): LogSeverity =
+	if (NativeProgressInfo.isProgress(text)) {
+		LogSeverity.Normal
+	} else {
+		maxOf(logSeverityOf(level), classifyLogSeverity(text))
+	}
 
 
 /**

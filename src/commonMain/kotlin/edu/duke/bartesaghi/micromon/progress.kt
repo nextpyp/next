@@ -15,9 +15,14 @@ data class TQDMProgressInfo(
 	companion object {
 
 		@Suppress("RegExpRedundantEscape")
-		private val isRegex = Regex("^\\r?.*( \\||: |:)?[0-9 ]{3}%\\|[# 0-9]{10}\\| \\d+/\\d+ \\[.*\\]\\s*$")
+		// ASCII `#` / digit fills, or tqdm's unicode block glyphs. Width is not fixed: IsoNet and
+		// others are not always the 10-column bar the first pyp samples used. A postfix after `]`
+		// (`Loss: …`, `Learning rate: …`) is still a bar.
 		// WARNING: Even though IntelliJ says the `\\]` is a redundant escape, it's actually necessary in Kotlin/JS land.
 		//          Don't trust the IDE, it LIES!! =P
+		private val isRegex = Regex(
+			"^\\r?.*( \\||: |:)?[0-9 ]{1,3}%\\|[# 0-9\u2588\u2589\u258A\u258B\u258C\u258D\u258E\u258F]{1,}\\| \\d+/\\d+ \\[.*\\].*$"
+		)
 		private val rateRegex = Regex("([0-9.? ]+)([a-zA-Z/]+)")
 
 		fun isProgress(line: String): Boolean =
@@ -47,6 +52,8 @@ data class TQDMProgressInfo(
 			// `\rProgress:  98%|#####8    | 88/100 [00:00<00:04, 19.96it/s]`
 			// or even, eg:
 			// `2025-01-16 15:05:26.9869 -05:00  INFO MockPyp: 83%|########3 | 83/100 [00:00<00:05, 5.6it/s]`
+			// or IsoNet2 training, unicode fill and a postfix after the bracket:
+			// `Epoch 20:   2%|▏         | 6/374 [00:01<01:53,  3.25 batch/s, Loss: 1.61203, Learning rate: 3.0000e-04]`
 
 			val parts = line
 				.dropWhile { it == '\r' }
@@ -56,9 +63,19 @@ data class TQDMProgressInfo(
 				?.filter { it.isNotBlank() }
 				?: return null
 
-			// the rate and the units can't be split by a delimeter, so use a regex
-			val matcher = parts.getOrNull(4)
-				?.let { rateRegex.matchEntire(it) }
+			// the rate and the units can't be split by a delimiter, so use a regex
+			val ratePart = parts.getOrNull(4)
+			val matcher = ratePart?.let { rateRegex.matchEntire(it) }
+			val rate: Double?
+			val unit: String
+			if (matcher != null) {
+				rate = matcher.groups[1]?.value?.toDoubleOrNull()
+				unit = "${matcher.groups[2]?.value ?: "?"}/${parts.getOrNull(5) ?: "?"}"
+			} else {
+				// `3.25 batch/s` already split on the space, unlike the glued `19.96it/s`
+				rate = ratePart?.toDoubleOrNull()
+				unit = parts.getOrNull(5) ?: "?/?"
+			}
 
 			return TQDMProgressInfo(
 				value = parts.getOrNull(0)?.toIntOrNull() ?: return null,
@@ -67,8 +84,8 @@ data class TQDMProgressInfo(
 					.takeIf { it != "?" },
 				timeRemaining = parts.getOrNull(3)
 					.takeIf { it != "?" },
-				rate = matcher?.groups?.get(1)?.value?.toDoubleOrNull(),
-				unit = "${matcher?.groups?.get(2)?.value ?: "?"}/${parts.getOrNull(5) ?: "?"}"
+				rate = rate,
+				unit = unit
 			)
 		}
 	}

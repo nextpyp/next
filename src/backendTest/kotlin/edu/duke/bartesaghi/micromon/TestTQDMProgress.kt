@@ -35,6 +35,10 @@ class TestTQDMProgress : DescribeSpec({
 			// sometimes, we get whitespace at the end of the lines too
 			/* 18 */ "  5%|5         | 5/7 [?<?, 5a/b]\r",
 			/* 19 */ "  5%|5         | 5/7 [?<?, 5a/b] ",
+			// IsoNet2 training: unicode fill, `batch/s`, postfix after `]`
+			/* 20 */ "Epoch 20:   2%|\u258F         | 6/374 [00:01<01:53,  3.25 batch/s, Loss: 1.61203, Learning rate: 3.0000e-04]",
+			/* 21 */ "Epoch 50:  64%|\u2588\u2588\u2588\u2588\u2588\u2588\u258C   | 241/374 [01:10<00:39,  3.38 batch/s, Loss: 40.70966, Learning rate: 3.0000e-04]",
+			/* 22 */ "2026-09-10 00:37:21 [\u001b[33mWARNING\u001b[0m] \u001b[1mpyp/detect/isonet_tools.py\u001b[0m:1214 | Epoch 20:   2%|\u258F         | 6/374 [00:01<01:53,  3.25 batch/s, Loss: 1.61203, Learning rate: 3.0000e-04]",
 		)
 
 
@@ -119,6 +123,22 @@ class TestTQDMProgress : DescribeSpec({
 				timeRemaining shouldBe "00:05"
 				rate shouldBe 5.6
 				unit shouldBe "it/s"
+			}
+
+			TQDMProgressInfo.from(lines[20]).shouldNotBeNull().apply {
+				value shouldBe 6
+				max shouldBe 374
+				timeElapsed shouldBe "00:01"
+				timeRemaining shouldBe "01:53"
+				rate shouldBe 3.25.plusOrMinus(0.001)
+				unit shouldBe "batch/s"
+			}
+
+			TQDMProgressInfo.from(lines[22]).shouldNotBeNull().apply {
+				value shouldBe 6
+				max shouldBe 374
+				rate shouldBe 3.25.plusOrMinus(0.001)
+				unit shouldBe "batch/s"
 			}
 		}
 
@@ -294,6 +314,19 @@ class TestTQDMProgress : DescribeSpec({
 				|not progress: the before times
 				|100%|##########| 3/3 [00:00<?, ?it/s]
 				|not progress: aftermath
+			""".trimMargin()
+
+			// IsoNet2: consecutive unicode bars collapse to the last tick
+			"""
+				|starting refine
+				|Epoch 20:   2%|${"\u258F"}         | 6/374 [00:01<01:53,  3.25 batch/s, Loss: 1.61203, Learning rate: 3.0000e-04]
+				|Epoch 20:   2%|${"\u258F"}         | 7/374 [00:02<01:51,  3.29 batch/s, Loss: 25.16503, Learning rate: 3.0000e-04]
+				|Epoch 20: 100%|${"\u2588".repeat(10)}| 374/374 [01:50<00:00,  3.38 batch/s, Loss: 12.00000, Learning rate: 3.0000e-04]
+				|epoch done
+			""".trimMargin().collapseProgress() shouldBe """
+				|starting refine
+				|Epoch 20: 100%|${"\u2588".repeat(10)}| 374/374 [01:50<00:00,  3.38 batch/s, Loss: 12.00000, Learning rate: 3.0000e-04]
+				|epoch done
 			""".trimMargin()
 		}
 	}
