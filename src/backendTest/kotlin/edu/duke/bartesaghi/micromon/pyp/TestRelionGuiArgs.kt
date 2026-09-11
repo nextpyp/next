@@ -374,6 +374,14 @@ class TestRelionGuiArgs : FunSpec({
 		args.arg("relion_gui_compute", "gpu")!!.copyToNewBlock shouldBe false
 		args.arg("relion_initial_compute", "gpu")!!.copyToNewBlock shouldBe false
 
+		val relionNodes = args.arg("slurm", "relion_nodes")!!
+		relionNodes.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		relionNodes.hidden.isVisibleInBlock("spr_relion_refine") shouldBe true
+		relionNodes.copyToNewBlock shouldBe false
+		relionNodes.condition?.argId shouldBe "optimizer"
+		relionNodes.condition?.groupId shouldBe "relion_classify_optimize"
+		relionNodes.condition?.values shouldBe listOf("em")
+
 		val interval = args.arg("relion_gui_sampling", "healpix_order")!!
 		val initialSampling = args.arg("relion_gui_autosampling", "healpix_order")!!
 		(interval.type as ArgType.TEnum).values.map { it.id } shouldBe
