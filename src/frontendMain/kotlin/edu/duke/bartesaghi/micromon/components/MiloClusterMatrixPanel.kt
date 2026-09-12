@@ -295,7 +295,8 @@ class MiloClusterMatrixPanel(
 				frame.add(status)
 			}
 			if (showCluster) {
-				frame.span("Cluster ${cluster.clusterNum}", classes = setOf("thumbnail-overlay"))
+				// Cluster IDs stay 1-based for selection and image paths; labels are 0-based.
+				frame.span("Cluster ${cluster.clusterNum - 1}", classes = setOf("thumbnail-overlay"))
 			}
 			if (showParticles) {
 				val particleLabel = if (cluster.numParticles == 1) {
