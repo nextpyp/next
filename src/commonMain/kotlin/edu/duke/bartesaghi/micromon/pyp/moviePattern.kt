@@ -826,6 +826,22 @@ private fun isFilenameFloatDot(filename: String, index: Int, end: Int): Boolean 
 }
 
 
+private fun isFilenameBracket(ch: Char): Boolean =
+	ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == '{' || ch == '}'
+
+
+private fun isFilenameDelimiter(filename: String, index: Int, end: Int): Boolean {
+	if (index >= end) {
+		return false
+	}
+	val ch = filename[index]
+	return ch == '_' ||
+		isFilenameBracket(ch) ||
+		(ch == '-' && !isFilenameNumericSign(filename, index, end)) ||
+		(ch == '.' && !isFilenameFloatDot(filename, index, end))
+}
+
+
 fun splitFilenameSegments(filename: String): List<FilenameSegment> {
 	val segments = ArrayList<FilenameSegment>()
 	if (filename.isEmpty()) {
@@ -835,12 +851,9 @@ fun splitFilenameSegments(filename: String): List<FilenameSegment> {
 	val stemEnd = if (extDot > 0) extDot else filename.length
 	var i = 0
 	while (i < stemEnd) {
-		val ch = filename[i]
 		when {
-			ch == '_' ||
-				(ch == '-' && !isFilenameNumericSign(filename, i, stemEnd)) ||
-				(ch == '.' && !isFilenameFloatDot(filename, i, stemEnd)) -> {
-				segments.add(FilenameSegment(ch.toString(), i, true))
+			isFilenameDelimiter(filename, i, stemEnd) -> {
+				segments.add(FilenameSegment(filename[i].toString(), i, true))
 				i += 1
 			}
 			else -> {
@@ -848,17 +861,7 @@ fun splitFilenameSegments(filename: String): List<FilenameSegment> {
 				if (isFilenameNumericSign(filename, i, stemEnd)) {
 					i += 1
 				}
-				while (i < stemEnd) {
-					val next = filename[i]
-					if (next == '_') {
-						break
-					}
-					if (next == '-' && !isFilenameNumericSign(filename, i, stemEnd)) {
-						break
-					}
-					if (next == '.' && !isFilenameFloatDot(filename, i, stemEnd)) {
-						break
-					}
+				while (i < stemEnd && !isFilenameDelimiter(filename, i, stemEnd)) {
 					i += 1
 				}
 				if (i == start) {

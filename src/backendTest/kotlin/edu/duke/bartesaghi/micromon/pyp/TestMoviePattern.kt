@@ -95,6 +95,32 @@ class TestMoviePattern : FunSpec({
 		)
 	}
 
+	test("split treats brackets as delimiters around signed angles") {
+		splitFilenameSegments("Position_1_002[-7.00]_EER.eer").map { it.text } shouldBe listOf(
+			"Position", "_", "1", "_", "002", "[", "-7.00", "]", "_", "EER", ".", "eer"
+		)
+		splitFilenameSegments("TS_01_001(-0.0).tif").map { it.text } shouldBe listOf(
+			"TS", "_", "01", "_", "001", "(", "-0.0", ")", ".", "tif"
+		)
+	}
+
+	test("annotate bracketed angle builds a matching pattern") {
+		val name = "Position_1_002[-7.00]_EER.eer"
+		val segments = splitFilenameSegments(name)
+		val series = segments.mapIndexedNotNull { index, segment ->
+			index.takeIf { !segment.isDelimiter && (segment.text == "Position" || segment.text == "1") }
+		}.toSet()
+		val scan = segments.indexOfFirst { it.text == "002" }
+		val angle = segments.indexOfFirst { it.text == "-7.00" }
+		val ignore = setOf(segments.indexOfFirst { it.text == "EER" })
+		val pattern = moviePatternFromLabeledSegments(name, series, scan, angle, ignore)
+		pattern shouldBe "TILTSERIES_SCANORD[ANGLE]_*.eer"
+		val parsed = matchMovieFilename(pattern, name).shouldNotBeNull()
+		parsed.series shouldBe "Position_1"
+		parsed.scanOrd shouldBe 2
+		parsed.angle shouldBe -7.00
+	}
+
 	test("annotate consecutive series segments") {
 		val name = "TS_54_037_57.0.tif"
 		val segments = splitFilenameSegments(name)
