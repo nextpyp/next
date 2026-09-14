@@ -469,7 +469,12 @@ object RealTimeService {
 
 			// an array job is always watched one element at a time, so pick the first if the client
 			// didn't name one; it doesn't know the array size until we answer
-			val arraySize = job.commands.arraySize
+			val arraySize = try {
+				job.commands.arraySize
+			} catch (t: Throwable) {
+				Backend.log.warn("Failed to read array size for stream log {}", job.id, t)
+				null
+			}
 			val initialArrayId = when {
 				arraySize == null -> null
 				else -> (requestedArrayId ?: 1).coerceIn(1, arraySize)
@@ -815,7 +820,12 @@ object RealTimeService {
 			} else {
 				emptyList()
 			}
-			val elementsAreNamed = arrayId != null && commands.arrayElementsAreNamed()
+			val elementsAreNamed = try {
+				arrayId != null && commands.arrayElementsAreNamed()
+			} catch (t: Throwable) {
+				Backend.log.warn("Failed to read array element names for stream log {}", id, t)
+				false
+			}
 			val chunk = ArrayList<StreamLogMsg>(STREAM_LOG_INIT_CHUNK)
 
 			suspend fun flush(last: Boolean) {
@@ -824,7 +834,16 @@ object RealTimeService {
 					resultType = result?.type,
 					exitCode = result?.exitCode,
 					arrayId = arrayId,
-					arraySize = if (arrayId != null) commands.arraySize else null,
+					arraySize = if (arrayId != null) {
+						try {
+							commands.arraySize
+						} catch (t: Throwable) {
+							Backend.log.warn("Failed to read array size for stream log init {}", id, t)
+							arrayId
+						}
+					} else {
+						null
+					},
 					failedArrayIds = failedArrayIds,
 					elementsAreNamed = elementsAreNamed,
 					last = last

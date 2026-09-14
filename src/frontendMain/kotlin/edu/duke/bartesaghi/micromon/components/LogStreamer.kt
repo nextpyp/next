@@ -2,12 +2,14 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Component
 import io.kvision.html.*
 import io.kvision.utils.perc
 import js.Intl
 import js.ansicolor.addAnsiContent
 import js.ansicolor.stripAnsi
 import kotlinext.js.jsObject
+import kotlinx.browser.window
 import kotlinx.coroutines.channels.SendChannel
 import kotlin.js.Date
 import kotlin.math.abs
@@ -59,6 +61,7 @@ class LogStreamer(
 	private var progressBar: LogProgressBar? = null
 	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
 	private var websocketControl: WebsocketControl
+	private var waitingNotice: Component? = null
 
 	/** Which array element is on screen, or null until the server says, and for non-array jobs. */
 	private var arrayId: Int? = null
@@ -159,7 +162,23 @@ class LogStreamer(
 		return "$year-$month-$day $hour:$minute:$second"
 	}
 
+	private fun clearWaitingNotice() {
+		waitingNotice?.let { logView.remove(it) }
+		waitingNotice = null
+	}
+
+	private fun showWaitingNotice(text: String = "Waiting for job output ...") {
+		if (waitingNotice != null || logView.hasLines) {
+			return
+		}
+		waitingNotice = logView.showLoading(text)
+	}
+
 	private fun addMsgs(messages: List<StreamLogMsg>) {
+
+		if (messages.isNotEmpty()) {
+			clearWaitingNotice()
+		}
 
 		batch {
 
@@ -390,6 +409,7 @@ class LogStreamer(
 			progressBar = null
 			updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
 			logView.clearLog()
+			clearWaitingNotice()
 			initHistory.clear()
 			pendingLive.clear()
 			pendingEnd = null
@@ -431,6 +451,7 @@ class LogStreamer(
 			showCompleteOutput(streamedHistory = initHistory.toList())
 		} else if (msgInit.resultType == null) {
 			beginLive()
+			showWaitingNotice()
 		} else {
 			end(connectionClosing = elementPicker == null)
 			showCompleteOutput(streamedHistory = initHistory.toList())
@@ -595,16 +616,62 @@ class LogStreamer(
 	init {
 
 		websocketControl = WebsocketControl(connector)
+
+		// The control reports the connection as an icon at the end of the controls row, which is easy
+		// to miss above a pane that is simply empty - and a pane that never filled is exactly where a
+		// failed connection shows up. When there is nothing else on screen to read, it is the only
+		// thing this view has to say, so it is said in the pane.
+		val controlStateChange = connector.onStateChange
+		connector.onStateChange = { state, t ->
+			controlStateChange(state, t)
+			if (state == WebsocketConnector.State.Disconnected && t != null && !logView.hasLines) {
+				clearWaitingNotice()
+				logView.errorMessage(t)
+			}
+		}
+
 		logView.addControl(this@LogStreamer.autoScroll)
 		logView.addTrailingControl(this@LogStreamer.resultGlyphElem)
 		logView.addTrailingControl(this@LogStreamer.websocketControl)
 		add(logView)
 
-		// actually start the streaming connection
-		connector.connect()
+		// Connect once this streamer is in the document, but not from inside the render that put it
+		// there. Starting in the constructor races the Cluster Queue popup - the socket opens before
+		// the modal is shown, then Bootstrap's hide event tears it down - so the insert is the right
+		// moment; the hook, however, runs in the middle of Snabbdom's patch, and everything [start]
+		// does asks KVision to render again: the connection's first state change redraws its
+		// indicator, and the waiting notice goes into the view. A render that begins inside a render
+		// patches a tree whose elements the inner one has already replaced, so panels get rebuilt
+		// rather than updated - and each rebuilt panel's own insert hook starts the cycle over, which
+		// is a dock filling with copies of itself until the stack gives out. Queued instead, to run
+		// once the patch that inserted this streamer is finished.
+		addAfterInsertHook {
+			if (!startPending) {
+				startPending = true
+				window.setTimeout({
+					startPending = false
+					start()
+				}, 0)
+			}
+		}
+	}
+
+	/** Set while the insert hook has a [start] queued, so re-renders queue one rather than a pile. */
+	private var startPending = false
+
+	fun start() {
+		if (connector.state == WebsocketConnector.State.Disconnected) {
+			connector.connect()
+		}
+		// A pane with nothing in it says nothing about why. The stream's first answer can itself be
+		// empty - a job that has not written anything yet sends an empty history - so an empty pane
+		// is the normal look of a log that is working, and is indistinguishable from one that never
+		// got going. Say which up front; [applyInit] takes this down when the log arrives.
+		showWaitingNotice("Connecting to the log ...")
 	}
 
 	fun close() {
+		clearWaitingNotice()
 		connector.disconnect()
 	}
 

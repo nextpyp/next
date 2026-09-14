@@ -202,6 +202,9 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		return SQueue(commandExecutor, config, clusterJob.osUsername).isActive(jobId)
 	}
 
+	suspend fun listQueue(jobIds: Collection<Long>): Map<Long, SQueue.ListedJob> =
+		SQueue(commandExecutor, config).list(jobIds)
+
 	override suspend fun cancel(clusterJobs: List<ClusterJob>) {
 
 		// short circuit, just in case

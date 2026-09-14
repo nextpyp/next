@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJobPermission
 import edu.duke.bartesaghi.micromon.cluster.arrayElementNames
 import edu.duke.bartesaghi.micromon.cluster.authClusterJobOrThrow
+import edu.duke.bartesaghi.micromon.cluster.slurm.SlurmQueue
 import io.ktor.application.ApplicationCall
 
 
@@ -53,5 +54,11 @@ actual class ClusterJobsService : IClusterJobsService {
 		val clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 
 		return Cluster.waitingReason(clusterJob)
+	}
+
+	override suspend fun queue(): List<SlurmQueueRow> = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		return SlurmQueue.list(user)
 	}
 }

@@ -22,7 +22,42 @@ interface IClusterJobsService {
 
 	@KVBindingRoute("clusterJobs/waitingReason")
 	suspend fun waitingReason(clusterJobId: String): String
+
+	@KVBindingRoute("clusterJobs/queue")
+	suspend fun queue(): List<SlurmQueueRow>
 }
+
+
+/**
+ * One unfinished nextPYP cluster job joined with live `squeue` fields when available.
+ */
+@Serializable
+data class SlurmQueueRow(
+	val clusterJobId: String,
+	val slurmId: Long?,
+	val webName: String?,
+	val clusterName: String?,
+	val osUsername: String?,
+	val slurmUser: String?,
+	val state: String?,
+	val partition: String?,
+	val reason: String?,
+	val reasonDescription: String?,
+	val nodes: String?,
+	val timeUsed: String?,
+	val timeLimit: String?,
+	val runStatus: RunStatus,
+	val arrayInfo: ClusterJobData.ArrayInfo?,
+	val projectOwnerId: String? = null,
+	val projectOwnerName: String? = null,
+	val projectId: String? = null,
+	val projectName: String? = null,
+	val jobId: String? = null,
+	val jobName: String? = null,
+	val sessionId: String? = null,
+	val sessionName: String? = null,
+	val sessionTypeId: String? = null
+)
 
 
 @Serializable

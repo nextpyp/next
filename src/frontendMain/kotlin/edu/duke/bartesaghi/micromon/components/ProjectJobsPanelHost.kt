@@ -885,7 +885,9 @@ fun makeJobsPanelResizable(panelRight: Container) {
 		return
 	}
 
-	val handle = Div(classes = setOf("jobs-resize-handle"))
+	// Added, not given to the constructor, so the lookup above finds it - see the note on the logs
+	// dock handle below.
+	val handle = Div().apply { addCssClass("jobs-resize-handle") }
 	panelRight.add(handle)
 
 	var dragging = false
@@ -979,7 +981,15 @@ private const val dockedLogsPanelMinHeight = 120
 private const val dockedLogsPanelDefaultHeight = 400
 
 private fun dockedLogsPanelMaxHeight(panelBottom: Div): Int {
-	val parentHeight = panelBottom.getHTMLElementOrThrow().parentElement?.clientHeight ?: 800
+	// A dock that has not been laid out yet - no element, or one the page has given no height - still
+	// has to be given a height to open at, and the default is a better answer than the minimum. This
+	// is the only step in opening a log that can fail outright, and a log that cannot be measured is
+	// no reason for the click to do nothing at all.
+	val parentHeight = panelBottom.getHTMLElement()
+		?.parentElement
+		?.clientHeight
+		?.takeIf { it > 0 }
+		?: 800
 	return (parentHeight * 0.85).toInt().coerceAtLeast(dockedLogsPanelMinHeight)
 }
 
@@ -1193,7 +1203,12 @@ fun makeDockedLogsPanelResizable(panelBottom: Div) {
 		return
 	}
 
-	val handle = Div(classes = setOf("logs-resize-handle"))
+	// Added rather than given to the constructor so that the check above, and the one in
+	// [prepareLogsDockForLayoutRebuild] that means to keep this handle, can find it: KVision holds
+	// constructor classes in `intClasses`, which `hasCssClass` does not read (ProjectView has a note
+	// on the same trap). Constructed with the class, a dock grows another handle for every log opened
+	// into it, and the rebuild that means to keep the handle removes it instead.
+	val handle = Div().apply { addCssClass("logs-resize-handle") }
 	panelBottom.add(handle)
 
 	var dragging = false

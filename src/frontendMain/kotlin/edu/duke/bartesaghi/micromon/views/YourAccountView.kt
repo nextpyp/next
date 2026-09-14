@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.MyJobsCache
 import edu.duke.bartesaghi.micromon.components.MyJobsTable
 import edu.duke.bartesaghi.micromon.components.MyWorkflowsPanel
+import edu.duke.bartesaghi.micromon.components.SlurmQueuePanel
 import edu.duke.bartesaghi.micromon.components.flatLazyTabPanel
 import edu.duke.bartesaghi.micromon.components.lazyTabPanel
 import edu.duke.bartesaghi.micromon.services.AdminInfo
@@ -87,8 +88,16 @@ class YourAccountView : View {
 
 		barMain.div("Hello, ${session.name}", classes = setOf("job-meta-info"))
 
+		val loadingElem = content.loading("Loading ...")
 		AppScope.launch {
-			val info = Admin.info.get()
+			val info = try {
+				Admin.info.get()
+			} catch (t: Throwable) {
+				content.remove(loadingElem)
+				content.errorMessage(t)
+				return@launch
+			}
+			content.remove(loadingElem)
 			if (info.groups.isNotEmpty()) {
 				barMain.div("Group(s): ${info.groups.sortedBy { it.name }.joinToString(", ") { it.name }}", classes = setOf("job-meta-info"))
 			}
@@ -99,22 +108,28 @@ class YourAccountView : View {
 					"fas fa-key"
 				).onGoToSetPassword()
 			}
-		}
 
-		content.lazyTabPanel {
-			addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
-				lazyTab.elem.add(AppsPanel(session))
-			}
-			addTab("My Jobs", "fas fa-tasks") { lazyTab ->
-				lazyTab.elem.myJobsTab()
-			}
-			addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
-				lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
-					add(MyWorkflowsPanel())
+			content.lazyTabPanel {
+				addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
+					lazyTab.elem.add(AppsPanel(session))
 				}
-			}
-			addTab("Administration", "fas fa-cogs") { lazyTab ->
-				lazyTab.elem.adminTab()
+				addTab("My Jobs", "fas fa-tasks") { lazyTab ->
+					lazyTab.elem.myJobsTab()
+				}
+				if (info.clusterMode == ClusterMode.SLURM) {
+					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
+						lazyTab.elem.addCssClass("slurm-queue-host")
+						lazyTab.elem.add(SlurmQueuePanel(admin = false))
+					}
+				}
+				addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
+					lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
+						add(MyWorkflowsPanel())
+					}
+				}
+				addTab("Administration", "fas fa-cogs") { lazyTab ->
+					lazyTab.elem.adminTab()
+				}
 			}
 		}
 	}
@@ -262,6 +277,9 @@ class YourAccountView : View {
 				ClusterMode.SLURM -> {
 					addTab("Cluster templates", "fas fa-file-code") { lazyTab ->
 						AdminClusterTemplatesTab(lazyTab.elem)
+					}
+					addTab("Slurm", "fas fa-list") { lazyTab ->
+						AdminSlurmTab(lazyTab.elem)
 					}
 				}
 

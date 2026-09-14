@@ -178,6 +178,12 @@ class WebsocketConnector(
 
 		val oldState = state
 
+		// A close before the first connect used to leave the connector in Disconnecting, so later
+		// start() calls saw a live-looking state and never opened the socket.
+		if (oldState == State.Disconnected) {
+			return
+		}
+
 		changeState(State.Disconnecting)
 
 		when (oldState) {
@@ -186,6 +192,7 @@ class WebsocketConnector(
 				// cancel the connecting job
 				connectingJob?.cancel()
 				connectingJob = null
+				changeState(State.Disconnected)
 			}
 
 			State.Connected -> {

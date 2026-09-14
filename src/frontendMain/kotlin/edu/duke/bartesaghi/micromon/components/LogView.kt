@@ -984,6 +984,8 @@ class LogView(
 	/** Drop this view's controls row, for when the panel around it provides one covering both. */
 	fun hideControls() {
 		controlsElem.visible = false
+		// `.log-view .controls { display: flex }` is more specific than KVision's `.hidden`
+		controlsElem.addCssClass("log-view-controls-hidden")
 	}
 
 	/** Whether any of the log is on screen, ie whether there is anything here to read yet. */

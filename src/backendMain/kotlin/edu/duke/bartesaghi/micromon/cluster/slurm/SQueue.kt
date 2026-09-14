@@ -12,6 +12,133 @@ class SQueue(
 	val osUsername: String? = null
 ) {
 
+	companion object {
+
+		const val LIST_DELIMITER = "|"
+
+		/**
+		 * Parent job id, job/task id, name, user, state, partition, reason, nodelist, elapsed, time limit.
+		 * https://slurm.schedmd.com/squeue.html#OPT_format
+		 */
+		const val LIST_FORMAT = "%A|%i|%j|%u|%T|%P|%r|%N|%M|%l"
+
+		const val LIST_CHUNK_SIZE = 200
+
+		private val invalidJobLine = "slurm_load_jobs error: Invalid job id specified"
+
+		fun parentIdFrom(jobIdField: String): Long? {
+			val parent = jobIdField.substringBefore('_')
+			return parent.toLongOrNull()
+		}
+
+		fun parseLine(line: String): RawLine? {
+			val trimmed = line.trim()
+			if (trimmed.isEmpty() || trimmed.contains(invalidJobLine)) {
+				return null
+			}
+			val parts = trimmed.split(LIST_DELIMITER, limit = 10)
+			if (parts.size < 7) {
+				return null
+			}
+			val taskId = parts[1].trim()
+			val parentId = parts[0].trim().toLongOrNull()
+				?: parentIdFrom(taskId)
+				?: return null
+			return RawLine(
+				parentId = parentId,
+				taskId = taskId,
+				name = parts[2].trim(),
+				user = parts[3].trim(),
+				state = parts[4].trim(),
+				partition = parts[5].trim(),
+				reason = blankToNull(parts[6]),
+				nodes = parts.getOrNull(7)?.let { blankToNull(it) },
+				timeUsed = parts.getOrNull(8)?.let { blankToNull(it) },
+				timeLimit = parts.getOrNull(9)?.let { blankToNull(it) }
+			)
+		}
+
+		fun parseLines(lines: List<String>): List<RawLine> =
+			lines.mapNotNull { parseLine(it) }
+
+		fun aggregate(lines: List<RawLine>): Map<Long, ListedJob> {
+			if (lines.isEmpty()) {
+				return emptyMap()
+			}
+			return lines.groupBy { it.parentId }.mapValues { (parentId, group) ->
+				val first = group.first()
+				ListedJob(
+					slurmId = parentId,
+					name = first.name,
+					user = first.user,
+					state = preferredState(group.map { it.state }),
+					partition = first.partition,
+					reason = group.mapNotNull { it.reason }.firstOrNull(),
+					nodes = group.mapNotNull { it.nodes }.distinct().joinToString(",").ifBlank { null },
+					timeUsed = group.mapNotNull { it.timeUsed }.firstOrNull(),
+					timeLimit = first.timeLimit
+				)
+			}
+		}
+
+		private val stateRank = listOf(
+			"RUNNING",
+			"COMPLETING",
+			"CONFIGURING",
+			"PENDING",
+			"SUSPENDED"
+		)
+
+		internal fun preferredState(states: List<String>): String {
+			if (states.isEmpty()) {
+				return ""
+			}
+			return states.minByOrNull { state ->
+				val i = stateRank.indexOf(state.uppercase())
+				if (i < 0) stateRank.size else i
+			} ?: states.first()
+		}
+
+		private fun blankToNull(value: String): String? {
+			val trimmed = value.trim()
+			return trimmed.takeIf { it.isNotEmpty() && !it.equals("None", ignoreCase = true) && it != "(null)" }
+		}
+
+		fun reasonDescription(reason: String?): String? {
+			if (reason == null) {
+				return null
+			}
+			return JobReason[reason]?.description
+		}
+	}
+
+	/** One squeue row before array tasks are folded onto their parent job. */
+	data class RawLine(
+		val parentId: Long,
+		val taskId: String,
+		val name: String,
+		val user: String,
+		val state: String,
+		val partition: String,
+		val reason: String?,
+		val nodes: String?,
+		val timeUsed: String?,
+		val timeLimit: String?
+	)
+
+	/** Live Slurm fields for one parent job (array tasks aggregated). */
+	data class ListedJob(
+		val slurmId: Long,
+		val name: String,
+		val user: String,
+		val state: String,
+		val partition: String,
+		val reason: String?,
+		val nodes: String?,
+		val timeUsed: String?,
+		val timeLimit: String?
+	)
+
 	/**
 	 * SLURM squeue formats:
 	 * https://slurm.schedmd.com/squeue.html#OPT_format
@@ -35,7 +162,31 @@ class SQueue(
 
 		// get the result, or return null to signal no result
 		return lines.firstOrNull()
-			?.takeIf { it != "slurm_load_jobs error: Invalid job id specified" }
+			?.takeIf { it != invalidJobLine }
+	}
+
+	/**
+	 * One squeue call (chunked) for many parent job ids. Array tasks fold onto the parent id.
+	 * Does not wrap as a per-job OS user; runs as the configured Slurm login identity.
+	 */
+	suspend fun list(jobIds: Collection<Long>): Map<Long, ListedJob> {
+		val unique = jobIds.filter { it > 0 }.distinct()
+		if (unique.isEmpty()) {
+			return emptyMap()
+		}
+		val out = LinkedHashMap<Long, ListedJob>()
+		for (chunk in unique.chunked(LIST_CHUNK_SIZE)) {
+			val cmd = Command(config.cmdSqueue,
+				"-j", chunk.joinToString(","),
+				"-h", "--format=$LIST_FORMAT"
+			)
+			val lines = commandExecutor.connection {
+				exec(cmd)
+					.console
+			}
+			out.putAll(aggregate(parseLines(lines)))
+		}
+		return out
 	}
 
 	suspend fun isActive(jobId: Long): Boolean {

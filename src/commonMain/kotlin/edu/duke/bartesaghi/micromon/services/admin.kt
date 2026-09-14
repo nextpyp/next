@@ -55,6 +55,9 @@ interface IAdminService {
 	@KVBindingRoute("admin/jobs")
 	suspend fun jobs(): JobsAdminData
 
+	@KVBindingRoute("admin/slurmQueue")
+	suspend fun slurmQueue(): List<SlurmQueueRow>
+
 	@KVBindingRoute("admin/perf")
 	suspend fun perf(): PerfData
 

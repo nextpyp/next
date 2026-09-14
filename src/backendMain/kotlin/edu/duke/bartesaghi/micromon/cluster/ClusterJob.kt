@@ -176,7 +176,10 @@ class ClusterJob(
 			}
 
 			fun fromDoc(doc: Document): Log {
-				val (sbatchId, arrayId) = ClusterJobs.Log.parseId(doc.getString("_id"))
+				val rawId = doc["_id"] as? String
+					?: doc["_id"]?.toString()
+					?: throw IllegalArgumentException("cluster log has no _id")
+				val (sbatchId, arrayId) = ClusterJobs.Log.parseId(rawId)
 				return Log(
 					sbatchId,
 					arrayId,
@@ -258,7 +261,8 @@ class ClusterJob(
 			fun fromDBList(list: List<Any?>) =
 				HistoryEntry(
 					status = Status[list[0] as String],
-					timestamp = list[1] as Long
+					timestamp = (list.getOrNull(1) as? Number)?.toLong()
+						?: throw IllegalArgumentException("history entry has no timestamp")
 				)
 		}
 	}
@@ -273,7 +277,7 @@ class ClusterJob(
 		companion object {
 
 			fun fromDoc(doc: Document) = FailureEntry(
-				timestamp = Instant.ofEpochMilli(doc.getLong("timestamp"))
+				timestamp = Instant.ofEpochMilli((doc["timestamp"] as? Number)?.toLong() ?: 0L)
 			)
 		}
 	}
@@ -296,8 +300,12 @@ class ClusterJob(
 		companion object {
 
 			fun fromDoc(doc: Document) = LaunchResult(
-				jobId = doc.getLong("id"),
-				out = doc.getString("out"),
+				jobId = when (val id = doc["id"]) {
+					is Number -> id.toLong()
+					is String -> id.toLongOrNull()
+					else -> null
+				},
+				out = doc.getString("out") ?: "",
 				command = doc.getString("command"),
 			)
 		}

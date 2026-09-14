@@ -1157,10 +1157,9 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar {
 	display: flex;
 	flex-direction: column;
-	flex: 1 1 auto;
-	flex-shrink: 1;
+	flex: 0 0 auto;
+	flex-shrink: 0;
 	min-width: 0;
-	min-height: 0;
 	margin-bottom: 0;
 	padding: 0;
 	gap: 0;
@@ -1170,17 +1169,15 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs {
 	display: flex;
 	flex-direction: column;
-	flex: 1 1 auto;
+	flex: 0 0 auto;
 	min-width: 0;
-	min-height: 0;
 	padding: 0;
 }
 
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) {
 	display: flex;
 	flex-direction: column;
-	flex: 1 1 auto;
-	min-height: 0;
+	flex: 0 0 auto;
 }
 
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs {
@@ -1188,22 +1185,15 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	margin: 0;
 }
 
+/* Bodies live in .cluster-job-log-bodies, not in this empty TabPanel content sibling. */
 .cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
-	flex: 1 1 auto;
-	min-height: 0;
-	display: grid;
-	grid-template-columns: 1fr;
-	grid-template-rows: minmax(0, 1fr);
-	overflow: hidden;
-	padding: 0;
-	margin: 0;
-}
-
-/* Stack tab panes in one grid cell so inactive panes don't reserve vertical space. */
-.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
-	grid-column: 1;
-	grid-row: 1;
-	min-height: 0;
+	display: none !important;
+	height: 0 !important;
+	flex: 0 0 0 !important;
+	min-height: 0 !important;
+	overflow: hidden !important;
+	padding: 0 !important;
+	margin: 0 !important;
 }
 
 .cluster-job-logs-segmented ul.nav-tabs .nav-link .icon,
@@ -1225,8 +1215,8 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto auto;
-	grid-template-rows: auto minmax(0, 1fr);
-	flex: 1 1 auto;
+	grid-template-rows: auto;
+	flex: 0 0 auto;
 	min-height: 0;
 }
 
@@ -1266,25 +1256,15 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	z-index: 1;
 }
 
-/* KVision TabPanelContent renders only the active tab body (no .active on the pane). */
+/* TabPanel still emits a content sibling; Launch/Output are in .cluster-job-log-bodies. */
 .cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
-	grid-column: 1 / -1;
-	grid-row: 2;
-	min-height: 0;
-	overflow: hidden;
-	display: flex;
-	flex-direction: column;
-	padding: 0 10px 10px;
-	box-sizing: border-box;
-	align-self: stretch;
-	background: var(--jobs-bg, var(--surface-panel));
-}
-
-.cluster-job-logs-chrome-dock.cluster-job-logs-segmented .cluster-job-logs-tab-bar > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
-	flex: 1 1 auto;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
+	display: none !important;
+	height: 0 !important;
+	flex: 0 0 0 !important;
+	min-height: 0 !important;
+	overflow: hidden !important;
+	padding: 0 !important;
+	border: none !important;
 }
 
 /* First cell of the tab row: which log this pane is showing. */
@@ -11086,8 +11066,13 @@ div.gain-profile-canvas-host > canvas {
 .cluster-job-logs-popup.max-height-dialog div.modal-dialog div.modal-content {
 	display: flex;
 	flex-direction: column;
+	height: 100%;
 	max-height: 100%;
 	overflow: hidden;
+}
+
+.cluster-job-logs-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-header {
+	flex-shrink: 0;
 }
 
 .cluster-job-logs-popup.max-height-dialog div.modal-dialog div.modal-content > .modal-body {
@@ -11181,11 +11166,36 @@ div.gain-profile-canvas-host > canvas {
 /* need to set strict y limits on these elements so log scrolling works properly */
 .cluster-job-logs .tabs,
 .cluster-job-logs .tabs > div,
-.cluster-job-logs .tabs > div > div,
-.cluster-job-logs .tabs > div > div > div {
+.cluster-job-logs .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
     display: flex;
     flex-direction: column;
-    overflow-y: hidden;
+    overflow: hidden;
+    min-height: 0;
+}
+
+/*
+ * Do not force `display: flex` on every tab pane. That override beats Bootstrap/KVision hiding
+ * the inactive pane, so Launch and Output stacked in the popup (two control bars) and the log
+ * scroller was clipped to nothing. Only the active pane is a flex column.
+ */
+.cluster-job-logs .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .tab-pane:not(.active),
+.cluster-job-logs .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .kv-tabpane:not(.active),
+.cluster-job-logs .cluster-job-log-tab-hidden,
+.cluster-job-log-bodies > .cluster-job-log-tab-hidden,
+.cluster-job-logs.cluster-job-logs-show-output .launch,
+.cluster-job-logs.cluster-job-logs-show-launch .output,
+.tabs.cluster-job-logs-show-output .launch,
+.tabs.cluster-job-logs-show-launch .output {
+	display: none !important;
+}
+
+.cluster-job-logs .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .tab-pane.active,
+.cluster-job-logs .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > .kv-tabpane.active {
+	display: flex !important;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden !important;
 }
 
 .cluster-job-logs .tabs > div > div {
@@ -11601,9 +11611,84 @@ div.gain-profile-canvas-host > canvas {
 	right: auto;
 	bottom: auto;
 	margin: 0;
-	height: 100%;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	height: auto;
 	min-height: 0;
-	flex-grow: 1;
+	overflow: hidden;
+}
+
+.cluster-job-logs-popup .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	display: none !important;
+	height: 0 !important;
+	flex: 0 0 0 !important;
+	min-height: 0 !important;
+	overflow: hidden !important;
+	padding: 0 !important;
+	border: none !important;
+}
+
+.cluster-job-logs-popup .cluster-job-log-bodies {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.cluster-job-log-panel > .cluster-job-log-bodies {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	padding: 0 10px 10px;
+	box-sizing: border-box;
+	background: var(--jobs-bg, var(--surface-panel));
+}
+
+.cluster-job-logs-popup .cluster-job-log-bodies > .launch,
+.cluster-job-logs-popup .cluster-job-log-bodies > .output,
+.cluster-job-log-panel > .cluster-job-log-bodies > .launch,
+.cluster-job-log-panel > .cluster-job-log-bodies > .output {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.cluster-job-logs-popup.cluster-job-logs-show-output .launch,
+.cluster-job-logs-popup:has(.nav-tabs .nav-item:nth-child(2) .nav-link.active) .launch,
+.cluster-job-log-panel.cluster-job-logs-show-output .launch {
+	display: none !important;
+}
+
+.cluster-job-logs-popup.cluster-job-logs-show-launch .output,
+.cluster-job-logs-popup:has(.nav-tabs .nav-item:nth-child(1) .nav-link.active) .output,
+.cluster-job-log-panel.cluster-job-logs-show-launch .output {
+	display: none !important;
+}
+
+.cluster-job-logs-popup .log-tab-body,
+.cluster-job-logs-popup .log-streamer,
+.cluster-job-logs-popup .log-view {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.cluster-job-logs-popup .log-view .log-scroller {
+	flex: 1 1 0;
+	min-height: 12rem;
+	overflow: auto !important;
+}
+
+.cluster-job-logs-popup .tab-content,
+.cluster-job-logs-popup .tab-pane,
+.cluster-job-logs-popup .kv-tab-content,
+.cluster-job-logs-popup .kv-tabpane {
+	overflow: hidden !important;
 }
 
 /* Docked logs: no in-panel title (Logs tab / jobs context is enough) */
@@ -12188,11 +12273,11 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	border-right: 1px solid rgba(37, 99, 212, 0.18);
 }
 
-/* Modal / classic chrome: white body padding under the sized-panel header */
+/* Tab chips only: bodies live in .cluster-job-log-bodies. */
 .cluster-job-log-panel > .tabs {
-	flex: 1 1 auto;
+	flex: 0 0 auto;
 	min-height: 0;
-	padding: 0 10px 8px;
+	padding: 6px 10px 0;
 	box-sizing: border-box;
 }
 
@@ -12200,7 +12285,8 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 .cluster-job-logs-tab-bar {
 	display: flex;
 	flex-direction: column;
-	flex-grow: 1;
+	flex-grow: 0;
+	flex-shrink: 0;
 	min-height: 0;
 	min-width: 0;
 	gap: 0;
@@ -12209,10 +12295,9 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 .cluster-job-logs-tab-bar > .tabs {
 	display: flex;
 	flex-direction: column;
-	flex: 1 1 auto;
+	flex: 0 0 auto;
 	width: 100%;
 	min-width: 0;
-	min-height: 0;
 	padding: 0;
 }
 
@@ -12227,11 +12312,11 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	min-height: 0;
 }
 
-.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div,
-.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > div > div {
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > .tab-pane.active,
+.cluster-job-log-panel > .cluster-job-logs-tab-bar > .tabs ul.nav-tabs + div > .kv-tabpane.active {
 	display: flex;
 	flex-direction: column;
-	overflow-y: hidden;
+	overflow: hidden;
 }
 
 /* the actual scrollable log body takes all remaining space */
@@ -18552,6 +18637,10 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	min-height: calc(var(--log-control-height) + 2 * var(--log-controls-padding-y));
 }
 
+.log-view .controls.log-view-controls-hidden {
+	display: none !important;
+}
+
 /* Tab-adjacent log panels: controls sit in the white body under the sized-panel header */
 .tabs-nested .log-view .controls,
 .cluster-job-logs-segmented .log-view .controls,
@@ -20339,5 +20428,292 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 .my-jobs-table .blocks-table-actions .btn i {
 	font-size: 0.85rem;
 	line-height: 1;
+}
+
+/*
+ * Cluster Queue fills the Your Account / Admin tab, table scrolling above a bottom
+ * logs dock — the same split the session and project pages use. Without a bounded
+ * height the dock sat under the table and was clipped by the tab stack's
+ * overflow:hidden, so Logs looked like it opened nothing.
+ */
+.slurm-queue-host {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: hidden;
+}
+
+.slurm-queue-tab {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: hidden;
+	position: relative;
+}
+
+.slurm-queue-table {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+}
+
+div.your-account .block-view-content .tabs-nested:has(.slurm-queue-host),
+div.admin .block-view-content .tabs-nested:has(.slurm-queue-host) {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+}
+
+div.your-account .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs),
+div.admin .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs),
+div.your-account .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs),
+div.admin .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs) {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+div.your-account .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div,
+div.admin .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div,
+div.your-account .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div,
+div.admin .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+div.your-account .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div > *,
+div.admin .block-view-content > .tabs:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div > *,
+div.your-account .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div > *,
+div.admin .block-view-content .tabs-nested:has(.slurm-queue-host) > div:has(> ul.nav-tabs) > ul.nav-tabs + div > * {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: auto;
+}
+
+div.your-account .block-view-content .slurm-queue-host,
+div.admin .block-view-content .slurm-queue-host {
+	overflow: hidden;
+}
+
+/*
+ * Logs dock under the cluster queue table. Sizing and the drag handle come from the shared
+ * .panel-project-bottom rules; these give it the gutter and the card edge the block and session
+ * docks get from rules scoped to those pages.
+ */
+.slurm-queue-tab > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
+	flex: 0 0 auto;
+	margin: 9px 0 0 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.slurm-queue-tab > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-pinned {
+	background-color: var(--surface-panel);
+	border: 1px solid var(--border-default);
+	border-radius: 8px;
+	box-shadow: var(--shadow-panel);
+	margin: 0;
+	padding: 0;
+	box-sizing: border-box;
+}
+
+/* Maximized: over the table, the way the session dock covers its content column. */
+.slurm-queue-tab > .panel-project-bottom.logs-panel-resizable.docked-logs-open.docked-logs-maximized {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: auto !important;
+	margin: 0 !important;
+	z-index: 40;
+}
+
+.slurm-queue-tab > .empty,
+.slurm-queue-table > .empty {
+	margin: 24px 0;
+}
+
+.slurm-queue-table.slurm-queue-table .selection.slurm-queue-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 0 0 12px;
+	padding: 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.slurm-queue-table .selection .search-box-container {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	width: 260px;
+	max-width: 100%;
+	margin: 0;
+	flex: 0 0 260px;
+}
+
+.slurm-queue-table .selection .search-box-container .search-box,
+.slurm-queue-table .selection .search-box-container .search-box.form-group {
+	padding-left: 36px;
+	width: 100% !important;
+	margin: 0;
+	box-sizing: border-box;
+}
+
+.slurm-queue-table .selection .search-box-container .search-box .form-control {
+	width: 100%;
+	height: 36px;
+	border-radius: 8px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-shadow: none;
+	padding: 0 12px 0 36px;
+	line-height: 36px;
+}
+
+.slurm-queue-table .selection .search-box-container .search-box .form-control:focus {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
+}
+
+.slurm-queue-table .selection .search-box-container .search-box-icon {
+	position: absolute;
+	top: 50%;
+	left: 12px;
+	transform: translateY(-50%);
+	color: #98a2b3;
+	pointer-events: none;
+	z-index: 1;
+}
+
+.slurm-queue-table .selection .search-second-container {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.slurm-queue-table .selection .search-second-container .form-group,
+.slurm-queue-table .selection .search-second-container .sort-order,
+.slurm-queue-table .selection .search-second-container .type-filter,
+.slurm-queue-table .selection .search-second-container .project-filter {
+	width: 160px !important;
+	max-width: 160px;
+	flex: 0 0 160px;
+	margin: 0;
+}
+
+.slurm-queue-table .selection .search-results {
+	white-space: nowrap;
+	color: #6c757d;
+	font-size: 0.85em;
+}
+
+.slurm-queue-table .slurm-queue-refresh {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-left: auto;
+	flex: 0 0 auto;
+}
+
+.slurm-queue-table .slurm-queue-refresh .last-refreshed,
+.slurm-queue-table .slurm-queue-refresh .refresh-status {
+	color: #6c757d;
+	font-size: 0.85em;
+	white-space: nowrap;
+}
+
+.slurm-queue-table .slurm-queue-refresh .refresh-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-style: italic;
+}
+
+.slurm-queue-table .slurm-queue-refresh .btn {
+	margin: 0;
+	height: 36px;
+}
+
+/* The logs chip sets the row height; keep every other cell on that same midline. */
+.slurm-queue-table .tabulator .tabulator-row .tabulator-cell {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
+}
+
+.slurm-queue-table .blocks-table-actions {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.slurm-queue-table .blocks-table-actions .btn {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+	box-sizing: border-box;
+}
+
+.slurm-queue-table .blocks-table-actions .btn .icon,
+.slurm-queue-table .blocks-table-actions .btn i {
+	font-size: 0.85rem;
+	line-height: 1;
+}
+
+.slurm-queue-table .block-state-cell {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5em;
+	min-width: 0;
+}
+
+.slurm-queue-owner-cell {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 2px;
+}
+
+.slurm-queue-array {
+	font-size: 0.8em;
+	color: #6c757d;
+}
+
+.slurm-queue-tab .jobs-stat-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.admin-slurm .slurm-queue-tab {
+	padding: 0;
 }
 

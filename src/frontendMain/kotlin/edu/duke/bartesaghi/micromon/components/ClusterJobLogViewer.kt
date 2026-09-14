@@ -14,8 +14,11 @@ import io.kvision.panel.SimplePanel
 import kotlin.js.Date
 import js.destroyTouchSpins
 import js.destroyOrphanedTouchSpins
+import js.getHTMLElement
+import kotlinx.browser.window
 import kotlinx.html.dom.append
 import kotlinx.html.option
+import org.w3c.dom.Element
 
 
 /**
@@ -193,6 +196,23 @@ class ClusterJobLogViewer private constructor(
 						forget(stale)
 					}
 				}
+			} else {
+
+				// A log opened with no dock and no area - a leftover popup path - has no panes
+				// either. Every pane still held belongs to a view that is no longer on screen.
+				for (stale in openViewers.toList()) {
+					forget(stale)
+				}
+				collapseSplitIfUnderused()
+
+				// The popup for this job is already up, though, and that is what the click is asking for
+				currentModalViewer
+					?.takeIf { it.clusterJobId == clusterJobId }
+					?.let { alreadyOpen ->
+						alreadyOpen.win?.show()
+						alreadyOpen.logStreamer.start()
+						return alreadyOpen
+					}
 			}
 
 			// Already open somewhere: bring it to the focused pane rather than opening it twice.
@@ -227,6 +247,15 @@ class ClusterJobLogViewer private constructor(
 				currentModalViewer = viewer
 				win.add(viewer.dockableElem)
 				win.show()
+				// Opened straight from here rather than left to the popup's own events. The stream is
+				// otherwise started by the Output tab becoming active, which waits on the round trip
+				// this viewer's constructor just sent, or by the element being inserted - and either
+				// can be missed, which leaves the popup on screen with a pane that never fills.
+				viewer.logStreamer.start()
+				// the popup keeps anything the renderer left in it, same as a dock does - see
+				// [sweepOrphanedPanels]
+				viewer.dockableElem.getHTMLElement()
+					?.let { sweepPanelElements(win, listOf(it)) }
 				return viewer
 			}
 
@@ -314,6 +343,9 @@ class ClusterJobLogViewer private constructor(
 			maximized = false
 			emptyPaneElem.parent?.remove(emptyPaneElem)
 			splitHandleElem.parent?.remove(splitHandleElem)
+			// no log is mounted here any more, so any panel still in this dock is one the renderer lost
+			// track of on the way out (see [sweepOrphanedPanels])
+			sweepPanelElements(panelBottom, emptyList())
 			if (dockElem === panelBottom) {
 				dockElem = null
 			}
@@ -623,8 +655,64 @@ class ClusterJobLogViewer private constructor(
 				viewer.refreshDockChrome()
 			}
 
+			sweepOrphanedPanels()
+
 			// KVision leaves TouchSpin's ▲/▼ artifacts behind when a parked log's panel is unmounted
 			destroyOrphanedTouchSpins()
+		}
+
+		/**
+		 * Take out panels that are on screen without belonging to a pane.
+		 *
+		 * KVision only ever removes an element it still knows about, and it can lose track of one: a
+		 * panel is rebuilt as a new element whenever it moves - between the panes, between the dock and
+		 * the page - and a render that goes astray, because something else on the page moved DOM the
+		 * renderer thinks it placed, leaves the element that was there orphaned in the container
+		 * instead. Nothing reaches it after that. It is frozen at whatever it looked like when it was
+		 * abandoned, closing the log it belonged to does not take it down, and every log opened after
+		 * that stacks another one below it - which is the dock filling up with empty copies of itself.
+		 *
+		 * The panes know which elements are theirs, so they are also what tells the rest apart. Cheap
+		 * enough to do on every render: a container has two panels in it, or three with the
+		 * placeholder.
+		 */
+		private fun sweepOrphanedPanels() {
+
+			// What the panes are entitled to. A pane whose panel has no element yet is one KVision has
+			// still to build, and nothing here can tell which of the panels on screen was meant to be
+			// it - so leave them all rather than sweep the wrong one.
+			val kept = ArrayList<Element>()
+			for (i in 0 until paneCount) {
+				val viewer = panes[i]
+					?: continue
+				kept.add(viewer.dockableElem.getHTMLElement() ?: return)
+			}
+			// the placeholder counts as a panel, but only while it is one this render mounted
+			emptyPaneElem
+				.takeIf { it.parent != null }
+				?.getHTMLElement()
+				?.let { kept.add(it) }
+
+			// Both containers, not only the one laying the panes out: the other one is exactly where a
+			// panel left behind by the move between them would be.
+			for (container in listOfNotNull<Widget>(dockElem, areaElem)) {
+				sweepPanelElements(container, kept)
+			}
+		}
+
+		/** Removes every log panel in [container] but the elements in [kept]. */
+		private fun sweepPanelElements(container: Widget, kept: List<Element>) {
+			val containerElem = container.getHTMLElement()
+				?: return
+			// anywhere inside, not just directly in it: a popup keeps its panel a few elements down
+			val panels = containerElem.querySelectorAll(".cluster-job-log-panel")
+			for (i in panels.length - 1 downTo 0) {
+				val panel = panels.item(i) as? Element
+					?: continue
+				if (kept.none { it === panel }) {
+					panel.remove()
+				}
+			}
 		}
 
 		/** The handle only exists while there are two panes to divide. */
@@ -741,6 +829,13 @@ class ClusterJobLogViewer private constructor(
 
 	private val tabs = LazyTabPanel(classes = setOf("tabs"))
 	private val logsTabBar = Div(classes = setOf("cluster-job-logs-tab-bar"))
+	/**
+	 * Launch/Output bodies live here, not inside KVision's TabPanel.
+	 *
+	 * TabPanelContent keeps every pane in the layout (no `.active` on the pane), so both toolbars
+	 * stacked whenever the bodies were children of the tabs.
+	 */
+	private val logBodiesElem = Div(classes = setOf("cluster-job-log-bodies"))
 
 	/** Full description of this log, too long for a chip but the right thing for its tooltip. */
 	private val dockLabel = logsDockLabel(chrome, blockLabel, name, startedAtMs)
@@ -955,13 +1050,27 @@ class ClusterJobLogViewer private constructor(
 
 		if (win != null) {
 
-			// wire up events
+			// hide.bs.modal can fire while the dialog is being shown (and unmount() also calls
+			// hide()). Tear the stream down only after the popup has actually left the screen.
+			var modalWasShown = false
 			win.onEvent {
 
-				// make sure to cleanly close the websocket connection when we close the popup
-				hideBsModal = {
-					if (!pinned) {
-						closeLog(this@ClusterJobLogViewer)
+				shownBsModal = {
+					modalWasShown = true
+					logStreamer.start()
+				}
+				hiddenBsModal = {
+					if (modalWasShown && !pinned) {
+						// Only once the dialog really has gone. Bootstrap also reports a hide for a
+						// dialog that is still up, when a render rebuilds the element it was shown on,
+						// and closing the log on that takes the panel out of a popup the reader is
+						// looking at and drops its stream: a window with an empty pane in it that
+						// nothing will ever fill.
+						window.requestAnimationFrame {
+							if (!win.isOnScreen()) {
+								closeLog(this@ClusterJobLogViewer)
+							}
+						}
 					}
 				}
 			}
@@ -1088,7 +1197,15 @@ class ClusterJobLogViewer private constructor(
 	/** Take the panel off screen. */
 	private fun unmount() {
 		win?.hide()
+		// Taken off the widget tree and then, if that left it on the page, off the page as well. KVision
+		// only removes an element it still knows about, and a panel it has lost track of would otherwise
+		// stay in the dock for good - see [sweepOrphanedPanels], which is what catches the ones this
+		// cannot, the elements no widget points at any more.
+		val elem = dockableElem.getHTMLElement()
 		dockableElem.parent?.remove(dockableElem)
+		elem
+			?.takeIf { it.parentElement != null }
+			?.remove()
 		dockableElem.removeCssClass("cluster-job-logs-pinned")
 		for (i in 0 until maxPanes) {
 			dockableElem.removeCssClass(paneClass(i))
@@ -1357,25 +1474,15 @@ class ClusterJobLogViewer private constructor(
 	/** Shared Launch / Output tabs; only chrome and tab styling differ. */
 	private fun buildSharedTabs(): LogTabHandles {
 		val launchTab =
-			if (usesSegmentedTabs) {
-				tabs.addTab("Launch", icon = "fas fa-rocket") { tab ->
-					tab.elem.add(launchElem)
-				}
-			} else {
-				tabs.addTab("Launch") { tab ->
-					tab.elem.add(launchElem)
-				}
-			}
+			tabs.addTab(
+				"Launch",
+				icon = "fas fa-rocket".takeIf { usesSegmentedTabs },
+			) { }
 		val outputTab =
-			if (usesSegmentedTabs) {
-				tabs.addTab("Output", icon = "fas fa-file-alt") { tab ->
-					tab.elem.add(outputElem)
-				}
-			} else {
-				tabs.addTab("Output") { tab ->
-					tab.elem.add(outputElem)
-				}
-			}
+			tabs.addTab(
+				"Output",
+				icon = "fas fa-file-alt".takeIf { usesSegmentedTabs },
+			) { }
 		logStreamer.onStreamLiveChange = { live ->
 			AppScope.launch {
 				tabs.setTabLinkClass(outputTab.id, "stream-tab-live", live)
@@ -1390,6 +1497,26 @@ class ClusterJobLogViewer private constructor(
 					viewer.refreshDockChrome()
 				}
 			}
+		}
+		fun showOnly(active: LazyTabPanel.LazyTab) {
+			val showLaunch = active === launchTab
+			launchElem.visible = showLaunch
+			outputElem.visible = !showLaunch
+			launchElem.setCssClass("cluster-job-log-tab-hidden", !showLaunch)
+			outputElem.setCssClass("cluster-job-log-tab-hidden", showLaunch)
+			dockableElem.setCssClass("cluster-job-logs-show-launch", showLaunch)
+			dockableElem.setCssClass("cluster-job-logs-show-output", !showLaunch)
+			tabs.setCssClass("cluster-job-logs-show-launch", showLaunch)
+			tabs.setCssClass("cluster-job-logs-show-output", !showLaunch)
+			win?.setCssClass("cluster-job-logs-show-launch", showLaunch)
+			win?.setCssClass("cluster-job-logs-show-output", !showLaunch)
+		}
+		launchTab.onActivate = {
+			showOnly(launchTab)
+		}
+		outputTab.onActivate = {
+			showOnly(outputTab)
+			logStreamer.start()
 		}
 		if (usesSegmentedTabs) {
 			tabs.persistence = Storage::clusterJobLogTabIndex
@@ -1413,6 +1540,7 @@ class ClusterJobLogViewer private constructor(
 		logsTabBar.add(tabs)
 		logsTabBar.add(dockTabRowEnd)
 		dockableElem.add(logsTabBar)
+		mountLogBodies()
 	}
 
 	/** Modal popup: caption carries the title; pin/unpin in a compact header when tucking is available. */
@@ -1428,6 +1556,20 @@ class ClusterJobLogViewer private constructor(
 			}
 		}
 		dockableElem.add(tabs)
+		mountLogBodies()
+	}
+
+	/** One Launch/Output host for popup and dock, outside the TabPanel. */
+	private fun mountLogBodies() {
+		logBodiesElem.add(launchElem)
+		logBodiesElem.add(outputElem)
+		dockableElem.add(logBodiesElem)
+		// Output from the first frame: which tab to show is only known once the log's info has been
+		// fetched, and until then both bodies are mounted. The popup's own rules are written against
+		// the dialog, so it is told as well as the panel - otherwise the Launch body shares the pane
+		// with the Output one for the length of that round trip.
+		dockableElem.addCssClass("cluster-job-logs-show-output")
+		win?.addCssClass("cluster-job-logs-show-output")
 	}
 
 }
@@ -1439,6 +1581,14 @@ private fun Widget.setCssClass(name: String, on: Boolean) {
 	} else {
 		removeCssClass(name)
 	}
+}
+
+/** True while this widget has a box on the page, ie there is something there to be looked at. */
+private fun Widget.isOnScreen(): Boolean {
+	val rect = getHTMLElement()
+		?.getBoundingClientRect()
+		?: return false
+	return rect.width > 0.0 && rect.height > 0.0
 }
 
 /** What the pane's title says, the "Logs" pill beside it having said which panel this is. */

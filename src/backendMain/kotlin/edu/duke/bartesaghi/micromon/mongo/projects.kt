@@ -240,6 +240,27 @@ class Jobs(db: MongoDatabase) {
 			cursor.firstOrNull()
 		}
 
+	fun getMany(jobIds: Collection<String>): Map<String, Document> {
+		if (jobIds.isEmpty()) {
+			return emptyMap()
+		}
+		val objectIds = jobIds.mapNotNull { id ->
+			try {
+				id.toObjectId()
+			} catch (_: Throwable) {
+				null
+			}
+		}
+		if (objectIds.isEmpty()) {
+			return emptyMap()
+		}
+		return collection.find(Filters.`in`("_id", objectIds))
+			.projection(Projections.include("_id", "userId", "projectId", "name"))
+			.useCursor { cursor ->
+				cursor.associateBy { it.getObjectId("_id").toStringId() }
+			}
+	}
+
 	fun <R> getAllInProject(userId: String, projectId: String, block: (Sequence<Document>) -> R): R =
 		collection.find(filterInProject(userId, projectId)).useCursor(block)
 

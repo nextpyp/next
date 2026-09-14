@@ -212,6 +212,9 @@ class AdminView : View {
 					addTab("Templates", "fas fa-file-code") { lazyTab ->
 						AdminClusterTemplatesTab(lazyTab.elem)
 					}
+					addTab("Slurm", "fas fa-list") { lazyTab ->
+						AdminSlurmTab(lazyTab.elem)
+					}
 				}
 
 				ClusterMode.Standalone -> {
@@ -219,8 +222,6 @@ class AdminView : View {
 						AdminStandaloneTab(lazyTab.elem)
 					}
 				}
-
-				// TODO: make a tool to query SLURM state?
 
 				else -> Unit
 			}

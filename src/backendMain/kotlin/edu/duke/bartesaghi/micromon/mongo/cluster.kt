@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.mongo
 
 import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.Filters
+import com.mongodb.client.model.Projections
 import com.mongodb.client.model.UpdateOptions
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
@@ -43,6 +44,29 @@ class ClusterJobs(db: MongoDatabase) {
 			collection.find(filter(id)).useCursor { cursor ->
 				cursor.firstOrNull()
 			}
+
+		fun getMany(ids: Collection<String>, projection: Bson? = null): Map<String, Document> {
+			if (ids.isEmpty()) {
+				return emptyMap()
+			}
+			val objectIds = ids.mapNotNull { id ->
+				try {
+					id.toObjectId()
+				} catch (_: Throwable) {
+					null
+				}
+			}
+			if (objectIds.isEmpty()) {
+				return emptyMap()
+			}
+			var find = collection.find(Filters.`in`("_id", objectIds))
+			if (projection != null) {
+				find = find.projection(projection)
+			}
+			return find.useCursor { cursor ->
+				cursor.associateBy { it.getObjectId("_id").toStringId() }
+			}
+		}
 
 		fun find(
 			ownerId: String? = null,
@@ -189,6 +213,8 @@ class ClusterJobs(db: MongoDatabase) {
 					Filters.exists("result", false),
 					Filters.not(Filters.regex("_id", "/"))
 				)
+			).projection(
+				Projections.include("_id", "sbatch", "arrayProgress", "history", "submitFailure")
 			).useCursor { cursor ->
 				cursor.toList()
 			}

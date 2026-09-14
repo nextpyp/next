@@ -1,15 +1,19 @@
 package edu.duke.bartesaghi.micromon.cluster
 
 import edu.duke.bartesaghi.micromon.AuthException
+import edu.duke.bartesaghi.micromon.AuthExceptionWithInternal
 import edu.duke.bartesaghi.micromon.User
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobOwner
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
+import edu.duke.bartesaghi.micromon.mongo.permissions as projectPermissions
+import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.services.ProjectPermission
 import edu.duke.bartesaghi.micromon.services.SessionPermission
 import edu.duke.bartesaghi.micromon.sessions.Session
 import edu.duke.bartesaghi.micromon.sessions.SessionExport
 import edu.duke.bartesaghi.micromon.sessions.authSessionOrThrow
+import edu.duke.bartesaghi.micromon.sessions.permissions as sessionPermissions
 import io.kvision.remote.ServiceException
 
 
@@ -44,7 +48,9 @@ fun ClusterJob.findOwner(): ClusterJobOwner? {
 
 	// try jobs
 	JobOwner.fromString(ownerId)?.let { jobOwner ->
-		return ClusterJobOwner.Job(Job.fromIdOrThrow(jobOwner.jobId))
+		val job = Job.fromId(jobOwner.jobId)
+			?: return null
+		return ClusterJobOwner.Job(job)
 	}
 
 	// try sessions
@@ -111,4 +117,34 @@ fun User.authClusterJobOrThrow(permission: ClusterJobPermission, clusterJobId: S
 	}
 
 	return clusterJob
+}
+
+fun User.canReadClusterJob(clusterJob: ClusterJob): Boolean {
+	return try {
+		when (val owner = clusterJob.findOwner()) {
+			null -> false
+			is ClusterJobOwner.Job -> {
+				val project = Project[owner.job.userId, owner.job.projectId]
+					?: return false
+				ProjectPermission.Read in projectPermissions(project)
+			}
+			is ClusterJobOwner.Session ->
+				SessionPermission.Read in sessionPermissions(owner.session)
+			is ClusterJobOwner.SessionExport -> {
+				val session = Session.fromId(owner.export.sessionId)
+					?: return false
+				SessionPermission.Read in sessionPermissions(session)
+			}
+		}
+	} catch (_: AuthException) {
+		false
+	} catch (_: AuthExceptionWithInternal) {
+		false
+	} catch (_: ServiceException) {
+		false
+	} catch (_: NoSuchElementException) {
+		false
+	} catch (_: Throwable) {
+		false
+	}
 }

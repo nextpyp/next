@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.auth.generateLoginToken
 import edu.duke.bartesaghi.micromon.auth.lookupName
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
+import edu.duke.bartesaghi.micromon.cluster.slurm.SlurmQueue
 import edu.duke.bartesaghi.micromon.cluster.slurm.Template
 import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.cluster.standalone.PseudoCluster
@@ -287,6 +288,12 @@ actual class AdminService : IAdminService {
 				)
 			}
 		)
+	}
+
+	override suspend fun slurmQueue(): List<SlurmQueueRow> = sanitizeExceptions {
+
+		call.authOrThrow().adminOrThrow()
+		return SlurmQueue.list(user = null)
 	}
 
 	override suspend fun perf(): PerfData = sanitizeExceptions {
