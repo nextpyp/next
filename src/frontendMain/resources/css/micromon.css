@@ -6882,7 +6882,12 @@ div.project-view div.diagram div.node div.title span.icon {
 	flex-shrink: 0;
 }
 
-div.project-view div.diagram div.node div.title span.buttons .job-running-indicator {
+div.project-view div.diagram div.node div.title span.buttons .status-waiting {
+	color: #9a8f3c;
+}
+
+div.project-view div.diagram div.node div.title span.buttons .job-running-indicator,
+div.project-view div.diagram div.node div.title span.buttons .status-running {
 	color: #2563d4;
 }
 
@@ -15305,7 +15310,12 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	flex-shrink: 0;
 }
 
-.blocks-table .blocks-list-row .col-status .job-running-indicator {
+.blocks-table .blocks-list-row .col-status .status-waiting {
+	color: #9a8f3c;
+}
+
+.blocks-table .blocks-list-row .col-status .job-running-indicator,
+.blocks-table .blocks-list-row .col-status .status-running {
 	color: #2563d4;
 }
 
@@ -20123,7 +20133,12 @@ div.project-view > div.project-main-row .blocks-card-view .selection {
 	margin-left: 6px;
 	flex-shrink: 0;
 }
-.blocks-card-view .block-card-header .block-card-status .job-running-indicator {
+.blocks-card-view .block-card-header .block-card-status .status-waiting {
+	color: #9a8f3c;
+}
+
+.blocks-card-view .block-card-header .block-card-status .job-running-indicator,
+.blocks-card-view .block-card-header .block-card-status .status-running {
 	color: #2563d4;
 }
 .blocks-card-view .block-card-header .block-card-actions-trigger {

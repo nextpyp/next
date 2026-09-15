@@ -813,75 +813,33 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			diagram.batch {
-				// by default, set all the nodes to ended/changed status
-				for (node in diagram.nodes()) {
-					node.status = if (node.baseJob.isChanged()) {
-						Node.Status.Changed
-					} else {
-						Node.Status.Ended
-					}
-				}
-
-				// init the nodes and track run timestamps
 				for (run in msg.recentRuns) {
 					for (job in run.jobs) {
-						val node = diagram.findNode(job.jobId) ?: continue
-
-						// Track the most recent run timestamp for this job
 						val existingTimestamp = lastRunTimestampByJobId[job.jobId]
 						if (existingTimestamp == null || run.timestamp > existingTimestamp) {
 							lastRunTimestampByJobId[job.jobId] = run.timestamp
-						}
-
-						// it's possible to set the status for the same node multiple times if,
-						// eg, there are multiple runs that reference this node
-						// so make sure we make the most important status the current one, like running
-						node.status = when (node.status) {
-
-							Node.Status.Unknown -> {
-								// shouldn't be possible, we explicitly set all the node statuses
-								console.warn("node has unknown status")
-								node.status
-							}
-
-							// upgrade to running,waiting if needed
-							Node.Status.Ended,
-							Node.Status.Changed -> {
-								when (job.status) {
-									RunStatus.Waiting -> Node.Status.Waiting
-									RunStatus.Running -> Node.Status.Running
-									else -> node.status
-								}
-							}
-
-							// upgrade to running or downgrade to changed,finished if needed
-							Node.Status.Waiting -> {
-								when (job.status) {
-									RunStatus.Running -> Node.Status.Running
-									RunStatus.Canceled,
-									RunStatus.Succeeded,
-									RunStatus.Failed -> {
-										if (node.baseJob.isChanged()) {
-											Node.Status.Changed
-										} else {
-											Node.Status.Ended
-										}
-									}
-									else -> node.status
-								}
-							}
-
-							// running is the most important status, always keep it
-							Node.Status.Running -> Node.Status.Running
 						}
 					}
 				}
 			}
 
 			jobsMonitor.init(msg)
+			syncBlockStatusesFromJobsMonitor()
 
 			// Update the visible list/gallery, if any
 			refreshAllViews()
+		}
+
+		/** Keep graph/list/gallery glyphs on the same status the Jobs tab shows. */
+		private fun syncBlockStatusesFromJobsMonitor() {
+			diagram.batch {
+				for (node in diagram.nodes()) {
+					node.status = BlockRunState.nodeStatusFromRunStatus(
+						jobsMonitor.latestStatusForJob(node.jobId),
+						node.baseJob,
+					)
+				}
+			}
 		}
 
 		private fun projectViewTab(): Int =
@@ -3007,19 +2965,19 @@ class ProjectView(val project: ProjectData) : View {
 				lastRunTimestampByJobId[jobId] = msg.timestamp
 			}
 
-			// set node statuses to waiting, if not already doing something
+			// New run: these blocks are queued until JobStart. Do not keep a leftover
+			// Running glyph from a previous run — the jobs panel shows Waiting too.
 			diagram.batch {
 				for (jobId in msg.jobIds) {
 					val node = diagram.findNode(jobId) ?: continue
 					node.onRunInit()
-					if (node.status != Node.Status.Running) {
-						node.status = Node.Status.Waiting
-					}
+					node.status = Node.Status.Waiting
 				}
 			}
 
 
 			jobsMonitor.initRun(msg)
+			syncBlockStatusesFromJobsMonitor()
 
 			refreshAllViews()
 		}
@@ -3029,22 +2987,19 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun onJobStart(msg: RealTimeS2C.JobStart) {
+			jobsMonitor.startJob(msg)
 
-			// update node status
-			val node = diagram.findNode(msg.jobId) ?: return
-			diagram.batch {
-				node.status = Node.Status.Running
-
-				// update downstream node statuses
-				for (n in node.getDownstreamNodesIteratively()) {
-					n.baseJob.common.stale = true
-					n.renderButtons()
+			val node = diagram.findNode(msg.jobId)
+			if (node != null) {
+				diagram.batch {
+					for (n in node.getDownstreamNodesIteratively()) {
+						n.baseJob.common.stale = true
+						n.renderButtons()
+					}
 				}
 			}
 
-
-			jobsMonitor.startJob(msg)
-
+			syncBlockStatusesFromJobsMonitor()
 			refreshAllViews()
 		}
 
@@ -3060,44 +3015,51 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun onJobFinish(msg: RealTimeS2C.JobFinish) {
-
-			// update node status
-			val node = diagram.findNode(msg.jobId) ?: return
-			val data = msg.job()
-			node.refreshImagesOnNextJobUpdate = true
-			node.baseJob = data
-			node.status = Node.Status.Ended
-			// TODO: change to waiting if another run/job is pending?
-			diagram.update()
-
+			val node = diagram.findNode(msg.jobId)
+			if (node != null) {
+				val data = msg.job()
+				node.refreshImagesOnNextJobUpdate = true
+				node.baseJob = data
+			}
 
 			jobsMonitor.finishJob(msg)
-
+			syncBlockStatusesFromJobsMonitor()
 			refreshAllViews()
 		}
 
 		fun onRunFinish(msg: RealTimeS2C.ProjectRunFinish) {
 			jobsMonitor.finishRun(msg)
+			syncBlockStatusesFromJobsMonitor()
 		}
 
 		fun onClusterJobSubmit(msg: RealTimeS2C.ClusterJobSubmit) {
 			jobsMonitor.submitClusterJob(msg)
+			syncBlockStatusesFromJobsMonitor()
+			refreshAllViews()
 		}
 
 		fun onClusterJobStart(msg: RealTimeS2C.ClusterJobStart) {
 			jobsMonitor.startClusterJob(msg)
+			syncBlockStatusesFromJobsMonitor()
+			refreshAllViews()
 		}
 
 		fun onClusterJobArrayStart(msg: RealTimeS2C.ClusterJobArrayStart) {
 			jobsMonitor.startClusterJobArray(msg)
+			syncBlockStatusesFromJobsMonitor()
+			refreshAllViews()
 		}
 
 		fun onClusterJobArrayFinish(msg: RealTimeS2C.ClusterJobArrayEnd) {
 			jobsMonitor.finishClusterJobArray(msg)
+			syncBlockStatusesFromJobsMonitor()
+			refreshAllViews()
 		}
 
 		fun onClusterJobFinish(msg: RealTimeS2C.ClusterJobEnd) {
 			jobsMonitor.finishClusterJob(msg)
+			syncBlockStatusesFromJobsMonitor()
+			refreshAllViews()
 		}
 	}
 }

@@ -654,15 +654,26 @@ class ProjectJobsPanelHost(
 					is RealTimeS2C.ProjectRunFinish -> jobsMonitor.finishRun(realtimeMsg)
 					is RealTimeS2C.ClusterJobSubmit -> {
 						jobsMonitor.submitClusterJob(realtimeMsg)
+						refreshFocusBlockStatus()
 						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
 					is RealTimeS2C.ClusterJobStart -> {
 						jobsMonitor.startClusterJob(realtimeMsg)
+						refreshFocusBlockStatus()
 						retryOpenLogsForFocusJob(realtimeMsg.jobId)
 					}
-					is RealTimeS2C.ClusterJobArrayStart -> jobsMonitor.startClusterJobArray(realtimeMsg)
-					is RealTimeS2C.ClusterJobArrayEnd -> jobsMonitor.finishClusterJobArray(realtimeMsg)
-					is RealTimeS2C.ClusterJobEnd -> jobsMonitor.finishClusterJob(realtimeMsg)
+					is RealTimeS2C.ClusterJobArrayStart -> {
+						jobsMonitor.startClusterJobArray(realtimeMsg)
+						refreshFocusBlockStatus()
+					}
+					is RealTimeS2C.ClusterJobArrayEnd -> {
+						jobsMonitor.finishClusterJobArray(realtimeMsg)
+						refreshFocusBlockStatus()
+					}
+					is RealTimeS2C.ClusterJobEnd -> {
+						jobsMonitor.finishClusterJob(realtimeMsg)
+						refreshFocusBlockStatus()
+					}
 					else -> Unit
 				}
 			}

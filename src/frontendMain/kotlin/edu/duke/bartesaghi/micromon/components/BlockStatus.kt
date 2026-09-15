@@ -26,34 +26,47 @@ object BlockStatus {
 	fun isUpToDate(node: Node): Boolean =
 		node.status == Node.Status.Ended && !isOutOfDate(node) && !BlockRunState.isRunningOrWaiting(node)
 
+	/** CSS class for waiting/running (and other) colors outside the jobs panel. */
+	fun statusClassName(status: Node.Status): String? =
+		when (status) {
+			Node.Status.Unknown -> "status-unknown"
+			Node.Status.Changed -> "status-changed"
+			Node.Status.Waiting -> "status-waiting"
+			Node.Status.Running -> "status-running"
+			Node.Status.Ended -> "status-out-of-date"
+		}
+
+	fun iconClassWithStatus(icon: String, status: Node.Status): String =
+		listOfNotNull(icon, statusClassName(status)).joinToString(" ")
+
 	/** Status display aligned with diagram node indicators in [Node.renderButtons]. */
 	private fun display(node: Node): Display {
 		val outOfDate = isOutOfDate(node)
 		return when (node.status) {
 			Node.Status.Unknown -> Display(
 				icon = "fas fa-question",
-				statusClass = "status-unknown",
+				statusClass = statusClassName(node.status),
 				title = "Unknown",
 			)
 			Node.Status.Changed -> Display(
 				icon = "fas fa-asterisk",
-				statusClass = "status-changed",
+				statusClass = statusClassName(node.status),
 				title = "This block has changes",
 			)
 			Node.Status.Waiting -> Display(
 				icon = "fas fa-clock",
-				statusClass = "status-waiting",
+				statusClass = statusClassName(node.status),
 				title = "This block is waiting to run",
 			)
 			Node.Status.Running -> Display(
 				icon = JobsMonitor.IconRunning,
-				statusClass = "status-running",
+				statusClass = statusClassName(node.status),
 				title = "Running",
 			)
 			Node.Status.Ended -> if (outOfDate) {
 				Display(
 					icon = "fas fa-recycle",
-					statusClass = "status-out-of-date",
+					statusClass = statusClassName(node.status),
 					title = "This block is out-of-date",
 				)
 			} else {

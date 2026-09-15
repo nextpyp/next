@@ -466,10 +466,45 @@ class JobsMonitor(
 
 			private fun setStatus(value: RunStatus) {
 				status = value
-				statusElem.icon = value.toIcon()
-				applyStatusClass(elem, value)
+				refreshDisplay()
 				updateBlockTiming()
 				this@RunEntry.updateProgress()
+			}
+
+			/**
+			 * Status shown on the Jobs tab for this block: queued cluster work stays
+			 * Waiting even after the block process has launched.
+			 */
+			fun displayedStatus(): RunStatus {
+				if (status != RunStatus.Running) {
+					return status
+				}
+				val cluster = clusterJobEntries.values
+				if (cluster.isEmpty()) {
+					return status
+				}
+				var anyRunning = false
+				var anyWaiting = false
+				for (cjob in cluster) {
+					val counts = cjob.counts()
+					if (counts.running > 0) {
+						anyRunning = true
+					}
+					if (counts.waiting > 0 || cjob.status == RunStatus.Waiting) {
+						anyWaiting = true
+					}
+				}
+				return when {
+					anyRunning -> RunStatus.Running
+					anyWaiting -> RunStatus.Waiting
+					else -> status
+				}
+			}
+
+			fun refreshDisplay() {
+				val shown = displayedStatus()
+				statusElem.icon = shown.toIcon()
+				applyStatusClass(elem, shown)
 			}
 
 			/** Sum of constituent component runtimes; shown once the block has finished */
@@ -535,6 +570,7 @@ class JobsMonitor(
 				}
 
 				updateDisclosureIcon()
+				refreshDisplay()
 				updateBlockTiming()
 				this@RunEntry.updateProgress()
 			}
@@ -560,6 +596,7 @@ class JobsMonitor(
 					)
 				)
 				updateDisclosureIcon()
+				refreshDisplay()
 				this@RunEntry.updateProgress()
 			}
 
@@ -568,6 +605,7 @@ class JobsMonitor(
 					markStarted(Date.now())
 					status = RunStatus.Running
 				}
+				refreshDisplay()
 			}
 
 			fun startClusterJobArray(msg: RealTimeS2C.ClusterJobArrayStart) {
@@ -794,6 +832,7 @@ class JobsMonitor(
 						updateTiming()
 					}
 
+					this@JobEntry.refreshDisplay()
 					this@JobEntry.updateBlockTiming()
 					this@RunEntry.updateProgress()
 				}
@@ -910,6 +949,7 @@ class JobsMonitor(
 
 					// keep the elapsed/ETA and aggregate bar in sync with new counts
 					updateTiming()
+					this@JobEntry.refreshDisplay()
 					this@RunEntry.updateProgress()
 				}
 
@@ -1282,7 +1322,7 @@ class JobsMonitor(
 			for ((jid, job) in run.jobEntries) {
 				if (!matchesJobFilter(jid)) continue
 				all++
-				when (job.status) {
+				when (job.displayedStatus()) {
 					RunStatus.Waiting -> waiting++
 					RunStatus.Running -> running++
 					RunStatus.Succeeded -> succeeded++
@@ -1727,22 +1767,27 @@ class JobsMonitor(
 
 	fun submitClusterJob(msg: RealTimeS2C.ClusterJobSubmit) {
 		runEntries[msg.runId]?.jobEntries?.get(msg.jobId)?.submitClusterJob(msg)
+		updateStats()
 	}
 
 	fun startClusterJob(msg: RealTimeS2C.ClusterJobStart) {
 		runEntries[msg.runId]?.jobEntries?.get(msg.jobId)?.startClusterJob(msg)
+		updateStats()
 	}
 
 	fun startClusterJobArray(msg: RealTimeS2C.ClusterJobArrayStart) {
 		runEntries[msg.runId]?.jobEntries?.get(msg.jobId)?.startClusterJobArray(msg)
+		updateStats()
 	}
 
 	fun finishClusterJobArray(msg: RealTimeS2C.ClusterJobArrayEnd) {
 		runEntries[msg.runId]?.jobEntries?.get(msg.jobId)?.finishClusterJobArray(msg)
+		updateStats()
 	}
 
 	fun finishClusterJob(msg: RealTimeS2C.ClusterJobEnd) {
 		runEntries[msg.runId]?.jobEntries?.get(msg.jobId)?.finishClusterJob(msg)
+		updateStats()
 	}
 
 	fun jobDeleted(jobId: String) {
@@ -1868,7 +1913,7 @@ class JobsMonitor(
 			val time = run.timestamp.getTime()
 			if (bestStatus == null || time >= bestTime) {
 				bestTime = time
-				bestStatus = job.status
+				bestStatus = job.displayedStatus()
 			}
 		}
 		return bestStatus
@@ -1998,7 +2043,7 @@ class JobsMonitor(
 			var anyJobVisible = false
 			for ((jid, jobEntry) in runEntry.jobEntries) {
 				val matchesJob = jobIds == null || jid in jobIds
-				val matchesStatus = statusFilters.isEmpty() || jobEntry.status in statusFilters
+				val matchesStatus = statusFilters.isEmpty() || jobEntry.displayedStatus() in statusFilters
 				val visible = matchesJob && matchesStatus
 				if (jobEntry.elem.visible != visible) {
 					jobEntry.elem.visible = visible

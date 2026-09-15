@@ -339,24 +339,24 @@ abstract class Node(
 			when (status) {
 
 				Status.Unknown -> {
-					i("fas fa-question", title = "Unknown")
+					i(BlockStatus.iconClassWithStatus("fas fa-question", status), title = "Unknown")
 				}
 
 				Status.Changed -> {
-					i("fas fa-asterisk", title = "This block has changes")
+					i(BlockStatus.iconClassWithStatus("fas fa-asterisk", status), title = "This block has changes")
 				}
 
 				Status.Waiting -> {
-					i("fas fa-clock", title = "This block is waiting to run")
+					i(BlockStatus.iconClassWithStatus("fas fa-clock", status), title = "This block is waiting to run")
 				}
 
 				Status.Running -> {
-					i(JobsMonitor.IconRunning, title = "This block is running")
+					i(BlockStatus.iconClassWithStatus(JobsMonitor.IconRunning, status), title = "This block is running")
 				}
 
 				Status.Ended -> {
 					if (BlockRunState.isServerRunnable(this@Node)) {
-						i("fas fa-recycle", title = "This block is out-of-date")
+						i(BlockStatus.iconClassWithStatus("fas fa-recycle", status), title = "This block is out-of-date")
 					}
 				}
 			}

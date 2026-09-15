@@ -688,12 +688,19 @@ class BlocksTable(
 		Node.Status.Ended -> "ended"
 	}
 
-	private fun statusIconClass(status: Node.Status): String = when (status) {
-		Node.Status.Unknown -> "fas fa-question"
-		Node.Status.Changed -> "fas fa-asterisk"
-		Node.Status.Waiting -> "fas fa-clock"
-		Node.Status.Running -> JobsMonitor.IconRunning
-		Node.Status.Ended -> "fas fa-check"
+	private fun statusIconClass(status: Node.Status): String {
+		val icon = when (status) {
+			Node.Status.Unknown -> "fas fa-question"
+			Node.Status.Changed -> "fas fa-asterisk"
+			Node.Status.Waiting -> "fas fa-clock"
+			Node.Status.Running -> JobsMonitor.IconRunning
+			Node.Status.Ended -> "fas fa-check"
+		}
+		return when (status) {
+			Node.Status.Waiting,
+			Node.Status.Running -> BlockStatus.iconClassWithStatus(icon, status)
+			else -> icon
+		}
 	}
 
 	private fun statusLabel(status: Node.Status): String = when (status) {

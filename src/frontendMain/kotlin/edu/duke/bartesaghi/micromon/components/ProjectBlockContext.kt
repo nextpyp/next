@@ -106,16 +106,14 @@ class ProjectBlockContext(
 		diagram.batch {
 			for (jobId in jobIds) {
 				val node = diagram.findNode(jobId) ?: continue
-				if (node.status != Node.Status.Running) {
-					node.status = Node.Status.Waiting
-				}
+				node.status = Node.Status.Waiting
 			}
 		}
 	}
 
 	fun onJobStart(jobId: String) {
 		val node = findNode(jobId) ?: return
-		node.status = Node.Status.Running
+		syncNodeStatusFromJobsMonitor(node, jobsMonitor)
 		for (n in node.getDownstreamNodesIteratively()) {
 			n.baseJob.common.stale = true
 		}
@@ -125,7 +123,7 @@ class ProjectBlockContext(
 	fun onJobFinish(msg: RealTimeS2C.JobFinish) {
 		val node = findNode(msg.jobId) ?: return
 		node.baseJob = msg.job()
-		node.status = Node.Status.Ended
+		syncNodeStatusFromJobsMonitor(node, jobsMonitor)
 		requireDiagram().update()
 	}
 
