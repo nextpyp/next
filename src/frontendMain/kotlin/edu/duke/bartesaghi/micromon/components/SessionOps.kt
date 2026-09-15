@@ -1152,8 +1152,8 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		}
 
 		badge(null, "all", null, "fas fa-list")
-		badge(RunStatus.Waiting, "waiting", "status-waiting", "fas fa-circle")
-		badge(RunStatus.Running, "running", "status-running", "fas fa-dot-circle")
+		badge(RunStatus.Waiting, "waiting", "status-waiting", JobsMonitor.IconWaiting)
+		badge(RunStatus.Running, "running", "status-running", JobsMonitor.IconRunning)
 		badge(RunStatus.Succeeded, "completed", "status-succeeded", "fas fa-check-circle")
 		badge(RunStatus.Failed, "failed", "status-failed", "fas fa-times-circle")
 		badge(RunStatus.Canceled, "canceled", "status-canceled", "fas fa-minus-circle")

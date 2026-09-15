@@ -10191,7 +10191,7 @@ div.session-view div.jobs-monitor div.array-bar > div.seg.status-running {
 /* Calm, static "running" indicator. The earlier rotating gear and pulsing-dot
    variants were distracting in aggregate: with many running jobs on screen at
    once, lots of out-of-phase animations create visual noise. The running state
-   is now a steady "active" dot-in-ring with no motion. Color is reserved for
+   is now a steady play-circle with no motion. Color is reserved for
    the Jobs panel; elsewhere use the same neutral gray as other status glyphs. */
 .job-running-indicator {
 	color: #767b90;

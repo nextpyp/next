@@ -50,8 +50,8 @@ class JobsMonitor(
 		private set
 
 	companion object {
-		const val IconWaiting = "fas fa-circle"
-		const val IconRunning = "fas fa-dot-circle job-running-indicator"
+		const val IconWaiting = "fas fa-clock"
+		const val IconRunning = "fas fa-play-circle job-running-indicator"
 		const val IconSucceeded = "fas fa-check-circle"
 		const val IconFailed = "fas fa-times-circle"
 		const val IconCanceled = "fas fa-minus-circle"
@@ -1201,8 +1201,8 @@ class JobsMonitor(
 		}
 
 		badge(null, "all", null, "fas fa-list")
-		badge(RunStatus.Waiting, "waiting", "status-waiting", "fas fa-circle")
-		badge(RunStatus.Running, "running", "status-running", "fas fa-dot-circle")
+		badge(RunStatus.Waiting, "waiting", "status-waiting", IconWaiting)
+		badge(RunStatus.Running, "running", "status-running", IconRunning)
 		badge(RunStatus.Succeeded, "completed", "status-succeeded", "fas fa-check-circle")
 		badge(RunStatus.Failed, "failed", "status-failed", "fas fa-times-circle")
 		badge(RunStatus.Canceled, "canceled", "status-canceled", "fas fa-minus-circle")

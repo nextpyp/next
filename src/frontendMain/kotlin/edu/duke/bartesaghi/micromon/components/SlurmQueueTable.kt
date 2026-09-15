@@ -342,12 +342,12 @@ class SlurmQueueTable(
 		val slurm = row.state
 		val (label, css, icon) = when (slurm?.uppercase()) {
 			"PENDING" -> Triple(slurm, "status-waiting", "fas fa-clock")
-			"RUNNING" -> Triple(slurm, "status-running", "fas fa-dot-circle")
-			"COMPLETING" -> Triple(slurm, "status-running", "fas fa-dot-circle")
+			"RUNNING" -> Triple(slurm, "status-running", "fas fa-play-circle")
+			"COMPLETING" -> Triple(slurm, "status-running", "fas fa-play-circle")
 			"SUSPENDED" -> Triple(slurm, "status-canceled", "fas fa-pause")
 			null -> when (row.runStatus) {
 				RunStatus.Waiting -> Triple("Waiting", "status-waiting", "fas fa-clock")
-				RunStatus.Running -> Triple("Running", "status-running", "fas fa-dot-circle")
+				RunStatus.Running -> Triple("Running", "status-running", "fas fa-play-circle")
 				RunStatus.Succeeded -> Triple("Succeeded", "status-succeeded", "fas fa-check")
 				RunStatus.Failed -> Triple("Failed", "status-failed", "fas fa-times")
 				RunStatus.Canceled -> Triple("Canceled", "status-canceled", "fas fa-ban")
