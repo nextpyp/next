@@ -2918,7 +2918,10 @@ div.new-delete-load input {
 .sprite-image-area {
 	position: relative;
 	width: 100%;
+	max-width: 100%;
+	min-width: 0;
 	overflow: hidden;
+	box-sizing: border-box;
 }
 
 /* Center a single loading overlay in reserved image boxes so it doesn't
@@ -3039,8 +3042,12 @@ div.new-delete-load input {
    Min-height matches one control row so the panel doesn't grow when load() inserts the bar. */
 .sprite-controls-area {
 	width: 100%;
+	max-width: 100%;
+	min-width: 0;
 	position: relative;
 	min-height: 48px;
+	box-sizing: border-box;
+	overflow: hidden;
 }
 
 /* Fill the reserved tile box; aspect is set to the montage tile so the
@@ -3065,14 +3072,20 @@ div.new-delete-load input {
 
 .sprite-controls-container {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     min-height: 32px;
+    box-sizing: border-box;
 }
 
 .sprite-controls-container .tomo-gif-slider {
 	-webkit-appearance: none;
-	width: 100%;
+	flex: 1 1 72px;
+	width: auto;
+	min-width: 0;
     position: relative;
 	height: 10px;
 	border-radius: 7.5px;
@@ -3336,12 +3349,16 @@ div.sized-panel {
 	display: inline-block;
 	margin: 10px;
 	max-width: 96%;
+	min-width: 0;
 	box-sizing: border-box;
 	background: var(--jobs-bg);
 	border: 1px solid var(--jobs-border);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow-panel);
 	color: var(--jobs-text);
+	overflow: hidden;
+	container-type: inline-size;
+	container-name: sized-panel;
 }
 
 div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
@@ -3373,7 +3390,6 @@ div.sized-panel > .sized-panel-image-frame {
 	min-width: 0;
 	box-sizing: border-box;
 	overflow: hidden;
-	padding: 8px 16px;
 }
 
 /* Transparent wrapper around TomoParticlesImage so the inner .sized-panel
@@ -3385,10 +3401,16 @@ div.tomo-sized-panel {
 div.sized-panel div.buttons {
 	display: flex;
 	flex-direction: row;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 8px;
+	justify-content: flex-start;
+	gap: 6px 8px;
 	padding: 4px 10px;
 	margin-bottom: 0;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
 	border-bottom: 1px solid var(--jobs-border);
 	background: var(--jobs-header-bg);
 	border-top-left-radius: 9px;
@@ -3398,10 +3420,16 @@ div.sized-panel div.buttons {
 div.sized-panel div.buttons div.title {
 	font-size: 14px;
 	font-weight: 600;
-	flex-grow: 1;
-	overflow: auto;
+	flex: 1 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	line-height: 1.25;
 	min-width: 0;
+}
+
+div.sized-panel div.buttons div.title:empty {
+	display: none;
 }
 
 div.sized-panel div.buttons div.header-extras {
@@ -3409,7 +3437,9 @@ div.sized-panel div.buttons div.header-extras {
 	flex-direction: row;
 	align-items: center;
 	gap: 6px;
-	flex-shrink: 0;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
 }
 
 div.sized-panel div.buttons div.header-extras:empty {
@@ -3421,7 +3451,9 @@ div.sized-panel div.buttons div.right {
 	flex-direction: row;
 	align-items: center;
 	gap: 6px;
-	flex-shrink: 0;
+	flex: 0 0 auto;
+	min-width: 0;
+	margin-left: auto;
 }
 
 /* Compact download chip: panel header (e.g. Tomographic slices) and STA/3DAVG tiles. */
@@ -3429,7 +3461,9 @@ div.sized-panel div.buttons .file-download-badge,
 .reconstruction-tab .classes .class .file-download-badge,
 .two-d-class-gallery .class-tile .file-download-badge {
 	display: inline-flex;
-	flex-shrink: 0;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 100%;
 	margin: 0;
 }
 
@@ -3543,6 +3577,42 @@ div.sized-panel img {
 	height: auto;
 	border-radius: 0;
 	box-sizing: border-box;
+}
+
+/* Small size (256px) cannot fit title + download chip + ruler + move + zoom on one row.
+   Tighten spacing so the chrome can contain a wrapped header without clipping controls. */
+@container sized-panel (max-width: 360px) {
+	div.buttons {
+		gap: 4px 6px;
+		padding: 4px 6px;
+	}
+
+	.scale-bar {
+		font-size: 12px;
+		bottom: 6px;
+		right: 6px;
+		padding: 3px 5px;
+		max-width: calc(100% - 12px);
+	}
+
+	.scale-bar.left {
+		left: 6px;
+		right: auto;
+	}
+
+	.sized-panel-image-frame,
+	.sprite-image-frame {
+		padding: 6px 8px;
+	}
+
+	.sprite-controls-container .fas {
+		margin: 1px 4px;
+	}
+
+	.sprite-controls-container .current-frame-label {
+		width: auto;
+		min-width: 2em;
+	}
 }
 
 /* Keep plot/image content square inside the card; rounding stays on the panel border only. */

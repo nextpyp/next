@@ -237,10 +237,12 @@ class MapsTab(
 			val img = panel.image("/kv/reconstructions/${job.jobId}/${reconstruction.classNum}/${reconstruction.iteration}/images/perParticleScores")
 			fun resizeImage() {
 				if (exists) {
-					img.setStyle("width", "${panel.size.approxWidth}px")
+					img.setStyle("width", "100%")
+					img.setStyle("max-width", "100%")
 				} else {
 					img.src = "img/placeholder/${panel.size}"
 					img.removeStyle("width")
+					img.removeStyle("max-width")
 				}
 			}
 			resizeImage()
