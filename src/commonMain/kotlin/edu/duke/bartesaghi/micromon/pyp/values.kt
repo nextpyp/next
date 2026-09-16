@@ -378,6 +378,50 @@ val ArgValues.detectMiloNumClustersOrNull: Int?
 		}
 	}
 
+val Args.detectMiloUseIterative: Arg
+	get() = argOrThrow("detect_milo", "use_iterative")
+val ArgValues.detectMiloUseIterative: Boolean?
+	get() = getOrDefault(args.detectMiloUseIterative) as Boolean
+
+val Args.detectMiloLabels: Arg
+	get() = argOrThrow("detect_milo", "labels")
+var ArgValues.detectMiloLabels: String?
+	get() = get(args.detectMiloLabels) as String?
+	set(value) { set(args.detectMiloLabels, value) }
+
+val Args.detectMiloExcludeLabels: Arg
+	get() = argOrThrow("detect_milo", "exclude_labels")
+var ArgValues.detectMiloExcludeLabels: Boolean?
+	get() = getOrDefault(args.detectMiloExcludeLabels) as Boolean
+	set(value) { set(args.detectMiloExcludeLabels, value) }
+
+/** Comma-separated MiLoPYP class labels from a saved train-block arg. */
+fun parseDetectMiloClassLabels(raw: String?): List<Int> =
+	raw.orEmpty()
+		.split(',')
+		.mapNotNull { it.trim().toIntOrNull() }
+		.filter { it > 0 }
+		.distinct()
+
+/**
+ * Clusters that should stay selected after applying [labels] as either an include
+ * list or, when [exclude] is true, an exclude list.
+ */
+fun includedMiloClusters(labels: List<Int>, exclude: Boolean, numClusters: Int): List<Int> {
+	if (numClusters <= 0 || labels.isEmpty()) {
+		return emptyList()
+	}
+	val named = labels.filter { it in 1..numClusters }.distinct()
+	if (named.isEmpty()) {
+		return emptyList()
+	}
+	return if (exclude) {
+		(1..numClusters).filter { it !in named.toSet() }
+	} else {
+		named.sorted()
+	}
+}
+
 val Args.detectNn3dMiloClasses: Arg
 	get() = argOrThrow("detect_nn3d", "milo_classes")
 var ArgValues.detectNn3dMiloClasses: String?

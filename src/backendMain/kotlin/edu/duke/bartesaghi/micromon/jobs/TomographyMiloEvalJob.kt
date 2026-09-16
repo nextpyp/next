@@ -78,8 +78,9 @@ class TomographyMiloEvalJob(
 
 	override fun isChanged() = args.hasNext()
 
-	override suspend fun data() =
-		TomographyMiloEvalData(
+	override suspend fun data(): TomographyMiloEvalData {
+		importLegacyClassSelectionFromDownstream()
+		return TomographyMiloEvalData(
 			commonData(),
 			args,
 			diagramImageURL(),
@@ -90,6 +91,7 @@ class TomographyMiloEvalJob(
 			numClusters(),
 			clusterInfos()
 		)
+	}
 
 	fun numClusters(): Int {
 		val fromParams = pypParameters()?.detectMiloNumClustersOrNull
@@ -137,12 +139,43 @@ class TomographyMiloEvalJob(
 		}
 	}
 
-	fun clusterSelection(): MiloClusterSelection =
-		MiloClusterSelection(
+	fun clusterSelection(): MiloClusterSelection {
+		importLegacyClassSelectionFromDownstream()
+		return MiloClusterSelection(
 			selectedClusters = resolvedSelectedClusters(),
 			numClusters = numClusters(),
 			clusters = clusterInfos()
 		)
+	}
+
+	/**
+	 * Older MiLoPYP (train) blocks stored the iterate class filter as Class labels.
+	 * Copy that onto this eval block once, if the user has not already used the cluster matrix.
+	 */
+	private fun importLegacyClassSelectionFromDownstream() {
+		if (selectedClusters != null) {
+			return
+		}
+		val n = numClusters()
+		if (n <= 0) {
+			return
+		}
+		val included = try {
+			Job.allFromProject(userId, projectId)
+				.filterIsInstance<TomographyMiloTrainJob>()
+				.filter { it.inputs.hasJob(idOrThrow) }
+				.mapNotNull { it.legacyIncludedClusters(n) }
+				.firstOrNull()
+		} catch (_: Throwable) {
+			null
+		} ?: return
+		try {
+			selectedClusters = included
+			update()
+		} catch (_: Throwable) {
+			selectedClusters = included
+		}
+	}
 
 	override suspend fun launch(runId: Int) {
 

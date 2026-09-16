@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.Backend
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyMiloTrainNodeConfig
@@ -63,12 +64,18 @@ class TomographyMiloTrainJob(
 
 	override fun isChanged() = args.hasNext()
 
-	override suspend fun data() =
-		TomographyMiloTrainData(
+	override suspend fun data(): TomographyMiloTrainData {
+		try {
+			recordLegacyClassSelectionOnParent()
+		} catch (_: Throwable) {
+			// Keep the train page usable if the parent eval cannot be updated.
+		}
+		return TomographyMiloTrainData(
 			commonData(),
 			args,
 			diagramImageURL()
 		)
+	}
 
 	override suspend fun launch(runId: Int) {
 
@@ -91,11 +98,101 @@ class TomographyMiloTrainJob(
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"
 
+		// Iterate uses the parent MiLoPYP (eval) cluster selection instead of the Class labels field.
+		recordLegacyClassSelectionOnParent()
+		applyParentClassLabels(pypArgs)
+
 		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
 		// job was launched, move the args over
 		args.run()
 		update()
+	}
+
+	private fun applyParentClassLabels(pypArgs: ArgValues) {
+		val useIterative = try {
+			pypArgs.detectMiloUseIterative == true
+		} catch (_: NoSuchElementException) {
+			false
+		}
+		if (!useIterative) {
+			return
+		}
+		val miloEval = parentMiloEval() ?: return
+		val selected = miloEval.resolvedSelectedClusters()
+		if (selected.isEmpty()) {
+			return
+		}
+		try {
+			pypArgs.detectMiloLabels = selected.joinToString(",")
+			pypArgs.detectMiloExcludeLabels = false
+		} catch (_: NoSuchElementException) {
+			// detect_milo.labels is missing from this pyp_config
+		}
+	}
+
+	/**
+	 * Copy saved Class labels / Exclude labels onto the parent eval cluster selection
+	 * so older train blocks keep working after those fields were removed from the form.
+	 */
+	fun recordLegacyClassSelectionOnParent() {
+		val miloEval = parentMiloEval() ?: return
+		if (miloEval.selectedClusters != null) {
+			return
+		}
+		val included = legacyIncludedClusters(miloEval.numClusters()) ?: return
+		miloEval.selectedClusters = included
+		miloEval.update()
+	}
+
+	fun legacyIncludedClusters(numClusters: Int): List<Int>? {
+		val values = newestMiloArgValues() ?: return null
+		val useIterative = try {
+			values.detectMiloUseIterative == true
+		} catch (_: NoSuchElementException) {
+			false
+		}
+		if (!useIterative) {
+			return null
+		}
+		val labels = try {
+			parseDetectMiloClassLabels(values.detectMiloLabels)
+		} catch (_: NoSuchElementException) {
+			return null
+		}
+		if (labels.isEmpty()) {
+			return null
+		}
+		val exclude = try {
+			values.detectMiloExcludeLabels == true
+		} catch (_: NoSuchElementException) {
+			false
+		}
+		return includedMiloClusters(labels, exclude, numClusters)
+			.takeIf { it.isNotEmpty() }
+	}
+
+	private fun newestMiloArgValues(): ArgValues? {
+		val toml = newestArgValues() ?: return null
+		return try {
+			toml.toArgValues(Backend.instance.pypArgsWithMicromon)
+		} catch (_: Throwable) {
+			null
+		}
+	}
+
+	private fun parentMiloEval(): TomographyMiloEvalJob? {
+		for (input in inputs) {
+			val job = try {
+				input.resolveJob<Job>()
+			} catch (_: Exception) {
+				null
+			} ?: continue
+			if (job is TomographyMiloEvalJob) {
+				return job
+			}
+		}
+		return null
 	}
 
 	fun diagramImageURL(): String =

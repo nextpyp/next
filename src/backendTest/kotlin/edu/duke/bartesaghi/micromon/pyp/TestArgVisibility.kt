@@ -128,4 +128,16 @@ class TestArgVisibility : FunSpec({
 		visibleArgIds(args, "b2") shouldBe listOf("everywhere", "blocked", "allowed", "both")
 		visibleArgIds(args, "b3") shouldBe listOf("everywhere", "blocked")
 	}
+
+	test("milo train hides class labels and exclude labels") {
+		val config = listOf(
+			java.io.File("../pyp/config/pyp_config.toml"),
+			java.io.File("/nfs/bartesaghilab/micromon/research-bartesaghilab-03/pyp/config/pyp_config.toml")
+		).firstOrNull { it.exists() } ?: return@test
+		val args = Args.fromToml(config.readText())
+		args.arg("detect_milo", "labels")!!.hidden.isVisibleInBlock("tomo_milo_train") shouldBe false
+		args.arg("detect_milo", "exclude_labels")!!.hidden.isVisibleInBlock("tomo_milo_train") shouldBe false
+		args.arg("detect_milo", "use_iterative")!!.hidden.isVisibleInBlock("tomo_milo_train") shouldBe true
+		args.arg("detect_milo", "labels")!!.hidden.isVisibleInBlock("tomo_milo_eval") shouldBe false
+	}
 })
