@@ -2817,11 +2817,6 @@ div.radio-selection-nav > button:disabled {
     flex-direction: row;
 }
 
-/* Score/weight plots are drawn on a light canvas; the shared gallery tile fill is dark. */
-.refinements-view .refinements-weights .hyper-gallery .thumbnails-hyperlist .thumbnail {
-    background: #fff;
-}
-
 .refinements-view .refinements-tab .single-image-controls button {
     margin: 5px;
 }
@@ -15674,7 +15669,7 @@ body > .vrow,
 	border-radius: 4px;
 	cursor: pointer;
 	overflow: hidden;
-	background: #111;
+	background: #fff;
 	/* width/height are set in JS from the known/cached thumbnail size so
 	   the box does not collapse while the image decodes */
 }
@@ -15684,6 +15679,7 @@ body > .vrow,
 	width: 100%;
 	height: 100%;
 	object-fit: contain;
+	background: #fff;
 }
 
 .hyper-gallery .thumbnails-hyperlist .thumbnail .label {
@@ -18041,7 +18037,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	border: solid #5e656e 3px;
 	border-radius: 4px;
 	overflow: hidden;
-	background: #111;
+	background: #fff;
 	cursor: default;
 }
 
@@ -18056,7 +18052,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	height: auto;
 	aspect-ratio: 1;
 	object-fit: cover;
-	background: #111;
+	background: #fff;
 }
 
 /* 3DAVG class webps are 3×2 orthogonal-slice montages, not square 2D classes. */
