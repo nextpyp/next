@@ -13,7 +13,6 @@ import io.kvision.navbar.navLink
 import kotlinx.browser.document
 import kotlinx.html.dom.create
 import kotlinx.html.js.img
-import kotlin.js.Date
 
 
 fun Widget.onGoToTomographyParticlesTrain(viewport: Viewport, project: ProjectData, job: TomographyParticlesTrainData) {
@@ -239,14 +238,17 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 				return@e
 			}
 
-			// show metadata
-			tiltSeriesesElem.div(classes = setOf("stats")) {
-				div {
-					span("Name: ${tiltSeries.id}, processed on ${Date(tiltSeries.timestamp).toLocaleString()}")
-				}
-			}
-
-			val tomoPanel = TomoDualPanel(project, job, data, tiltSeries, showDenoised = showDenoised == true, showHeatMap = true, hideDownloadBadges = true, pickingControls = null)
+			val tomoPanel = TomoDualPanel(
+				project,
+				job,
+				data,
+				tiltSeries,
+				showDenoised = showDenoised == true,
+				showHeatMap = true,
+				hideDownloadBadges = true,
+				originalTabTitle = tiltSeries.id,
+				pickingControls = null
+			)
 			tiltSeriesesElem.add(tomoPanel)
 			AppScope.launch {
 				tomoPanel.load()
