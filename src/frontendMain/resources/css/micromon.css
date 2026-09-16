@@ -6860,6 +6860,7 @@ div.project-view div.diagram div.node:has(> .invalid) > div > div.title {
 
 div.project-view div.diagram div.node div.title span.buttons .block-missing-required-icon {
 	color: #c72e2e;
+	margin-left: 6px;
 	margin-right: 4px;
 }
 
