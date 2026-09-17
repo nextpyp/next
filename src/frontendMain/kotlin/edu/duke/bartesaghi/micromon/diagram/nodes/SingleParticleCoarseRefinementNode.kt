@@ -8,7 +8,6 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConf
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.revalidateDynamicImages
-import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.Viewport
@@ -81,22 +80,9 @@ class SingleParticleCoarseRefinementNode(
 
 			val form = host.formPanel<SingleParticleCoarseRefinementArgs>().apply {
 
-				val upstreamIsPreprocessing =
-					upstreamNode is SingleParticlePreprocessingNode
-					|| upstreamNode is SingleParticleImportDataNode
-					|| upstreamNode is SingleParticleSessionDataNode
-
-				if (upstreamIsPreprocessing) {
-					add(SingleParticleCoarseRefinementArgs::filterTable,
-						micrographFilterSelect(upstreamNode, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
-					)
-					add(SingleParticleCoarseRefinementArgs::filterPrismpyp,
-						micrographFilterSelect(upstreamNode, PreprocessingFilterType.PRISMPYP, "Filter micrographs (prismPYP)")
-					)
-				} else {
-					add(SingleParticleCoarseRefinementArgs::filterTable, HiddenString())
-					add(SingleParticleCoarseRefinementArgs::filterPrismpyp, HiddenString())
-				}
+				val (tableFilter, prismpypFilter) = spaMicrographFilterControls(upstreamNode)
+				add(SingleParticleCoarseRefinementArgs::filterTable, tableFilter)
+				add(SingleParticleCoarseRefinementArgs::filterPrismpyp, prismpypFilter)
 
 				add(SingleParticleCoarseRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}

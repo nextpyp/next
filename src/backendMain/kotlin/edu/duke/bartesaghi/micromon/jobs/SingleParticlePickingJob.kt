@@ -14,7 +14,7 @@ import org.bson.conversions.Bson
 class SingleParticlePickingJob(
 	userId: String,
 	projectId: String
-) : Job(userId, projectId, config), MicrographsJob {
+) : Job(userId, projectId, config), MicrographsJob, FilteredJob {
 
 	val args = JobArgs<SingleParticlePickingArgs>()
 	override var latestMicrographId: String? = null
@@ -130,12 +130,21 @@ class SingleParticlePickingJob(
 		Database.instance.micrographs.deleteAll(idOrThrow)
 		Database.instance.particleLists.deleteAll(idOrThrow)
 		Database.instance.particles.deleteAllParticles(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
 
 		// also reset the finished args
 		args.unrun()
 		latestMicrographId = null
 		update()
 	}
+
+	override val filterableJobId get() = idOrThrow
+	override val filters get() = PreprocessingFilters.ofJob(idOrThrow)
+
+	override fun resolveFilter(filter: PreprocessingFilter): List<String> =
+		FilteredJob.resolveFilterMicrographs(idOrThrow, filter)
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

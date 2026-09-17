@@ -95,16 +95,18 @@ class SingleParticleCoarseRefinementJob(
 		wwwDir.recreate()
 
 		val upstreamJob = inRefinement?.resolveJob<Job>()
+			?: directParentJob()
 			?: throw IllegalStateException("no refinement input configured")
 
-		// write out filters from the upstream job, if needed
-		if (upstreamJob is FilteredJob) {
+		// write the selected micrograph filter (from picking or preprocessing) for PYP
+		val filterSource = upstreamJob.findMicrographFilterSource()
+		if (filterSource != null) {
 			val tableName = newestArgs.filterTable ?: newestArgs.filter
 			if (tableName != null) {
-				upstreamJob.writeFilter(tableName, dir, project.osUsername, PreprocessingFilterType.TABLE)
+				filterSource.writeFilter(tableName, dir, project.osUsername, PreprocessingFilterType.TABLE)
 			}
 			newestArgs.filterPrismpyp?.let { name ->
-				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
+				filterSource.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
 			}
 		}
 

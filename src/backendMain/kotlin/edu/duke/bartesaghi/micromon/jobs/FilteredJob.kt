@@ -63,3 +63,7 @@ interface FilteredJob {
 			}
 	}
 }
+
+/** Nearest ancestor (including this job) that owns saved micrograph filters. */
+fun Job.findMicrographFilterSource(): FilteredJob? =
+	ancestry().filterIsInstance<FilteredJob>().firstOrNull()

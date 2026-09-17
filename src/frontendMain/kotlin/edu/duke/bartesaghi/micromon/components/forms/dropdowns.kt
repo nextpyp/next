@@ -2,8 +2,12 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleImportDataNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePickingNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePreprocessingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePrismPypNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePurePreprocessingNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleSessionDataNode
 import edu.duke.bartesaghi.micromon.services.BlocksServiceManager
 import edu.duke.bartesaghi.micromon.services.IBlocksService
 import edu.duke.bartesaghi.micromon.services.NoneFilterOption
@@ -108,6 +112,29 @@ fun prismPypMicrographFilterSelect(upstreamNode: Node): StringFormControl =
 		HiddenString()
 	}
 
+
+/** Job that owns saved Table filters: picking first, then preprocessing/import/session. */
+fun spaMicrographFilterSourceNode(upstreamNode: Node): Node? {
+	val chain = listOf(upstreamNode) + upstreamNode.getUpstreamNodesIteratively()
+	return chain.firstOrNull { it is SingleParticlePickingNode }
+		?: chain.firstOrNull {
+			it is SingleParticlePreprocessingNode
+				|| it is SingleParticleImportDataNode
+				|| it is SingleParticleSessionDataNode
+		}
+}
+
+fun spaMicrographFilterControls(upstreamNode: Node): Pair<StringFormControl, StringFormControl> {
+	val source = spaMicrographFilterSourceNode(upstreamNode)
+		?: return HiddenString() to HiddenString()
+	val table = micrographFilterSelect(source, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
+	val prismpyp = if (source is SingleParticlePickingNode) {
+		HiddenString()
+	} else {
+		micrographFilterSelect(source, PreprocessingFilterType.PRISMPYP, "Filter micrographs (prismPYP)")
+	}
+	return table to prismpyp
+}
 
 fun micrographFilterSelect(
 	upstreamNode: Node,
