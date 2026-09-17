@@ -36,6 +36,7 @@ open class ParticlesImage(
 	private val showParticlesCheckbox: Boolean = true,
 	includeXLarge: Boolean = false,
 	private val showMeasureTool: Boolean = true,
+	private val showScaleBar: Boolean = true,
 	/** When true, reserves the image container height via aspect-ratio before the image loads.
 	 *  Set to false when the image has different dimensions than imageDims (e.g. analysis outputs). */
 	private val reserveAspectRatio: Boolean = true,
@@ -90,7 +91,9 @@ open class ParticlesImage(
 			setStyle("width", "100%")
 
 			add(this@ParticlesImage.imageElem)
-			add(this@ParticlesImage.scaleBar)
+			if (this@ParticlesImage.showScaleBar) {
+				add(this@ParticlesImage.scaleBar)
+			}
 		}
 		imageFrame.add(imageContainerElem)
 
@@ -150,7 +153,9 @@ open class ParticlesImage(
 						imageContainerElem.applyReservedAspect(PanelLayoutCache.put(key, w, h))
 					}
 				}
-				scaleBar.relayout()
+				if (showScaleBar) {
+					scaleBar.relayout()
+				}
 			}
 			error = {
 				loadingElem?.let { imageContainerElem.remove(it) }
@@ -170,10 +175,14 @@ open class ParticlesImage(
 
 			// update the image
 			imageElem.src = imageUrl(newSize)
-			scaleBar.relayout()
+			if (showScaleBar) {
+				scaleBar.relayout()
+			}
 		}
 
-		scaleBar.relayout()
+		if (showScaleBar) {
+			scaleBar.relayout()
+		}
 
 		if (showMeasureTool) {
 			installMeasureButton(imageContainerElem, scaleBar, scaleAndMeasureDims)
@@ -273,6 +282,9 @@ open class ParticlesImage(
 	}
 
 	private fun keepScaleBarOnTop() {
+		if (!showScaleBar) {
+			return
+		}
 		// Re-append so the scale bar paints above particle markers (see .scale-bar z-index in CSS).
 		imageContainerElem.add(scaleBar)
 	}
@@ -563,6 +575,7 @@ class MicrographAmyloidImage(
 	showParticlesCheckbox = false,
 	includeXLarge = true,
 	showMeasureTool = false,
+	showScaleBar = false,
 	reserveAspectRatio = false,
 )
 
