@@ -242,6 +242,7 @@ actual class SessionsService : ISessionsService, Service {
 			when (session) {
 				is SingleParticleSession -> session.data(user, groupsById)
 				is TomographySession -> session.data(user, groupsById)
+				else -> error("unsupported session type: ${session::class.simpleName}")
 			}
 		}
 

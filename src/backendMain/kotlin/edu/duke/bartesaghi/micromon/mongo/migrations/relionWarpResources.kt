@@ -40,6 +40,7 @@ private val RENAMES_BY_CONFIG_ID = mapOf(
 	"tomo_initial_refine_relion" to RELION_FROM_SPLIT,
 	"spr_initial_refine_relion" to RELION_FROM_MERGE,
 	"spr_class_refine" to RELION_FROM_MERGE,
+	"spr_relion_extract" to RELION_FROM_MERGE,
 	"spr_class_select" to RELION_FROM_MERGE,
 	"spr_helix_inimodel2d" to RELION_FROM_MERGE,
 	"tomo_mcore_refine" to WARP_FROM_SPLIT

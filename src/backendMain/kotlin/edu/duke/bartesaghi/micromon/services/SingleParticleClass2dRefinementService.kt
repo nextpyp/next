@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import io.ktor.application.*
+import io.ktor.features.BadRequestException
 import io.ktor.http.*
 import io.ktor.response.*
 import io.ktor.routing.*
@@ -42,6 +43,21 @@ actual class SingleParticleClass2dRefinementService : ISingleParticleClass2dRefi
 						}
 					}
 				}
+
+				get("relion/Select/split{split}/logfile.pdf") {
+					call.respondExceptions {
+
+						val job = authJob(ProjectPermission.Read).job
+						val split = call.parameters.getOrFail("split").toIntOrNull()
+							?: throw BadRequestException("split must be an integer")
+						val path = job.dir / "relion" / "Select" / "split$split" / "logfile.pdf"
+						if (path.exists()) {
+							call.respondFile(path, ContentType.Application.Pdf)
+						} else {
+							call.respond(HttpStatusCode.NotFound)
+						}
+					}
+				}
 			}
 		}
 	}
@@ -57,7 +73,16 @@ actual class SingleParticleClass2dRefinementService : ISingleParticleClass2dRefi
 		// make the job
 		val job = SingleParticleClass2dRefinementJob(userId, projectId)
 		job.args.next = args
-		job.inRefinement = inRefinement
+		val upstreamJob = Job.fromIdOrThrow(inRefinement.jobId)
+		val upstreamOutputType = upstreamJob.baseConfig
+			.outputs.find { it.id == inRefinement.dataId }?.type
+		when {
+			upstreamOutputType == edu.duke.bartesaghi.micromon.nodes.NodeConfig.Data.Type.Refinements
+				|| inRefinement.dataId == SingleParticleClass2dRefinementNodeConfig.refinementsIn.id ->
+				job.inRefinements = inRefinement
+			else ->
+				job.inRefinement = inRefinement
+		}
 		job.create()
 
 		return job.data()

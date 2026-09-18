@@ -31,6 +31,9 @@ interface ISingleParticleClassSelectionService {
 	@KVBindingRoute("node/${SingleParticleClassSelectionNodeConfig.ID}/setSelection")
 	suspend fun setSelection(jobId: String, excludedClassNums: List<Int>): ClassSelectionState
 
+	@KVBindingRoute("node/${SingleParticleClassSelectionNodeConfig.ID}/setSelectionForSplit")
+	suspend fun setSelectionForSplit(jobId: String, splitIndex: Int, excludedClassNums: List<Int>): ClassSelectionState
+
 	@KVBindingRoute("node/${SingleParticleClassSelectionNodeConfig.ID}/restoreSelection")
 	suspend fun restoreSelection(jobId: String): ClassSelectionState
 }
@@ -48,7 +51,9 @@ data class SingleParticleClassSelectionData(
 	val excludedClassNums: List<Int> = emptyList(),
 	val selectionSource: String = ClassSelectionSource.DEFAULT,
 	val numParticles: Long = 0,
-	val selectedClassNums: List<Int> = emptyList()
+	val selectedClassNums: List<Int> = emptyList(),
+	val excludedBySplit: Map<Int, List<Int>> = emptyMap(),
+	val splitIndexes: List<Int> = emptyList()
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
@@ -72,5 +77,36 @@ data class ClassSelectionState(
 	val statusMessage: String? = null,
 	val stale: Boolean = false,
 	val hasFinishedOutput: Boolean = false,
-	val numParticles: Long = 0
+	val numParticles: Long = 0,
+	val excludedBySplit: Map<Int, List<Int>> = emptyMap(),
+	val splitIndexes: List<Int> = emptyList()
 )
+
+object ClassSelectionSplits {
+	fun excludedForSplit(
+		excludedBySplit: Map<Int, List<Int>>,
+		excludedClassNums: List<Int>,
+		splitIndex: Int
+	): List<Int> {
+		if (excludedBySplit.isNotEmpty()) {
+			return excludedBySplit[splitIndex] ?: emptyList()
+		}
+		return if (splitIndex <= 1) excludedClassNums else emptyList()
+	}
+
+	fun withSplit(
+		excludedBySplit: Map<Int, List<Int>>,
+		excludedClassNums: List<Int>,
+		splitIndex: Int,
+		excluded: List<Int>
+	): Pair<Map<Int, List<Int>>, List<Int>> {
+		val next = excludedBySplit.toMutableMap()
+		next[splitIndex] = excluded.distinct().sorted()
+		val flat = if (next.keys == setOf(1) || next.size <= 1 && splitIndex <= 1) {
+			next[splitIndex] ?: excluded
+		} else {
+			excludedClassNums
+		}
+		return next.toMap() to flat.distinct().sorted()
+	}
+}

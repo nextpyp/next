@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
 import edu.duke.bartesaghi.micromon.pyp.relionClassifyHelicalSelectionByDendrogram
+import edu.duke.bartesaghi.micromon.pyp.relionClassifyNrSplit
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Widget
@@ -49,7 +50,7 @@ class SingleParticleClass2dView(
 			routing.show(path(project, job))
 			viewport.setView(SingleParticleClass2dView(project, job))
 		}
-	
+
 
 		suspend fun mountBlockContent(ctx: BlockContentContext, project: ProjectData, job: JobData) {
 			SingleParticleClass2dView(project, job).mountBlockContent(ctx, project, job)
@@ -68,6 +69,15 @@ class SingleParticleClass2dView(
 	private var nav: BigListNav? = null
 	private var connector: WebsocketConnector? = null
 	private var statsLine: PypStatsLine? = null
+	private val splitStates = linkedMapOf<Int, SplitState>()
+
+	private class SplitState(
+		val list: ArrayList<TwoDClassesData>,
+		val descriptionElem: Div,
+		val gallery: TwoDClassGallery
+	) {
+		var nav: BigListNav? = null
+	}
 
 	override fun init(viewport: Viewport) {
 
@@ -114,9 +124,15 @@ class SingleParticleClass2dView(
 			content.remove(loadingElem)
 		}
 
-		val showClusteringTab = job.newestArgValues()
-			?.toArgValues(pypArgs)
-			?.relionClassifyHelicalSelectionByDendrogram() == true
+		val argValues = job.newestArgValues()?.toArgValues(pypArgs)
+		val showClusteringTab = argValues?.relionClassifyHelicalSelectionByDendrogram() == true
+		val nrSplit = argValues?.relionClassifyNrSplit() ?: 1
+		val observedSplits = twoDClasses.mapNotNull { it.resolvedSplitIndex() }.distinct().sorted()
+		val splitIndexes = when {
+			nrSplit > 1 -> (1..nrSplit).toList()
+			observedSplits.size > 1 -> observedSplits
+			else -> emptyList()
+		}
 
 		list.addAll(twoDClasses)
 
@@ -124,8 +140,13 @@ class SingleParticleClass2dView(
 		val d = job.asDynamic()
 		val numClasses = (d.numClasses as? Number)?.toLong() ?: 0L
 		val numParticles = (d.numParticles as? Number)?.toLong() ?: 0L
+		val splitLabel = if (splitIndexes.size > 1) {
+			", ${splitIndexes.size} splits"
+		} else {
+			""
+		}
 		bar.div(
-			"Total: ${numClasses.formatWithDigitGroupsSeparator()} class(es), ${numParticles.formatWithDigitGroupsSeparator()} extracted particles",
+			"Total: ${numClasses.formatWithDigitGroupsSeparator()} class(es), ${numParticles.formatWithDigitGroupsSeparator()} extracted particles$splitLabel",
 			classes = setOf("micrograph-stats")
 		)
 		statsLine = PypStatsLine(pypStats).also { bar.add(it) }
@@ -141,11 +162,23 @@ class SingleParticleClass2dView(
 				}
 			is RealTimeS2C.UpdatedTwoDClasses -> {
 				list.add(msg.twoDClasses)
-				nav?.newItem()
+				val split = msg.twoDClasses.resolvedSplitIndex()
+				val splitState = split?.let { splitStates[it] }
+				if (splitState != null) {
+					splitState.list.add(msg.twoDClasses)
+					splitState.nav?.newItem()
+				} else {
+					nav?.newItem()
+				}
 			}
 			is RealTimeS2C.ClearedTwoDClasses -> {
 				list.clear()
 				nav?.cleared()
+				splitStates.values.forEach { state ->
+					state.list.clear()
+					state.nav?.cleared()
+					showClasses(state.list, state.nav, state.descriptionElem, state.gallery)
+				}
 				updateImage()
 			}
 				else -> Unit
@@ -155,6 +188,47 @@ class SingleParticleClass2dView(
 		this@SingleParticleClass2dView.connector = connector
 		ctx.barRight.add(WebsocketControl(connector))
 		connector.connect()
+
+		if (splitIndexes.size > 1) {
+			content.lazyTabPanel {
+				persistence = Storage::singleParticleClass2dRefinementTabIndex
+				for (split in splitIndexes) {
+					val splitList = ArrayList(twoDClasses.filter { it.resolvedSplitIndex() == split }.sortedBy { it.created })
+					val splitState = SplitState(
+						list = splitList,
+						descriptionElem = Div(classes = setOf("description")),
+						gallery = TwoDClassGallery(showPills = false)
+					)
+					splitStates[split] = splitState
+					addTab("Split $split", "fas fa-th-large") { lazyTab ->
+						val splitNav = BigListNav(
+							items = splitState.list,
+							initialIndex = splitState.list.indices.lastOrNull(),
+							initialLive = true,
+							has100 = false,
+							onShow = { showClasses(splitState.list, splitState.nav, splitState.descriptionElem, splitState.gallery) }
+						)
+						splitState.nav = splitNav
+						lazyTab.elem.addCssClass("classes-tab")
+						lazyTab.elem.div(classes = setOf("controls")) {
+							add(splitNav)
+							add(splitState.descriptionElem)
+						}
+						lazyTab.elem.add(splitState.gallery)
+						showClasses(splitState.list, splitState.nav, splitState.descriptionElem, splitState.gallery)
+					}
+					if (showClusteringTab) {
+						addTab("Clustering (split $split)", "fas fa-file-pdf") { lazyTab ->
+							lazyTab.elem.addCssClass("pdf-tab")
+							lazyTab.elem.div(classes = setOf("pdf-viewer")) {
+								add(pdfViewer(ISingleParticleClass2dRefinementService.logfilePdfPath(job.jobId, split)))
+							}
+						}
+					}
+				}
+			}
+			return
+		}
 
 		// navigation bar: one entry per iteration / classes set
 		val nav = BigListNav(
@@ -191,34 +265,36 @@ class SingleParticleClass2dView(
 		updateImage()
 	}
 
-
-
-	private fun updateImage() {
-
+	private fun showClasses(
+		items: List<TwoDClassesData>,
+		nav: BigListNav?,
+		descriptionElem: Div,
+		gallery: TwoDClassGallery
+	) {
 		descriptionElem.content = ""
-
-		if (list.isEmpty()) {
+		if (items.isEmpty()) {
 			gallery.classes = emptyList()
 			gallery.metadataLabels = emptyList()
 			return
 		}
-
 		val currentIndex = nav?.currentIndex
 			?: run {
 				gallery.classes = emptyList()
 				return
 			}
-
-		val twoDClasses = list.getOrNull(currentIndex)
+		val twoDClasses = items.getOrNull(currentIndex)
 			?: run {
 				gallery.classes = emptyList()
 				return
 			}
-
 		descriptionElem.content = "Iteration ${currentIndex + 1} at ${Date(twoDClasses.created).toLocaleString()}"
 		gallery.imageUrl = { classNum, size -> twoDClasses.classImageUrlJob(classNum, size) }
 		gallery.metadataLabels = twoDClasses.metadataLabels
 		gallery.classes = twoDClasses.classes
+	}
+
+	private fun updateImage() {
+		showClasses(list, nav, descriptionElem, gallery)
 	}
 
 	override fun close() {

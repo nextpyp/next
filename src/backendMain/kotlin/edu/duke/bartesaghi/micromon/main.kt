@@ -195,6 +195,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(IntegratedRefinementServiceManager)
 		applyRoutes(SingleParticleCoarseRefinementServiceManager)
 		applyRoutes(SingleParticleClass2dRefinementServiceManager)
+		applyRoutes(SingleParticleRelionExtractServiceManager)
 		applyRoutes(SingleParticleClassSelectionServiceManager)
 		applyRoutes(SingleParticleHelixInimodel2dServiceManager)
 		applyRoutes(SingleParticleInitialRefineRelionServiceManager)

@@ -85,6 +85,10 @@ class SingleParticleClassSelectionView(
 	private val descriptionElem = Div(classes = setOf("description"))
 	private val summaryElem = Div(classes = setOf("particle-only-summary"))
 	private val gallery = TwoDClassGallery(showPills = true)
+	private val splitGalleries = linkedMapOf<Int, TwoDClassGallery>()
+	private var activeSplit: Int? = null
+	private var splitIndexes: List<Int> = emptyList()
+	private var excludedBySplit: Map<Int, List<Int>> = emptyMap()
 
 	private var nav: BigListNav? = null
 	private var statusBar: Div? = null
@@ -142,33 +146,44 @@ class SingleParticleClassSelectionView(
 		}
 
 		list.addAll(twoDClasses)
+		splitIndexes = selection.splitIndexes
 		applySelection(selection)
 
-		gallery.onToggle = { cls -> toggleClass(cls.classNum) }
-		gallery.onIncludeAll = { setExcluded(emptyList()) }
-		gallery.onExcludeAll = {
-			val all = currentClasses().map { it.classNum }
-			setExcluded(all)
+		if (splitIndexes.size > 1) {
+			content.lazyTabPanel {
+				for (split in splitIndexes) {
+					val splitList = twoDClasses.filter { it.resolvedSplitIndex() == split }.sortedBy { it.created }
+					val splitGallery = TwoDClassGallery(showPills = true)
+					bindGallery(splitGallery, split, { splitList.lastOrNull()?.classes.orEmpty() })
+					splitGalleries[split] = splitGallery
+					addTab("Split $split", "fas fa-th-large") { lazyTab ->
+						activeSplit = split
+						lazyTab.elem.addCssClass("classes-tab")
+						if (splitList.size > 1) {
+							lazyTab.elem.div(classes = setOf("controls")) {
+								add(BigListNav(
+									items = ArrayList(splitList),
+									initialIndex = splitList.indices.lastOrNull(),
+									initialLive = false,
+									has100 = false,
+									onShow = { index ->
+										val current = splitList.getOrNull(index)
+										showSplitGallery(splitGallery, current)
+									}
+								))
+							}
+						}
+						lazyTab.elem.add(splitGallery)
+						showSplitGallery(splitGallery, splitList.lastOrNull())
+						applyLocalSelection(excludedForSplit(split), lastStatusMessage, lastServerParticles)
+					}
+				}
+			}
+			content.add(summaryElem)
+			return
 		}
-		gallery.onInvertSelection = {
-			val all = currentClasses().map { it.classNum }
-			val excluded = gallery.excludedClassNums
-			setExcluded(all.filter { it !in excluded })
-		}
-		gallery.onRestoreAuto = { restoreAuto() }
-		gallery.onSelectRange = { classNums ->
-			val next = gallery.excludedClassNums.toMutableSet()
-			next.removeAll(classNums.toSet())
-			setExcluded(next.toList())
-		}
-		gallery.onDeselectRange = { classNums ->
-			val next = gallery.excludedClassNums.toMutableSet()
-			next.addAll(classNums)
-			setExcluded(next.toList())
-		}
-		gallery.onSelectOnly = { cls ->
-			setExcluded(currentClasses().map { it.classNum }.filter { it != cls.classNum })
-		}
+
+		bindGallery(gallery, null) { currentClasses() }
 
 		content.div(classes = setOf("controls")) {
 			if (list.size > 1) {
@@ -190,12 +205,57 @@ class SingleParticleClassSelectionView(
 		updateGallery()
 	}
 
+	private fun bindGallery(target: TwoDClassGallery, split: Int?, classes: () -> List<TwoDClassData>) {
+		target.onToggle = { cls -> toggleClass(cls.classNum, split) }
+		target.onIncludeAll = { setExcluded(emptyList(), split) }
+		target.onExcludeAll = { setExcluded(classes().map { it.classNum }, split) }
+		target.onInvertSelection = {
+			val excluded = target.excludedClassNums
+			setExcluded(classes().map { it.classNum }.filter { it !in excluded }, split)
+		}
+		target.onRestoreAuto = { restoreAuto() }
+		target.onSelectRange = { classNums ->
+			val next = target.excludedClassNums.toMutableSet()
+			next.removeAll(classNums.toSet())
+			setExcluded(next.toList(), split)
+		}
+		target.onDeselectRange = { classNums ->
+			val next = target.excludedClassNums.toMutableSet()
+			next.addAll(classNums)
+			setExcluded(next.toList(), split)
+		}
+		target.onSelectOnly = { cls ->
+			setExcluded(classes().map { it.classNum }.filter { it != cls.classNum }, split)
+		}
+	}
+
+	private fun showSplitGallery(target: TwoDClassGallery, twoDClasses: TwoDClassesData?) {
+		if (twoDClasses == null || twoDClasses.classes.isEmpty()) {
+			target.visible = false
+			return
+		}
+		target.visible = true
+		target.imageUrl = { classNum, size -> twoDClasses.classImageUrlJob(classNum, size) }
+		target.metadataLabels = twoDClasses.metadataLabels
+		target.classes = twoDClasses.classes
+	}
+
+	private fun excludedForSplit(split: Int): List<Int> =
+		ClassSelectionSplits.excludedForSplit(excludedBySplit, gallery.excludedClassNums.toList(), split)
+
+	private fun activeGallery(): TwoDClassGallery =
+		activeSplit?.let { splitGalleries[it] } ?: gallery
+
 	private fun currentClasses(): List<TwoDClassData> {
 		val twoDClasses = currentTwoDClasses() ?: return emptyList()
 		return twoDClasses.classes
 	}
 
 	private fun currentTwoDClasses(): TwoDClassesData? {
+		val split = activeSplit
+		if (split != null) {
+			return list.filter { it.resolvedSplitIndex() == split }.maxByOrNull { it.created }
+		}
 		if (list.isEmpty()) return null
 		val index = nav?.currentIndex ?: list.indices.last
 		return list.getOrNull(index)
@@ -203,13 +263,24 @@ class SingleParticleClassSelectionView(
 
 	private fun applySelection(state: ClassSelectionState) {
 		hasFinishedOutput = state.hasFinishedOutput
+		splitIndexes = state.splitIndexes.ifEmpty { splitIndexes }
+		excludedBySplit = state.excludedBySplit
 		if (state.hasFinishedOutput && !state.stale) {
 			finishedExcluded = state.excludedClassNums.toSet()
 		}
 		lastStatusMessage = state.statusMessage
 		lastServerParticles = state.numParticles
+		if (splitIndexes.size > 1) {
+			for ((split, splitGallery) in splitGalleries) {
+				splitGallery.excludedClassNums = excludedForSplit(split).toSet()
+			}
+		}
 		applyLocalSelection(
-			excluded = state.excludedClassNums,
+			excluded = if (splitIndexes.size > 1) {
+				excludedForSplit(activeSplit ?: splitIndexes.first())
+			} else {
+				state.excludedClassNums
+			},
 			statusMessage = state.statusMessage,
 			serverParticles = state.numParticles
 		)
@@ -221,7 +292,7 @@ class SingleParticleClassSelectionView(
 		serverParticles: Long? = null
 	) {
 		val excludedSet = excluded.toSet()
-		gallery.excludedClassNums = excludedSet
+		activeGallery().excludedClassNums = excludedSet
 		val classes = currentClasses()
 		val total = classes.size
 		val included = classes.count { it.classNum !in excludedSet }
@@ -337,14 +408,15 @@ class SingleParticleClassSelectionView(
 		gallery.classes = twoDClasses.classes
 	}
 
-	private fun toggleClass(classNum: Int) {
-		val next = gallery.excludedClassNums.toMutableSet()
+	private fun toggleClass(classNum: Int, split: Int? = activeSplit) {
+		val target = split?.let { splitGalleries[it] } ?: gallery
+		val next = target.excludedClassNums.toMutableSet()
 		if (classNum in next) {
 			next.remove(classNum)
 		} else {
 			next.add(classNum)
 		}
-		setExcluded(next.toList())
+		setExcluded(next.toList(), split)
 	}
 
 	private fun restoreAuto() {
@@ -358,7 +430,13 @@ class SingleParticleClassSelectionView(
 		}
 	}
 
-	private fun setExcluded(excluded: List<Int>) {
+	private fun setExcluded(excluded: List<Int>, split: Int? = activeSplit) {
+		val targetSplit = split ?: 1
+		if (splitIndexes.size > 1) {
+			val (next, _) = ClassSelectionSplits.withSplit(excludedBySplit, excluded, targetSplit, excluded)
+			excludedBySplit = next
+			splitGalleries[targetSplit]?.excludedClassNums = excluded.toSet()
+		}
 		lastStatusMessage = localStatus(
 			included = currentClasses().count { it.classNum !in excluded },
 			total = currentClasses().size
@@ -391,15 +469,27 @@ class SingleParticleClassSelectionView(
 	}
 
 	private suspend fun commitSelection() {
-		val excluded = gallery.excludedClassNums.toList().distinct().sorted()
-		val state = Services.singleParticleClassSelection.setSelection(job.jobId, excluded)
+		val split = activeSplit
+		val target = activeGallery()
+		val excluded = target.excludedClassNums.toList().distinct().sorted()
+		val state = if (split != null && splitIndexes.size > 1) {
+			Services.singleParticleClassSelection.setSelectionForSplit(job.jobId, split, excluded)
+		} else {
+			Services.singleParticleClassSelection.setSelection(job.jobId, excluded)
+		}
 		hasFinishedOutput = state.hasFinishedOutput
+		excludedBySplit = state.excludedBySplit
 		if (state.hasFinishedOutput && !state.stale) {
 			finishedExcluded = state.excludedClassNums.toSet()
 		}
 		lastStatusMessage = state.statusMessage
 		lastServerParticles = state.numParticles
-		if (state.excludedClassNums.toSet() != gallery.excludedClassNums) {
+		if (split != null && splitIndexes.size > 1) {
+			val server = ClassSelectionSplits.excludedForSplit(state.excludedBySplit, state.excludedClassNums, split).toSet()
+			if (server != target.excludedClassNums) {
+				applyLocalSelection(server.toList(), state.statusMessage, state.numParticles)
+			}
+		} else if (state.excludedClassNums.toSet() != target.excludedClassNums) {
 			applyLocalSelection(state.excludedClassNums, state.statusMessage, state.numParticles)
 		}
 	}

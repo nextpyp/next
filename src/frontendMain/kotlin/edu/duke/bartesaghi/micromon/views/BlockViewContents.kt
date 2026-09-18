@@ -69,6 +69,9 @@ object BlockViewContents {
 		register(SingleParticleClass2dRefinementNodeConfig) { job ->
 			SingleParticleClass2dView.mountBlockContent(this, project, job)
 		}
+		register(SingleParticleRelionExtractNodeConfig) { job ->
+			SingleParticleRelionExtractView.mountBlockContent(this, project, job)
+		}
 		register(SingleParticleClassSelectionNodeConfig) { job ->
 			SingleParticleClassSelectionView.mountBlockContent(this, project, job)
 		}

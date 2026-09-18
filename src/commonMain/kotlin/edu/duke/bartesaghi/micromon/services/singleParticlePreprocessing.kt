@@ -178,8 +178,12 @@ data class TwoDClassesData(
 	val twoDClassesId: String,
 	val created: Long,
 	val classes: List<TwoDClassData> = emptyList(),
-	val metadataLabels: List<String> = emptyList()
+	val metadataLabels: List<String> = emptyList(),
+	val splitIndex: Int? = null
 ) {
+
+	fun resolvedSplitIndex(): Int? =
+		splitIndex ?: Class2dSplitIds.parseSplitIndex(twoDClassesId)
 
 	fun imageUrlSession(imageSize: ImageSize): String =
 		"/kv/sessions/$ownerId/2dClasses/$twoDClassesId/image/${imageSize.id}"
@@ -189,4 +193,14 @@ data class TwoDClassesData(
 
 	fun classImageUrlJob(classNum: Int, imageSize: ImageSize): String =
 		"/kv/jobs/$ownerId/2dClasses/$twoDClassesId/class/$classNum/image/${imageSize.id}?v=3"
+}
+
+object Class2dSplitIds {
+	private val prefix = Regex("""^split(\d+)_""")
+
+	fun parseSplitIndex(twoDClassesId: String): Int? =
+		prefix.find(twoDClassesId)?.groupValues?.get(1)?.toIntOrNull()
+
+	fun fileStem(twoDClassesId: String): String =
+		twoDClassesId.replace(prefix, "")
 }

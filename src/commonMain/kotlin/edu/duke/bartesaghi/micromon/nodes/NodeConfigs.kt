@@ -23,6 +23,7 @@ object NodeConfigs {
 		SingleParticleDrgnNodeConfig,
 		SingleParticleCoarseRefinementNodeConfig,
 		SingleParticleClass2dRefinementNodeConfig,
+		SingleParticleRelionExtractNodeConfig,
 		SingleParticleClassSelectionNodeConfig,
 		SingleParticleHelixInimodel2dNodeConfig,
 		SingleParticleInitialRefineRelionNodeConfig,
@@ -200,6 +201,20 @@ object NodeConfigs {
 				return false
 			}
 		}
+		// Particle Extraction after picking (first extract) or Class Selection (re-extract)
+		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
+			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			) {
+				return false
+			}
+		}
+		// Particle Extraction only feeds 2D Classification
+		if (outNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
+			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID) {
+				return false
+			}
+		}
 		// SPA 2D Classification / Class Selection / Relion 3D initial reference
 		// cannot follow native nextPYP refinements
 		if (inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
@@ -212,6 +227,12 @@ object NodeConfigs {
 			) {
 				return false
 			}
+		}
+		// 2D Classification no longer accepts picking; extract first
+		if (inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+			&& outNodeConfig.id == SingleParticlePickingNodeConfig.ID
+		) {
+			return false
 		}
 		// SPA 2D Classification only feeds another 2D Classification or Class Selection
 		if (outNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID) {
@@ -226,6 +247,7 @@ object NodeConfigs {
 		// Class Selection cannot nest
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID

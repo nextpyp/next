@@ -74,6 +74,22 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 	override suspend fun setSelection(jobId: String, excludedClassNums: List<Int>): ClassSelectionState = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Write).job
 		job.excludedClassNums = excludedClassNums.distinct().sorted()
+		if (job.splitIndexes().size <= 1) {
+			job.excludedBySplit = emptyMap()
+		} else {
+			job.setExcludedForSplit(1, excludedClassNums)
+		}
+		job.selectionSource = ClassSelectionSource.MANUAL
+		job.syncStaleFromSelection()
+		job.update()
+		job.writeSelectedClassesFile()
+		notifyJobUpdate(job)
+		selectionState(job)
+	}
+
+	override suspend fun setSelectionForSplit(jobId: String, splitIndex: Int, excludedClassNums: List<Int>): ClassSelectionState = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Write).job
+		job.setExcludedForSplit(splitIndex, excludedClassNums)
 		job.selectionSource = ClassSelectionSource.MANUAL
 		job.syncStaleFromSelection()
 		job.update()
@@ -97,9 +113,13 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 	}
 
 	private fun selectionState(job: SingleParticleClassSelectionJob): ClassSelectionState {
-		val total = job.allClassNums().size
-		val excluded = job.excludedClassNums.size.coerceAtMost(total)
-		val included = (total - excluded).coerceAtLeast(0)
+		val splits = job.splitIndexes()
+		val total = if (splits.size > 1) {
+			job.allClassNums().size * splits.size
+		} else {
+			job.allClassNums().size
+		}
+		val included = job.selectedClassNums().size.coerceAtMost(total)
 		return ClassSelectionState(
 			excludedClassNums = job.excludedClassNums,
 			selectionSource = job.selectionSource,
@@ -108,7 +128,9 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 			statusMessage = statusMessage(job, included, total),
 			stale = job.stale,
 			hasFinishedOutput = job.hasFinishedOutput(),
-			numParticles = job.selectedParticleCount()
+			numParticles = job.selectedParticleCount(),
+			excludedBySplit = job.excludedBySplit,
+			splitIndexes = splits
 		)
 	}
 

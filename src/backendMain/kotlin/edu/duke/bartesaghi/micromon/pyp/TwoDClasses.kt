@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getListOfDocuments
 import edu.duke.bartesaghi.micromon.mongo.getListOfStrings
 import edu.duke.bartesaghi.micromon.mongo.getNumberAsInt
+import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.TwoDClassData
 import edu.duke.bartesaghi.micromon.services.TwoDClassesData
 import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession
@@ -23,19 +24,23 @@ class TwoDClasses(
 	val twoDClassesId: String,
 	val created: Instant = Instant.now(),
 	val classes: List<TwoDClassData> = emptyList(),
-	val metadataLabels: List<String> = emptyList()
+	val metadataLabels: List<String> = emptyList(),
+	val splitIndex: Int? = Class2dSplitIds.parseSplitIndex(twoDClassesId)
 ) {
 
 	companion object {
 
-		fun fromDoc(doc: Document) =
-			TwoDClasses(
+		fun fromDoc(doc: Document): TwoDClasses {
+			val twoDClassesId = doc.getString("twoDClassesId") ?: throw NoSuchElementException("2D classes document has no classes id")
+			return TwoDClasses(
 				ownerId = doc.getString("ownerId") ?: throw NoSuchElementException("2D classes document has no owner id"),
-				twoDClassesId = doc.getString("twoDClassesId") ?: throw NoSuchElementException("2D classes document has no classes id"),
+				twoDClassesId = twoDClassesId,
 				created = Instant.ofEpochMilli(doc.getLong("timestamp") ?: throw NoSuchElementException("2D classes document has no timestamp")),
 				classes = doc.getListOfDocuments("classes")?.map { classFromDoc(it) } ?: emptyList(),
-				metadataLabels = doc.getListOfStrings("metadataLabels") ?: emptyList()
+				metadataLabels = doc.getListOfStrings("metadataLabels") ?: emptyList(),
+				splitIndex = doc.getNumberAsInt("splitIndex") ?: Class2dSplitIds.parseSplitIndex(twoDClassesId)
 			)
+		}
 
 		private fun classFromDoc(doc: Document): TwoDClassData {
 			val metadataDoc = doc.get("metadata") as? Document
@@ -71,25 +76,36 @@ class TwoDClasses(
 			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
 
 		fun imagePath(job: Job, twoDClassesId: String): Path {
-			val dir = class2dDir(job)
-			val exact = dir / "${twoDClassesId}.webp"
-			if (exact.exists() && exact.isRegularFile()) {
-				return exact
-			}
-			val withSuffix = dir / "${twoDClassesId}_classes.webp"
-			if (withSuffix.exists() && withSuffix.isRegularFile()) {
-				return withSuffix
-			}
-			val stem = twoDClassesId.removeSuffix("_classes")
-			val fromStem = dir / "${stem}_classes.webp"
-			if (fromStem.exists() && fromStem.isRegularFile()) {
-				return fromStem
-			}
-			return exact
+			val dir = class2dDir(job, twoDClassesId)
+			val stem = Class2dSplitIds.fileStem(twoDClassesId)
+			val candidates = listOf(
+				dir / "${stem}.webp",
+				dir / "${stem}_classes.webp",
+				dir / "${stem.removeSuffix("_classes")}_classes.webp",
+				class2dDir(job) / "${twoDClassesId}.webp",
+				class2dDir(job) / "${twoDClassesId}_classes.webp"
+			)
+			return candidates.firstOrNull { it.exists() && it.isRegularFile() }
+				?: (dir / "${stem}.webp")
 		}
 
-		fun class2dDir(job: Job): Path =
-			job.dir / "relion" / "Class2D"
+		fun class2dDir(job: Job, twoDClassesId: String? = null): Path {
+			val base = job.dir / "relion" / "Class2D"
+			val split = twoDClassesId?.let { Class2dSplitIds.parseSplitIndex(it) }
+			return if (split != null) base / "split$split" else base
+		}
+
+		fun splitsManifest(job: Job): List<Int> {
+			val path = job.dir / "relion" / "Class2D" / "splits.txt"
+			if (!path.exists() || !path.isRegularFile()) {
+				return emptyList()
+			}
+			return path.toFile().readLines()
+				.mapNotNull { it.trim().toIntOrNull() }
+				.filter { it > 0 }
+				.distinct()
+				.sorted()
+		}
 
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses): TwoDClasses {
 			val needsEnrichment = twoDClasses.classes.isEmpty()
@@ -97,7 +113,10 @@ class TwoDClasses(
 			if (!needsEnrichment) {
 				return twoDClasses
 			}
-			val table = Class2dStarParser.parseClassTable(class2dDir(job), twoDClasses.twoDClassesId)
+			val table = Class2dStarParser.parseClassTable(
+				class2dDir(job, twoDClasses.twoDClassesId),
+				Class2dSplitIds.fileStem(twoDClasses.twoDClassesId)
+			)
 			if (table.classes.isEmpty()) {
 				return twoDClasses
 			}
@@ -124,14 +143,16 @@ class TwoDClasses(
 		twoDClassesId: String = this.twoDClassesId,
 		created: Instant = this.created,
 		classes: List<TwoDClassData> = this.classes,
-		metadataLabels: List<String> = this.metadataLabels
-	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels)
+		metadataLabels: List<String> = this.metadataLabels,
+		splitIndex: Int? = this.splitIndex
+	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex)
 
 	fun toDoc() = Document().apply {
 		this["ownerId"] = ownerId
 		this["twoDClassesId"] = twoDClassesId
 		this["timestamp"] = created.toEpochMilli()
 		this["metadataLabels"] = metadataLabels
+		splitIndex?.let { this["splitIndex"] = it }
 		this["classes"] = classes.map { cls ->
 			Document().apply {
 				this["classNum"] = cls.classNum
@@ -153,6 +174,7 @@ class TwoDClasses(
 			twoDClassesId,
 			created.toEpochMilli(),
 			classes,
-			metadataLabels
+			metadataLabels,
+			splitIndex
 		)
 }

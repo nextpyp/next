@@ -1,5 +1,7 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
+import edu.duke.bartesaghi.micromon.services.ClassSelectionSplits
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.nio.file.Files
@@ -135,5 +137,41 @@ class TestClass2dStarParser : FunSpec({
 		} finally {
 			dir.toFile().deleteRecursively()
 		}
+	}
+
+	test("parses split prefixes from twoDClasses ids") {
+		Class2dSplitIds.parseSplitIndex("split3_run_it200_classes") shouldBe 3
+		Class2dSplitIds.fileStem("split3_run_it200_classes") shouldBe "run_it200_classes"
+		Class2dSplitIds.parseSplitIndex("run_it200_classes") shouldBe null
+		Class2dSplitIds.fileStem("run_it200_classes") shouldBe "run_it200_classes"
+	}
+
+	test("finds stars under Class2D/split{k} using a prefixed id stem") {
+		val dir = Files.createTempDirectory("class2d-split-locate")
+		try {
+			val splitDir = dir.resolve("split2")
+			Files.createDirectory(splitDir)
+			val model = splitDir.resolve("run_it200_model.star")
+			val data = splitDir.resolve("run_it200_data.star")
+			model.toFile().writeText("data_model_classes\n")
+			data.toFile().writeText("data_particles\n")
+			val stem = Class2dSplitIds.fileStem("split2_run_it200_classes")
+			Class2dStarParser.locateStar(splitDir, stem, listOf("_data.star")) shouldBe data
+			Class2dStarParser.locateStar(splitDir, stem, listOf("_model.star", ".star")) shouldBe model
+		} finally {
+			dir.toFile().deleteRecursively()
+		}
+	}
+
+	test("legacy excludedClassNums maps to split 1 only") {
+		ClassSelectionSplits.excludedForSplit(emptyMap(), listOf(2, 5), 1) shouldBe listOf(2, 5)
+		ClassSelectionSplits.excludedForSplit(emptyMap(), listOf(2, 5), 2) shouldBe emptyList()
+		ClassSelectionSplits.excludedForSplit(mapOf(2 to listOf(4)), listOf(2, 5), 2) shouldBe listOf(4)
+	}
+
+	test("withSplit keeps a single-split map as flat excludedClassNums") {
+		val (map, flat) = ClassSelectionSplits.withSplit(emptyMap(), emptyList(), 1, listOf(3, 1))
+		map shouldBe mapOf(1 to listOf(1, 3))
+		flat shouldBe listOf(1, 3)
 	}
 })

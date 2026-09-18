@@ -343,10 +343,20 @@ class TestRelionGuiArgs : FunSpec({
 			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
 			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "slurm"
 		)
+		args.blockOrThrow("spr_relion_extract").groupIds shouldBe listOf(
+			"extract", "relion_gui_compute", "slurm"
+		)
 		args.blockOrThrow("spr_class_refine").groupIds shouldBe listOf(
-			"extract", "relion_classify_ctf", "relion_classify_optimize",
+			"relion_classify_ctf", "relion_classify_optimize",
 			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"
 		)
+		args.arg("slurm", "merge_tasks")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		args.arg("slurm", "merge_memory_per_task")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		args.arg("slurm", "merge_gres")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		args.arg("slurm", "merge_walltime")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		args.arg("slurm", "merge_retries")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
+		args.arg("slurm", "merge_only")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe false
+		args.arg("relion_classify_optimize", "nr_split")!!.condition?.argId shouldBe "optimizer"
 
 		val class2d = args.arg("relion_classify_optimize", "particle_diameter")!!
 		(class2d.default as ArgValue.VFloat).value shouldBe 100.0

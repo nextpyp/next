@@ -50,6 +50,7 @@ fun Job.directParentJob(): Job? {
 fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
 		is SingleParticleClassSelectionJob -> selectedParticleCount()
+		is SingleParticleRelionExtractJob -> extractedParticleCount()
 		is SingleParticleClass2dRefinementJob -> {
 			val extracted = extractedParticleCount()
 			if (extracted > 0L) {

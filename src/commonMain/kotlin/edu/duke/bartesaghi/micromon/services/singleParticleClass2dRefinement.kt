@@ -27,8 +27,12 @@ interface ISingleParticleClass2dRefinementService {
 
 	companion object {
 
-		fun logfilePdfPath(jobId: String): String =
-			"/kv/node/${SingleParticleClass2dRefinementNodeConfig.ID}/$jobId/relion/logfile.pdf"
+		fun logfilePdfPath(jobId: String, splitIndex: Int? = null): String =
+			if (splitIndex == null) {
+				"/kv/node/${SingleParticleClass2dRefinementNodeConfig.ID}/$jobId/relion/logfile.pdf"
+			} else {
+				"/kv/node/${SingleParticleClass2dRefinementNodeConfig.ID}/$jobId/relion/Select/split$splitIndex/logfile.pdf"
+			}
 	}
 }
 

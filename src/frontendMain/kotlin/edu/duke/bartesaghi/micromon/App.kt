@@ -32,6 +32,7 @@ class App : Application() {
 				DashboardView.Companion,
 				IntegratedRefinementView.Companion,
 				SingleParticleClass2dView.Companion,
+				SingleParticleRelionExtractView.Companion,
 				SingleParticleClassSelectionView.Companion,
 				LoginView.Companion,
 				ProjectView.Companion,

@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionClass3dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionCtfRefineData
+import edu.duke.bartesaghi.micromon.services.SingleParticleRelionExtractData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionPolishData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
 import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
@@ -154,7 +155,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 				is TomographyClassSelectionData,
 				is TomographySvaClassifyData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
-				is SingleParticleClass2dRefinementData ->
+				is SingleParticleClass2dRefinementData,
+				is SingleParticleRelionExtractData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
 				else ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"

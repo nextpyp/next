@@ -191,6 +191,18 @@ fun ArgValues.relionClassifyClassCount(): Int {
 	return (raw as? Number)?.toInt() ?: 0
 }
 
+/** VDAM-only particle splits (`relion_classify_optimize.nr_split`). EM always returns 1. */
+fun ArgValues.relionClassifyNrSplit(): Int {
+	val optimizerArg = args.arg("relion_classify_optimize", "optimizer")
+	val optimizer = (optimizerArg?.let { get(it) } ?: optimizerArg?.default?.value) as? String
+	if (optimizer != "vdam") {
+		return 1
+	}
+	val arg = args.arg("relion_classify_optimize", "nr_split") ?: return 1
+	val raw = get(arg) ?: arg.default?.value
+	return (raw as? Number)?.toInt()?.coerceIn(1, 16) ?: 1
+}
+
 /** Helical dendrogram clustering (`relion_classify_helix.helical_selection_by_dendrogram`). */
 fun ArgValues.relionClassifyHelicalSelectionByDendrogram(): Boolean {
 	val arg = args.arg("relion_classify_helix", "helical_selection_by_dendrogram")

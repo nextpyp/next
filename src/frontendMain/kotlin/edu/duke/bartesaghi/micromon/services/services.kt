@@ -46,6 +46,7 @@ object Services {
 	val integratedRefinement = IntegratedRefinementService()
 	val singleParticleCoarseRefinement = SingleParticleCoarseRefinementService()
 	val singleParticleClass2dRefinement = SingleParticleClass2dRefinementService()
+	val singleParticleRelionExtract = SingleParticleRelionExtractService()
 	val singleParticleClassSelection = SingleParticleClassSelectionService()
 	val singleParticleHelixInimodel2d = SingleParticleHelixInimodel2dService()
 	val singleParticleInitialRefineRelion = SingleParticleInitialRefineRelionService()

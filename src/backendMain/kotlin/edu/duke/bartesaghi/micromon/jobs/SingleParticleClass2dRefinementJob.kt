@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImage
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImageType
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
@@ -22,6 +23,7 @@ class SingleParticleClass2dRefinementJob(
 
 	val args = JobArgs<SingleParticleClass2dRefinementArgs>()
 	var inRefinement: CommonJobData.DataId? by InputProp(config.refinement)
+	var inRefinements: CommonJobData.DataId? by InputProp(config.refinementsIn)
 	var latestTwoDClassesId: String? = null
 
 	companion object : JobInfo {
@@ -83,10 +85,48 @@ class SingleParticleClass2dRefinementJob(
 		)
 	}
 
+	fun splitIndexes(): List<Int> {
+		val fromManifest = TwoDClasses.splitsManifest(this)
+		if (fromManifest.isNotEmpty()) {
+			return fromManifest
+		}
+		return TwoDClasses.getAll(idOrThrow)
+			.mapNotNull { it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId) }
+			.distinct()
+			.sorted()
+	}
+
 	fun extractedParticleCount(): Long {
+		val fromExtract = Class2dStarParser.countParticleRows(dir / "relion" / "Extract" / "particles.star")
+		if (fromExtract > 0) {
+			return fromExtract.toLong()
+		}
+		val extractParent = directParentJob() as? SingleParticleRelionExtractJob
+		if (extractParent != null) {
+			val fromParent = extractParent.extractedParticleCount()
+			if (fromParent > 0L) {
+				return fromParent
+			}
+		}
+
+		val splitSums = splitIndexes().sumOf { split ->
+			val splitDir = TwoDClasses.class2dDir(this, "split${split}_")
+			val latest = splitDir.toFile().listFiles()
+				?.filter { it.name.endsWith("_data.star") }
+				?.maxByOrNull { it.name }
+			latest?.let { Class2dStarParser.countParticleRows(it.toPath()) }?.toLong() ?: 0L
+		}
+		if (splitSums > 0L) {
+			return splitSums
+		}
+
 		val stem = latestTwoDClassesId
 		if (stem != null) {
-			val dataStar = Class2dStarParser.locateStar(TwoDClasses.class2dDir(this), stem, listOf("_data.star"))
+			val dataStar = Class2dStarParser.locateStar(
+				TwoDClasses.class2dDir(this, stem),
+				Class2dSplitIds.fileStem(stem),
+				listOf("_data.star")
+			)
 			val fromClass2d = dataStar?.let { Class2dStarParser.countParticleRows(it) } ?: 0
 			if (fromClass2d > 0) {
 				return fromClass2d.toLong()
@@ -110,10 +150,6 @@ class SingleParticleClass2dRefinementJob(
 			}
 		}
 
-		val fromExtract = Class2dStarParser.countParticleRows(dir / "relion" / "Extract" / "particles.star")
-		if (fromExtract > 0) {
-			return fromExtract.toLong()
-		}
 		return 0L
 	}
 
@@ -125,7 +161,7 @@ class SingleParticleClass2dRefinementJob(
 		// clear caches
 		wwwDir.recreate()
 
-		val upstreamJob = inRefinement?.resolveJob<Job>()
+		val upstreamJob = (inRefinements ?: inRefinement)?.resolveJob<Job>()
 			?: directParentJob()
 			?: throw IllegalStateException("no refinement input configured")
 

@@ -241,7 +241,10 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 							cached != null && cached.classes.isNotEmpty() ->
 								maxOf(cached.classes.size, cached.classes.maxOf { it.classNum })
 							else -> {
-								val table = Class2dStarParser.parseClassTable(TwoDClasses.class2dDir(job), twoDClassesId)
+								val table = Class2dStarParser.parseClassTable(
+									TwoDClasses.class2dDir(job, twoDClassesId),
+									Class2dSplitIds.fileStem(twoDClassesId)
+								)
 								maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
 							}
 						}

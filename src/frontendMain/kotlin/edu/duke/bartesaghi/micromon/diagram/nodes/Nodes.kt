@@ -30,6 +30,7 @@ object Nodes {
 		SingleParticleDrgnNodeConfig to SingleParticleDrgnNode.Companion,
 		SingleParticleCoarseRefinementNodeConfig to SingleParticleCoarseRefinementNode.Companion,
 		SingleParticleClass2dRefinementNodeConfig to SingleParticleClass2dRefinementNode.Companion,
+		SingleParticleRelionExtractNodeConfig to SingleParticleRelionExtractNode.Companion,
 		SingleParticleClassSelectionNodeConfig to SingleParticleClassSelectionNode.Companion,
 		SingleParticleHelixInimodel2dNodeConfig to SingleParticleHelixInimodel2dNode.Companion,
 		SingleParticleInitialRefineRelionNodeConfig to SingleParticleInitialRefineRelionNode.Companion,

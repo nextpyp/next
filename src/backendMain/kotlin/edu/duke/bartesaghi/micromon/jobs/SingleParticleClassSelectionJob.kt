@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImage
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImageType
 import edu.duke.bartesaghi.micromon.pyp.*
+import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -25,6 +26,8 @@ class SingleParticleClassSelectionJob(
 	var inRefinements: CommonJobData.DataId? by InputProp(config.refinementsIn)
 	var excludedClassNums: List<Int> = emptyList()
 	var finishedExcludedClassNums: List<Int>? = null
+	var excludedBySplit: Map<Int, List<Int>> = emptyMap()
+	var finishedExcludedBySplit: Map<Int, List<Int>>? = null
 	var selectionSource: String = ClassSelectionSource.DEFAULT
 
 	companion object : JobInfo {
@@ -44,6 +47,8 @@ class SingleParticleClassSelectionJob(
 				?: emptyList()
 			finishedExcludedClassNums = doc.getListOfNullables<Number>("finishedExcludedClassNums")
 				?.mapNotNull { it?.toInt() }
+			excludedBySplit = parseExcludedBySplit(doc.get("excludedBySplit"))
+			finishedExcludedBySplit = doc.get("finishedExcludedBySplit")?.let { parseExcludedBySplit(it) }
 			selectionSource = doc.getString("selectionSource") ?: ClassSelectionSource.DEFAULT
 			fromDoc(doc)
 		}
@@ -56,6 +61,25 @@ class SingleParticleClassSelectionJob(
 			SingleParticleClassSelectionArgs(
 				doc.getString("values")
 			)
+
+		fun parseExcludedBySplit(raw: Any?): Map<Int, List<Int>> {
+			val doc = raw as? Document ?: return emptyMap()
+			return doc.mapNotNull { (key, value) ->
+				val split = key.toIntOrNull() ?: return@mapNotNull null
+				val nums = when (value) {
+					is List<*> -> value.mapNotNull { (it as? Number)?.toInt() }
+					else -> emptyList()
+				}
+				split to nums
+			}.toMap()
+		}
+
+		fun excludedBySplitDoc(map: Map<Int, List<Int>>): Document =
+			Document().also { doc ->
+				map.forEach { (split, nums) ->
+					doc[split.toString()] = nums
+				}
+			}
 	}
 
 	override fun createDoc(doc: Document) {
@@ -64,6 +88,8 @@ class SingleParticleClassSelectionJob(
 		doc["nextArgs"] = args.next?.toDoc()
 		doc["excludedClassNums"] = excludedClassNums
 		doc["finishedExcludedClassNums"] = finishedExcludedClassNums
+		doc["excludedBySplit"] = excludedBySplitDoc(excludedBySplit)
+		doc["finishedExcludedBySplit"] = finishedExcludedBySplit?.let { excludedBySplitDoc(it) }
 		doc["selectionSource"] = selectionSource
 	}
 
@@ -73,6 +99,8 @@ class SingleParticleClassSelectionJob(
 		updates.add(Updates.set("nextArgs", args.next?.toDoc()))
 		updates.add(Updates.set("excludedClassNums", excludedClassNums))
 		updates.add(Updates.set("finishedExcludedClassNums", finishedExcludedClassNums))
+		updates.add(Updates.set("excludedBySplit", excludedBySplitDoc(excludedBySplit)))
+		updates.add(Updates.set("finishedExcludedBySplit", finishedExcludedBySplit?.let { excludedBySplitDoc(it) }))
 		updates.add(Updates.set("selectionSource", selectionSource))
 	}
 
@@ -86,7 +114,9 @@ class SingleParticleClassSelectionJob(
 			excludedClassNums,
 			selectionSource,
 			selectedParticleCount(),
-			selectedClassNums()
+			selectedClassNums(),
+			excludedBySplit,
+			splitIndexes()
 		)
 
 	fun findUpstreamClass2dJob(): SingleParticleClass2dRefinementJob? {
@@ -117,27 +147,73 @@ class SingleParticleClassSelectionJob(
 		return latestUpstreamClasses()?.classes?.map { it.classNum } ?: emptyList()
 	}
 
+	fun splitIndexes(): List<Int> =
+		findUpstreamClass2dJob()?.splitIndexes().orEmpty()
+
+	fun excludedForSplit(splitIndex: Int): List<Int> =
+		ClassSelectionSplits.excludedForSplit(excludedBySplit, excludedClassNums, splitIndex)
+
+	fun setExcludedForSplit(splitIndex: Int, excluded: List<Int>) {
+		val (next, flat) = ClassSelectionSplits.withSplit(excludedBySplit, excludedClassNums, splitIndex, excluded)
+		excludedBySplit = next
+		if (splitIndexes().size <= 1 || splitIndex <= 1 && next.keys.all { it <= 1 }) {
+			excludedClassNums = flat
+		}
+	}
+
 	fun selectedClassNums(): List<Int> {
+		val splits = splitIndexes()
+		if (splits.size > 1) {
+			return splits.flatMap { split ->
+				val excluded = excludedForSplit(split).toSet()
+				allClassNums().filter { it !in excluded }
+			}
+		}
 		val excluded = excludedClassNums.toSet()
 		return allClassNums().filter { it !in excluded }
 	}
 
 	fun selectedParticleCount(): Long {
-		val excluded = excludedClassNums.toSet()
 		if (!stale) {
 			val fromSelect = Class2dStarParser.countParticleRows(selectDir() / "particles.star")
 			if (fromSelect > 0) {
 				return fromSelect.toLong()
 			}
 		}
-		val fromClasses = selectedParticleCountFromClasses(
-			latestUpstreamClasses()?.classes.orEmpty(),
-			excluded
-		)
-		if (fromClasses > 0L) {
-			return fromClasses
+		val splits = splitIndexes()
+		if (splits.size > 1) {
+			val bySplit = latestUpstreamClassesBySplit()
+			val fromSplits = splits.sumOf { split ->
+				selectedParticleCountFromClasses(
+					bySplit[split]?.classes.orEmpty(),
+					excludedForSplit(split).toSet()
+				)
+			}
+			if (fromSplits > 0L) {
+				return fromSplits
+			}
+		} else {
+			val fromClasses = selectedParticleCountFromClasses(
+				latestUpstreamClasses()?.classes.orEmpty(),
+				excludedClassNums.toSet()
+			)
+			if (fromClasses > 0L) {
+				return fromClasses
+			}
 		}
 		return Class2dStarParser.countParticleRows(selectDir() / "particles.star").toLong()
+	}
+
+	fun latestUpstreamClassesBySplit(): Map<Int, TwoDClasses> {
+		val upstream = findUpstreamClass2dJob() ?: return emptyMap()
+		return TwoDClasses.getAll(upstream.idOrThrow)
+			.groupBy { it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId) }
+			.mapNotNull { (split, items) ->
+				val key = split ?: return@mapNotNull null
+				val latest = items.maxByOrNull { it.created } ?: return@mapNotNull null
+				key to TwoDClasses.withMetadata(upstream, latest)
+			}
+			.toMap()
 	}
 
 	fun selectDir() =
@@ -179,6 +255,15 @@ class SingleParticleClassSelectionJob(
 		val outDir = selectDir()
 		outDir.createDirsIfNeededAs(project.osUsername)
 		val classNums = allClassNums()
+		val splits = splitIndexes()
+		if (splits.size > 1) {
+			for (split in splits) {
+				val excluded = excludedForSplit(split).toSet()
+				val included = if (classNums.isEmpty()) emptyList() else classNums.filter { it !in excluded }
+				val file = outDir / "selected_classes_split$split.txt"
+				file.writeStringAs(project.osUsername, included.joinToString("\n"))
+			}
+		}
 		val included = if (classNums.isEmpty()) {
 			emptyList()
 		} else {
@@ -204,6 +289,7 @@ class SingleParticleClassSelectionJob(
 	fun restoreAutomaticSelection() {
 		if (!hasFinishedOutput()) {
 			excludedClassNums = emptyList()
+			excludedBySplit = emptyMap()
 			selectionSource = autoModeSource() ?: ClassSelectionSource.DEFAULT
 			update()
 			return
@@ -226,7 +312,44 @@ class SingleParticleClassSelectionJob(
 		return classNums.filter { it !in parsed.selectedClassNums }
 	}
 
+	fun lastRunExcludedBySplit(): Map<Int, List<Int>>? {
+		finishedExcludedBySplit?.let { return it }
+		val splits = splitIndexes()
+		if (splits.size <= 1) {
+			return null
+		}
+		val result = mutableMapOf<Int, List<Int>>()
+		var any = false
+		for (split in splits) {
+			val file = selectDir() / "selected_classes_split$split.txt"
+			if (!file.toFile().isFile) {
+				continue
+			}
+			any = true
+			val included = file.toFile().readLines().mapNotNull { it.trim().toIntOrNull() }.toSet()
+			val classNums = allClassNums().ifEmpty { included.toList() }
+			result[split] = classNums.filter { it !in included }
+		}
+		return if (any) result else null
+	}
+
 	fun syncStaleFromSelection(markStaleIfUnknown: Boolean = true) {
+		val splits = splitIndexes()
+		if (splits.size > 1) {
+			val lastRun = lastRunExcludedBySplit()
+			if (lastRun == null) {
+				if (markStaleIfUnknown) {
+					markOutputStale()
+				} else if (hasFinishedOutput()) {
+					stale = false
+				}
+				return
+			}
+			stale = splits.any { split ->
+				excludedForSplit(split).toSet() != (lastRun[split] ?: emptyList()).toSet()
+			}
+			return
+		}
 		val lastRun = lastRunExcludedClassNums()
 		if (lastRun == null) {
 			if (markStaleIfUnknown) {
@@ -304,6 +427,7 @@ class SingleParticleClassSelectionJob(
 		}
 		writeSelectedClassesFile()
 		finishedExcludedClassNums = excludedClassNums
+		finishedExcludedBySplit = excludedBySplit.takeIf { it.isNotEmpty() }
 		stale = false
 		update()
 		Project.representativeImages[userId, projectId, RepresentativeImageType.Map, idOrThrow] = representativeImage()
@@ -320,6 +444,8 @@ class SingleParticleClassSelectionJob(
 		}
 		excludedClassNums = emptyList()
 		finishedExcludedClassNums = null
+		excludedBySplit = emptyMap()
+		finishedExcludedBySplit = null
 		selectionSource = ClassSelectionSource.DEFAULT
 		stale = true
 		update()
