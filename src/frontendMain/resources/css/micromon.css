@@ -828,7 +828,8 @@ div.project-view div.project-main-left div.block-view-main > .block-view-content
 	padding: 20px 14px 0 14px;
 }
 
-.block-page-parameters > .empty {
+.block-page-parameters > .empty,
+.block-page-parameters > .loading {
 	padding: 20px 14px 0 14px;
 }
 
@@ -19020,7 +19021,7 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 .log-view > .log-loading {
 	flex-shrink: 0;
 	padding-left: var(--log-controls-inline-gap);
-	font-size: var(--log-body-font-size);
+	font-size: 14px;
 }
 
 .log-view table.nowrap .log-line td:last-child {
