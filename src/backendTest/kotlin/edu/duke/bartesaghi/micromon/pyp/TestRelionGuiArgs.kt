@@ -344,8 +344,17 @@ class TestRelionGuiArgs : FunSpec({
 			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "slurm"
 		)
 		args.blockOrThrow("spr_relion_extract").groupIds shouldBe listOf(
-			"extract", "relion_gui_compute", "slurm"
+			"extract", "slurm"
 		)
+		args.arg("extract", "stacks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
+		args.arg("slurm", "tasks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe true
+		args.arg("slurm", "merge_tasks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe true
+		args.arg("slurm", "merge_retries")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe true
+		args.arg("slurm", "daemon_tasks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
+		args.arg("slurm", "class2d_tasks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
+		args.arg("slurm", "relion_tasks")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
+		args.arg("slurm", "relion_nodes")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
+		args.arg("slurm", "relion_j")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
 		args.blockOrThrow("spr_class_refine").groupIds shouldBe listOf(
 			"relion_classify_ctf", "relion_classify_optimize",
 			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"

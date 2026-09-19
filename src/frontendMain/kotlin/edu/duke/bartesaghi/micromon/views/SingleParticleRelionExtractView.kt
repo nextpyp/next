@@ -97,7 +97,7 @@ class SingleParticleRelionExtractView(
 			classes = setOf("micrograph-stats")
 		)
 		content.div(classes = setOf("description")) {
-			+"Particle stacks written by relion_preprocess_mpi."
+			+"Particle stacks written per micrograph by relion_preprocess."
 		}
 	}
 }
