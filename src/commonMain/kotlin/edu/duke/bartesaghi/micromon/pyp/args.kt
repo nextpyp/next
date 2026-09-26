@@ -156,6 +156,22 @@ class Args(
 		)
 	}
 
+	/** Copy named groups (and their args) from [source] that this instance does not already have. */
+	fun plusGroups(source: Args, groupIds: List<String>): Args {
+		val existingGroups = groups.map { it.groupId }.toHashSet()
+		val existingArgs = args.map { it.fullId }.toHashSet()
+		val addedGroups = groupIds.mapNotNull { groupId ->
+			if (groupId in existingGroups) null else source.group(groupId)
+		}
+		val addedArgs = groupIds.flatMap { groupId ->
+			source.args(groupId).filter { it.fullId !in existingArgs }
+		}
+		if (addedGroups.isEmpty() && addedArgs.isEmpty()) {
+			return this
+		}
+		return Args(blocks, groups + addedGroups, args + addedArgs)
+	}
+
 	override fun toString() = StringBuilder().apply {
 		append("Args:\n")
 		append("\tBlocks:\n")
