@@ -11,6 +11,7 @@ import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
 import edu.duke.bartesaghi.micromon.mongo.getDocument
+import edu.duke.bartesaghi.micromon.mongo.getNumberAsLong
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImage
@@ -19,6 +20,8 @@ import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import io.ktor.application.*
 import io.kvision.remote.ServiceException
+import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.withContext
 import org.bson.Document
 import org.bson.conversions.Bson
 import org.slf4j.LoggerFactory
@@ -54,6 +57,18 @@ abstract class Job(
 	var y: Double = 0.0
 
 	var stale: Boolean = true
+
+	/**
+	 * Particle rows PYP counted for this block (Extract, Class2D, or Class Selection).
+	 * Project load reads this instead of scanning STAR files again.
+	 */
+	var displayedParticleCount: Long? = null
+
+	/**
+	 * Tilt-series count shown on tomography extract blocks.
+	 * Project load reads this instead of scanning the job directory again.
+	 */
+	var displayedSeriesCount: Long? = null
 
 	fun CommonJobData.DataId.toDoc() = Document().apply {
 		this["jobId"] = jobId
@@ -125,6 +140,8 @@ abstract class Job(
 		doc["x"] = x
 		doc["y"] = y
 		doc["stale"] = stale
+		displayedParticleCount?.let { doc["displayedParticleCount"] = it }
+		displayedSeriesCount?.let { doc["displayedSeriesCount"] = it }
 		doc["inputs"] = inputs.toDoc()
 	}
 
@@ -133,6 +150,8 @@ abstract class Job(
 		updates.add(set("x", x))
 		updates.add(set("y", y))
 		updates.add(set("stale", stale))
+		updates.add(set("displayedParticleCount", displayedParticleCount))
+		updates.add(set("displayedSeriesCount", displayedSeriesCount))
 		updates.add(set("inputs", inputs.toDoc()))
 	}
 
@@ -143,6 +162,8 @@ abstract class Job(
 		x = doc.getDouble("x") ?: 0.0
 		y = doc.getDouble("y") ?: 0.0
 		stale = doc.getBoolean("stale") ?: false
+		displayedParticleCount = doc.getNumberAsLong("displayedParticleCount")
+		displayedSeriesCount = doc.getNumberAsLong("displayedSeriesCount")
 		inputs.fromDoc(doc.getDocument("inputs"))
 	}
 
@@ -269,7 +290,13 @@ abstract class Job(
 
 	/** delete any job-specific data from the database that is associated with this job */
 	open fun wipeData() {
-		// nothing to do by default
+		displayedParticleCount = null
+		displayedSeriesCount = null
+		val jobId = id ?: return
+		Database.instance.jobs.update(jobId, combine(
+			set("displayedParticleCount", null),
+			set("displayedSeriesCount", null)
+		))
 	}
 
 	/** called after wipeData(); override to send real-time notifications to connected clients */
@@ -659,20 +686,48 @@ abstract class Job(
 /**
  * Scoped context for bulk-loading job data (e.g. getJobs).
  * Skips slow filesystem glob counts during initial project load; counts are loaded lazily on the client.
+ * Counts computed during the load are remembered for the rest of the load.
+ * The state follows the calling coroutine, so concurrent requests never see each other's load.
  */
 object JobDataLoadContext {
 
-	var skipFilesystemCounts = false
-		internal set
+	private class State(val skipFilesystemCounts: Boolean) {
+		val displayedParticleCounts = HashMap<String, Long>()
+		val displayedSeriesCounts = HashMap<String, Long>()
+		val spaSourceCounts = HashMap<String, SpaSourceCounts>()
+	}
 
-	suspend fun <T> use(skipFilesystemCounts: Boolean, block: suspend () -> T): T {
-		this.skipFilesystemCounts = skipFilesystemCounts
-		try {
-			return block()
-		} finally {
-			this.skipFilesystemCounts = false
+	private val state = ThreadLocal<State?>()
+
+	val skipFilesystemCounts: Boolean
+		get() = state.get()?.skipFilesystemCounts ?: false
+
+	internal fun displayedParticleCount(jobId: String): Long? =
+		state.get()?.displayedParticleCounts?.get(jobId)
+
+	internal fun rememberDisplayedParticleCount(jobId: String, count: Long) {
+		if (count > 0L) {
+			state.get()?.displayedParticleCounts?.put(jobId, count)
 		}
 	}
+
+	internal fun displayedSeriesCount(jobId: String): Long? =
+		state.get()?.displayedSeriesCounts?.get(jobId)
+
+	internal fun rememberDisplayedSeriesCount(jobId: String, count: Long) {
+		if (count > 0L) {
+			state.get()?.displayedSeriesCounts?.put(jobId, count)
+		}
+	}
+
+	internal fun spaSourceCounts(jobId: String, compute: () -> SpaSourceCounts): SpaSourceCounts =
+		state.get()?.spaSourceCounts?.getOrPut(jobId, compute)
+			?: compute()
+
+	suspend fun <T> use(skipFilesystemCounts: Boolean, block: suspend () -> T): T =
+		withContext(state.asContextElement(State(skipFilesystemCounts))) {
+			block()
+		}
 }
 
 inline fun <reified T: Job> CommonJobData.DataId.resolveJob(): T =

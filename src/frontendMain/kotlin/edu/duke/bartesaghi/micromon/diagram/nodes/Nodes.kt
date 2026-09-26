@@ -110,6 +110,15 @@ private val lazyDisplayCountConfigs = setOf(
 	SingleParticleRelionDataNodeConfig,
 	TomographyRawDataNodeConfig,
 	TomographyRelionDataNodeConfig,
+	SingleParticleRelionExtractNodeConfig,
+	SingleParticleClass2dRefinementNodeConfig,
+	SingleParticleClassSelectionNodeConfig,
+	SingleParticleHelixInimodel2dNodeConfig,
+	SingleParticleInitialRefineRelionNodeConfig,
+	SingleParticleRelionRefinementNodeConfig,
+	SingleParticleRelionClass3dNodeConfig,
+	SingleParticleRelionCtfRefineNodeConfig,
+	SingleParticleRelionPolishNodeConfig,
 )
 
 fun NodeConfig.lazyLoadsDisplayCounts() =

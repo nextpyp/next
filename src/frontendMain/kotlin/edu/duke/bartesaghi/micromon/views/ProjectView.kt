@@ -643,6 +643,7 @@ class ProjectView(val project: ProjectData) : View {
 			// before getJob() so they never share a service in flight.
 			driver.refreshMissingRequiredArgsNow()
 			loadDisplayCounts(diagram)
+			driver.refreshCountViews()
 		}
 	}
 
@@ -852,6 +853,11 @@ class ProjectView(val project: ProjectData) : View {
 		/** Waits for the diagram nodes, so realtime status never lands on an empty diagram. */
 		suspend fun awaitJobsReady() {
 			jobsReady.await()
+		}
+
+		/** Repaint list/gallery metadata after lazy filesystem counts arrive. */
+		fun refreshCountViews() {
+			refreshSecondaryViews()
 		}
 
 		fun showActiveSecondaryView() {

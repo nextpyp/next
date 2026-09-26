@@ -93,7 +93,7 @@ class SingleParticleRelionExtractView(
 		}
 
 		bar.div(
-			"Total: ${extractJob.numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)",
+			"Total: ${extractJob.numParticles.displayCount()} extracted particle(s)",
 			classes = setOf("micrograph-stats")
 		)
 		content.div(classes = setOf("description")) {

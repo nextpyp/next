@@ -35,7 +35,8 @@ data class SingleParticleRelionExtractData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticleRelionExtractArgs>,
 	val imageURL: String,
-	val numParticles: Long
+	/** Null while the project-wide load has no stored count. */
+	val numParticles: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

@@ -47,6 +47,7 @@ object PypService {
 				"write_tomo_drgn_convergence" to ::writeTomoDrgnConvergence,
 				"write_refinement_bundle" to ::writeRefinementBundle,
 				"write_classes" to ::writeClasses,
+				"write_particle_count" to ::writeParticleCount,
 				"log" to ::log
 			)
 		)
@@ -739,6 +740,29 @@ object PypService {
 
 			}
 		}
+
+		return JsonRpcSuccess()
+	}
+
+	suspend fun writeParticleCount(params: ObjectNode): JsonRpcResponse {
+
+		val clusterJob = ClusterJob.get(params.getStringOrThrow("webid"))
+			?: return JsonRpcFailure("invalid webid")
+		val owner = clusterJob.findOwnerOrThrow()
+		if (owner !is ClusterJobOwner.Job) {
+			return JsonRpcSuccess()
+		}
+
+		val count = params.getLongOrThrow("particle_count")
+		if (count < 0L) {
+			return JsonRpcFailure("particle_count must be >= 0")
+		}
+
+		Database.instance.jobs.update(owner.id, set("displayedParticleCount", count))
+		val job = Job.fromIdOrThrow(owner.id)
+		val jobData = job.data()
+		Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
+			.forEach { it.onJobUpdate(jobData) }
 
 		return JsonRpcSuccess()
 	}

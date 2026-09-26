@@ -51,7 +51,8 @@ data class SingleParticleClass2dRefinementData(
 	val args: JobArgs<SingleParticleClass2dRefinementArgs>,
 	val imageURL: String,
 	val numClasses: Long,
-	val numParticles: Long
+	/** Null while the project-wide load has no stored count. */
+	val numParticles: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

@@ -71,14 +71,18 @@ class SingleParticleRelionExtractJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			extractedParticleCount()
+			spaDisplayedParticleCountForDisplay()
 		)
 
 	fun extractDir() =
 		dir / "relion" / "Extract"
 
-	fun extractedParticleCount(): Long =
-		Class2dStarParser.countParticleRows(extractDir() / "particles.star").toLong()
+	fun extractedParticleCount(): Long {
+		storedDisplayedParticleCount()?.let { return it }
+		val counted = Class2dStarParser.countParticleRows(extractDir() / "particles.star").toLong()
+		rememberDisplayedParticleCount(counted)
+		return counted
+	}
 
 	override suspend fun launch(runId: Int) {
 

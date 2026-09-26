@@ -81,7 +81,7 @@ class SingleParticleClass2dRefinementJob(
 			args,
 			diagramImageURL(),
 			allClassNums().size.toLong(),
-			spaDisplayedParticleCount()
+			spaDisplayedParticleCountForDisplay()
 		)
 	}
 
@@ -97,6 +97,13 @@ class SingleParticleClass2dRefinementJob(
 	}
 
 	fun extractedParticleCount(): Long {
+		storedDisplayedParticleCount()?.let { return it }
+		val counted = countExtractedParticlesFromFiles()
+		rememberDisplayedParticleCount(counted)
+		return counted
+	}
+
+	private fun countExtractedParticlesFromFiles(): Long {
 		val fromExtract = Class2dStarParser.countParticleRows(dir / "relion" / "Extract" / "particles.star")
 		if (fromExtract > 0) {
 			return fromExtract.toLong()
@@ -211,6 +218,7 @@ class SingleParticleClass2dRefinementJob(
 		// also reset the finished args
 		args.unrun()
 		latestTwoDClassesId = null
+		displayedParticleCount = null
 		update()
 	}
 

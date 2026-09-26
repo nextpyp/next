@@ -4,7 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
-import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
+import edu.duke.bartesaghi.micromon.displayCount
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
@@ -104,7 +104,7 @@ class SingleParticleClassSelectionNode(
 					text(job.selectedClassLabel())
 				}
 				div {
-					text("${job.numParticles.formatWithDigitGroupsSeparator()} segment(s) selected")
+					text("${job.numParticles.displayCount()} segment(s) selected")
 				}
 			}
 		}

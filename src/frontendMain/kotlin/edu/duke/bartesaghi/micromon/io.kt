@@ -95,6 +95,10 @@ fun Long.formatWithDigitGroupsSeparator(): String = toString()
 	.joinToString(",")
 	.reversed()
 
+/** Count text for a block. Null means the project load has not counted the filesystem yet. */
+fun Long?.displayCount(): String =
+	this?.formatWithDigitGroupsSeparator() ?: "??"
+
 suspend inline fun <reified M : RealTimeC2S> SendChannel<String>.sendMessage(msg: M) {
 	send(msg.toJson())
 }

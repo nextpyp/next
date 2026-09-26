@@ -50,7 +50,8 @@ data class SingleParticleClassSelectionData(
 	val imageURL: String,
 	val excludedClassNums: List<Int> = emptyList(),
 	val selectionSource: String = ClassSelectionSource.DEFAULT,
-	val numParticles: Long = 0,
+	/** Null while the project-wide load has no stored count. */
+	val numParticles: Long? = null,
 	val selectedClassNums: List<Int> = emptyList(),
 	val excludedBySplit: Map<Int, List<Int>> = emptyMap(),
 	val splitIndexes: List<Int> = emptyList()

@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.jobs
 
+import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ParticlesList
 import edu.duke.bartesaghi.micromon.services.TwoDClassData
@@ -19,8 +20,68 @@ data class SpaSourceCounts(
  * helical segments. Class Selection reports Relion rows in Select/particles.star
  * (or selected-class occupancies before that subset exists). Upstream picking
  * thumbnails stay in Mongo auto-particle units.
+ *
+ * PYP sends the row count when the block finishes. It is stored on the job as
+ * [Job.displayedParticleCount]. Project load uses that value. A missing value
+ * (a block that finished before this was recorded) is counted from the STAR file
+ * by the next per-block load and then saved.
  */
+fun Job.storedDisplayedParticleCount(): Long? {
+	displayedParticleCount?.takeIf { it > 0L }?.let { return it }
+	val jobId = id ?: return null
+	return JobDataLoadContext.displayedParticleCount(jobId)
+}
+
+fun Job.rememberDisplayedParticleCount(count: Long) {
+	if (count <= 0L) {
+		return
+	}
+	displayedParticleCount = count
+	val jobId = id ?: return
+	JobDataLoadContext.rememberDisplayedParticleCount(jobId, count)
+	try {
+		Database.instance.jobs.update(jobId, Updates.set("displayedParticleCount", count))
+	} catch (_: Throwable) {
+	}
+}
+
+fun Job.storedDisplayedSeriesCount(): Long? {
+	displayedSeriesCount?.takeIf { it > 0L }?.let { return it }
+	val jobId = id ?: return null
+	return JobDataLoadContext.displayedSeriesCount(jobId)
+}
+
+fun Job.rememberDisplayedSeriesCount(count: Long) {
+	if (count <= 0L) {
+		return
+	}
+	displayedSeriesCount = count
+	val jobId = id ?: return
+	JobDataLoadContext.rememberDisplayedSeriesCount(jobId, count)
+	try {
+		Database.instance.jobs.update(jobId, Updates.set("displayedSeriesCount", count))
+	} catch (_: Throwable) {
+	}
+}
+
+/**
+ * Count shown on a block card. Project load skips the filesystem and uses a
+ * stored value. A missing value stays unknown until a later per-block load
+ * counts it and saves it.
+ */
+fun Job.displayCount(stored: Long?, countOnDisk: () -> Long): Long? {
+	stored?.let { return it }
+	if (JobDataLoadContext.skipFilesystemCounts) {
+		return null
+	}
+	return countOnDisk()
+}
 fun Job.spaSourceCounts(): SpaSourceCounts {
+	val jobId = id ?: return computeSpaSourceCounts()
+	return JobDataLoadContext.spaSourceCounts(jobId) { computeSpaSourceCounts() }
+}
+
+private fun Job.computeSpaSourceCounts(): SpaSourceCounts {
 	var current: Job? = this
 	val seen = mutableSetOf<String>()
 	while (current != null) {
@@ -75,6 +136,38 @@ fun Job.spaDisplayedParticleCount(): Long =
 		else -> spaSourceCounts().numParticles
 	}
 
+/**
+ * [spaDisplayedParticleCount] for a block card. Project load reads only stored
+ * counts and Mongo, never STAR files. Null means the count is unknown until a
+ * per-block load computes it.
+ */
+fun Job.spaDisplayedParticleCountForDisplay(): Long? {
+	if (!JobDataLoadContext.skipFilesystemCounts) {
+		return spaDisplayedParticleCount()
+	}
+	return when (this) {
+		is SingleParticleClassSelectionJob ->
+			if (stale) null else storedDisplayedParticleCount()
+		is SingleParticleRelionExtractJob,
+		is SingleParticleClass2dRefinementJob ->
+			storedDisplayedParticleCount()
+		is SingleParticleHelixInimodel2dJob,
+		is SingleParticleRelionRefinementJob,
+		is SingleParticleRelionClass3dJob,
+		is SingleParticleRelionCtfRefineJob,
+		is SingleParticleRelionPolishJob,
+		is SingleParticleInitialRefineRelionJob -> {
+			val parent = directParentJob()
+			if (parent != null) {
+				parent.spaDisplayedParticleCountForDisplay()
+			} else {
+				spaSourceCounts().numParticles
+			}
+		}
+		else -> spaSourceCounts().numParticles
+	}
+}
+
 fun formatParticleCount(n: Long): String =
 	NumberFormat.getIntegerInstance(Locale.US).format(n)
 
@@ -86,7 +179,8 @@ fun Job.jobInfoWithSourceParticleCounts(raw: String): String {
 	if (colon <= 0) {
 		return raw
 	}
-	val used = spaDisplayedParticleCount()
+	val used = spaDisplayedParticleCountForDisplay()
+		?: return raw
 	val total = spaSourceCounts().numParticles
 	if (used <= 0L && total <= 0L) {
 		return raw

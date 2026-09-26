@@ -113,7 +113,7 @@ class SingleParticleClassSelectionJob(
 			diagramImageURL(),
 			excludedClassNums,
 			selectionSource,
-			selectedParticleCount(),
+			spaDisplayedParticleCountForDisplay(),
 			selectedClassNums(),
 			excludedBySplit,
 			splitIndexes()
@@ -175,9 +175,12 @@ class SingleParticleClassSelectionJob(
 
 	fun selectedParticleCount(): Long {
 		if (!stale) {
+			storedDisplayedParticleCount()?.let { return it }
 			val fromSelect = Class2dStarParser.countParticleRows(selectDir() / "particles.star")
 			if (fromSelect > 0) {
-				return fromSelect.toLong()
+				val count = fromSelect.toLong()
+				rememberDisplayedParticleCount(count)
+				return count
 			}
 		}
 		val splits = splitIndexes()
@@ -448,6 +451,7 @@ class SingleParticleClassSelectionJob(
 		finishedExcludedBySplit = null
 		selectionSource = ClassSelectionSource.DEFAULT
 		stale = true
+		displayedParticleCount = null
 		update()
 	}
 

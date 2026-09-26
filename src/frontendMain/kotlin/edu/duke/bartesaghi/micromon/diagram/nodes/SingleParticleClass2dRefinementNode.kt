@@ -130,7 +130,7 @@ class SingleParticleClass2dRefinementNode(
 					text("${job.numClasses.formatWithDigitGroupsSeparator()} class(es)")
 				}
 				div {
-					text("${job.numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)")
+					text("${job.numParticles.displayCount()} extracted particle(s)")
 				}
 			}
 		}
