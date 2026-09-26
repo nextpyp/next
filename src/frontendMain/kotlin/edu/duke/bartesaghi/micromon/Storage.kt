@@ -293,6 +293,8 @@ object Storage {
 	var twodClassesImageSize by ImageSizeStorageItem("twodClassesImageSize")
 	/** Extra-small / small / medium / large tiles in the 2D class gallery. */
 	var twodClassTileSize by StringStorageItem("twodClassTileSize")
+	/** Extra-small / small / medium / large tiles in extract preview galleries. */
+	var extractGalleryTileSize by StringStorageItem("extractGalleryTileSize")
 	var twodClassSort by StringStorageItem("twodClassSort")
 	/** Ascending/descending for the 2D class gallery. Null means use the sort's default. */
 	var twodClassSortAscending by BoolStorageItem("twodClassSortAscending")

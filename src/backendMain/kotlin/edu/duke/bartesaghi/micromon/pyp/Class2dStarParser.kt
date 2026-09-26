@@ -99,6 +99,52 @@ object Class2dStarParser {
 			?: 0
 	}
 
+	/**
+	 * Rows in `data_particles` whose `_rlnTomoName` is [tomoName].
+	 * Native stack extraction keeps one combined STAR after deleting the per-series files.
+	 */
+	fun countParticlesNamed(starFile: Path, tomoName: String): Int {
+		if (!starFile.exists() || !starFile.isRegularFile() || tomoName.isEmpty()) {
+			return 0
+		}
+		var currentData = ""
+		var inLoop = false
+		var nameCol = -1
+		var col = 0
+		var count = 0
+
+		starFile.toFile().forEachLine { line ->
+			val trimmed = line.trim()
+			when {
+				trimmed.startsWith("data_") -> {
+					currentData = trimmed
+					inLoop = false
+					nameCol = -1
+					col = 0
+				}
+				trimmed == "loop_" -> {
+					inLoop = true
+					nameCol = -1
+					col = 0
+				}
+				inLoop && trimmed.startsWith("_") -> {
+					if (trimmed.substringBefore(" ") == "_rlnTomoName") {
+						nameCol = col
+					}
+					col++
+				}
+				inLoop && currentData == "data_particles" && nameCol >= 0
+					&& trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("_") -> {
+					val fields = trimmed.split(Regex("\\s+"))
+					if (nameCol < fields.size && fields[nameCol] == tomoName) {
+						count++
+					}
+				}
+			}
+		}
+		return count
+	}
+
 	fun parseSelection(selectDir: Path): ClassSelectionStar {
 		val backup = selectDir / "backup_selection.star"
 		val selectedFile = selectDir / "selected_classes.txt"

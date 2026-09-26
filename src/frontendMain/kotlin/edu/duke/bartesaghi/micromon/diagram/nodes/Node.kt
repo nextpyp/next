@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.diagram.nodes
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Paths
 import edu.duke.bartesaghi.micromon.canWrite
+import edu.duke.bartesaghi.micromon.dynamicImageClassName
 import edu.duke.bartesaghi.micromon.components.BlockPaths
 import edu.duke.bartesaghi.micromon.components.BlockPageTab
 import edu.duke.bartesaghi.micromon.components.JobsMonitor
@@ -832,6 +833,18 @@ fun ReactBuilder.nodeImageButton(
 		},
 		block = block,
 	)
+}
+
+fun extractPreviewThumbClass(galleryImageURLs: List<String>): String =
+	if (galleryImageURLs.isNotEmpty()) {
+		"image-button reconstruction-node extract-preview-thumb"
+	} else {
+		"image-button reconstruction-node"
+	}
+
+@Suppress("UNUSED_PARAMETER")
+fun ReactBuilder.extractPreviewThumb(galleryImageURLs: List<String>, imageURL: String) {
+	img(imageURL, className = dynamicImageClassName)
 }
 
 /** Two-line thumbnail caption: extra detail, then iteration — same layout as other refine blocks. */

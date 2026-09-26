@@ -36,7 +36,10 @@ data class SingleParticleRelionExtractData(
 	val args: JobArgs<SingleParticleRelionExtractArgs>,
 	val imageURL: String,
 	/** Null while the project-wide load has no stored count. */
-	val numParticles: Long? = null
+	val numParticles: Long? = null,
+	val galleryImageURLs: List<String> = emptyList(),
+	/** Particles averaged into each [galleryImageURLs] tile, same order. Empty during bulk project load. */
+	val galleryParticleCounts: List<Long> = emptyList()
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

@@ -535,6 +535,8 @@ class WebCacheDir(val path: Path, val osUsername: String?) {
 		val datum = Key.reserve("datum")
 		val ctffit = Key.reserve("ctffit")
 		val output = Key.reserve("output")
+		val extractGallery = Key.reserve("extract-gallery")
+		val extractGalleryMontage = Key.reserve("extract-gallery-montage")
 		val twodClasses = Key.reserve("two2classes")
 		val miloResults2D = Key.reserve("milo-results-2d")
 		val miloLabels2D = Key.reserve("milo-results-2d-labels")

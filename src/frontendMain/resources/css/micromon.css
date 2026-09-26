@@ -17866,6 +17866,39 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	background: var(--jobs-header-bg);
 }
 
+/* Extract previews only have a title and size controls, so use the compact
+   sized-panel header instead of the 2D-class filter bar. */
+.extract-particle-gallery.two-d-class-gallery .gallery-toolbar.selection {
+	min-height: 0;
+	padding: 4px 10px;
+	gap: 6px 8px;
+}
+
+.extract-particle-gallery.two-d-class-gallery .gallery-toolbar .title {
+	font-size: 14px;
+	font-weight: 600;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	line-height: 1.25;
+}
+
+.extract-particle-gallery.two-d-class-gallery .gallery-toolbar .resize-stepper {
+	height: var(--sized-panel-control-size);
+	border-radius: 6px;
+}
+
+.extract-particle-gallery.two-d-class-gallery .gallery-toolbar .resize-stepper .panel-control-btn {
+	height: var(--sized-panel-control-size);
+	min-height: var(--sized-panel-control-size);
+	max-height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
+	max-width: var(--sized-panel-control-size);
+}
+
 .two-d-class-gallery .gallery-toolbar .dashboard-filters {
 	display: flex;
 	flex-direction: row;

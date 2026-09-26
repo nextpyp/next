@@ -66,13 +66,17 @@ class SingleParticleRelionExtractJob(
 		update()
 	}
 
-	override suspend fun data() =
-		SingleParticleRelionExtractData(
+	override suspend fun data(): SingleParticleRelionExtractData {
+		val names = ExtractGallery.galleryNames(dir, ExtractGalleryKind.StackAvg)
+		return SingleParticleRelionExtractData(
 			commonData(),
 			args,
-			diagramImageURL(),
-			spaDisplayedParticleCountForDisplay()
+			ExtractGallery.diagramImageUrl(idOrThrow, dir, names),
+			spaDisplayedParticleCountForDisplay(),
+			ExtractGallery.imageUrls(idOrThrow, names),
+			ExtractGallery.particleCounts(dir, names)
 		)
+	}
 
 	fun extractDir() =
 		dir / "relion" / "Extract"
@@ -105,7 +109,7 @@ class SingleParticleRelionExtractJob(
 	}
 
 	fun diagramImageURL(): String =
-		"img/placeholder/${ImageSize.Small.id}"
+		ExtractGallery.diagramImageUrl(idOrThrow, dir, ExtractGalleryKind.StackAvg)
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

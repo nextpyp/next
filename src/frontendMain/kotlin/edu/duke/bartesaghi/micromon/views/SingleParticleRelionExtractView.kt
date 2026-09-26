@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.BlockContentContext
+import edu.duke.bartesaghi.micromon.components.ExtractPreviewGallery
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleRelionExtractNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
@@ -81,7 +82,7 @@ class SingleParticleRelionExtractView(
 		val content = ctx.content
 		content.addCssClass("relion-extract-view")
 
-		val extractJob = try {
+		var extractJob = try {
 			if (job is SingleParticleRelionExtractData) {
 				job
 			} else {
@@ -91,13 +92,25 @@ class SingleParticleRelionExtractView(
 			content.errorMessage(t)
 			return
 		}
+		// Project load skips per-average counts. Fetch them when the view opens.
+		if (extractJob.galleryImageURLs.isNotEmpty() && extractJob.galleryParticleCounts.isEmpty()) {
+			extractJob = try {
+				SingleParticleRelionExtractNode.getJob(extractJob.jobId)
+			} catch (t: Throwable) {
+				content.errorMessage(t)
+				return
+			}
+		}
 
 		bar.div(
 			"Total: ${extractJob.numParticles.displayCount()} extracted particle(s)",
 			classes = setOf("micrograph-stats")
 		)
-		content.div(classes = setOf("description")) {
-			+"Particle stacks written per micrograph by relion_preprocess."
-		}
+		content.add(ExtractPreviewGallery(
+			"Particle averages",
+			extractJob.galleryImageURLs,
+			"No particle averages yet. Run the block to generate them.",
+			extractJob.galleryParticleCounts
+		))
 	}
 }

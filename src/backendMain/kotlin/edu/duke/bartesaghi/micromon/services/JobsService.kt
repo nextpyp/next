@@ -786,6 +786,39 @@ actual class JobsService : IJobsService, Service {
 					}
 				}
 
+				route("extractGallery/{name}") {
+					get("image/{size}") {
+						call.respondExceptions {
+							val job = authJob(ProjectPermission.Read).job
+							val name = call.parameters.getOrFail("name")
+							if (!ExtractGallery.isSafeName(name)) {
+								throw BadRequestException("invalid extract gallery name")
+							}
+							val size = parseSize()
+							val kind = ExtractGallery.kindFor(job)
+							val imagePath = ExtractGallery.imagePath(job.dir, name, kind)
+							val cacheKey = WebCacheDir.Keys.extractGallery.parameterized(name)
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+				}
+
+				route("extractGalleryMontage") {
+					get("image/{size}") {
+						call.respondExceptions {
+							val job = authJob(ProjectPermission.Read).job
+							val size = parseSize()
+							val kind = ExtractGallery.kindFor(job)
+							val imagePath = ExtractGallery.sourceMontage(job.dir, job.wwwDir, kind)
+								?: return@respondExceptions ImageType.Webp.respondPlaceholder(call, size)
+							val cacheKey = WebCacheDir.Keys.extractGalleryMontage
+							ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+				}
+
 				get("image/{size}") {
 					call.respondExceptions {
 
