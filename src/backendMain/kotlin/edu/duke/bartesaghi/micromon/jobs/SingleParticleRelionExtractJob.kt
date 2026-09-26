@@ -58,6 +58,14 @@ class SingleParticleRelionExtractJob(
 
 	override fun isChanged() = args.hasNext()
 
+	override fun wipeData() {
+		super.wipeData()
+
+		// also reset the finished args
+		args.unrun()
+		update()
+	}
+
 	override suspend fun data() =
 		SingleParticleRelionExtractData(
 			commonData(),
