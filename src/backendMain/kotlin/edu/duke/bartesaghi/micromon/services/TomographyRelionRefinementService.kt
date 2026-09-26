@@ -30,7 +30,7 @@ actual class TomographyRelionRefinementService : ITomographyRelionRefinementServ
 				TomographyRelionRefinementNodeConfig, candidate
 			)
 		} ?: throw BadRequestException(
-			"Relion refinement can only follow 3D refinement, Calculate reconstruction, Relion 3D initial reference, Relion 3D classification, or another Relion refinement"
+			"Relion refinement can only follow 3D refinement, Calculate reconstruction, Particle Stack Extraction, Relion 3D initial reference, Relion 3D classification, or another Relion refinement"
 		)
 
 		// make the job

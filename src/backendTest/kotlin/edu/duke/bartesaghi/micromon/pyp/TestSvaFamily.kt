@@ -21,8 +21,13 @@ import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyCoarseRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyNewCoarseRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyMcoreRefineNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceBasedRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionClass3dNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyStackExtractNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceFreeRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaCenterNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
@@ -131,6 +136,15 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographyClassSelectionNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
 		compatible(TomographyClassSelectionNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
 		compatible(TomographyClassSelectionNodeConfig, TomographyPickingNodeConfig) shouldBe false
+	}
+
+	test("Particle Stack Extraction feeds tomography Relion blocks") {
+		feeds(TomographyStackExtractNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe true
+		feeds(TomographyStackExtractNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe true
+		feeds(TomographyStackExtractNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe true
+		feeds(TomographyStackExtractNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+		feeds(TomographyPickingNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
+		feeds(Tomography3DAVGNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
 	}
 
 	test("refine and mra stay in the SVA cycle") {

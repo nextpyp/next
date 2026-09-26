@@ -62,6 +62,7 @@ object NodeConfigs {
 		TomographySegmentationClosedNodeConfig,
 		TomographyPickingOpenNodeConfig,
 		TomographyPickingClosedNodeConfig,
+		TomographyStackExtractNodeConfig,
 		TomographyMiloTrainNodeConfig,
 		TomographyMiloEvalNodeConfig,
 		TomographyParticlesTrainNodeConfig,
@@ -119,8 +120,11 @@ object NodeConfigs {
 	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
 	 * - Allowed: Relion refinement → M-core, M-core → M-core
 	 * - Forbidden: Relion initial refinement / Class3D → M-core, M-core → Relion refinement
-	 * - Relion refinement / Class3D (tomo) only after native 3D refinement or Calculate reconstruction
-	 *   (or Relion 3D initial reference / Relion refinement / Relion Class3D). Not after Sub-tomogram averaging.
+	 * - Relion refinement / Class3D (tomo) only after native 3D refinement, Calculate reconstruction,
+	 *   or Particle Stack Extraction (or Relion 3D initial reference / Relion refinement / Relion Class3D).
+	 *   Not after Sub-tomogram averaging.
+	 * - Particle Stack Extraction also feeds Relion 3D initial reference. Its output port is
+	 *   MovieRefinement; those Relion inputs are MovieRefinements, so that pair is a cross-type bridge.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
 	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
@@ -150,13 +154,14 @@ object NodeConfigs {
 		inData: NodeConfig.Data
 	): Boolean {
 		// Relion refinement / Class3D only after native 3D refinement / Calculate reconstruction,
-		// Relion 3D initial reference, Relion refinement, or Relion Class3D.
+		// Particle Stack Extraction, Relion 3D initial reference, Relion refinement, or Relion Class3D.
 		// Forbidden: Sub-tomogram averaging → Relion, M-core → Relion, picking → Relion, etc.
 		if (inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
 			|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
 		) {
 			if (outNodeConfig.id != TomographyNewCoarseRefinementNodeConfig.ID
 				&& outNodeConfig.id != TomographyReferenceFreeRefinementNodeConfig.ID
+				&& outNodeConfig.id != TomographyStackExtractNodeConfig.ID
 				&& outNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
 				&& outNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
 				&& outNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
@@ -334,6 +339,17 @@ object NodeConfigs {
 		if (outNodeConfig.id == TomographyMiloEvalNodeConfig.ID
 			&& outData.id == TomographyMiloEvalNodeConfig.coordinates.id
 			&& inData.type == NodeConfig.Data.Type.MovieRefinement
+		) {
+			return true
+		}
+		// Particle Stack Extraction writes Relion stacks on a MovieRefinement port.
+		// Relion 3D initial reference, classification, and refinement consume MovieRefinements.
+		if (outNodeConfig.id == TomographyStackExtractNodeConfig.ID
+			&& outData.id == TomographyStackExtractNodeConfig.movieRefinementOut.id
+			&& inData.type == NodeConfig.Data.Type.MovieRefinements
+			&& (inNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID)
 		) {
 			return true
 		}

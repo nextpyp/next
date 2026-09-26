@@ -104,6 +104,7 @@ object Services {
 	val tomographyMovieCleaning = TomographyMovieCleaningService()
 	val tomographyFlexibleRefinement = TomographyFlexibleRefinementService()
 	val tomographyAfterFlexibleRefinement = TomographyAfterFlexibleRefinementService()
+	val tomographyStackExtract = TomographyStackExtractService()
 
 
 	/**

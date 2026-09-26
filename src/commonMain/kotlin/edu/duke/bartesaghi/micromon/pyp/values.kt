@@ -162,6 +162,13 @@ var ArgValues.extractFmt: String?
 	get() = get(args.extractFmt) as String?
 	set(value) { set(args.extractFmt, value) }
 
+val Args.extractStacks: Arg
+	get() = argOrThrow("extract", "stacks")
+var ArgValues.extractStacks: Boolean?
+	get() = get(args.extractStacks) as Boolean?
+	set(value) { set(args.extractStacks, value) }
+
+
 val Args.extractBin: Arg
 	get() = argOrThrow("extract", "bin")
 var ArgValues.extractBin: Long?

@@ -30,7 +30,7 @@ actual class TomographyRelionClass3dService : ITomographyRelionClass3dService, S
 				TomographyRelionClass3dNodeConfig, candidate
 			)
 		} ?: throw BadRequestException(
-			"Relion 3D classification can only follow 3D refinement, Calculate reconstruction, Relion 3D initial reference, Relion refinement, or another Relion 3D classification"
+			"Relion 3D classification can only follow 3D refinement, Calculate reconstruction, Particle Stack Extraction, Relion 3D initial reference, Relion refinement, or another Relion 3D classification"
 		)
 
 		val job = TomographyRelionClass3dJob(userId, projectId)

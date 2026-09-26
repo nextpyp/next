@@ -555,6 +555,7 @@ interface JobData {
 					subclass(TomographyPickingData::class)
 					subclass(TomographyPickingOpenData::class)
 					subclass(TomographyPickingClosedData::class)
+					subclass(TomographyStackExtractData::class)
 					subclass(TomographySegmentationOpenData::class)
 					subclass(TomographySegmentationClosedData::class)
 					subclass(TomographyMiloTrainData::class)
@@ -643,6 +644,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographyPickingData -> args
 	is TomographyPickingOpenData -> args
 	is TomographyPickingClosedData -> args
+	is TomographyStackExtractData -> args
 	is TomographySegmentationOpenData -> args
 	is TomographySegmentationClosedData -> args
 	is TomographyMiloTrainData -> args

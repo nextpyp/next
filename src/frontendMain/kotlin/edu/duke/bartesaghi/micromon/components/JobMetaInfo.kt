@@ -19,6 +19,7 @@ import edu.duke.bartesaghi.micromon.services.TomographySvaMraData
 import edu.duke.bartesaghi.micromon.services.TomographySvaRefineData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionClass3dData
+import edu.duke.bartesaghi.micromon.services.TomographyStackExtractData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
 import io.kvision.html.div
@@ -156,7 +157,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 				is TomographySvaClassifyData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) selected"
 				is SingleParticleClass2dRefinementData,
-				is SingleParticleRelionExtractData ->
+				is SingleParticleRelionExtractData,
+				is TomographyStackExtractData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
 				else ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
@@ -167,6 +169,11 @@ internal fun JobData.metaInfoLines(): List<String> {
 	val numTiltSeries = (d.numTiltSeries as? Number)?.toLong()
 	if (numTiltSeries != null) {
 		lines.add("${numTiltSeries.formatWithDigitGroupsSeparator()} tilt-series")
+	}
+
+	val numSeries = (d.numSeries as? Number)?.toLong()
+	if (numSeries != null && numTiltSeries == null) {
+		lines.add("${numSeries.formatWithDigitGroupsSeparator()} tilt-series")
 	}
 
 	return lines.distinct()
