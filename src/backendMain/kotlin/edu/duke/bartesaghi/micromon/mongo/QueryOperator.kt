@@ -23,4 +23,16 @@ object AggregationOperator {
 				}
 			}
 	}
+
+	object Object {
+
+		fun keyCountOrZero(fieldName: String) =
+			Document().apply {
+				this["\$size"] = Document().apply {
+					this["\$objectToArray"] = Document().apply {
+						this["\$ifNull"] = listOf("\$$fieldName", Document())
+					}
+				}
+			}
+	}
 }

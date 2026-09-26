@@ -192,21 +192,28 @@ class Particles(db: MongoDatabase) {
 		}
 
 	fun countParticles(ownerId: String, name: String, datumId: String): Long? =
-		collection
-			.find(filter(ownerId, name, datumId))
+		collection.aggregate(listOf(
+			Aggregates.match(filter(ownerId, name, datumId)),
+			Aggregates.project(Document().apply {
+				this["count"] = AggregationOperator.Object.keyCountOrZero(Keys.particles)
+			})
+		))
 			.firstOrNull()
-			?.getDocument(Keys.particles)
-			?.size
-			?.toLong()
-			// TODO: could optimize by making the database do the counting
+			?.getNumberAsLong("count")
 
 	fun countAllParticles(ownerId: String, name: String): Long =
-		collection
-			.find(filterList(ownerId, name))
-			.useCursor { cursor ->
-				cursor
-					.sumOf { it.getDocument(Keys.particles)?.size?.toLong() ?: 0 }
-			}
+		collection.aggregate(listOf(
+			Aggregates.match(filterList(ownerId, name)),
+			Aggregates.group(
+				null,
+				listOf(
+					Accumulators.sum("count", AggregationOperator.Object.keyCountOrZero(Keys.particles))
+				)
+			)
+		))
+			.firstOrNull()
+			?.getNumberAsLong("count")
+			?: 0
 
 	private fun <T> importParticles(ownerId: String, name: String, datumId: String, particles: SavedParticles<T>, mapper: (T) -> Document) {
 
