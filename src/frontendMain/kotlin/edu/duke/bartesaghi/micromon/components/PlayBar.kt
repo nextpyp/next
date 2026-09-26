@@ -264,7 +264,7 @@ class PlayBar(
 		add(unshadow(slider, classes = setOf("flex-grow")))
 		add(loopButton)
 		add(boomerangButton)
-		add(unshadow(speedSelector))
+		add(unshadow(speedSelector, classes = setOf("speed-slot")))
 
 		updateSlider()
 		updateLabel()

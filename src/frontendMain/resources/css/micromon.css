@@ -101,8 +101,10 @@
 	--log-body-font-size: 11px;
 	--log-problem-strip-width: 10px;
 
-	/* SizedPanel header controls (measure tool, resize stepper) */
-	--sized-panel-control-size: 1.5rem;
+	/* SizedPanel header controls (measure tool, resize stepper).
+	   Pixels, not rem: the panel width is a fixed px size, so a large root
+	   font must not inflate these buttons past the card. */
+	--sized-panel-control-size: 24px;
 
 	/* Segmented tab control (block page Parameters/View) */
 	--segmented-border: var(--border-edge-strong);
@@ -175,6 +177,7 @@ button.image-button {
 button.image-button.reconstruction-node img {
 	width: 256px;
 }
+
 
 button.image-button.reconstruction-node.class-selection-thumb {
 	width: 256px;
@@ -3035,8 +3038,11 @@ div.new-delete-load input {
 }
 
 /* Play/pause, slice slider, etc. — sibling below the image area in PlayableSpritePanel.
-   Min-height matches one control row so the panel doesn't grow when load() inserts the bar. */
-.sprite-controls-area {
+   Min-height matches one control row so the panel doesn't grow when load() inserts the bar.
+   The later direct-child rule sets overflow:visible; repeat the clip here with equal
+   specificity so the speed label cannot paint past the card. */
+.sprite-controls-area,
+div.sized-panel > .sprite-controls-area:not(.sized-panel-image-frame) {
 	width: 100%;
 	max-width: 100%;
 	min-width: 0;
@@ -3075,12 +3081,27 @@ div.new-delete-load input {
     align-items: center;
     min-height: 32px;
     box-sizing: border-box;
+    overflow: visible;
+}
+
+/* Default min-width:auto lets the slider and speed <select> force the row
+   wider than the card, so the "1x" label paints onto the next panel. */
+.sprite-controls-container > * {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.sprite-controls-container > label,
+.sprite-controls-container > span {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 .sprite-controls-container .tomo-gif-slider {
 	-webkit-appearance: none;
-	flex: 1 1 72px;
-	width: auto;
+	display: block;
+	width: 100%;
+	max-width: 100%;
 	min-width: 0;
     position: relative;
 	height: 10px;
@@ -3090,7 +3111,7 @@ div.new-delete-load input {
 	opacity:0.7;
 	-webkit-transition: opacity .05s ease-in-out;
 	transition: opacity .05s ease-in-out;
-    margin-bottom: 0px;
+    margin: 0;
 }
 
 .sprite-controls-container .tomo-gif-slider:hover {
@@ -3108,8 +3129,25 @@ div.new-delete-load input {
 	cursor: pointer;
 }
 
+/* Basis 0 so the range input's intrinsic size cannot reserve the whole row
+   and keep the speed control on the next line after the panel is enlarged.
+   A small minimum keeps the slider from collapsing to nothing; if that
+   minimum does not fit, the row wraps and the speed control stays visible. */
 .sprite-controls-container .flex-grow {
-    flex-grow: 1;
+    flex: 1 1 0px;
+    min-width: 36px;
+    width: 0;
+    max-width: 100%;
+    overflow: hidden;
+}
+
+.sprite-controls-container > .speed-slot,
+.sprite-controls-container > :last-child:not(.flex-grow) {
+    flex: 0 0 auto;
+    width: auto;
+    max-width: max-content;
+    min-width: min-content;
+    align-self: center;
 }
 
 .sprite-controls-container .speed-selector {
@@ -3118,7 +3156,12 @@ div.new-delete-load input {
     -moz-appearance: none;
     -ms-appearance: none;
     appearance: none;
-    padding-left: 3px;
+    display: block;
+    width: auto;
+    min-width: 2.8em;
+    max-width: 4.5em;
+    padding-left: 0;
+    padding-right: 2px;
     outline-style: none;
     font-weight: bold;
     color: #444;
@@ -3129,7 +3172,9 @@ div.new-delete-load input {
 }
 
 .sprite-controls-container .current-frame-label {
-    width: 50px;
+    width: auto;
+    min-width: 1.5em;
+    flex: 0 1 auto;
     text-align: right;
 }
 
@@ -3140,7 +3185,8 @@ div.new-delete-load input {
 .sprite-controls-container .fas {
     color: #444;
     text-shadow: 0px 0px 1px #444;
-    margin: 1px 10px;
+    margin: 1px 6px;
+    flex: 0 0 auto;
     cursor: pointer;
     line-height: unset;
 }
@@ -3366,6 +3412,12 @@ div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
 	box-sizing: border-box;
 }
 
+/* Same specificity as the rule above, later so it wins: the playback row must
+   clip inside the card instead of letting "1x" paint onto the next panel. */
+div.sized-panel > .sprite-controls-area:not(.sized-panel-image-frame) {
+	overflow: hidden;
+}
+
 div.sized-panel > .buttons + :not(.buttons):not(.sized-panel-image-frame) {
 	padding-top: 12px;
 }
@@ -3407,6 +3459,7 @@ div.sized-panel div.buttons {
 	max-width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
+	overflow: hidden;
 	border-bottom: 1px solid var(--jobs-border);
 	background: var(--jobs-header-bg);
 	border-top-left-radius: 9px;
@@ -3436,6 +3489,7 @@ div.sized-panel div.buttons div.header-extras {
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 100%;
+	overflow: hidden;
 }
 
 div.sized-panel div.buttons div.header-extras:empty {
@@ -3445,11 +3499,15 @@ div.sized-panel div.buttons div.header-extras:empty {
 div.sized-panel div.buttons div.right {
 	display: flex;
 	flex-direction: row;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
 	gap: 6px;
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	min-width: 0;
+	max-width: 100%;
 	margin-left: auto;
+	overflow: hidden;
 }
 
 /* Compact download chip: panel header (e.g. Tomographic slices) and STA/3DAVG tiles. */
@@ -3525,19 +3583,24 @@ div.sized-panel div.buttons div.right .measure-slot .panel-control-btn {
 	min-width: var(--sized-panel-control-size);
 }
 
+div.sized-panel div.buttons div.right button.btn,
 div.sized-panel div.buttons div.right .panel-control-btn {
 	height: var(--sized-panel-control-size);
-	min-height: var(--sized-panel-control-size);
+	min-height: 0;
+	max-height: var(--sized-panel-control-size);
 	width: var(--sized-panel-control-size);
-	min-width: var(--sized-panel-control-size);
+	min-width: 0;
+	max-width: var(--sized-panel-control-size);
 	padding: 0;
+	margin: 0;
 	line-height: 1;
 	font-size: 0.875rem;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	flex-shrink: 0;
+	flex: 0 0 var(--sized-panel-control-size);
 	box-sizing: border-box;
+	overflow: hidden;
 }
 
 div.sized-panel div.buttons div.right .resize-stepper,

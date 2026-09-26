@@ -283,7 +283,7 @@ class PlayableSprite(
                 ps.frameLength = this.value.toInt()
                 if (wasPlaying) ps.play(/* immediately = */ false)
             })
-            val widget = UnshadowedWidget()
+            val widget = UnshadowedWidget(classes = setOf("speed-slot"))
             widget.elem.appendChild(this)
             controlsContainer.add(widget)
         }
