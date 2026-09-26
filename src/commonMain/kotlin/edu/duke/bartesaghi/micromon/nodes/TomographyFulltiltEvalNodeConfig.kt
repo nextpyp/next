@@ -8,7 +8,6 @@ object TomographyFulltiltEvalNodeConfig : NodeConfig {
 	override val id = ID
 	override val configId = "tomo_fulltilt_eval"
 	override val name = "Fulltilt (eval)"
-	override val status = NodeConfig.NodeStatus.Preview
 	override val hasFiles = true
 
 	val particles = NodeConfig.Data("particles", NodeConfig.Data.Type.MovieRefinement)

@@ -9,7 +9,6 @@ object SingleParticleRelionRefinementNodeConfig : NodeConfig {
 	override val configId = "spr_relion_refine"
 	override val name = "Relion refinement"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Preview
 
 	val refinement = NodeConfig.Data("refinement", NodeConfig.Data.Type.Refinement)
 	val refinementsIn = NodeConfig.Data("refinements-in", NodeConfig.Data.Type.RelionRefinements)
