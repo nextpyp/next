@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.components.forms.BodySelectInput
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.iconStyled
@@ -119,8 +120,10 @@ class TwoDClassGallery(
 			val previous = field
 			field = value
 			if (tilesByClass.isNotEmpty()) {
-				applyExclusionStyles(previous)
-				applyReferenceStyles()
+				batch {
+					applyExclusionStyles(previous)
+					applyReferenceStyles()
+				}
 				if (sort == TwoDClassSort.Included) {
 					applySortOrder()
 				}
@@ -133,7 +136,7 @@ class TwoDClassGallery(
 		set(value) {
 			field = value
 			if (tilesByClass.isNotEmpty()) {
-				applyReferenceStyles()
+				batch { applyReferenceStyles() }
 			} else {
 				renderTiles()
 			}
@@ -152,11 +155,13 @@ class TwoDClassGallery(
 	var statusLines: List<String> = emptyList()
 		set(value) {
 			field = value
-			statusElem.removeAll()
-			for (line in value.filter { it.isNotBlank() }) {
-				statusElem.div(line)
+			batch {
+				statusElem.removeAll()
+				for (line in value.filter { it.isNotBlank() }) {
+					statusElem.div(line)
+				}
+				statusElem.visible = value.any { it.isNotBlank() }
 			}
-			statusElem.visible = value.any { it.isNotBlank() }
 		}
 
 	private var metadataLabel: String = Storage.twodClassMetadataLabel ?: TwoDClassData.DEFAULT_METADATA_LABEL
@@ -620,7 +625,9 @@ class TwoDClassGallery(
 		}
 	}
 
-	fun renderTiles() {
+	fun renderTiles() = batch { renderTilesNow() }
+
+	private fun renderTilesNow() {
 		syncLabelSelect()
 		syncSizeButtons()
 		rebuildHistogram()

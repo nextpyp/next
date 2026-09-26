@@ -261,7 +261,7 @@ class SingleParticleClassSelectionView(
 		return list.getOrNull(index)
 	}
 
-	private fun applySelection(state: ClassSelectionState) {
+	private fun applySelection(state: ClassSelectionState) = activeGallery().batch {
 		hasFinishedOutput = state.hasFinishedOutput
 		splitIndexes = state.splitIndexes.ifEmpty { splitIndexes }
 		excludedBySplit = state.excludedBySplit
@@ -290,7 +290,7 @@ class SingleParticleClassSelectionView(
 		excluded: List<Int>,
 		statusMessage: String? = null,
 		serverParticles: Long? = null
-	) {
+	) = activeGallery().batch {
 		val excludedSet = excluded.toSet()
 		activeGallery().excludedClassNums = excludedSet
 		val classes = currentClasses()
@@ -432,16 +432,19 @@ class SingleParticleClassSelectionView(
 
 	private fun setExcluded(excluded: List<Int>, split: Int? = activeSplit) {
 		val targetSplit = split ?: 1
-		if (splitIndexes.size > 1) {
-			val (next, _) = ClassSelectionSplits.withSplit(excludedBySplit, excluded, targetSplit, excluded)
-			excludedBySplit = next
-			splitGalleries[targetSplit]?.excludedClassNums = excluded.toSet()
+		activeGallery().batch {
+			if (splitIndexes.size > 1) {
+				val (next, _) = ClassSelectionSplits.withSplit(excludedBySplit, excluded, targetSplit, excluded)
+				excludedBySplit = next
+				splitGalleries[targetSplit]?.excludedClassNums = excluded.toSet()
+			}
+			val classes = currentClasses()
+			lastStatusMessage = localStatus(
+				included = classes.count { it.classNum !in excluded },
+				total = classes.size
+			)
+			applyLocalSelection(excluded.distinct().sorted(), lastStatusMessage)
 		}
-		lastStatusMessage = localStatus(
-			included = currentClasses().count { it.classNum !in excluded },
-			total = currentClasses().size
-		)
-		applyLocalSelection(excluded.distinct().sorted(), lastStatusMessage)
 		persistSelection()
 	}
 
