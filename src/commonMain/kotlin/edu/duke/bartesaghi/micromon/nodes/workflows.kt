@@ -145,6 +145,13 @@ data class WorkflowData(
 		return text.substring(0, cut).trimEnd() + "…"
 	}
 
+	/**
+	 * Insert Particle Extraction between Particle Picking and 2D Classification.
+	 * Older templates wired those blocks directly; extract is now required.
+	 */
+	fun withRelionExtractBridges(attachFromBlockId: String? = null): WorkflowData =
+		copy(blocks = insertRelionExtractBridges(blocks, attachFromBlockId))
+
 }
 
 
@@ -154,6 +161,84 @@ data class CompatibleWorkflow(
 	val outData: NodeConfig.Data,
 	val inData: NodeConfig.Data
 )
+
+
+/** Insert [sp-relion-extract] wherever 2D Classification still follows Particle Picking. */
+fun insertRelionExtractBridges(
+	blocks: List<Workflow.BlockInstance>,
+	attachFromBlockId: String? = null
+): List<Workflow.BlockInstance> {
+	if (blocks.isEmpty()) {
+		return blocks
+	}
+	val byId = blocks.associateBy { it.instanceId }
+	val usedIds = blocks.map { it.instanceId }.toMutableSet()
+	val extractByKey = HashMap<String, Workflow.BlockInstance>()
+	val rewritten = ArrayList<Workflow.BlockInstance>(blocks.size + 1)
+
+	fun nextExtractId(): String {
+		var id = "extract"
+		var n = 2
+		while (!usedIds.add(id)) {
+			id = "extract_$n"
+			n++
+		}
+		return id
+	}
+
+	for (block in blocks) {
+		val parent = block.parentInstanceId?.let { byId[it] }
+		val needsExtract = block.blockId == SingleParticleClass2dRefinementNodeConfig.ID
+			&& (
+				parent?.blockId == SingleParticlePickingNodeConfig.ID
+					|| (block.parentInstanceId == null && attachFromBlockId == SingleParticlePickingNodeConfig.ID)
+			)
+		if (!needsExtract) {
+			rewritten.add(block)
+			continue
+		}
+		val (extractArgs, class2dArgs) = splitExtractArgValues(block.argValues)
+		val extractAsk = block.askArgs.filter { it.startsWith("extract_") }
+		val class2dAsk = block.askArgs.filter { !it.startsWith("extract_") }
+		val key = block.parentInstanceId ?: block.instanceId
+		val extract = extractByKey.getOrPut(key) {
+			Workflow.BlockInstance(
+				instanceId = nextExtractId(),
+				blockId = SingleParticleRelionExtractNodeConfig.ID,
+				name = "Particle Extraction",
+				parentInstanceId = block.parentInstanceId,
+				askArgs = extractAsk,
+				argValues = extractArgs
+			).also { rewritten.add(it) }
+		}
+		rewritten.add(
+			block.copy(
+				parentInstanceId = extract.instanceId,
+				askArgs = class2dAsk,
+				argValues = class2dArgs
+			)
+		)
+	}
+	return rewritten
+}
+
+private fun splitExtractArgValues(argValues: String): Pair<String, String> {
+	val extract = StringBuilder()
+	val rest = StringBuilder()
+	for (raw in argValues.lineSequence()) {
+		val line = raw.trim()
+		if (line.isEmpty()) {
+			continue
+		}
+		val key = line.substringBefore('=').trim()
+		if (key.startsWith("extract_")) {
+			extract.append(line).append('\n')
+		} else {
+			rest.append(line).append('\n')
+		}
+	}
+	return extract.toString().trim() to rest.toString().trim()
+}
 
 
 fun List<WorkflowData>.standalone(): List<WorkflowData> =
@@ -168,6 +253,7 @@ fun List<WorkflowData>.compatibleWith(
 	outData: NodeConfig.Data
 ): List<Pair<WorkflowData, NodeConfig.Data>> =
 	attachable()
+		.map { it.withRelionExtractBridges(outNodeConfig.id) }
 		.mapNotNull { workflow ->
 			workflow.compatibleAttachInput(outNodeConfig, outData)?.let { workflow to it }
 		}

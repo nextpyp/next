@@ -123,6 +123,72 @@ class TestWorkflowAttach : FunSpec({
 		matches.single().second.id shouldBe SingleParticlePurePreprocessingNodeConfig.movies.id
 	}
 
+	test("legacy picking to class2d gains an extract bridge") {
+		val wf = workflow(
+			block("raw", SingleParticleRawDataNodeConfig.ID),
+			block("prep", SingleParticlePurePreprocessingNodeConfig.ID, parentInstanceId = "raw"),
+			block("pick", SingleParticlePickingNodeConfig.ID, parentInstanceId = "prep"),
+			Workflow.BlockInstance(
+				instanceId = "class2d",
+				blockId = SingleParticleClass2dRefinementNodeConfig.ID,
+				name = "Class2D",
+				parentInstanceId = "pick",
+				askArgs = emptyList(),
+				argValues = """
+					extract_box = 256
+					extract_relion_helical = true
+					relion_classify_optimize_K = 140
+				""".trimIndent()
+			)
+		).withRelionExtractBridges()
+
+		wf.blocks.map { it.instanceId } shouldBe listOf("raw", "prep", "pick", "extract", "class2d")
+		val extract = wf.blocks.single { it.instanceId == "extract" }
+		extract.blockId shouldBe SingleParticleRelionExtractNodeConfig.ID
+		extract.parentInstanceId shouldBe "pick"
+		extract.argValues shouldBe "extract_box = 256\nextract_relion_helical = true"
+		val class2d = wf.blocks.single { it.instanceId == "class2d" }
+		class2d.parentInstanceId shouldBe "extract"
+		class2d.argValues shouldBe "relion_classify_optimize_K = 140"
+		NodeConfigs.isCompatibleConnection(
+			SingleParticlePickingNodeConfig,
+			SingleParticlePickingNodeConfig.refinement,
+			SingleParticleRelionExtractNodeConfig,
+			SingleParticleRelionExtractNodeConfig.refinement
+		) shouldBe true
+		NodeConfigs.isCompatibleConnection(
+			SingleParticleRelionExtractNodeConfig,
+			SingleParticleRelionExtractNodeConfig.refinements,
+			SingleParticleClass2dRefinementNodeConfig,
+			SingleParticleClass2dRefinementNodeConfig.refinementsIn
+		) shouldBe true
+	}
+
+	test("class2d attached to picking becomes extract-rooted") {
+		val wf = workflow(
+			block("class2d", SingleParticleClass2dRefinementNodeConfig.ID)
+		).withRelionExtractBridges(SingleParticlePickingNodeConfig.ID)
+
+		wf.blocks.map { it.blockId } shouldBe listOf(
+			SingleParticleRelionExtractNodeConfig.ID,
+			SingleParticleClass2dRefinementNodeConfig.ID
+		)
+		wf.singleRootOrNull()?.blockId shouldBe SingleParticleRelionExtractNodeConfig.ID
+		wf.compatibleAttachInput(
+			SingleParticlePickingNodeConfig,
+			SingleParticlePickingNodeConfig.refinement
+		).shouldNotBeNull()
+	}
+
+	test("already extracted helical workflows are left alone") {
+		val wf = workflow(
+			block("pick", SingleParticlePickingNodeConfig.ID),
+			block("extract", SingleParticleRelionExtractNodeConfig.ID, parentInstanceId = "pick"),
+			block("class2d", SingleParticleClass2dRefinementNodeConfig.ID, parentInstanceId = "extract")
+		)
+		wf.withRelionExtractBridges().blocks.map { it.instanceId } shouldBe listOf("pick", "extract", "class2d")
+	}
+
 	test("attachable title is name and block count") {
 		val twoBlocks = workflow(
 			block("prep", SingleParticlePurePreprocessingNodeConfig.ID),

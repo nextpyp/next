@@ -53,10 +53,11 @@ object WorkflowApply {
 	): Result {
 		val nodes = HashMap<String, Node>()
 		val created = ArrayList<Node>()
-		val attachRootId = if (attachFrom != null) workflow.singleRootOrNull()?.instanceId else null
+		val rewritten = workflow.withRelionExtractBridges(attachFrom?.config?.id)
+		val attachRootId = if (attachFrom != null) rewritten.singleRootOrNull()?.instanceId else null
 		var attachedRoot: Node? = null
 
-		for (block in workflow.blocks) {
+		for (block in rewritten.blocks) {
 			val inNodeConfig = NodeConfigs[block.blockId]
 				?: throw NoSuchElementException(
 					"No node with id=${block.blockId} for block instance with id=${block.instanceId}"
