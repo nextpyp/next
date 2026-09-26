@@ -168,6 +168,11 @@ var ArgValues.extractStacks: Boolean?
 	get() = get(args.extractStacks) as Boolean?
 	set(value) { set(args.extractStacks, value) }
 
+val Args.tomoExtFmt: Arg
+	get() = argOrThrow("tomo_ext", "fmt")
+var ArgValues.tomoExtFmt: String?
+	get() = get(args.tomoExtFmt) as String?
+	set(value) { set(args.tomoExtFmt, value) }
 
 val Args.extractBin: Arg
 	get() = argOrThrow("extract", "bin")

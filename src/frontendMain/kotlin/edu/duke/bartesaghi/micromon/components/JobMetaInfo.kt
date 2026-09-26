@@ -20,6 +20,7 @@ import edu.duke.bartesaghi.micromon.services.TomographySvaRefineData
 import edu.duke.bartesaghi.micromon.services.TomographyInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionClass3dData
 import edu.duke.bartesaghi.micromon.services.TomographyStackExtractData
+import edu.duke.bartesaghi.micromon.services.TomographySubvolExtractData
 import edu.duke.bartesaghi.micromon.services.TomographyRelionRefinementData
 import io.kvision.core.Container
 import io.kvision.html.div
@@ -160,6 +161,8 @@ internal fun JobData.metaInfoLines(): List<String> {
 				is SingleParticleRelionExtractData,
 				is TomographyStackExtractData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
+				is TomographySubvolExtractData ->
+					"${numParticles.formatWithDigitGroupsSeparator()} sub-volume(s)"
 				else ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
 			}

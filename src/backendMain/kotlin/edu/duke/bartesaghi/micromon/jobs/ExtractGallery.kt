@@ -58,6 +58,7 @@ object ExtractGallery {
 
 	fun kindFor(job: Job): ExtractGalleryKind =
 		when (job) {
+			is TomographySubvolExtractJob -> ExtractGalleryKind.ZProj
 			else -> ExtractGalleryKind.StackAvg
 		}
 

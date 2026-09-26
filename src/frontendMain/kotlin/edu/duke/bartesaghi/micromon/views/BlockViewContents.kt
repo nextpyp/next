@@ -136,6 +136,9 @@ object BlockViewContents {
 		register(TomographyStackExtractNodeConfig) { job ->
 			TomographyStackExtractView.mountBlockContent(this, project, job)
 		}
+		register(TomographySubvolExtractNodeConfig) { job ->
+			TomographySubvolExtractView.mountBlockContent(this, project, job)
+		}
 		register(TomographyMiloTrainNodeConfig) { job ->
 			TomographyMiloTrainView.mountBlockContent(this, project, job as TomographyMiloTrainData)
 		}

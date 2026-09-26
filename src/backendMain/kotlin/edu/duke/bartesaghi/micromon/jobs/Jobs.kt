@@ -67,6 +67,7 @@ object Jobs {
 		TomographyPickingOpenNodeConfig to TomographyPickingOpenJob.Companion,
 		TomographyPickingClosedNodeConfig to TomographyPickingClosedJob.Companion,
 		TomographyStackExtractNodeConfig to TomographyStackExtractJob.Companion,
+		TomographySubvolExtractNodeConfig to TomographySubvolExtractJob.Companion,
 		TomographyMiloTrainNodeConfig to TomographyMiloTrainJob.Companion,
 		TomographyMiloEvalNodeConfig to TomographyMiloEvalJob.Companion,
 		TomographyParticlesTrainNodeConfig to TomographyParticlesTrainJob.Companion,

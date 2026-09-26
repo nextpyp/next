@@ -86,6 +86,7 @@ class App : Application() {
 				TomographySessionDataView.Companion,
 				TomographySessionView.Companion,
 				TomographyStackExtractView.Companion,
+				TomographySubvolExtractView.Companion,
 				TomographyDrgnTrainView.Companion,
 				TomographyDrgnEvalView.Companion,
 				TomographyDrgnEvalVolsView.Companion,

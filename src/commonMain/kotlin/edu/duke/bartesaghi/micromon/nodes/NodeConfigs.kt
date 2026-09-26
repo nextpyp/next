@@ -63,6 +63,7 @@ object NodeConfigs {
 		TomographyPickingOpenNodeConfig,
 		TomographyPickingClosedNodeConfig,
 		TomographyStackExtractNodeConfig,
+		TomographySubvolExtractNodeConfig,
 		TomographyMiloTrainNodeConfig,
 		TomographyMiloEvalNodeConfig,
 		TomographyParticlesTrainNodeConfig,

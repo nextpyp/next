@@ -235,6 +235,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(TomographyPickingOpenServiceManager)
 		applyRoutes(TomographyPickingClosedServiceManager)
 		applyRoutes(TomographyStackExtractServiceManager)
+		applyRoutes(TomographySubvolExtractServiceManager)
 		applyRoutes(TomographyMiloTrainServiceManager)
 		applyRoutes(TomographyMiloEvalServiceManager)
 		applyRoutes(TomographyParticlesTrainServiceManager)
