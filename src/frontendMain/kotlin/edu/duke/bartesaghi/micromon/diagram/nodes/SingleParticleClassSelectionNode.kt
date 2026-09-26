@@ -94,7 +94,7 @@ class SingleParticleClassSelectionNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			nodeImageButton(this@SingleParticleClassSelectionNode, className = "image-button reconstruction-node", onSingleClick = {
+			nodeImageButton(this@SingleParticleClassSelectionNode, className = "image-button reconstruction-node class2d-thumb", onSingleClick = {
 				SingleParticleClassSelectionView.go(viewport, project, job)
 			}) {
 				img(job.imageURL, className = dynamicImageClassName)

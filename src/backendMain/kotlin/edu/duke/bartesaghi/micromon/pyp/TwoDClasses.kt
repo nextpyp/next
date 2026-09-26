@@ -107,6 +107,19 @@ class TwoDClasses(
 				.sorted()
 		}
 
+		fun montageClassCount(job: Job, twoDClassesId: String): Int {
+			val cached = get(job.idOrThrow, twoDClassesId)
+				?.let { withMetadata(job, it) }
+			if (cached != null && cached.classes.isNotEmpty()) {
+				return maxOf(cached.classes.size, cached.classes.maxOf { it.classNum })
+			}
+			val table = Class2dStarParser.parseClassTable(
+				class2dDir(job, twoDClassesId),
+				Class2dSplitIds.fileStem(twoDClassesId)
+			)
+			return maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
+		}
+
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses): TwoDClasses {
 			val needsEnrichment = twoDClasses.classes.isEmpty()
 				|| twoDClasses.classes.all { it.numParticles == 0 }

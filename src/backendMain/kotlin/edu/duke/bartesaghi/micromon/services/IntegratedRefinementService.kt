@@ -19,7 +19,6 @@ import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
 import edu.duke.bartesaghi.micromon.pyp.Class2dMontage
-import edu.duke.bartesaghi.micromon.pyp.Class2dStarParser
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import java.awt.image.BufferedImage
 import io.ktor.application.*
@@ -219,8 +218,21 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 						val size = parseSize()
 
 						val imagePath = TwoDClasses.imagePath(job, twoDClassesId)
-						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized(twoDClassesId)
-						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
+						val cropThumb = size == ImageSize.Small
+						val transformer: ((BufferedImage) -> BufferedImage)? =
+							if (cropThumb) {
+								val numClasses = TwoDClasses.montageClassCount(job, twoDClassesId)
+								val crop: (BufferedImage) -> BufferedImage = { image ->
+									Class2dMontage.cropForDiagramThumb(image, numClasses)
+								}
+								crop
+							} else {
+								null
+							}
+						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized(
+							if (cropThumb) "$twoDClassesId-diagram-v3" else twoDClassesId
+						)
+						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey, transformer))
 							?.respondPlaceholder(call, size)
 					}
 				}
@@ -235,19 +247,7 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 						val size = parseSize()
 
 						val imagePath = TwoDClasses.imagePath(job, twoDClassesId)
-						val cached = TwoDClasses.get(job.idOrThrow, twoDClassesId)
-							?.let { TwoDClasses.withMetadata(job, it) }
-						val numClasses = when {
-							cached != null && cached.classes.isNotEmpty() ->
-								maxOf(cached.classes.size, cached.classes.maxOf { it.classNum })
-							else -> {
-								val table = Class2dStarParser.parseClassTable(
-									TwoDClasses.class2dDir(job, twoDClassesId),
-									Class2dSplitIds.fileStem(twoDClassesId)
-								)
-								maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
-							}
-						}
+						val numClasses = TwoDClasses.montageClassCount(job, twoDClassesId)
 						if (numClasses <= 0) {
 							ImageType.Webp.respondPlaceholder(call, size)
 							return@respondExceptions

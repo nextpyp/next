@@ -178,6 +178,12 @@ button.image-button.reconstruction-node img {
 	width: 256px;
 }
 
+button.image-button.reconstruction-node.class2d-thumb img {
+	max-height: 160px;
+	object-fit: cover;
+	object-position: top center;
+	display: block;
+}
 
 button.image-button.reconstruction-node.class-selection-thumb {
 	width: 256px;

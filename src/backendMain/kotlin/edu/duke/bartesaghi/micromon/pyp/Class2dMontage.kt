@@ -20,6 +20,9 @@ import kotlin.math.round
  */
 object Class2dMontage {
 
+	/** Diagram thumbs show only this many class rows so the node matches a landscape 3D map tile. */
+	const val DIAGRAM_THUMB_MAX_ROWS = 6
+
 	fun cropClass(image: BufferedImage, classNum: Int, numClasses: Int): BufferedImage {
 		val count = numClasses.coerceAtLeast(1)
 		val montage = infer(image.width, image.height, count)
@@ -33,6 +36,37 @@ object Class2dMontage {
 			montage.tileWidth,
 			montage.tileHeight
 		)
+	}
+
+	/**
+	 * Keep the first [maxRows] complete class rows. Used so the diagram
+	 * thumbnail stays the same height as a 3D refinement map.
+	 */
+	fun cropToMaxRows(image: BufferedImage, numClasses: Int, maxRows: Int): BufferedImage {
+		if (maxRows <= 0 || image.height <= 0) {
+			return image
+		}
+		val montage = infer(image.width, image.height, numClasses.coerceAtLeast(1))
+		if (montage.tilesY <= maxRows) {
+			return image
+		}
+		val height = (montage.tileHeight * maxRows).coerceAtMost(image.height).coerceAtLeast(1)
+		return copyRegion(image, 0, 0, image.width, height)
+	}
+
+	/**
+	 * Keep the first [DIAGRAM_THUMB_MAX_ROWS] class rows. A 10-class-wide
+	 * grid then sits between a square collage and a landscape 3D map thumb.
+	 */
+	fun cropForDiagramThumb(image: BufferedImage, numClasses: Int): BufferedImage {
+		if (numClasses <= 0) {
+			val maxH = (image.width * DIAGRAM_THUMB_MAX_ROWS / 10).coerceAtLeast(1)
+			if (image.height <= maxH) {
+				return image
+			}
+			return copyRegion(image, 0, 0, image.width, maxH.coerceAtMost(image.height))
+		}
+		return cropToMaxRows(image, numClasses, DIAGRAM_THUMB_MAX_ROWS)
 	}
 
 	internal fun infer(width: Int, height: Int, numClasses: Int): MontageSizes {

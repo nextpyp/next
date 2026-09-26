@@ -120,7 +120,7 @@ class SingleParticleClass2dRefinementNode(
 	override fun renderContent(refreshImages: Boolean) {
 
 		content {
-			nodeImageButton(this@SingleParticleClass2dRefinementNode, className = "image-button reconstruction-node", onSingleClick = {
+			nodeImageButton(this@SingleParticleClass2dRefinementNode, className = "image-button reconstruction-node class2d-thumb", onSingleClick = {
 				SingleParticleClass2dView.go(viewport, project, job)
 			}) {
 				img(job.imageURL, className = dynamicImageClassName)
