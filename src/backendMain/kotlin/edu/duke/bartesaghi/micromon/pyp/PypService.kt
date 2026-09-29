@@ -48,6 +48,7 @@ object PypService {
 				"write_refinement_bundle" to ::writeRefinementBundle,
 				"write_classes" to ::writeClasses,
 				"write_particle_count" to ::writeParticleCount,
+				"write_block_summary" to ::writeBlockSummary,
 				"log" to ::log
 			)
 		)
@@ -692,13 +693,18 @@ object PypService {
 		log.debug("writeClasses: {}", owner)
 
 		// parse 2d classes params and update the database
+		val metadata = params.getObject("metadata")
+		val fromMetadata = metadata?.let { classTableFromMetadata(it) }
 		var twoDClasses = TwoDClasses(
 			owner.id,
-			params.getStringOrThrow("classes_id")
+			params.getStringOrThrow("classes_id"),
+			classes = fromMetadata?.classes ?: emptyList(),
+			metadataLabels = fromMetadata?.labels ?: emptyList(),
+			imageFile = metadata?.getString("path")
 		)
 		twoDClasses.write()
 
-		if (owner is ClusterJobOwner.Job) {
+		if (fromMetadata == null && owner is ClusterJobOwner.Job) {
 			try {
 				val job = Job.fromIdOrThrow(owner.id)
 				twoDClasses = TwoDClasses.withMetadata(job, twoDClasses)
@@ -767,6 +773,44 @@ object PypService {
 		return JsonRpcSuccess()
 	}
 
+	/**
+	 * Optional facts PYP already computed (class count, selection, gallery, plots).
+	 * Fields merge into the job's stored summary. `particle_count` also updates
+	 * [Job.displayedParticleCount], same as [writeParticleCount].
+	 */
+	suspend fun writeBlockSummary(params: ObjectNode): JsonRpcResponse {
+
+		val clusterJob = ClusterJob.get(params.getStringOrThrow("webid"))
+			?: return JsonRpcFailure("invalid webid")
+		val owner = clusterJob.findOwnerOrThrow()
+		if (owner !is ClusterJobOwner.Job) {
+			return JsonRpcSuccess()
+		}
+
+		val incoming = BlockSummary.fromRpc(params)
+		val count = params.getLong("particle_count")
+		if (count != null && count < 0L) {
+			return JsonRpcFailure("particle_count must be >= 0")
+		}
+
+		val job = Job.fromIdOrThrow(owner.id)
+		job.summary = (job.summary ?: BlockSummary()).merge(incoming)
+		if (count != null && count > 0L) {
+			job.displayedParticleCount = count
+		}
+		if (job is SingleParticleClassSelectionJob && job.selectionSource != ClassSelectionSource.MANUAL && incoming.hasSelection()) {
+			job.applyAutomaticSelectionFromSummary()
+		}
+		job.update()
+
+		val fresh = Job.fromIdOrThrow(owner.id)
+		val jobData = fresh.data()
+		Backend.instance.projectEventListeners.getAll(fresh.userId, fresh.projectId)
+			.forEach { it.onJobUpdate(jobData) }
+
+		return JsonRpcSuccess()
+	}
+
 	suspend fun log(params: ObjectNode): JsonRpcResponse {
 
 		// lookup the job
@@ -819,6 +863,43 @@ object PypService {
 		}
 
 		return JsonRpcSuccess()
+	}
+
+	private data class ClassTablePayload(
+		val classes: List<TwoDClassData>,
+		val labels: List<String>
+	)
+
+	private fun classTableFromMetadata(metadata: ObjectNode): ClassTablePayload? {
+		val rows = metadata.getArray("classes") ?: return null
+		val labels = metadata.getStrings("metadata_labels").orEmpty()
+		val classes = rows.mapNotNull { node ->
+			if (!node.isObject) {
+				return@mapNotNull null
+			}
+			val obj = node as ObjectNode
+			val classNum = obj.getInt("class_num") ?: return@mapNotNull null
+			val meta = linkedMapOf<String, Double>()
+			obj.getObject("metadata")?.let { values ->
+				val fields = values.fields()
+				while (fields.hasNext()) {
+					val (key, value) = fields.next()
+					if (value.isNumber) {
+						meta[key] = value.doubleValue()
+					}
+				}
+			}
+			TwoDClassData(
+				classNum = classNum,
+				numParticles = obj.getInt("num_particles") ?: 0,
+				metadata = meta,
+				classScore = obj.getDouble("class_score")
+			)
+		}
+		if (classes.isEmpty()) {
+			return null
+		}
+		return ClassTablePayload(classes, labels)
 	}
 
 	/** Pick the Resources-tab cluster template that matches this PYP-submitted child job. */

@@ -186,12 +186,35 @@ class TestExtractGallery : FunSpec({
 			JobDataLoadContext.displayedParticleCount("job-a") shouldBe 12L
 			JobDataLoadContext.rememberDisplayedSeriesCount("job-a", 8L)
 			JobDataLoadContext.displayedSeriesCount("job-a") shouldBe 8L
+			JobDataLoadContext.rememberSpaSourceCounts("src", SpaSourceCounts(3, 9))
+			JobDataLoadContext.cachedSpaSourceCounts("src") shouldBe SpaSourceCounts(3, 9)
 			"ok"
 		}
 		seen shouldBe "ok"
 		JobDataLoadContext.skipFilesystemCounts shouldBe false
 		JobDataLoadContext.displayedParticleCount("job-a") shouldBe null
 		JobDataLoadContext.displayedSeriesCount("job-a") shouldBe null
+		JobDataLoadContext.cachedSpaSourceCounts("src") shouldBe null
+		JobDataLoadContext.job("job-a") shouldBe null
+		JobDataLoadContext.project("user", "project") shouldBe null
+	}
+
+	test("Job.fromId uses the load cache and falls through when it is empty") {
+		var loads = 0
+		Job.resolveJob("missing") {
+			loads += 1
+			null
+		} shouldBe null
+		loads shouldBe 1
+		JobDataLoadContext.use(skipFilesystemCounts = true) {
+			var inner = 0
+			Job.resolveJob("missing") {
+				inner += 1
+				null
+			} shouldBe null
+			inner shouldBe 1
+		}
+		JobDataLoadContext.job("missing") shouldBe null
 	}
 
 	test("extract gallery URL helpers") {

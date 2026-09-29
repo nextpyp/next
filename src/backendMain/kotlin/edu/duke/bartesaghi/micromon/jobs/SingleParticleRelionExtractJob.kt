@@ -67,26 +67,22 @@ class SingleParticleRelionExtractJob(
 	}
 
 	override suspend fun data(): SingleParticleRelionExtractData {
-		val names = ExtractGallery.galleryNames(dir, ExtractGalleryKind.StackAvg)
+		val names = summary?.galleryNames.orEmpty()
 		return SingleParticleRelionExtractData(
 			commonData(),
 			args,
-			ExtractGallery.diagramImageUrl(idOrThrow, dir, names),
+			summaryGalleryDiagramUrl(),
 			spaDisplayedParticleCountForDisplay(),
 			ExtractGallery.imageUrls(idOrThrow, names),
-			ExtractGallery.particleCounts(dir, names)
+			summary?.galleryParticleCounts.orEmpty()
 		)
 	}
 
 	fun extractDir() =
 		dir / "relion" / "Extract"
 
-	fun extractedParticleCount(): Long {
-		storedDisplayedParticleCount()?.let { return it }
-		val counted = Class2dStarParser.countParticleRows(extractDir() / "particles.star").toLong()
-		rememberDisplayedParticleCount(counted)
-		return counted
-	}
+	fun extractedParticleCount(): Long =
+		storedDisplayedParticleCount() ?: 0L
 
 	override suspend fun launch(runId: Int) {
 

@@ -262,19 +262,35 @@ actual class ProjectsService : IProjectsService {
 
 		// authenticate the user for this project
 		val user = call.authOrThrow()
-		user.authProjectOrThrow(ProjectPermission.Read, userId, projectId)
+		val project = user.authProjectOrThrow(ProjectPermission.Read, userId, projectId)
+		val jobs = Job.allFromProject(userId, projectId)
 
-		return JobDataLoadContext.use(skipFilesystemCounts = true) {
-			val jobs = Job.allFromProject(userId, projectId)
-			buildList {
+		return JobDataLoadContext.use(skipFilesystemCounts = true, jobs = jobs, project = project) {
+			val started = System.nanoTime()
+			val millisByConfig = linkedMapOf<String, Long>()
+			val serialized = buildList {
 				for (job in jobs) {
+					val jobStarted = System.nanoTime()
 					try {
 						add(job.data().serialize())
 					} catch (t: Throwable) {
 						Backend.log.warn("Skipping job ${job.id} during getJobs: ${t.message}", t)
 					}
+					if (Config.instance.web.debug) {
+						val elapsed = (System.nanoTime() - jobStarted) / 1_000_000
+						val configId = job.baseConfig.id
+						millisByConfig[configId] = (millisByConfig[configId] ?: 0L) + elapsed
+					}
 				}
 			}
+			if (Config.instance.web.debug) {
+				val totalMs = (System.nanoTime() - started) / 1_000_000
+				val byConfig = millisByConfig.entries
+					.sortedByDescending { it.value }
+					.joinToString(", ") { "${it.key}=${it.value}ms" }
+				Backend.log.info("getJobs $userId/$projectId jobs=${jobs.size} total=${totalMs}ms $byConfig")
+			}
+			serialized
 		}
 	}
 

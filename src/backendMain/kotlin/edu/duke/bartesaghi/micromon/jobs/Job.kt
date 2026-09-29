@@ -45,7 +45,8 @@ abstract class Job(
 		id ?: throw NoSuchElementException("job has no id")
 
 	fun projectOrThrow(): Project =
-		Project.getOrThrow(this)
+		JobDataLoadContext.project(userId, projectId)
+			?: Project.getOrThrow(this)
 
 	var jobNumber: Int? = null
 		protected set
@@ -69,6 +70,12 @@ abstract class Job(
 	 * Project load reads this instead of scanning the job directory again.
 	 */
 	var displayedSeriesCount: Long? = null
+
+	/**
+	 * Relion block facts pushed by PYP at the end of a run.
+	 * Project load and per-block load read this instead of the job directory.
+	 */
+	var summary: BlockSummary? = null
 
 	fun CommonJobData.DataId.toDoc() = Document().apply {
 		this["jobId"] = jobId
@@ -142,6 +149,7 @@ abstract class Job(
 		doc["stale"] = stale
 		displayedParticleCount?.let { doc["displayedParticleCount"] = it }
 		displayedSeriesCount?.let { doc["displayedSeriesCount"] = it }
+		summary?.let { doc["summary"] = it.toDoc() }
 		doc["inputs"] = inputs.toDoc()
 	}
 
@@ -152,6 +160,7 @@ abstract class Job(
 		updates.add(set("stale", stale))
 		updates.add(set("displayedParticleCount", displayedParticleCount))
 		updates.add(set("displayedSeriesCount", displayedSeriesCount))
+		updates.add(set("summary", summary?.toDoc()))
 		updates.add(set("inputs", inputs.toDoc()))
 	}
 
@@ -164,6 +173,7 @@ abstract class Job(
 		stale = doc.getBoolean("stale") ?: false
 		displayedParticleCount = doc.getNumberAsLong("displayedParticleCount")
 		displayedSeriesCount = doc.getNumberAsLong("displayedSeriesCount")
+		summary = BlockSummary.fromDoc(doc.getDocument("summary"))
 		inputs.fromDoc(doc.getDocument("inputs"))
 	}
 
@@ -292,10 +302,12 @@ abstract class Job(
 	open fun wipeData() {
 		displayedParticleCount = null
 		displayedSeriesCount = null
+		summary = null
 		val jobId = id ?: return
 		Database.instance.jobs.update(jobId, combine(
 			set("displayedParticleCount", null),
-			set("displayedSeriesCount", null)
+			set("displayedSeriesCount", null),
+			set("summary", null)
 		))
 	}
 
@@ -609,9 +621,21 @@ abstract class Job(
 
 		private val log = LoggerFactory.getLogger("Job")
 
-		fun fromId(jobId: String): Job? {
-			val doc = Database.instance.jobs.get(jobId) ?: return null
-			return fromDoc(doc)
+		fun fromId(jobId: String): Job? =
+			resolveJob(jobId) {
+				val doc = Database.instance.jobs.get(jobId) ?: return@resolveJob null
+				fromDoc(doc)
+			}
+
+		/**
+		 * Cache hit during a bulk load, otherwise [load].
+		 * A loaded job is remembered for the rest of that load.
+		 */
+		internal fun resolveJob(jobId: String, load: () -> Job?): Job? {
+			JobDataLoadContext.job(jobId)?.let { return it }
+			val loaded = load() ?: return null
+			JobDataLoadContext.rememberJob(loaded)
+			return loaded
 		}
 
 		fun fromIdOrThrow(jobId: String): Job =
@@ -691,10 +715,22 @@ abstract class Job(
  */
 object JobDataLoadContext {
 
-	private class State(val skipFilesystemCounts: Boolean) {
+	private class State(
+		val skipFilesystemCounts: Boolean,
+		seedJobs: List<Job>,
+		val project: Project?
+	) {
 		val displayedParticleCounts = HashMap<String, Long>()
 		val displayedSeriesCounts = HashMap<String, Long>()
 		val spaSourceCounts = HashMap<String, SpaSourceCounts>()
+		val jobs = HashMap<String, Job>()
+
+		init {
+			for (job in seedJobs) {
+				val id = job.id ?: continue
+				jobs[id] = job
+			}
+		}
 	}
 
 	private val state = ThreadLocal<State?>()
@@ -724,8 +760,31 @@ object JobDataLoadContext {
 		state.get()?.spaSourceCounts?.getOrPut(jobId, compute)
 			?: compute()
 
-	suspend fun <T> use(skipFilesystemCounts: Boolean, block: suspend () -> T): T =
-		withContext(state.asContextElement(State(skipFilesystemCounts))) {
+	internal fun cachedSpaSourceCounts(jobId: String): SpaSourceCounts? =
+		state.get()?.spaSourceCounts?.get(jobId)
+
+	internal fun rememberSpaSourceCounts(jobId: String, counts: SpaSourceCounts) {
+		state.get()?.spaSourceCounts?.put(jobId, counts)
+	}
+
+	internal fun job(jobId: String): Job? =
+		state.get()?.jobs?.get(jobId)
+
+	internal fun rememberJob(job: Job) {
+		val id = job.id ?: return
+		state.get()?.jobs?.put(id, job)
+	}
+
+	internal fun project(userId: String, projectId: String): Project? =
+		state.get()?.project?.takeIf { it.userId == userId && it.projectId == projectId }
+
+	suspend fun <T> use(
+		skipFilesystemCounts: Boolean,
+		jobs: List<Job> = emptyList(),
+		project: Project? = null,
+		block: suspend () -> T
+	): T =
+		withContext(state.asContextElement(State(skipFilesystemCounts, jobs, project))) {
 			block()
 		}
 }

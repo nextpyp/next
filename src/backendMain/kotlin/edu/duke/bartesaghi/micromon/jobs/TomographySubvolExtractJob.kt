@@ -74,7 +74,7 @@ class TomographySubvolExtractJob(
 			diagramImageURL(),
 			particleCountForDisplay(),
 			seriesCountForDisplay(),
-			ExtractGallery.imageUrls(idOrThrow, ExtractGallery.galleryNames(dir, ExtractGalleryKind.ZProj))
+			ExtractGallery.imageUrls(idOrThrow, summary?.galleryNames.orEmpty())
 		)
 
 	fun extractedCount(): Long {
@@ -126,7 +126,7 @@ class TomographySubvolExtractJob(
 	}
 
 	fun diagramImageURL(): String =
-		ExtractGallery.diagramImageUrl(idOrThrow, dir, ExtractGalleryKind.ZProj)
+		summaryGalleryDiagramUrl()
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

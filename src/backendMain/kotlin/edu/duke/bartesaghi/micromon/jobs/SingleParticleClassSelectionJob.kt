@@ -119,7 +119,20 @@ class SingleParticleClassSelectionJob(
 			splitIndexes()
 		)
 
+	private var upstreamClass2dMemo: SingleParticleClass2dRefinementJob? = null
+	private var upstreamClass2dMemoSet: Boolean = false
+
 	fun findUpstreamClass2dJob(): SingleParticleClass2dRefinementJob? {
+		if (upstreamClass2dMemoSet) {
+			return upstreamClass2dMemo
+		}
+		val found = findUpstreamClass2dJobUncached()
+		upstreamClass2dMemo = found
+		upstreamClass2dMemoSet = true
+		return found
+	}
+
+	private fun findUpstreamClass2dJobUncached(): SingleParticleClass2dRefinementJob? {
 		var current: Job? = inRefinements?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
 		while (current != null) {
 			if (current is SingleParticleClass2dRefinementJob) {
@@ -162,50 +175,20 @@ class SingleParticleClassSelectionJob(
 	}
 
 	fun selectedClassNums(): List<Int> {
+		val classNums = allClassNums()
 		val splits = splitIndexes()
 		if (splits.size > 1) {
 			return splits.flatMap { split ->
 				val excluded = excludedForSplit(split).toSet()
-				allClassNums().filter { it !in excluded }
+				classNums.filter { it !in excluded }
 			}
 		}
 		val excluded = excludedClassNums.toSet()
-		return allClassNums().filter { it !in excluded }
+		return classNums.filter { it !in excluded }
 	}
 
-	fun selectedParticleCount(): Long {
-		if (!stale) {
-			storedDisplayedParticleCount()?.let { return it }
-			val fromSelect = Class2dStarParser.countParticleRows(selectDir() / "particles.star")
-			if (fromSelect > 0) {
-				val count = fromSelect.toLong()
-				rememberDisplayedParticleCount(count)
-				return count
-			}
-		}
-		val splits = splitIndexes()
-		if (splits.size > 1) {
-			val bySplit = latestUpstreamClassesBySplit()
-			val fromSplits = splits.sumOf { split ->
-				selectedParticleCountFromClasses(
-					bySplit[split]?.classes.orEmpty(),
-					excludedForSplit(split).toSet()
-				)
-			}
-			if (fromSplits > 0L) {
-				return fromSplits
-			}
-		} else {
-			val fromClasses = selectedParticleCountFromClasses(
-				latestUpstreamClasses()?.classes.orEmpty(),
-				excludedClassNums.toSet()
-			)
-			if (fromClasses > 0L) {
-				return fromClasses
-			}
-		}
-		return Class2dStarParser.countParticleRows(selectDir() / "particles.star").toLong()
-	}
+	fun selectedParticleCount(): Long =
+		storedDisplayedParticleCount() ?: 0L
 
 	fun latestUpstreamClassesBySplit(): Map<Int, TwoDClasses> {
 		val upstream = findUpstreamClass2dJob() ?: return emptyMap()
@@ -304,36 +287,25 @@ class SingleParticleClassSelectionJob(
 
 	fun lastRunExcludedClassNums(): List<Int>? {
 		finishedExcludedClassNums?.let { return it }
-		if (!hasFinishedOutput()) {
+		val selected = summary?.selectedClassNums ?: return null
+		if (selected.isEmpty()) {
 			return null
 		}
-		val parsed = Class2dStarParser.parseSelection(selectDir())
-		if (parsed.selectedClassNums.isEmpty()) {
-			return null
-		}
-		val classNums = allClassNums().ifEmpty { parsed.selectedClassNums.toList() }
-		return classNums.filter { it !in parsed.selectedClassNums }
+		val classNums = allClassNums().ifEmpty { selected }
+		return classNums.filter { it !in selected.toSet() }
 	}
 
 	fun lastRunExcludedBySplit(): Map<Int, List<Int>>? {
 		finishedExcludedBySplit?.let { return it }
-		val splits = splitIndexes()
-		if (splits.size <= 1) {
+		val bySplit = summary?.selectedBySplit ?: return null
+		if (bySplit.size <= 1) {
 			return null
 		}
-		val result = mutableMapOf<Int, List<Int>>()
-		var any = false
-		for (split in splits) {
-			val file = selectDir() / "selected_classes_split$split.txt"
-			if (!file.toFile().isFile) {
-				continue
-			}
-			any = true
-			val included = file.toFile().readLines().mapNotNull { it.trim().toIntOrNull() }.toSet()
-			val classNums = allClassNums().ifEmpty { included.toList() }
-			result[split] = classNums.filter { it !in included }
+		val classNums = allClassNums()
+		return bySplit.mapValues { (_, included) ->
+			val nums = classNums.ifEmpty { included }
+			nums.filter { it !in included.toSet() }
 		}
-		return if (any) result else null
 	}
 
 	fun syncStaleFromSelection(markStaleIfUnknown: Boolean = true) {
@@ -371,10 +343,16 @@ class SingleParticleClassSelectionJob(
 		}
 	}
 
+	fun applyAutomaticSelectionFromSummary() {
+		applyAutomaticSelectionFromOutput()
+	}
+
 	private fun applyAutomaticSelectionFromOutput(force: Boolean = false) {
 		val autoSource = autoModeSource()
-		val parsed = Class2dStarParser.parseSelection(selectDir())
-		if (parsed.selectedClassNums.isEmpty() && parsed.scores.isEmpty()) {
+		val selected = summary?.selectedClassNums.orEmpty()
+		val scores = summary?.classScores.orEmpty()
+		val bySplit = summary?.selectedBySplit
+		if (selected.isEmpty() && scores.isEmpty() && bySplit.isNullOrEmpty()) {
 			if (force) {
 				excludedClassNums = emptyList()
 				selectionSource = autoSource ?: ClassSelectionSource.DEFAULT
@@ -382,21 +360,27 @@ class SingleParticleClassSelectionJob(
 			}
 			return
 		}
-		val classNums = allClassNums().ifEmpty { parsed.selectedClassNums.toList() }
-		excludedClassNums = if (parsed.selectedClassNums.isNotEmpty()) {
-			classNums.filter { it !in parsed.selectedClassNums }
+		val classNums = allClassNums().ifEmpty { selected }
+		if (!bySplit.isNullOrEmpty()) {
+			excludedBySplit = bySplit.mapValues { (_, included) ->
+				val nums = classNums.ifEmpty { included }
+				nums.filter { it !in included.toSet() }
+			}
+		}
+		excludedClassNums = if (selected.isNotEmpty()) {
+			classNums.filter { it !in selected.toSet() }
 		} else {
 			emptyList()
 		}
 		selectionSource = autoSource ?: when {
-			parsed.scores.isNotEmpty() -> ClassSelectionSource.RANKER
+			scores.isNotEmpty() -> ClassSelectionSource.RANKER
 			else -> ClassSelectionSource.METADATA
 		}
 		update()
 	}
 
 	fun applyScores(classes: List<TwoDClassData>): List<TwoDClassData> {
-		val scores = Class2dStarParser.parseSelection(selectDir()).scores
+		val scores = summary?.classScores.orEmpty()
 		if (scores.isEmpty()) {
 			return classes
 		}

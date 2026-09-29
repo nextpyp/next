@@ -69,16 +69,15 @@ class TomographyStackExtractJob(
 	}
 
 	override suspend fun data(): TomographyStackExtractData {
-		val names = ExtractGallery.galleryNames(dir, ExtractGalleryKind.StackAvg)
+		val names = summary?.galleryNames.orEmpty()
 		return TomographyStackExtractData(
 			commonData(),
 			args,
-			// Resolve the thumb on the bulk project load so it is not gated on lazy counts.
 			diagramImageURL(),
 			particleCountForDisplay(),
 			seriesCountForDisplay(),
 			ExtractGallery.imageUrls(idOrThrow, names),
-			ExtractGallery.particleCounts(dir, names)
+			summary?.galleryParticleCounts.orEmpty()
 		)
 	}
 
@@ -132,7 +131,7 @@ class TomographyStackExtractJob(
 	}
 
 	fun diagramImageURL(): String =
-		ExtractGallery.diagramImageUrl(idOrThrow, dir, ExtractGalleryKind.StackAvg)
+		summaryGalleryDiagramUrl()
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

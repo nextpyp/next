@@ -87,12 +87,15 @@ private fun Job.computeSpaSourceCounts(): SpaSourceCounts {
 	while (current != null) {
 		val id = current.id ?: break
 		if (!seen.add(id)) break
+		JobDataLoadContext.cachedSpaSourceCounts(id)?.let { return it }
 		val numMicrographs = Database.instance.micrographs.count(id)
 		if (numMicrographs > 0L) {
-			return SpaSourceCounts(
+			val counts = SpaSourceCounts(
 				numMicrographs,
 				Database.instance.particles.countAllParticles(id, ParticlesList.AutoParticles)
 			)
+			JobDataLoadContext.rememberSpaSourceCounts(id, counts)
+			return counts
 		}
 		val parents = current.inputs.toList()
 		current = if (parents.size == 1) {
@@ -110,10 +113,10 @@ fun Job.directParentJob(): Job? {
 
 fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
-		is SingleParticleClassSelectionJob -> selectedParticleCount()
-		is SingleParticleRelionExtractJob -> extractedParticleCount()
+		is SingleParticleClassSelectionJob -> storedDisplayedParticleCount() ?: 0L
+		is SingleParticleRelionExtractJob -> storedDisplayedParticleCount() ?: 0L
 		is SingleParticleClass2dRefinementJob -> {
-			val extracted = extractedParticleCount()
+			val extracted = storedDisplayedParticleCount() ?: 0L
 			if (extracted > 0L) {
 				extracted
 			} else {
@@ -137,14 +140,10 @@ fun Job.spaDisplayedParticleCount(): Long =
 	}
 
 /**
- * [spaDisplayedParticleCount] for a block card. Project load reads only stored
- * counts and Mongo, never STAR files. Null means the count is unknown until a
- * per-block load computes it.
+ * [spaDisplayedParticleCount] for a block card. Reads stored counts and Mongo,
+ * never STAR files. Null means PYP has not sent a count for this block yet.
  */
 fun Job.spaDisplayedParticleCountForDisplay(): Long? {
-	if (!JobDataLoadContext.skipFilesystemCounts) {
-		return spaDisplayedParticleCount()
-	}
 	return when (this) {
 		is SingleParticleClassSelectionJob ->
 			if (stale) null else storedDisplayedParticleCount()

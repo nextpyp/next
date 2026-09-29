@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.pyp
 
 import edu.duke.bartesaghi.micromon.jobs.Job
+import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getListOfDocuments
 import edu.duke.bartesaghi.micromon.mongo.getListOfStrings
@@ -25,7 +26,9 @@ class TwoDClasses(
 	val created: Instant = Instant.now(),
 	val classes: List<TwoDClassData> = emptyList(),
 	val metadataLabels: List<String> = emptyList(),
-	val splitIndex: Int? = Class2dSplitIds.parseSplitIndex(twoDClassesId)
+	val splitIndex: Int? = Class2dSplitIds.parseSplitIndex(twoDClassesId),
+	/** Webp path PYP sent with write_classes. Avoids probing candidate filenames. */
+	val imageFile: String? = null
 ) {
 
 	companion object {
@@ -38,7 +41,8 @@ class TwoDClasses(
 				created = Instant.ofEpochMilli(doc.getLong("timestamp") ?: throw NoSuchElementException("2D classes document has no timestamp")),
 				classes = doc.getListOfDocuments("classes")?.map { classFromDoc(it) } ?: emptyList(),
 				metadataLabels = doc.getListOfStrings("metadataLabels") ?: emptyList(),
-				splitIndex = doc.getNumberAsInt("splitIndex") ?: Class2dSplitIds.parseSplitIndex(twoDClassesId)
+				splitIndex = doc.getNumberAsInt("splitIndex") ?: Class2dSplitIds.parseSplitIndex(twoDClassesId),
+				imageFile = doc.getString("imageFile")
 			)
 		}
 
@@ -76,6 +80,10 @@ class TwoDClasses(
 			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
 
 		fun imagePath(job: Job, twoDClassesId: String): Path {
+			val stored = get(job.idOrThrow, twoDClassesId)?.imageFile
+			if (!stored.isNullOrBlank()) {
+				return java.nio.file.Paths.get(stored)
+			}
 			val dir = class2dDir(job, twoDClassesId)
 			val stem = Class2dSplitIds.fileStem(twoDClassesId)
 			val candidates = listOf(
@@ -95,18 +103,6 @@ class TwoDClasses(
 			return if (split != null) base / "split$split" else base
 		}
 
-		fun splitsManifest(job: Job): List<Int> {
-			val path = job.dir / "relion" / "Class2D" / "splits.txt"
-			if (!path.exists() || !path.isRegularFile()) {
-				return emptyList()
-			}
-			return path.toFile().readLines()
-				.mapNotNull { it.trim().toIntOrNull() }
-				.filter { it > 0 }
-				.distinct()
-				.sorted()
-		}
-
 		fun montageClassCount(job: Job, twoDClassesId: String): Int {
 			val cached = get(job.idOrThrow, twoDClassesId)
 				?.let { withMetadata(job, it) }
@@ -123,7 +119,7 @@ class TwoDClasses(
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses): TwoDClasses {
 			val needsEnrichment = twoDClasses.classes.isEmpty()
 				|| twoDClasses.classes.all { it.numParticles == 0 }
-			if (!needsEnrichment) {
+			if (!needsEnrichment || JobDataLoadContext.skipFilesystemCounts) {
 				return twoDClasses
 			}
 			val table = Class2dStarParser.parseClassTable(
@@ -157,8 +153,9 @@ class TwoDClasses(
 		created: Instant = this.created,
 		classes: List<TwoDClassData> = this.classes,
 		metadataLabels: List<String> = this.metadataLabels,
-		splitIndex: Int? = this.splitIndex
-	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex)
+		splitIndex: Int? = this.splitIndex,
+		imageFile: String? = this.imageFile
+	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex, imageFile)
 
 	fun toDoc() = Document().apply {
 		this["ownerId"] = ownerId
@@ -166,6 +163,7 @@ class TwoDClasses(
 		this["timestamp"] = created.toEpochMilli()
 		this["metadataLabels"] = metadataLabels
 		splitIndex?.let { this["splitIndex"] = it }
+		imageFile?.let { this["imageFile"] = it }
 		this["classes"] = classes.map { cls ->
 			Document().apply {
 				this["classNum"] = cls.classNum

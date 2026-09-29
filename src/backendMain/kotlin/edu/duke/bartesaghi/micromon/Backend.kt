@@ -56,10 +56,11 @@ class Backend(config: Config, val pypArgs: Args) {
 			System.getenv("NEXTPYP_LOGS") == "dev"
 	}
 
-	val pypArgsWithMicromon get() =
+	val pypArgsWithMicromon: Args by lazy {
 		pypArgs
 			.appendAll(MicromonArgs.slurmResourceArgs)
 			.appendAll(MicromonArgs.movieGroupingArgs)
+	}
 
 
 	/** the current working directory */

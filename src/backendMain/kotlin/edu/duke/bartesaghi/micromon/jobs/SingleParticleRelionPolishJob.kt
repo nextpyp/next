@@ -65,7 +65,7 @@ class SingleParticleRelionPolishJob(
 			args,
 			diagramImageURL(),
 			particleCountInfo(),
-			listRelionPolishPlots(this)
+			summary?.polishPlots().orEmpty()
 		)
 
 	override suspend fun launch(runId: Int) {
