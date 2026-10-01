@@ -78,7 +78,7 @@ actual class Tomography3DAVGService : ITomography3DAVGService, Service {
 
 						// serve the image
 						val imagePath = job.avgDir() / "${job.dir.fileName}_test_metric_filtered.webp"
-						val cacheKey = WebCacheDir.Keys.ThreeDavgImage.parameterized("$job")
+						val cacheKey = WebCacheDir.Keys.ThreeDavgImage.parameterized("test-metric")
 						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey))
 							?.respondPlaceholder(call, size)
 					}

@@ -3409,6 +3409,15 @@ div.sized-panel {
 	container-name: sized-panel;
 }
 
+/* These cards have no pixel width of their own. inline-size containment
+   sizes them as if they were empty, then overflow:hidden clips the preview
+   (Filtered reference, class reconstructions, and the same pattern elsewhere). */
+div.sized-panel.content-sized {
+	container-type: normal;
+	width: fit-content;
+	max-width: 96%;
+}
+
 div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
 	max-width: 100%;
 	width: 100%;
@@ -3416,6 +3425,11 @@ div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
 	padding-left: 16px;
 	padding-right: 16px;
 	box-sizing: border-box;
+}
+
+div.sized-panel.content-sized > .classes {
+	width: max-content;
+	max-width: none;
 }
 
 /* Same specificity as the rule above, later so it wins: the playback row must
@@ -18709,6 +18723,13 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	align-items: center;
 	gap: 8px;
 	text-align: center;
+}
+
+/* div.sized-panel img { max-width: 100% } collapses this preview to 0px.
+   The column flex item and the image width depend on each other. */
+.reconstruction-tab .classes .class .frame img {
+	max-width: none;
+	height: auto;
 }
 
 

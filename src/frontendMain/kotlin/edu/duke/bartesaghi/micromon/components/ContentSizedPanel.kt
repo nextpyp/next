@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.components.forms.enabled
 import io.kvision.html.Button
 import io.kvision.html.Div
 import io.kvision.html.div
+import io.kvision.utils.px
 import kotlinx.browser.window
 
 
@@ -16,7 +17,7 @@ open class ContentSizedPanel(
 	val sizes: List<Int>,
 	initialIndex: Int?,
 	classes: Set<String> = emptySet()
-) : Div(classes = setOf("sized-panel") + classes) {
+) : Div(classes = setOf("sized-panel", "content-sized") + classes) {
 
 	init {
 		// just in case, make sure the sizes are sorted
@@ -61,6 +62,9 @@ open class ContentSizedPanel(
 			index < sizes.size - 1
 		minusButton.enabled =
 			index > 0
+		// Floor so a single preview cannot shrink to nothing. The card may grow
+		// past this for a row of images. 48px covers the card's horizontal padding.
+		sizes.getOrNull(index)?.let { minWidth = (it + 48).px }
 	}
 
 	fun fireResize() {
