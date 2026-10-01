@@ -203,6 +203,43 @@ fun ArgValues.relionClassifyClassCount(): Int {
 	return (raw as? Number)?.toInt() ?: 0
 }
 
+/**
+ * Resources-tab Merge fields on 2D classification.
+ * The form shows them only when [relionClassifyNrSplit] is greater than 1, which
+ * itself is 1 unless the algorithm is VDAM. Blocks that do not offer `nr_split`
+ * skip this cross-tab condition and keep their Merge section.
+ */
+fun Args.gateMergeResourcesOnVdamSplits(): Args {
+	if (args.none { it.isSlurmMergeResource() }) {
+		return this
+	}
+	val maxSplit = arg("relion_classify_optimize", "nr_split")
+		?.max
+		?.toInt()
+		?.coerceAtLeast(2)
+		?: 16
+	val condition = ArgCondition(
+		argId = "nr_split",
+		values = (2..maxSplit).map { it.toString() },
+		groupId = "relion_classify_optimize",
+	)
+	return Args(
+		blocks,
+		groups,
+		args.map { arg ->
+			if (arg.isSlurmMergeResource()) arg.withCondition(condition) else arg
+		}
+	)
+}
+
+private fun Arg.isSlurmMergeResource(): Boolean {
+	if (groupId != "slurm") {
+		return false
+	}
+	val comma = name.indexOf(", ")
+	return comma > 0 && name.substring(0, comma).equals("Merge", ignoreCase = true)
+}
+
 /** VDAM-only particle splits (`relion_classify_optimize.nr_split`). EM always returns 1. */
 fun ArgValues.relionClassifyNrSplit(): Int {
 	val optimizerArg = args.arg("relion_classify_optimize", "optimizer")

@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.pyp.Args
 import edu.duke.bartesaghi.micromon.pyp.MicromonArgs
 import edu.duke.bartesaghi.micromon.pyp.MockPyp
 import edu.duke.bartesaghi.micromon.pyp.fromToml
+import edu.duke.bartesaghi.micromon.pyp.gateMergeResourcesOnVdamSplits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.slf4j.LoggerFactory
@@ -60,6 +61,7 @@ class Backend(config: Config, val pypArgs: Args) {
 		pypArgs
 			.appendAll(MicromonArgs.slurmResourceArgs)
 			.appendAll(MicromonArgs.movieGroupingArgs)
+			.gateMergeResourcesOnVdamSplits()
 	}
 
 

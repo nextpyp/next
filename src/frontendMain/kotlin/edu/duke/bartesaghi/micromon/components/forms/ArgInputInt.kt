@@ -27,6 +27,9 @@ class ArgInputInt(override val arg: Arg) : ArgInputControl, Spinner(
 			value = (v as? ArgValue.VInt)?.value ?: default
 		}
 
+	override fun getValueAsString(): String =
+		value?.toLong()?.toString() ?: ""
+
 	override fun isDefault(): Boolean =
 		value?.toLong() == default?.toLong()
 		// Kotlin/JS can use different integral number representations (eg, int, long) that apparently don't handle equality well

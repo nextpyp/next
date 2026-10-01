@@ -257,6 +257,28 @@ class Arg(
 		} else {
 			name
 		}
+
+	fun withCondition(condition: ArgCondition?): Arg =
+		Arg(
+			groupId = groupId,
+			argId = argId,
+			name = name,
+			description = description,
+			type = type,
+			required = required,
+			default = default,
+			input = input,
+			hidden = hidden,
+			target = target,
+			copyToNewBlock = copyToNewBlock,
+			advanced = advanced,
+			condition = condition,
+			min = min,
+			max = max,
+			step = step,
+			relionFlag = relionFlag,
+			relionOmitIf = relionOmitIf,
+		)
 }
 
 class ArgCheckException(val msg: String) : RuntimeException(msg)

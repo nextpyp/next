@@ -29,6 +29,10 @@ import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
 
 
+private const val class2dOptimizerFullId = "relion_classify_optimize_optimizer"
+private const val class2dNrSplitFullId = "relion_classify_optimize_nr_split"
+private val class2dMergeResourceSources = setOf(class2dOptimizerFullId, class2dNrSplitFullId)
+
 class ArgsForm(
 	val args: Args,
 	val outNodes: List<Node> = emptyList(),
@@ -372,7 +376,7 @@ class ArgsForm(
 					this@ArgsForm.onValuesChange?.invoke()
 				},
 				onArgChanged = { arg ->
-					if (arg.fullId in crossTabConditionSources) {
+					if (arg.fullId in crossTabConditionSources || arg.fullId in class2dMergeResourceSources) {
 						refreshAllTabs(animate = true)
 					}
 				},
@@ -450,6 +454,9 @@ class ArgsForm(
 				me.tabCount = nextTabIndex
 				me.resourcesTabIndexes = resourcesTabIndexes
 				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
+				// Cross-tab conditions (for example Merge resources on nr_split) are
+				// evaluated as each tab is built, before later tabs' controls exist.
+				refreshAllTabs()
 				refreshParameterTabValidationStyles()
 			} else {
 				val sectionize = isResourcesTab("Parameters", null, me.form.args.args)
@@ -1115,9 +1122,35 @@ class ArgsInputs(
 		}
 
 	private fun isEligibleByCondition(arg: Arg): Boolean {
+		if (!class2dMergeResourcesVisible(arg)) {
+			return false
+		}
 		val condition = arg.condition
 			?: return true
 		return condition.met(arg.groupId)
+	}
+
+	/**
+	 * On 2D classification, Merge resources apply only for VDAM with more than one
+	 * particle split. Blocks that do not offer that split count are unchanged.
+	 * Reads the live controls so this does not depend on the arg condition being
+	 * present in the schema the server sent.
+	 */
+	private fun class2dMergeResourcesVisible(arg: Arg): Boolean {
+		if (arg.groupId != "slurm" || ResourcesArgSection.fromArgName(arg.name) != ResourcesArgSection.MERGE) {
+			return true
+		}
+		val splitControl = controls[class2dNrSplitFullId]?.control ?: return true
+		val optimizerControl = controls[class2dOptimizerFullId]?.control
+		val algorithm = (optimizerControl?.argValue as? ArgValue.VEnum)?.value
+			?: optimizerControl?.getValueAsString()?.takeIf { it.isNotEmpty() }
+		if (algorithm != "vdam") {
+			return false
+		}
+		val splits = (splitControl.argValue as? ArgValue.VInt)?.value?.toInt()
+			?: splitControl.getValueAsString()?.substringBefore('.')?.toIntOrNull()
+			?: 1
+		return splits > 1
 	}
 
 	private fun isHiddenByFilters(
