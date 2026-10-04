@@ -41,11 +41,36 @@ object Class2dStarParser {
 		"rlnSelected"
 	)
 
-	fun parseClassTable(class2dDir: Path, twoDClassesId: String): Class2dStarTable {
+	/** `_rlnNrClasses` from the model header. Does not read the particle STAR. */
+	fun nrClasses(class2dDir: Path, twoDClassesId: String): Int {
+		val modelStar = locateStar(class2dDir, twoDClassesId, listOf("_model.star", ".star"))
+			?: return 0
+		modelStar.toFile().bufferedReader().useLines { lines ->
+			for (line in lines) {
+				val parts = line.trim().split(Regex("\\s+"))
+				if (parts.size >= 2 && (parts[0] == "_rlnNrClasses" || parts[0] == "_rlnNumberOfClasses")) {
+					return parts[1].toIntOrNull() ?: parts[1].toDoubleOrNull()?.toInt() ?: 0
+				}
+				if (line.startsWith("data_model_classes")) {
+					break
+				}
+			}
+		}
+		return 0
+	}
+
+	fun parseClassTable(
+		class2dDir: Path,
+		twoDClassesId: String,
+		countParticles: Boolean = true
+	): Class2dStarTable {
 		val modelStar = locateStar(class2dDir, twoDClassesId, listOf("_model.star", ".star"))
 			?: return Class2dStarTable.empty
 		val table = parseClassLoop(modelStar)
 			?: return Class2dStarTable.empty
+		if (!countParticles) {
+			return applyParticleCounts(table, totalParticles = 0)
+		}
 		val dataStar = locateStar(class2dDir, twoDClassesId, listOf("_data.star"))
 		val byClass = dataStar?.let { countParticlesByClass(it) }.orEmpty()
 		val totalParticles = when {

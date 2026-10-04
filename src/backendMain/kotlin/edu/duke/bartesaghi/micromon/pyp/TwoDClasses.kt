@@ -79,22 +79,24 @@ class TwoDClasses(
 			}
 
 		/**
-		 * Classes to show for a job. Split runs keep one database row per iteration
-		 * because every subset was saved as `run_itNNN`, so also read
-		 * `relion/Class2D/splitN`.
+		 * Classes to show for a job. The database often has only the last publish,
+		 * and a finished iteration can lack its collage, so also read every
+		 * `run_it*_classes.webp` under `relion/Class2D` and `splitN`.
 		 */
 		fun forJob(job: Job): List<TwoDClasses> {
 			val stored = getAll(job.idOrThrow).map { it.withSplitFromImage() }
-			val onDisk = splitIterationsOnDisk(job.idOrThrow, class2dDir(job))
+			val onDisk = iterationsOnDisk(job.idOrThrow, class2dDir(job))
 			if (onDisk.isEmpty()) {
 				return stored
 			}
 			val storedById = stored.associateBy { it.twoDClassesId }
 			val fromDisk = onDisk.map { disk ->
 				val existing = storedById[disk.twoDClassesId]
+				val existingImage = existing?.imageFile?.let { java.nio.file.Paths.get(it) }
+				val existingImageOk = existingImage != null && existingImage.exists() && existingImage.isRegularFile()
 				if (existing != null && existing.classes.isNotEmpty()) {
 					existing.copy(
-						imageFile = existing.imageFile ?: disk.imageFile,
+						imageFile = if (existingImageOk) existing.imageFile else disk.imageFile,
 						splitIndex = existing.splitIndex ?: disk.splitIndex
 					)
 				} else {
@@ -106,45 +108,66 @@ class TwoDClasses(
 			return extras + fromDisk
 		}
 
-		fun splitIterationsOnDisk(ownerId: String, class2dDir: Path): List<TwoDClasses> {
+		/**
+		 * Particle rows are counted for the newest iteration only. Older iterations
+		 * keep the class list from their model star.
+		 */
+		fun withLatestParticleCounts(job: Job, classes: List<TwoDClasses>): List<TwoDClasses> {
+			val latestId = classes.maxByOrNull { it.created }?.twoDClassesId
+			return classes.map { item ->
+				val countLatest = item.twoDClassesId == latestId && item.classes.all { it.numParticles == 0 }
+				if (item.classes.isEmpty() || countLatest) {
+					withMetadata(job, item)
+				} else {
+					item
+				}
+			}
+		}
+
+		fun iterationsOnDisk(ownerId: String, class2dDir: Path): List<TwoDClasses> {
 			if (!class2dDir.exists() || !class2dDir.isDirectory()) {
 				return emptyList()
 			}
+			val found = ArrayList<TwoDClasses>()
+			found.addAll(iterationsInDir(ownerId, class2dDir, splitIndex = null))
 			val splitDirs = class2dDir.listDirectoryEntries()
 				.filter { it.isDirectory() && it.name.matches(Regex("""split\d+""")) }
 				.sortedBy { it.name.removePrefix("split").toIntOrNull() ?: 0 }
-			val found = ArrayList<TwoDClasses>()
 			for (dir in splitDirs) {
 				val split = dir.name.removePrefix("split").toIntOrNull() ?: continue
-				val webps = dir.listDirectoryEntries("run_it*_classes.webp")
-					.filter { it.isRegularFile() }
-					.sortedBy { it.name }
-				for (webp in webps) {
-					val stem = webp.name.removeSuffix("_classes.webp")
-					val id = "split${split}_$stem"
-					val table = Class2dStarParser.parseClassTable(dir, stem)
-					val classes = table.classes.map { row ->
-						TwoDClassData(
-							classNum = row.classNum,
-							numParticles = row.numParticles,
-							metadata = row.metadata
-						)
-					}
-					val created = webp.readAttributes<BasicFileAttributes>().lastModifiedTime().toInstant()
-					found.add(
-						TwoDClasses(
-							ownerId = ownerId,
-							twoDClassesId = id,
-							created = created,
-							classes = classes,
-							metadataLabels = table.labels,
-							splitIndex = split,
-							imageFile = webp.toAbsolutePath().toString()
-						)
-					)
-				}
+				found.addAll(iterationsInDir(ownerId, dir, split))
 			}
 			return found
+		}
+
+		private fun iterationsInDir(ownerId: String, dir: Path, splitIndex: Int?): List<TwoDClasses> {
+			val webps = dir.listDirectoryEntries("run_it*_classes.webp")
+				.filter { it.isRegularFile() }
+				.sortedBy { it.name }
+			return webps.map { webp ->
+				val stem = webp.name.removeSuffix("_classes.webp")
+				val id = if (splitIndex != null) "split${splitIndex}_$stem" else stem
+				// Model star only. Counting particles reads each data.star, which is the
+				// NFS scan project load already refuses to do.
+				val table = Class2dStarParser.parseClassTable(dir, stem, countParticles = false)
+				val classes = table.classes.map { row ->
+					TwoDClassData(
+						classNum = row.classNum,
+						numParticles = row.numParticles,
+						metadata = row.metadata
+					)
+				}
+				val created = webp.readAttributes<BasicFileAttributes>().lastModifiedTime().toInstant()
+				TwoDClasses(
+					ownerId = ownerId,
+					twoDClassesId = id,
+					created = created,
+					classes = classes,
+					metadataLabels = table.labels,
+					splitIndex = splitIndex,
+					imageFile = webp.toAbsolutePath().toString()
+				)
+			}
 		}
 
 		fun imagePath(session: SingleParticleSession, twoDClassesId: String): Path =
@@ -156,7 +179,10 @@ class TwoDClasses(
 		fun imagePath(job: Job, twoDClassesId: String): Path {
 			val stored = get(job.idOrThrow, twoDClassesId)?.imageFile
 			if (!stored.isNullOrBlank()) {
-				return java.nio.file.Paths.get(stored)
+				val path = java.nio.file.Paths.get(stored)
+				if (path.exists() && path.isRegularFile()) {
+					return path
+				}
 			}
 			val dir = class2dDir(job, twoDClassesId)
 			val stem = Class2dSplitIds.fileStem(twoDClassesId)
@@ -183,9 +209,15 @@ class TwoDClasses(
 			if (cached != null && cached.classes.isNotEmpty()) {
 				return maxOf(cached.classes.size, cached.classes.maxOf { it.classNum })
 			}
+			val stem = Class2dSplitIds.fileStem(twoDClassesId)
+			val fromHeader = Class2dStarParser.nrClasses(class2dDir(job, twoDClassesId), stem)
+			if (fromHeader > 0) {
+				return fromHeader
+			}
 			val table = Class2dStarParser.parseClassTable(
 				class2dDir(job, twoDClassesId),
-				Class2dSplitIds.fileStem(twoDClassesId)
+				stem,
+				countParticles = false
 			)
 			return maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
 		}

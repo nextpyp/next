@@ -54,8 +54,8 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 		job.loadAutomaticSelectionIfNeeded()
 		val upstream = job.findUpstreamClass2dJob()
 			?: return emptyList()
-		return TwoDClasses.forJob(upstream).map { raw ->
-			val withMeta = TwoDClasses.withMetadata(upstream, raw)
+		return TwoDClasses.withLatestParticleCounts(upstream, TwoDClasses.forJob(upstream)).map { raw ->
+			val withMeta = raw
 			val scored = if (job.hasFinishedOutput()) {
 				job.applyScores(withMeta.classes)
 			} else {

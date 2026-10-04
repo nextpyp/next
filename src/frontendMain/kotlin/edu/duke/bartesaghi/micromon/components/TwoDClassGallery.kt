@@ -668,7 +668,10 @@ class TwoDClassGallery(
 					}
 				}
 			}
-			frame.image(urlOf(cls.classNum, size)).keepImageOnTransientError(size)
+			val image = frame.image(urlOf(cls.classNum, size))
+			image.setAttribute("loading", "lazy")
+			image.setAttribute("decoding", "async")
+			image.keepImageOnTransientError(size)
 			val status = if (showPill) {
 				Span(classes = setOf("class-status")).also { syncInclusion(it, excluded) }
 			} else {

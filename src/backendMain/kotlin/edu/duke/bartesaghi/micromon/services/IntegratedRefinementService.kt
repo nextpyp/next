@@ -19,6 +19,7 @@ import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
 import edu.duke.bartesaghi.micromon.pyp.RefinementBundle
 import edu.duke.bartesaghi.micromon.pyp.Class2dMontage
+import edu.duke.bartesaghi.micromon.pyp.Class2dTileCache
 import edu.duke.bartesaghi.micromon.pyp.TwoDClasses
 import java.awt.image.BufferedImage
 import io.ktor.application.*
@@ -253,11 +254,19 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 							return@respondExceptions
 						}
 
-						val cacheKey = WebCacheDir.Keys.twodClasses.parameterized("$twoDClassesId-class-$classNum-v3")
-						val transformer: (BufferedImage) -> BufferedImage = { image ->
-							Class2dMontage.cropClass(image, classNum, numClasses)
+						val cachePath = Class2dTileCache.tile(
+							wwwDir = job.wwwDir,
+							imagePath = imagePath,
+							twoDClassesId = twoDClassesId,
+							classNum = classNum,
+							numClasses = numClasses,
+							size = size
+						)
+						if (cachePath == null) {
+							ImageType.Webp.respondPlaceholder(call, size)
+							return@respondExceptions
 						}
-						ImageType.Webp.respondSized(call, imagePath, size.info(job.wwwDir, cacheKey, transformer))
+						ImageType.Webp.respond(call, cachePath)
 							?.respondPlaceholder(call, size)
 					}
 				}

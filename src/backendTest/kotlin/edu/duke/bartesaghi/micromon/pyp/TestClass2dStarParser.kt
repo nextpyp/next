@@ -171,11 +171,25 @@ class TestClass2dStarParser : FunSpec({
 				000002@classes.mrcs 0.600000
 				""".trimIndent()
 			)
-			val found = TwoDClasses.splitIterationsOnDisk("job-1", dir)
-			found.map { it.twoDClassesId } shouldBe listOf("split1_run_it010")
-			found.single().splitIndex shouldBe 1
-			found.single().classes.map { it.classNum } shouldBe listOf(1, 2)
-			found.single().imageFile!!.endsWith("split1/run_it010_classes.webp") shouldBe true
+			Files.write(dir.resolve("run_it000_classes.webp"), byteArrayOf(4, 5))
+			dir.resolve("run_it000_model.star").toFile().writeText(
+				"""
+				data_model_classes
+
+				loop_
+				_rlnReferenceImage #1
+				_rlnClassDistribution #2
+				000001@classes.mrcs 1.000000
+				""".trimIndent()
+			)
+			val found = TwoDClasses.iterationsOnDisk("job-1", dir)
+			found.map { it.twoDClassesId } shouldBe listOf("run_it000", "split1_run_it010")
+			found.first().splitIndex shouldBe null
+			found.first().classes.map { it.classNum } shouldBe listOf(1)
+			val split = found.last()
+			split.splitIndex shouldBe 1
+			split.classes.map { it.classNum } shouldBe listOf(1, 2)
+			split.imageFile!!.endsWith("split1/run_it010_classes.webp") shouldBe true
 		} finally {
 			dir.toFile().deleteRecursively()
 		}
