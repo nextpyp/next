@@ -197,10 +197,31 @@ data class TwoDClassesData(
 
 object Class2dSplitIds {
 	private val prefix = Regex("""^split(\d+)_""")
+	private val splitDir = Regex("""(?:^|/)split(\d+)(?:/|$)""")
 
 	fun parseSplitIndex(twoDClassesId: String): Int? =
 		prefix.find(twoDClassesId)?.groupValues?.get(1)?.toIntOrNull()
 
 	fun fileStem(twoDClassesId: String): String =
 		twoDClassesId.replace(prefix, "")
+
+	/** Split folder in a Class2D image path, e.g. `.../Class2D/split2/run_it200_classes.webp`. */
+	fun splitIndexFromPath(path: String?): Int? {
+		if (path.isNullOrBlank()) {
+			return null
+		}
+		return splitDir.find(path.replace('\\', '/'))?.groupValues?.get(1)?.toIntOrNull()
+	}
+
+	/**
+	 * VDAM split jobs publish every subset as `run_itNNN`. Keep each subset under
+	 * its own id so the 2D classification tabs can tell them apart.
+	 */
+	fun storageId(classesId: String, imageFile: String?): String {
+		if (parseSplitIndex(classesId) != null) {
+			return classesId
+		}
+		val split = splitIndexFromPath(imageFile) ?: return classesId
+		return "split${split}_$classesId"
+	}
 }

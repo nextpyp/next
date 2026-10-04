@@ -146,6 +146,41 @@ class TestClass2dStarParser : FunSpec({
 		Class2dSplitIds.fileStem("run_it200_classes") shouldBe "run_it200_classes"
 	}
 
+	test("gives each Class2D split its own classes id") {
+		val image = "/data/relion/Class2D/split2/run_it200_classes.webp"
+		Class2dSplitIds.splitIndexFromPath(image) shouldBe 2
+		Class2dSplitIds.storageId("run_it200", image) shouldBe "split2_run_it200"
+		Class2dSplitIds.storageId("split2_run_it200", image) shouldBe "split2_run_it200"
+		Class2dSplitIds.storageId("run_it200", "/data/relion/Class2D/run_it200_classes.webp") shouldBe "run_it200"
+	}
+
+	test("reads class averages from Class2D/splitN") {
+		val dir = Files.createTempDirectory("class2d-split-webp")
+		try {
+			val splitDir = dir.resolve("split1")
+			Files.createDirectory(splitDir)
+			Files.write(splitDir.resolve("run_it010_classes.webp"), byteArrayOf(1, 2, 3))
+			splitDir.resolve("run_it010_model.star").toFile().writeText(
+				"""
+				data_model_classes
+
+				loop_
+				_rlnReferenceImage #1
+				_rlnClassDistribution #2
+				000001@classes.mrcs 0.400000
+				000002@classes.mrcs 0.600000
+				""".trimIndent()
+			)
+			val found = TwoDClasses.splitIterationsOnDisk("job-1", dir)
+			found.map { it.twoDClassesId } shouldBe listOf("split1_run_it010")
+			found.single().splitIndex shouldBe 1
+			found.single().classes.map { it.classNum } shouldBe listOf(1, 2)
+			found.single().imageFile!!.endsWith("split1/run_it010_classes.webp") shouldBe true
+		} finally {
+			dir.toFile().deleteRecursively()
+		}
+	}
+
 	test("finds stars under Class2D/split{k} using a prefixed id stem") {
 		val dir = Files.createTempDirectory("class2d-split-locate")
 		try {

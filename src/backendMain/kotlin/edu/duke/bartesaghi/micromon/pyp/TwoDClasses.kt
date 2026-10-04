@@ -14,10 +14,15 @@ import edu.duke.bartesaghi.micromon.sessions.TomographySession
 import edu.duke.bartesaghi.micromon.sessions.pypNamesOrThrow
 import org.bson.Document
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import kotlin.io.path.div
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
+import kotlin.io.path.readAttributes
 
 
 class TwoDClasses(
@@ -72,6 +77,75 @@ class TwoDClasses(
 					.map { fromDoc(it) }
 					.toList()
 			}
+
+		/**
+		 * Classes to show for a job. Split runs keep one database row per iteration
+		 * because every subset was saved as `run_itNNN`, so also read
+		 * `relion/Class2D/splitN`.
+		 */
+		fun forJob(job: Job): List<TwoDClasses> {
+			val stored = getAll(job.idOrThrow).map { it.withSplitFromImage() }
+			val onDisk = splitIterationsOnDisk(job.idOrThrow, class2dDir(job))
+			if (onDisk.isEmpty()) {
+				return stored
+			}
+			val storedById = stored.associateBy { it.twoDClassesId }
+			val fromDisk = onDisk.map { disk ->
+				val existing = storedById[disk.twoDClassesId]
+				if (existing != null && existing.classes.isNotEmpty()) {
+					existing.copy(
+						imageFile = existing.imageFile ?: disk.imageFile,
+						splitIndex = existing.splitIndex ?: disk.splitIndex
+					)
+				} else {
+					disk
+				}
+			}
+			val diskIds = fromDisk.map { it.twoDClassesId }.toSet()
+			val extras = stored.filter { it.twoDClassesId !in diskIds && it.splitIndex != null }
+			return extras + fromDisk
+		}
+
+		fun splitIterationsOnDisk(ownerId: String, class2dDir: Path): List<TwoDClasses> {
+			if (!class2dDir.exists() || !class2dDir.isDirectory()) {
+				return emptyList()
+			}
+			val splitDirs = class2dDir.listDirectoryEntries()
+				.filter { it.isDirectory() && it.name.matches(Regex("""split\d+""")) }
+				.sortedBy { it.name.removePrefix("split").toIntOrNull() ?: 0 }
+			val found = ArrayList<TwoDClasses>()
+			for (dir in splitDirs) {
+				val split = dir.name.removePrefix("split").toIntOrNull() ?: continue
+				val webps = dir.listDirectoryEntries("run_it*_classes.webp")
+					.filter { it.isRegularFile() }
+					.sortedBy { it.name }
+				for (webp in webps) {
+					val stem = webp.name.removeSuffix("_classes.webp")
+					val id = "split${split}_$stem"
+					val table = Class2dStarParser.parseClassTable(dir, stem)
+					val classes = table.classes.map { row ->
+						TwoDClassData(
+							classNum = row.classNum,
+							numParticles = row.numParticles,
+							metadata = row.metadata
+						)
+					}
+					val created = webp.readAttributes<BasicFileAttributes>().lastModifiedTime().toInstant()
+					found.add(
+						TwoDClasses(
+							ownerId = ownerId,
+							twoDClassesId = id,
+							created = created,
+							classes = classes,
+							metadataLabels = table.labels,
+							splitIndex = split,
+							imageFile = webp.toAbsolutePath().toString()
+						)
+					)
+				}
+			}
+			return found
+		}
 
 		fun imagePath(session: SingleParticleSession, twoDClassesId: String): Path =
 			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
@@ -156,6 +230,17 @@ class TwoDClasses(
 		splitIndex: Int? = this.splitIndex,
 		imageFile: String? = this.imageFile
 	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex, imageFile)
+
+	fun withSplitFromImage(): TwoDClasses {
+		val id = Class2dSplitIds.storageId(twoDClassesId, imageFile)
+		if (id == twoDClassesId) {
+			return this
+		}
+		return copy(
+			twoDClassesId = id,
+			splitIndex = Class2dSplitIds.parseSplitIndex(id)
+		)
+	}
 
 	fun toDoc() = Document().apply {
 		this["ownerId"] = ownerId

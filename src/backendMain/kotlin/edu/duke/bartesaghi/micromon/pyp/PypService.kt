@@ -695,12 +695,14 @@ object PypService {
 		// parse 2d classes params and update the database
 		val metadata = params.getObject("metadata")
 		val fromMetadata = metadata?.let { classTableFromMetadata(it) }
+		val imageFile = metadata?.getString("path")
+		val classesId = Class2dSplitIds.storageId(params.getStringOrThrow("classes_id"), imageFile)
 		var twoDClasses = TwoDClasses(
 			owner.id,
-			params.getStringOrThrow("classes_id"),
+			classesId,
 			classes = fromMetadata?.classes ?: emptyList(),
 			metadataLabels = fromMetadata?.labels ?: emptyList(),
-			imageFile = metadata?.getString("path")
+			imageFile = imageFile
 		)
 		twoDClasses.write()
 
