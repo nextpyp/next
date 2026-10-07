@@ -144,6 +144,8 @@ class TestSvaFamily : FunSpec({
 		feeds(TomographyStackExtractNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
+		feeds(TomographyPickingNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe false
+		feeds(TomographyPickingNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe false
 		feeds(Tomography3DAVGNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
 	}
 
@@ -167,7 +169,9 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
 		feeds(SingleParticlePickingNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe false
 		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
-		feeds(SingleParticlePickingNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
+		feeds(SingleParticlePickingNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
+		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
 		feeds(SingleParticlePickingNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 	}
 
