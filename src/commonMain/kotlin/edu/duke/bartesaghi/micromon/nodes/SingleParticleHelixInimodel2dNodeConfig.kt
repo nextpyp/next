@@ -9,7 +9,6 @@ object SingleParticleHelixInimodel2dNodeConfig : NodeConfig {
 	override val configId = "spr_helix_inimodel2d"
 	override val name = "Relion helical reconstruction"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Preview
 
 	val refinementsIn = NodeConfig.Data("refinements-in", NodeConfig.Data.Type.Refinements)
 	val refinements = NodeConfig.Data("refinements", NodeConfig.Data.Type.RelionRefinements)

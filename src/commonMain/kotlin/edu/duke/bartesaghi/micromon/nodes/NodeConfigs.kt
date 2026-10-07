@@ -240,6 +240,20 @@ object NodeConfigs {
 		) {
 			return false
 		}
+		// Relion 3D initial reference, classification, and refinement do not follow particle picking
+		if (outNodeConfig.id == SingleParticlePickingNodeConfig.ID
+			|| outNodeConfig.id == TomographyPickingNodeConfig.ID
+		) {
+			if (inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+			) {
+				return false
+			}
+		}
 		// SPA 2D Classification only feeds another 2D Classification or Class Selection
 		if (outNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID) {
 			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID

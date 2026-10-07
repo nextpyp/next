@@ -9,7 +9,6 @@ object TomographyRelionClass3dNodeConfig : NodeConfig {
 	override val configId = "tomo_relion_class3d"
 	override val name = "Relion 3D classification"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Preview
 
 	/** Native nextPYP 3D refinement, Calculate reconstruction, or Particle Stack Extraction (not Sub-tomogram averaging). */
 	val movieRefinement = NodeConfig.Data("movie-refinement", NodeConfig.Data.Type.MovieRefinements)
