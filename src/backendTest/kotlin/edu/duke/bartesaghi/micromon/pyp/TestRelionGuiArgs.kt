@@ -330,18 +330,18 @@ class TestRelionGuiArgs : FunSpec({
 		val args = Args.fromToml(config.readText())
 
 		args.blockOrThrow("spr_initial_refine_relion").groupIds shouldBe listOf(
-			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "relion_continue", "slurm"
+			"relion_continue", "relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
 		)
 		args.blockOrThrow("tomo_initial_refine_relion").groupIds shouldBe listOf(
-			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "relion_continue", "slurm"
+			"relion_continue", "relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
 		)
 		args.blockOrThrow("spr_relion_refine").groupIds shouldBe listOf(
-			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
-			"relion_gui_autosampling", "relion_gui_helix", "relion_gui_compute", "relion_continue", "slurm"
+			"relion_continue", "relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
+			"relion_gui_autosampling", "relion_gui_helix", "relion_gui_compute", "slurm"
 		)
 		args.blockOrThrow("spr_relion_class3d").groupIds shouldBe listOf(
-			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
-			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "relion_continue", "slurm"
+			"relion_continue", "relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
+			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "slurm"
 		)
 		args.blockOrThrow("spr_relion_extract").groupIds shouldBe listOf(
 			"extract", "slurm"
@@ -356,8 +356,8 @@ class TestRelionGuiArgs : FunSpec({
 		args.arg("slurm", "relion_nodes")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
 		args.arg("slurm", "relion_j")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
 		args.blockOrThrow("spr_class_refine").groupIds shouldBe listOf(
-			"relion_classify_ctf", "relion_classify_optimize",
-			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "relion_continue", "slurm"
+			"relion_continue", "relion_classify_ctf", "relion_classify_optimize",
+			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"
 		)
 		val continueFromHere = args.arg("relion_continue", "fn_cont")!!
 		continueFromHere.copyToNewBlock shouldBe false
