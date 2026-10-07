@@ -359,6 +359,12 @@ class TestRelionGuiArgs : FunSpec({
 			"relion_continue", "relion_classify_ctf", "relion_classify_optimize",
 			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"
 		)
+		args.arg("relion_classify_helix", "helical_selection_by_dendrogram") shouldBe null
+		args.arg("relion_classify_helix", "helix")!!.name shouldBe "Classify 2D helical segments?"
+		args.arg("select_filaments", "enable")!!.name shouldBe "Select filaments by dendrogram"
+		args.blockOrThrow("spr_class_select").groupIds shouldBe listOf(
+			"select_ranker", "select_metadata", "select_duplicates", "select_filaments", "slurm"
+		)
 		val continueFromHere = args.arg("relion_continue", "fn_cont")!!
 		continueFromHere.copyToNewBlock shouldBe false
 		continueFromHere.name shouldBe "Continue from here"

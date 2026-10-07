@@ -3,7 +3,7 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.*
-import edu.duke.bartesaghi.micromon.pyp.relionClassifyHelicalSelectionByDendrogram
+import edu.duke.bartesaghi.micromon.pyp.relionClassifyHelicalSegments
 import edu.duke.bartesaghi.micromon.pyp.relionClassifyNrSplit
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.*
@@ -125,7 +125,7 @@ class SingleParticleClass2dView(
 		}
 
 		val argValues = job.newestArgValues()?.toArgValues(pypArgs)
-		val showClusteringTab = argValues?.relionClassifyHelicalSelectionByDendrogram() == true
+		val showClusteringTab = argValues?.relionClassifyHelicalSegments() == true
 		val nrSplit = argValues?.relionClassifyNrSplit() ?: 1
 		val observedSplits = twoDClasses.mapNotNull { it.resolvedSplitIndex() }.distinct().sorted()
 		val splitIndexes = when {
