@@ -198,4 +198,31 @@ class TestMdocParse : FunSpec({
 		val parsed = parseMdocText("a.mdoc", text, multipleMdocs = false)
 		parsed.scope.voltage shouldBe null
 	}
+
+	test("DateTime before SubFramePath is bound to that tilt") {
+		val text = """
+			DateTime = 01-Jan-30  00:00:00
+
+			[ZValue = 0]
+			TiltAngle = -60.0
+			DateTime = 15-Jan-23  14:33:10
+			SubFramePath = X:\\data\\TS_54_001_-60.0.tif
+
+			[ZValue = 1]
+			TiltAngle = -57.0
+			DateTime = 15-Jan-23  14:32:01
+			SubFramePath = X:\\data\\TS_54_002_-57.0.tif
+		""".trimIndent()
+		val parsed = parseMdocText("/data/TS_54.mrc.mdoc", text, multipleMdocs = false)
+		parsed.errors.none { it.contains("DateTime") } shouldBe true
+		parsed.tilts.size shouldBe 2
+		parsed.tilts[0].filename shouldBe "TS_54_002_-57.0.tif"
+		parsed.tilts[0].angle shouldBe -57.0
+		parsed.tilts[0].order shouldBe 0
+		parsed.tilts[0].dateTime?.minute shouldBe 32
+		parsed.tilts[1].filename shouldBe "TS_54_001_-60.0.tif"
+		parsed.tilts[1].angle shouldBe -60.0
+		parsed.tilts[1].order shouldBe 1
+		parsed.tilts[1].dateTime?.minute shouldBe 33
+	}
 })

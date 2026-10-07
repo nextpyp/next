@@ -361,10 +361,16 @@ fun parseMdocText(path: String, text: String, multipleMdocs: Boolean): ParsedMdo
 	var magnification: Double? = null
 	val frames = ArrayList<MdocTilt>()
 	val seriesName = mdocDoubleStem(path)
+	// DateTime may appear before SubFramePath. Hold it until the next frame,
+	// and drop it at each [ZValue] so a header timestamp is not applied.
+	var pendingDateTime: MdocDateTime? = null
 
 	for (rawLine in text.lineSequence()) {
 		val line = rawLine.trimEnd()
 		when {
+			line.startsWith("[ZValue") -> {
+				pendingDateTime = null
+			}
 			line.startsWith("ImageFile") -> {
 				if (imageFileStem == null) {
 					val value = line.substringAfter('=', "").trim()
@@ -394,18 +400,19 @@ fun parseMdocText(path: String, text: String, multipleMdocs: Boolean): ParsedMdo
 			line.startsWith("SubFramePath") -> {
 				val value = line.substringAfter('=', "").trim()
 				val filename = mdocSubframeBasename(value).ifEmpty { pypMdocStemAsFrame(path) }
-				frames.add(MdocTilt(filename = filename, angle = tiltAngle, order = null, dateTime = null))
+				frames.add(MdocTilt(filename = filename, angle = tiltAngle, order = null, dateTime = pendingDateTime))
+				pendingDateTime = null
 			}
 			line.startsWith("DateTime") -> {
 				val time = line.substringAfter('=', "").trim()
 				val parsed = parseMdocDateTime(time)
-				if (frames.isEmpty()) {
-					errors.add("DateTime appeared before SubFramePath.")
-				} else if (parsed == null) {
+				if (parsed == null) {
 					errors.add("$time cannot be matched by the pattern.")
-				} else {
+				} else if (frames.isNotEmpty() && frames.last().dateTime == null) {
 					val last = frames.removeLast()
 					frames.add(last.copy(dateTime = parsed))
+				} else {
+					pendingDateTime = parsed
 				}
 			}
 		}
