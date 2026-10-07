@@ -72,7 +72,7 @@ class TomographyRelionRefinementNode(
 			Args.fromJson(Services.tomographyRelionRefinement.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyRelionRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyRelionRefinementArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyRelionRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, currentJobDir: String? = null, onDone: suspend (TomographyRelionRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -101,7 +101,7 @@ class TomographyRelionRefinementNode(
 					}
 				)
 
-				add(TomographyRelionRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(TomographyRelionRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
 
 			// use the none filter option for the particles name in the form,
@@ -163,6 +163,6 @@ class TomographyRelionRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyRelionRefinement::edit))
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, currentJobDir = jobDir, onDone = makeEditOnDone(job.args, Services.tomographyRelionRefinement::edit))
 	}
 }

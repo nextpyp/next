@@ -73,7 +73,7 @@ class SingleParticleClass2dRefinementNode(
 		override suspend fun getJob(jobId: String): SingleParticleClass2dRefinementData =
 			Services.singleParticleClass2dRefinement.get(jobId)
 
-		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleClass2dRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleClass2dRefinementArgs, Boolean) -> Unit) = AppScope.launch {
+		fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleClass2dRefinementArgs>?, enabled: Boolean, saveAndRun: Boolean = false, currentJobDir: String? = null, onDone: suspend (SingleParticleClass2dRefinementArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -85,7 +85,7 @@ class SingleParticleClass2dRefinementNode(
 				add(SingleParticleClass2dRefinementArgs::filterTable, tableFilter)
 				add(SingleParticleClass2dRefinementArgs::filterPrismpyp, prismpypFilter)
 
-				add(SingleParticleClass2dRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(SingleParticleClass2dRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
 			form.layoutMicrographFiltersOnOneRow()
 
@@ -145,6 +145,6 @@ class SingleParticleClass2dRefinementNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleClass2dRefinement::edit))
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, currentJobDir = jobDir, onDone = makeEditOnDone(job.args, Services.singleParticleClass2dRefinement::edit))
 	}
 }

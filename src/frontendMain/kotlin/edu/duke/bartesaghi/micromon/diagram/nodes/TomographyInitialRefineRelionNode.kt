@@ -70,7 +70,7 @@ class TomographyInitialRefineRelionNode(
 			Args.fromJson(Services.tomographyInitialRefineRelion.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyInitialRefineRelionArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyInitialRefineRelionArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyInitialRefineRelionArgs>?, enabled: Boolean, saveAndRun: Boolean = false, currentJobDir: String? = null, onDone: suspend (TomographyInitialRefineRelionArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -98,7 +98,7 @@ class TomographyInitialRefineRelionNode(
 					}
 				)
 
-				add(TomographyInitialRefineRelionArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(TomographyInitialRefineRelionArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
 
 			val mapper = ArgsMapper<TomographyInitialRefineRelionArgs>(
@@ -158,6 +158,6 @@ class TomographyInitialRefineRelionNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyInitialRefineRelion::edit))
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, currentJobDir = jobDir, onDone = makeEditOnDone(job.args, Services.tomographyInitialRefineRelion::edit))
 	}
 }

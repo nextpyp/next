@@ -68,14 +68,14 @@ class SingleParticleInitialRefineRelionNode(
 			Args.fromJson(Services.singleParticleInitialRefineRelion.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleInitialRefineRelionArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (SingleParticleInitialRefineRelionArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<SingleParticleInitialRefineRelionArgs>?, enabled: Boolean, saveAndRun: Boolean = false, currentJobDir: String? = null, onDone: suspend (SingleParticleInitialRefineRelionArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticleInitialRefineRelionArgs>().apply {
-				add(SingleParticleInitialRefineRelionArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(SingleParticleInitialRefineRelionArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
 
 			form.init(args)
@@ -118,6 +118,6 @@ class SingleParticleInitialRefineRelionNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.singleParticleInitialRefineRelion::edit))
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, currentJobDir = jobDir, onDone = makeEditOnDone(job.args, Services.singleParticleInitialRefineRelion::edit))
 	}
 }

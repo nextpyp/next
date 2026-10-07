@@ -70,7 +70,7 @@ class TomographyRelionClass3dNode(
 			Args.fromJson(Services.tomographyRelionClass3d.getArgs())
 		}
 
-		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyRelionClass3dArgs>?, enabled: Boolean, saveAndRun: Boolean = false, onDone: suspend (TomographyRelionClass3dArgs, Boolean) -> Unit) = AppScope.launch {
+		private fun form(caption: String, upstreamNode: Node, args: JobArgs<TomographyRelionClass3dArgs>?, enabled: Boolean, saveAndRun: Boolean = false, currentJobDir: String? = null, onDone: suspend (TomographyRelionClass3dArgs, Boolean) -> Unit) = AppScope.launch {
 
 			val pypArgs = pypArgs.get()
 
@@ -98,7 +98,7 @@ class TomographyRelionClass3dNode(
 					}
 				)
 
-				add(TomographyRelionClass3dArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
+				add(TomographyRelionClass3dArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
 
 			val mapper = ArgsMapper<TomographyRelionClass3dArgs>(
@@ -158,6 +158,6 @@ class TomographyRelionClass3dNode(
 	}
 
 	override fun onEdit(enabled: Boolean) {
-		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, makeEditOnDone(job.args, Services.tomographyRelionClass3d::edit))
+		form(job.numberedName, getUpstreamNodeOrThrow(), job.args, enabled, saveAndRun = true, currentJobDir = jobDir, onDone = makeEditOnDone(job.args, Services.tomographyRelionClass3d::edit))
 	}
 }

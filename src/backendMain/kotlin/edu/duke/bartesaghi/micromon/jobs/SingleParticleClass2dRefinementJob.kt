@@ -126,6 +126,7 @@ class SingleParticleClass2dRefinementJob(
 		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
 		// job was launched, move the args over
+		args.clearRelionContinue({ it.values }) { pending, values -> pending.copy(values = values) }
 		args.run()
 		update()
 	}

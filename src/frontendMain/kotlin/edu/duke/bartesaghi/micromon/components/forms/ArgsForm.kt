@@ -43,6 +43,8 @@ class ArgsForm(
 	val groupTabExtras: List<GroupTabExtra> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
+	/** This block's directory. Continue from here browses `relion/` here, and is disabled when null. */
+	val currentJobDir: String? = null,
 ) : StringFormControl, Div(classes = setOf("args-form")) {
 
 	var onValuesChange: (() -> Unit)? = null
@@ -371,6 +373,7 @@ class ArgsForm(
 				implicitArgFullIds = implicitArgFullIds,
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
+				currentJobDir = form.currentJobDir,
 				onValuesChange = {
 					refreshParameterTabValidationStyles()
 					this@ArgsForm.onValuesChange?.invoke()
@@ -811,6 +814,7 @@ class ArgsInputs(
 	val implicitArgFullIds: Set<String> = emptySet(),
 	val sectionizeResources: Boolean = false,
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
+	val currentJobDir: String? = null,
 	val onValuesChange: (() -> Unit)? = null,
 	/** Lets the form refresh other tabs whose rows are conditioned on an argument in this one. */
 	val onArgChanged: ((Arg) -> Unit)? = null,
@@ -918,7 +922,12 @@ class ArgsInputs(
 						}
 					}
 
-					is ArgInput.StarFile -> ArgInputFile(arg, "*.star", outNodes) { Paths.join(it.jobDir, "relion") }
+					is ArgInput.StarFile ->
+						if (arg.fullId == RELION_CONTINUE_ARG && !currentJobDir.isNullOrBlank()) {
+							ArgInputFile(arg, "*optimiser.star", Paths.join(currentJobDir, "relion"))
+						} else {
+							ArgInputFile(arg, "*.star", outNodes) { Paths.join(it.jobDir, "relion") }
+						}
 					is ArgInput.ParquetFile -> ArgInputFile(arg, "*.parquet", outNodes) { it.jobDir }
 					is ArgInput.CsFile -> ArgInputFile(arg, "*.cs", outNodes) { it.projectDir }
 					is ArgInput.PthtarFile -> ArgInputFile(arg, "*.pth.tar", outNodes) { it.projectDir }
@@ -948,7 +957,9 @@ class ArgsInputs(
 				}
 			}
 
-			control.enabled = enabled
+			control.enabled = enabled && (
+				arg.fullId != RELION_CONTINUE_ARG || !currentJobDir.isNullOrBlank()
+			)
 
 			val condition = control.arg.condition
 

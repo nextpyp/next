@@ -807,6 +807,43 @@ fun ArgValuesToml.dedupeFlatTomlKeys(): ArgValuesToml {
 	return if (endsWith('\n')) "$joined\n" else joined
 }
 
+/** Flat TOML key for Relion's Continue from here optimiser STAR. */
+const val RELION_CONTINUE_ARG = "relion_continue_fn_cont"
+
+/** Drop one top-level `key = value` line from flat ArgValues TOML. */
+fun ArgValuesToml.withoutAssignment(fullId: String): ArgValuesToml {
+	if (isEmpty()) {
+		return this
+	}
+	val kept = ArrayList<String>()
+	var removed = false
+	for (raw in split('\n')) {
+		val line = raw.trimEnd('\r')
+		val trimmed = line.trim()
+		val eq = trimmed.indexOf('=')
+		val key = if (eq > 0) trimmed.substring(0, eq).trim() else ""
+		if (key == fullId) {
+			removed = true
+			continue
+		}
+		kept.add(line)
+	}
+	if (!removed) {
+		return this
+	}
+	while (kept.lastOrNull()?.isEmpty() == true) {
+		kept.removeAt(kept.lastIndex)
+	}
+	if (kept.isEmpty()) {
+		return if (endsWith('\n')) "\n" else ""
+	}
+	val joined = kept.joinToString("\n")
+	return if (endsWith('\n')) "$joined\n" else joined
+}
+
+fun ArgValuesToml.withoutRelionContinue(): ArgValuesToml =
+	withoutAssignment(RELION_CONTINUE_ARG)
+
 /**
  * De-serialize the ArgValues instance.
  */

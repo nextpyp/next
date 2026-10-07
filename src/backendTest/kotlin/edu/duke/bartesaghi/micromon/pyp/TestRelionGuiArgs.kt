@@ -330,18 +330,18 @@ class TestRelionGuiArgs : FunSpec({
 		val args = Args.fromToml(config.readText())
 
 		args.blockOrThrow("spr_initial_refine_relion").groupIds shouldBe listOf(
-			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
+			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "relion_continue", "slurm"
 		)
 		args.blockOrThrow("tomo_initial_refine_relion").groupIds shouldBe listOf(
-			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "slurm"
+			"relion_initial_ctf", "relion_initial_optimize", "relion_initial_compute", "relion_continue", "slurm"
 		)
 		args.blockOrThrow("spr_relion_refine").groupIds shouldBe listOf(
 			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
-			"relion_gui_autosampling", "relion_gui_helix", "relion_gui_compute", "slurm"
+			"relion_gui_autosampling", "relion_gui_helix", "relion_gui_compute", "relion_continue", "slurm"
 		)
 		args.blockOrThrow("spr_relion_class3d").groupIds shouldBe listOf(
 			"relion_gui_io", "relion_gui_ref", "relion_gui_ctf", "relion_gui_optim",
-			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "slurm"
+			"relion_gui_sampling", "relion_gui_helix", "relion_gui_compute", "relion_continue", "slurm"
 		)
 		args.blockOrThrow("spr_relion_extract").groupIds shouldBe listOf(
 			"extract", "slurm"
@@ -357,8 +357,12 @@ class TestRelionGuiArgs : FunSpec({
 		args.arg("slurm", "relion_j")!!.hidden.isVisibleInBlock("spr_relion_extract") shouldBe false
 		args.blockOrThrow("spr_class_refine").groupIds shouldBe listOf(
 			"relion_classify_ctf", "relion_classify_optimize",
-			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "slurm"
+			"relion_classify_sampling", "relion_classify_helix", "relion_gui_compute", "relion_continue", "slurm"
 		)
+		val continueFromHere = args.arg("relion_continue", "fn_cont")!!
+		continueFromHere.copyToNewBlock shouldBe false
+		continueFromHere.name shouldBe "Continue from here"
+		(continueFromHere.input is edu.duke.bartesaghi.micromon.pyp.ArgInput.StarFile) shouldBe true
 		args.arg("slurm", "merge_tasks")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
 		args.arg("slurm", "merge_memory_per_task")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
 		args.arg("slurm", "merge_gres")!!.hidden.isVisibleInBlock("spr_class_refine") shouldBe true
@@ -408,6 +412,19 @@ class TestRelionGuiArgs : FunSpec({
 		(initialSampling.type as ArgType.TEnum).values.map { it.id } shouldBe
 			(interval.type as ArgType.TEnum).values.map { it.id }
 		(initialSampling.default as ArgValue.VEnum).value shouldBe "7_5"
+	}
+
+	test("withoutRelionContinue drops only the continue assignment") {
+		val toml = """
+			relion_gui_optim_iter = 25
+			relion_continue_fn_cont = "/data/relion/Refine3D/job001/run_it003_optimiser.star"
+			relion_gui_compute_gpu = true
+		""".trimIndent() + "\n"
+		val stripped = toml.withoutRelionContinue()
+		stripped.contains("relion_continue_fn_cont") shouldBe false
+		stripped.contains("relion_gui_optim_iter = 25") shouldBe true
+		stripped.contains("relion_gui_compute_gpu = true") shouldBe true
+		stripped.withoutRelionContinue() shouldBe stripped
 	}
 
 	test("Reference-tab keys hop from I/O and legacy refine ids") {

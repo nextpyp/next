@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.nodes.WorkflowExportRequest
 import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateMetaRequest
 import edu.duke.bartesaghi.micromon.nodes.WorkflowUpdateRequest
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
+import edu.duke.bartesaghi.micromon.pyp.withoutRelionContinue
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
 import kotlinx.serialization.Serializable
@@ -401,6 +402,31 @@ class JobArgs<T> {
 		if (finished != null && next == null) {
 			next = finished
 			finished = null
+		}
+	}
+
+	/**
+	 * Drop Continue from here after it has been written into this launch's params.
+	 * Pending args are cleared first so [run] does not store the path as finished.
+	 */
+	fun clearRelionContinue(values: (T) -> ArgValuesToml, copy: (T, ArgValuesToml) -> T) {
+		fun strip(args: T): T {
+			val current = values(args)
+			val stripped = current.withoutRelionContinue()
+			return if (stripped == current) args else copy(args, stripped)
+		}
+		val pending = next
+		if (pending != null) {
+			val updated = strip(pending)
+			if (updated != pending) {
+				next = updated
+			}
+			return
+		}
+		val done = finished ?: return
+		val updated = strip(done)
+		if (updated != done) {
+			finished = updated
 		}
 	}
 

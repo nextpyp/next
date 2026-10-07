@@ -100,6 +100,7 @@ class SingleParticleRelionRefinementJob(
 
 		Pyp.csp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 
+		args.clearRelionContinue({ it.values }) { pending, values -> pending.copy(values = values) }
 		args.run()
 		update()
 	}
