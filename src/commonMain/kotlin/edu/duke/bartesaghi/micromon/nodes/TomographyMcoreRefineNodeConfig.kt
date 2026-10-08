@@ -9,7 +9,6 @@ object TomographyMcoreRefineNodeConfig : NodeConfig {
 	override val configId = "tomo_mcore_refine"
 	override val name = "M-core refinement"
 	override val hasFiles = true
-	override val status = NodeConfig.NodeStatus.Preview
 
 	/** From Relion refinement or another M-core block (not Relion initial refinement). */
 	val movieRefinementsIn = NodeConfig.Data("movie-refinements-in", NodeConfig.Data.Type.RelionMovieRefinements)
