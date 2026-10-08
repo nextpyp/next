@@ -133,7 +133,11 @@ object NodeConfigs {
 	 *   after native Particle refinement, Particle filtering, or Movie refinement
 	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
 	 * - SPA Class Selection only feeds 2D Classification, Relion 3D classification,
-	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection)
+	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection,
+	 *   and no Particle Extraction)
+	 * - SPA Particle Extraction only after Particle Picking
+	 * - Tomography Class Selection does not feed Particle Stack Extraction or
+	 *   Sub-volume Extraction
 	 * - Tomography Class Selection after legacy Sub-tomogram averaging (needed so that
 	 *   combined SVA can still subset classes before reconstruction)
 	 * - Legacy Sub-tomogram averaging only feeds Class Selection, Calculate reconstruction,
@@ -207,10 +211,19 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction after picking (first extract) or Class Selection (re-extract)
+		// Particle Extraction only after Particle Picking (not Class Selection)
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
-			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
-				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID) {
+				return false
+			}
+		}
+		// Class Selection cannot feed particle extraction (SPA or tomography)
+		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID
+			|| outNodeConfig.id == TomographyClassSelectionNodeConfig.ID
+		) {
+			if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
+				|| inNodeConfig.id == TomographyStackExtractNodeConfig.ID
+				|| inNodeConfig.id == TomographySubvolExtractNodeConfig.ID
 			) {
 				return false
 			}
@@ -264,10 +277,9 @@ object NodeConfigs {
 		}
 		// SPA Class Selection only feeds 2D Classification, Relion 3D initial
 		// reference / classification / refinement, or Relion helical reconstruction;
-		// Class Selection cannot nest
+		// Class Selection cannot nest or feed Particle Extraction
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
-				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID

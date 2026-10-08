@@ -28,6 +28,7 @@ import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceBasedRefinementNode
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyStackExtractNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographySubvolExtractNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceFreeRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaCenterNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
@@ -136,6 +137,8 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographyClassSelectionNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
 		compatible(TomographyClassSelectionNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
 		compatible(TomographyClassSelectionNodeConfig, TomographyPickingNodeConfig) shouldBe false
+		feeds(TomographyClassSelectionNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
+		feeds(TomographyClassSelectionNodeConfig, TomographySubvolExtractNodeConfig) shouldBe false
 	}
 
 	test("Particle Stack Extraction feeds tomography Relion blocks") {
@@ -175,9 +178,9 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticlePickingNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 	}
 
-	test("SPA Particle Extraction sits between picking or Class Selection and 2D Classification") {
+	test("SPA Particle Extraction sits between picking and 2D Classification") {
 		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
-		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
@@ -203,6 +206,7 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false
