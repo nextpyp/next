@@ -85,17 +85,25 @@ object Workflows {
 
 			// read the args values
 			val askArgs = ArrayList<String>()
-			val argValues = ArgValues(Backend.instance.pypArgsWithMicromon)
+			val pypArgs = Backend.instance.pypArgsWithMicromon
+			val pypBlockId = NodeConfigs[blockId]?.configId
+			val argValues = ArgValues(pypArgs)
 			blockDoc.getTable("args")?.let { argsDoc ->
 				for (argFullId in argsDoc.keySetInOrder()) {
-					val arg = Backend.instance.pypArgsWithMicromon.argOrThrow(argFullId)
+					// Drop ids removed from pyp_config (for example the Class2D dendrogram
+					// checkbox, which now lives on Class Selection) instead of aborting startup.
+					val arg = pypArgs.workflowArg(argFullId, pypBlockId)
+					if (arg == null) {
+						Backend.log.warn("Skipping workflow argument $argFullId on block $instanceId ($blockId)")
+						continue
+					}
 					val value = argsDoc.get(argFullId)
 
 					when (value) {
 
 						is TomlTable ->
 							if (value.getBoolean("ask") == true) {
-								askArgs.add(argFullId)
+								askArgs.add(arg.fullId)
 							} else {
 								throw IllegalArgumentException("unrecognized special value for argument $argFullId")
 							}

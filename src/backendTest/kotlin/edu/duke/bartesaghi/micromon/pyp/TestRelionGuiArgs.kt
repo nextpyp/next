@@ -11,7 +11,59 @@ class TestRelionGuiArgs : FunSpec({
 		RELION_GUI_KEY_ALIASES["relion_classify_general_psi_step"] shouldBe "relion_classify_sampling_psi_step"
 		RELION_GUI_KEY_ALIASES["relion_classify_general_helix"] shouldBe "relion_classify_helix_helix"
 		RELION_GUI_KEY_ALIASES["relion_classify_general_helical_selection_by_dendrogram"] shouldBe
-			"relion_classify_helix_helical_selection_by_dendrogram"
+			"select_filaments_enable"
+		RELION_GUI_KEY_ALIASES["relion_classify_helix_helical_selection_by_dendrogram"] shouldBe
+			"select_filaments_enable"
+		RELION_GUI_KEY_ALIASES["relion_classify_general_helical_selection_threshold"] shouldBe
+			"select_filaments_threshold"
+		RELION_GUI_KEY_ALIASES["relion_classify_helix_helical_selection_classmin"] shouldBe
+			"select_filaments_min_class_size"
+	}
+
+	test("removed Class2D dendrogram fields resolve only on Class Selection") {
+		val args = Args.fromToml(
+			"""
+			|[blocks.spr_class_refine]
+			|name = "Class2D"
+			|description = "class2d"
+			|tabs = [ "relion_classify_helix" ]
+			|
+			|[blocks.spr_class_select]
+			|name = "Class Selection"
+			|description = "select"
+			|tabs = [ "select_filaments" ]
+			|
+			|[tabs.relion_classify_helix]
+			|_name = "Helix"
+			|_description = "helix"
+			|
+			|[tabs.relion_classify_helix.helix]
+			|name = "Classify 2D helical segments?"
+			|description = "helix"
+			|type = "bool"
+			|default = false
+			|
+			|[tabs.select_filaments]
+			|_name = "Filaments"
+			|_description = "filaments"
+			|
+			|[tabs.select_filaments.enable]
+			|name = "Select filaments by dendrogram"
+			|description = "enable"
+			|type = "bool"
+			|default = false
+			|
+			""".trimMargin()
+		)
+		args.arg("relion_classify_helix", "helical_selection_by_dendrogram") shouldBe null
+		args.workflowArg(
+			"relion_classify_helix_helical_selection_by_dendrogram",
+			"spr_class_refine"
+		) shouldBe null
+		args.workflowArg(
+			"relion_classify_general_helical_selection_by_dendrogram",
+			"spr_class_select"
+		)!!.fullId shouldBe "select_filaments_enable"
 	}
 
 	test("auto-sampling healpix orders map onto degree enum ids") {

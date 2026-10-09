@@ -28,9 +28,13 @@ val RELION_GUI_KEY_ALIASES: Map<String, String> = mapOf(
 	"relion_classify_general_search_range" to "relion_classify_helix_search_range",
 	"relion_classify_general_ignore_helical_symmetry" to "relion_classify_helix_ignore_helical_symmetry",
 	"relion_classify_general_helical_rise_initial" to "relion_classify_helix_helical_rise_initial",
-	"relion_classify_general_helical_selection_by_dendrogram" to "relion_classify_helix_helical_selection_by_dendrogram",
-	"relion_classify_general_helical_selection_threshold" to "relion_classify_helix_helical_selection_threshold",
-	"relion_classify_general_helical_selection_classmin" to "relion_classify_helix_helical_selection_classmin",
+	// Dendrogram filament picking left the Class2D Helix tab for Class Selection.
+	"relion_classify_general_helical_selection_by_dendrogram" to "select_filaments_enable",
+	"relion_classify_helix_helical_selection_by_dendrogram" to "select_filaments_enable",
+	"relion_classify_general_helical_selection_threshold" to "select_filaments_threshold",
+	"relion_classify_helix_helical_selection_threshold" to "select_filaments_threshold",
+	"relion_classify_general_helical_selection_classmin" to "select_filaments_min_class_size",
+	"relion_classify_helix_helical_selection_classmin" to "select_filaments_min_class_size",
 	"relion_refine_corrections_ctf" to "relion_gui_ctf_ctf",
 	"relion_refine_corrections_ctf_intact_first_peak" to "relion_gui_ctf_ctf_intact_first_peak",
 	"relion_refine_general_k" to "relion_gui_optim_k",
@@ -158,6 +162,20 @@ fun Args.argOrRelionGuiAlias(key: String): Arg? {
 	val aliased = RELION_GUI_KEY_ALIASES[key] ?: return null
 	arg(aliased)?.let { return it }
 	return RELION_GUI_KEY_ALIASES[aliased]?.let { arg(it) }
+}
+
+/**
+ * Saved workflow ids, after Relion GUI renames.
+ * Null when the id is unknown, or when the field is not on [pypBlockId].
+ * A missing block id keeps the resolved field so shared args (for example slurm) still load.
+ */
+fun Args.workflowArg(fullId: String, pypBlockId: String? = null): Arg? {
+	val arg = arg(fullId) ?: argOrRelionGuiAlias(fullId) ?: return null
+	val groups = pypBlockId?.let { block(it) }?.groupIds ?: return arg
+	if (arg.groupId !in groups) {
+		return null
+	}
+	return arg
 }
 
 /**
