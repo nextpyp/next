@@ -12232,6 +12232,111 @@ div.admin .block-view-content > .tabs > div > ul.nav-tabs .nav-item.show .nav-li
 	overflow-y: auto;
 }
 
+/* Table tab in block views and sessions: the column header and page bar stay on
+   screen. KVision only mounts the active tab and does not use Bootstrap
+   .tab-pane, so these rules key off the table itself. Plots and Gallery keep
+   the scroller, because their content is not in the DOM while Table is open. */
+.block-view-content:has(.filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only)),
+.block-page-view:has(.filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only)) {
+	overflow: hidden;
+}
+
+.block-page-view > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(.filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only)) {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* Lazy tab body, plus the extra TableTab wrapper sessions add around the table. */
+.block-page-view > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(.filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only)) div:has(.filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only)):not(.filter-table) {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* Fill the Table tab: filters stay above the grid, the column header stays at the
+   top of the grid, the page bar stays at the bottom, and only the rows scroll. */
+.block-page-view .filter-table:not(.blocks-table):not(.slurm-queue-table):not(.filters-only) {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+
+	.ft-filters-section,
+	.ft-chips-row {
+		flex: 0 0 auto;
+	}
+
+	.ft-editors {
+		/* Don't let the grid steal this space. A max-height here clipped the
+		   range slider and min/max fields under the column header. */
+		flex: 0 0 auto;
+		overflow: visible;
+	}
+
+	.table-section,
+	.ft-table-card,
+	.table-container {
+		flex: 1 1 auto;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.columns {
+		flex: 1 1 auto;
+		min-height: 0;
+		min-width: 0;
+		align-items: stretch;
+		overflow: hidden;
+	}
+
+	.ft-table-main {
+		align-self: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.tabulator {
+		flex: 1 1 0;
+		height: 100% !important;
+		min-height: 0;
+	}
+
+	.columns:not(.detail-collapsed) .viewpane {
+		align-self: stretch;
+		min-height: 0;
+		max-height: 100%;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	/* Higher specificity than the fill rule above, so Collapse actually hides the pane. */
+	.columns.detail-collapsed .viewpane,
+	.columns.detail-collapsed .ft-detail-resize-handle {
+		display: none;
+	}
+
+	.viewpane-header,
+	.viewpane .controls {
+		flex: 0 0 auto;
+	}
+
+	.viewpane-content {
+		flex: 1 1 auto;
+		/* Beat the row-to-row min-height lock so Detail scrolls inside the pane. */
+		min-height: 0 !important;
+		overflow-y: auto;
+	}
+}
+
 /* Session settings tab manages its own scroll area and pinned footer */
 .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div:has(.settings) {
 	display: flex;
@@ -14218,18 +14323,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			margin-left: auto;
 		}
 
-		.ft-page-size-wrap {
-			display: inline-flex;
-			align-items: center;
-			gap: 8px;
-		}
-
-		.ft-page-size-label {
-			font-size: 0.85rem;
-			color: var(--ft-secondary);
-			white-space: nowrap;
-		}
-
 		.unsaved-badge {
 			display: inline-flex;
 			align-items: center;
@@ -14250,13 +14343,6 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 				background: #e8910a;
 				flex-shrink: 0;
 			}
-		}
-
-		.ft-page-size {
-			width: auto;
-			min-width: 110px;
-			flex: 0 0 auto;
-			margin: 0;
 		}
 
 		.filters-load-save {
@@ -14695,6 +14781,7 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 		flex: 0 0 auto;
 		width: 100%;
 		min-width: 0;
+		/* Block views override this to 100% so the header and page bar stay put. */
 		height: auto !important;
 		border: none;
 		background: transparent;
@@ -14902,6 +14989,40 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 			font-size: 0.75rem;
 			line-height: 1;
 		}
+	}
+
+	.ft-page-size-wrap {
+		display: inline-flex;
+		align-items: center;
+		align-self: center;
+		gap: 8px;
+		/* Beat the label's default bottom margin, which lifts this control in the bar. */
+		margin: 0 0 0 auto;
+		padding: 0;
+		flex: 0 0 auto;
+		line-height: 1;
+	}
+
+	.ft-page-size-label {
+		font-size: 0.85rem;
+		color: var(--ft-secondary);
+		white-space: nowrap;
+		line-height: 28px;
+	}
+
+	.ft-page-nav select.ft-control.ft-page-size {
+		box-sizing: border-box;
+		width: auto;
+		min-width: 7.5rem;
+		height: 28px;
+		min-height: 28px;
+		padding: 0 8px;
+		line-height: 26px;
+		font-size: 0.85rem;
+		font-weight: 500;
+		margin: 0;
+		flex: 0 0 auto;
+		vertical-align: middle;
 	}
 
 	.ft-page-nav input.ft-control.ft-page-input,

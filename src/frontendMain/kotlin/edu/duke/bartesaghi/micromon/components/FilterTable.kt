@@ -35,6 +35,8 @@ import kotlin.js.console
 import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.HTMLOptionElement
+import org.w3c.dom.HTMLSelectElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.MouseEvent
@@ -77,6 +79,8 @@ class FilterTable<T:PreprocessingData>(
 		/** Avoid Tabulator's reserved index field name `"id"`. */
 		private const val idColumnField = "datumId"
 		private const val numberColumnField = "rownum"
+		private const val defaultPageSize = 20
+		private val pageSizeChoices = listOf(10, 20, 50, 100)
 	}
 
 	class Filterer(
@@ -204,6 +208,11 @@ class FilterTable<T:PreprocessingData>(
 	private var suppressRowCommit = false
 	/** Last row number successfully jumped to, so Escape can restore the field. */
 	private var lastGoToRow: Int? = null
+
+	private fun pageSize(): Int {
+		val stored = Storage.filterTableRows ?: defaultPageSize
+		return if (stored in pageSizeChoices) stored else defaultPageSize
+	}
 
 	private data class ToggleableColumn(val field: String, val label: String)
 
@@ -906,21 +915,6 @@ class FilterTable<T:PreprocessingData>(
 			visible = false
 		}
 
-		val defaultRows = 20
-		var currentRows = Storage.filterTableRows ?: defaultRows
-		val rowsSelect = SimpleSelect(
-			options = listOf(
-				"10" to "10 / page",
-				"20" to "20 / page",
-				"50" to "50 / page",
-				"100" to "100 / page"
-			),
-			value = currentRows.toString()
-		).apply {
-			addCssClass("ft-control")
-			addCssClass("ft-page-size")
-		}
-
 		val addButton = ftButton("Add filter", "fas fa-plus", "ft-btn-accent").apply {
 			title = "Add a property range filter"
 			onClick {
@@ -959,10 +953,6 @@ class FilterTable<T:PreprocessingData>(
 				add(unsavedBadge)
 				div(classes = setOf("ft-toolbar-right")) {
 					add(columnsButton)
-					div(classes = setOf("ft-page-size-wrap")) {
-						span("Show", classes = setOf("ft-page-size-label"))
-						add(rowsSelect)
-					}
 				}
 			}
 		}
@@ -989,21 +979,33 @@ class FilterTable<T:PreprocessingData>(
 			position = Position.RELATIVE
 			tabindex = 0
 			onEvent {
-				keyup = { event ->
+				// The row scroller is focusable. Arrow keydown would scroll it, then
+				// keyup would also step the selection and redraw, so the two fought.
+				keydown = { event ->
 					when (event.key) {
-						Keys.include -> this@FilterTable.processCurrent(ReverseCheck.State.Ignored)
-						Keys.exclude -> this@FilterTable.processCurrent(ReverseCheck.State.Rejected)
-						Keys.up -> {
-							this@FilterTable.advanceDirection = -1
-							this@FilterTable.advance(-1)
-						}
-						Keys.down -> {
-							this@FilterTable.advanceDirection = 1
-							this@FilterTable.advance(1)
+						Keys.up, Keys.down -> if (!this@FilterTable.isTypingTarget(event)) {
+							event.preventDefault()
+							event.stopPropagation()
 						}
 					}
-					event.stopPropagation()
-					event.preventDefault()
+				}
+				keyup = { event ->
+					if (!this@FilterTable.isTypingTarget(event)) {
+						when (event.key) {
+							Keys.include -> this@FilterTable.processCurrent(ReverseCheck.State.Ignored)
+							Keys.exclude -> this@FilterTable.processCurrent(ReverseCheck.State.Rejected)
+							Keys.up -> {
+								this@FilterTable.advanceDirection = -1
+								this@FilterTable.advance(-1, clamp = true)
+							}
+							Keys.down -> {
+								this@FilterTable.advanceDirection = 1
+								this@FilterTable.advance(1, clamp = true)
+							}
+						}
+						event.stopPropagation()
+						event.preventDefault()
+					}
 				}
 			}
 		}
@@ -1171,7 +1173,7 @@ class FilterTable<T:PreprocessingData>(
 				layout = Layout.FITDATAFILL,
 				columns = columns,
 				pagination = PaginationMode.LOCAL,
-				paginationSize = currentRows,
+				paginationSize = pageSize(),
 				rowClick = { _, row ->
 					if (!detailOpen) {
 						detailOpen = true
@@ -1301,10 +1303,12 @@ class FilterTable<T:PreprocessingData>(
 		HyperGallery.scrubOrphanedDom()
 		// Redraw first, then inject header widgets — redraw wipes custom header DOM.
 		window.setTimeout({
+			pinTableBodyScroll()
 			elems?.table?.jsTabulator?.let { tab ->
 				tab.asDynamic().redraw(true)
 			}
 			window.setTimeout({
+				pinTableBodyScroll()
 				reinjectHeaderWidgets(refitColumns = true)
 				HyperGallery.scrubOrphanedDom()
 				scheduleOrphanScrub()
@@ -1312,13 +1316,35 @@ class FilterTable<T:PreprocessingData>(
 		}, 0)
 		setViewNone()
 		updateFilter(emptyList())
-		rowsSelect.onEvent {
-			change = {
-				currentRows = rowsSelect.value?.toInt() ?: currentRows
-				table.setPageSize(currentRows)
-				Storage.filterTableRows = currentRows
-			}
+	}
+
+	private fun tableBodyNeedsPin(): Boolean {
+		if (filtersOnly) return false
+		val js = elems?.table?.jsTabulator ?: return false
+		return js.asDynamic().options.height != "100%"
+	}
+
+	/**
+	 * Give Tabulator a real height so the column header and page bar stay put
+	 * and only the row area scrolls. Skipped until the Table tab has a laid-out
+	 * height; a percentage height with no parent size collapses the body.
+	 * Block views and session pages supply that height; other hosts keep the old layout.
+	 */
+	private fun pinTableBodyScroll(): Boolean {
+		if (filtersOnly) return false
+		val host = getHTMLElement() ?: return false
+		if (host.closest(".block-page-view") == null) return false
+		val el = elems?.table?.getHTMLElement() ?: return false
+		if (el.clientHeight <= 0) return false
+		val js = elems?.table?.jsTabulator ?: return false
+		val options = js.asDynamic().options
+		if (options.height != "100%") {
+			// setHeight redraws and wipes custom header widgets; callers re-inject.
+			js.asDynamic().setHeight("100%")
+			return true
 		}
+		js.asDynamic().rowManager?.adjustTableSize()
+		return false
 	}
 
 	/**
@@ -1340,15 +1366,23 @@ class FilterTable<T:PreprocessingData>(
 				// zero-width container, so once shown the header and rows can be out of
 				// sync. A forced redraw now that we have real dimensions recomputes the
 				// widths. redraw() wipes our custom header DOM, so re-inject afterwards.
+				pinTableBodyScroll()
 				elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
 				reinjectHeaderWidgets(refitColumns = true)
 				scheduleOrphanScrub()
 				// Formatters/header rebuild often land a tick after the tab becomes visible.
 				window.setTimeout({
+					pinTableBodyScroll()
 					elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
 					reinjectHeaderWidgets(refitColumns = true)
 					scheduleOrphanScrub()
 				}, 50)
+			} else if (tableBodyNeedsPin()) {
+				// First layout after the tab pane gets a height. setHeight redraws.
+				if (pinTableBodyScroll()) {
+					reinjectHeaderWidgets(refitColumns = true)
+					scheduleOrphanScrub()
+				}
 			}
 		}.observe(host)
 	}
@@ -1473,19 +1507,68 @@ class FilterTable<T:PreprocessingData>(
 		advance(advanceDirection)
 	}
 
-	private fun advance(deltaIndex: Int) {
+	/** Arrow keys in the page bar and the ID search move the caret, not the selection. */
+	private fun isTypingTarget(event: KeyboardEvent): Boolean {
+		val el = event.target as? HTMLElement ?: return false
+		val tag = el.tagName
+		return tag == "INPUT" || tag == "TEXTAREA" || tag == "SELECT" || el.isContentEditable
+	}
+
+	private fun advance(deltaIndex: Int, clamp: Boolean = false) {
 		val elems = elems ?: return
 		val currentRow = currentRow ?: return
 		val nextIndex = currentRow.getPosition(true).toInt() + deltaIndex
 		val nextRow = elems.table.jsTabulator?.getRowFromPosition(nextIndex, true).falseToNull()
 			?: run {
+				// Arrow keys stop on the first and last row so the selection
+				// stays put and the opposite arrow still has a row to move.
+				if (clamp) return
 				this.currentRow = null
 				elems.table.deselectRow(currentRow)
 				setViewHurray()
 				return
 			}
-		nextRow.pageTo().then { rowClick(nextRow) }
+		val state = pagingState()
+		val nextPage = if (state.pageSize <= 0) state.page else (nextIndex / state.pageSize) + 1
+		if (state.pageSize > 0 && nextPage != state.page) {
+			// Changing page has to redraw. Same-page pageTo() also redraws and
+			// resets the row scroll to the top, which fought the arrow keys.
+			nextRow.pageTo().then {
+				rowClick(nextRow)
+				if (deltaIndex < 0) scrollRowToEdge(nextRow, "bottom")
+			}
+		} else {
+			rowClick(nextRow)
+			keepRowInView(nextRow, deltaIndex)
+		}
 	}
+
+	/** Nudge the row scroller so the selection stays on screen, without a redraw. */
+	private fun keepRowInView(row: RowComponent, delta: Int) {
+		val holder = rowHolder() ?: return
+		val rowEl = row.getElement() as? HTMLElement
+		if (rowEl != null && holder.contains(rowEl) && rowEl.offsetHeight > 0) {
+			val rowRect = rowEl.getBoundingClientRect()
+			val holderRect = holder.getBoundingClientRect()
+			if (rowRect.top < holderRect.top) {
+				holder.scrollTop -= holderRect.top - rowRect.top
+			} else if (rowRect.bottom > holderRect.bottom) {
+				holder.scrollTop += rowRect.bottom - holderRect.bottom
+			}
+			return
+		}
+		scrollRowToEdge(row, if (delta < 0) "top" else "bottom")
+	}
+
+	private fun scrollRowToEdge(row: RowComponent, position: String) {
+		val js = elems?.table?.jsTabulator ?: return
+		val internal = row.asDynamic()._row
+		if (internal == null || internal == undefined) return
+		js.asDynamic().rowManager.scrollToRow(internal, position, false)
+	}
+
+	private fun rowHolder(): HTMLElement? =
+		elems?.table?.getHTMLElement()?.querySelector(".tabulator-tableHolder") as? HTMLElement
 
 	private fun updateExcluded(datum: T, state: ReverseCheck.State) {
 		when (state) {
@@ -1775,9 +1858,35 @@ class FilterTable<T:PreprocessingData>(
 		goto.appendChild(gotoWord)
 		goto.appendChild(rowInput)
 
+		val sizeWrap = document.createElement("label") as HTMLElement
+		sizeWrap.className = "ft-page-size-wrap"
+		val sizeLabel = document.createElement("span") as HTMLElement
+		sizeLabel.className = "ft-page-size-label"
+		sizeLabel.textContent = "Show"
+		val sizeSelect = document.createElement("select") as HTMLSelectElement
+		sizeSelect.className = "ft-control ft-page-size"
+		sizeSelect.setAttribute("aria-label", "Rows per page")
+		val selectedSize = pageSize()
+		for (n in pageSizeChoices) {
+			val opt = document.createElement("option") as HTMLOptionElement
+			opt.value = n.toString()
+			opt.textContent = "$n / page"
+			opt.selected = n == selectedSize
+			sizeSelect.appendChild(opt)
+		}
+		sizeSelect.addEventListener("change", {
+			val n = sizeSelect.value.toIntOrNull() ?: return@addEventListener
+			if (n !in pageSizeChoices) return@addEventListener
+			Storage.filterTableRows = n
+			elems?.table?.setPageSize(n)
+		})
+		sizeWrap.appendChild(sizeLabel)
+		sizeWrap.appendChild(sizeSelect)
+
 		root.appendChild(pages)
 		root.appendChild(rowRange)
 		root.appendChild(goto)
+		root.appendChild(sizeWrap)
 		return PageNavElems(root, pageInput, pageMax, rowRange, rowInput, first, prev, next, last)
 	}
 
