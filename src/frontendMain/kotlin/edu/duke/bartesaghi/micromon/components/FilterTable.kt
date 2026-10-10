@@ -32,9 +32,11 @@ import kotlinext.js.jsObject
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlin.js.console
+import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.MouseEvent
 
 
@@ -195,6 +197,13 @@ class FilterTable<T:PreprocessingData>(
 	 * reconcile it out of the Tabulator header we inject it into. See [injectIdColumnSearch].
 	 */
 	private var idSearchInputEl: HTMLInputElement? = null
+	/** Persistent footer controls. Tabulator rebuilds its own paginator; these nodes are re-attached. */
+	private var pageNav: PageNavElems? = null
+	private var pageLoadedHooked = false
+	private var suppressPageCommit = false
+	private var suppressRowCommit = false
+	/** Last row number successfully jumped to, so Escape can restore the field. */
+	private var lastGoToRow: Int? = null
 
 	private data class ToggleableColumn(val field: String, val label: String)
 
@@ -1195,6 +1204,7 @@ class FilterTable<T:PreprocessingData>(
 				}
 			)
 		)
+		hookPageLoaded(table)
 		table.setData(data.indices.map { DatumPointer(it) }.toTypedArray())
 
 		val viewpaneContent = Div(classes = setOf("viewpane-content"))
@@ -1286,6 +1296,7 @@ class FilterTable<T:PreprocessingData>(
 			filterNameText, deleteButton, exportButton, collapseButton, detailSectionsButton, detailResizeHandle
 		)
 		applyDetailWidth()
+		injectPageNav()
 		installShowScrubber()
 		HyperGallery.scrubOrphanedDom()
 		// Redraw first, then inject header widgets — redraw wipes custom header DOM.
@@ -1413,6 +1424,7 @@ class FilterTable<T:PreprocessingData>(
 		}
 		refreshChipsBar()
 		publishDisplayOrder(lastMatchedIds)
+		refreshPageNav()
 		return true
 	}
 
@@ -1511,6 +1523,303 @@ class FilterTable<T:PreprocessingData>(
 	}
 
 	/**
+	 * Page X of N, the row range on that page, and a jump-to-row field.
+	 * Nodes are created once and moved back into `.tabulator-footer` after redraws
+	 * so a half-typed page number keeps focus.
+	 */
+	private data class PageNavElems(
+		val root: HTMLElement,
+		val pageInput: HTMLInputElement,
+		val pageMax: HTMLElement,
+		val rowRange: HTMLElement,
+		val rowInput: HTMLInputElement,
+		val first: HTMLButtonElement,
+		val prev: HTMLButtonElement,
+		val next: HTMLButtonElement,
+		val last: HTMLButtonElement,
+	)
+
+	/** What the table is paging right now. Empty catalogs report zeros, not Tabulator's max of 1. */
+	private data class PagingState(
+		val page: Int,
+		val max: Int,
+		val pageSize: Int,
+		val count: Int,
+	)
+
+	private fun hookPageLoaded(table: Tabulator<DatumPointer>) {
+		if (pageLoadedHooked) return
+		val js = table.jsTabulator ?: return
+		pageLoadedHooked = true
+		js.asDynamic().options.pageLoaded = { _: dynamic ->
+			refreshPageNav()
+		}
+	}
+
+	private fun pagingState(): PagingState {
+		val js = elems?.table?.jsTabulator ?: return PagingState(0, 0, 0, 0)
+		val count = dynInt(js.asDynamic().getDataCount("active")) ?: 0
+		if (count <= 0) return PagingState(0, 0, 0, 0)
+		val page = dynInt(js.asDynamic().getPage()) ?: 1
+		val max = dynInt(js.asDynamic().getPageMax()) ?: 1
+		val pageSize = dynInt(js.asDynamic().getPageSize()) ?: 0
+		if (pageSize <= 0) return PagingState(0, 0, 0, 0)
+		return PagingState(page.coerceAtLeast(1), max.coerceAtLeast(1), pageSize, count)
+	}
+
+	private fun dynInt(value: dynamic): Int? {
+		if (value == null || value == undefined || value == false) return null
+		val n = value as? Number ?: return null
+		return n.toInt()
+	}
+
+	private fun hasActiveQuery(): Boolean =
+		filterElems.isNotEmpty() || idQuery.isNotEmpty()
+
+	/** Thousands separators so "2400" reads as "2,400" in the footer labels. */
+	private fun formatGrouped(n: Int): String {
+		val digits = kotlin.math.abs(n).toString()
+		val grouped = digits.reversed().chunked(3).joinToString(",").reversed()
+		return if (n < 0) "-$grouped" else grouped
+	}
+
+	private fun showPage(page: Int) {
+		val state = pagingState()
+		if (state.count <= 0) {
+			refreshPageNav()
+			return
+		}
+		val target = page.coerceIn(1, state.max)
+		if (target == state.page) {
+			refreshPageNav()
+			return
+		}
+		elems?.table?.jsTabulator?.asDynamic()?.setPage(target)
+	}
+
+	/**
+	 * [rowNumber] is the 1-based Number column (position in the current sort and filter).
+	 * Tabulator's position API is 0-based over those same active rows.
+	 */
+	private fun goToDisplayRow(rowNumber: Int) {
+		val elems = elems ?: return
+		val js = elems.table.jsTabulator ?: return
+		val row = js.getRowFromPosition(rowNumber - 1, true).falseToNull() ?: return
+		if (!detailOpen) {
+			detailOpen = true
+			applyDetailOpenState()
+		}
+		row.pageTo().then { rowClick(row) }
+	}
+
+	private fun commitPageInput() {
+		val input = pageNav?.pageInput ?: return
+		val state = pagingState()
+		if (state.count <= 0) {
+			input.value = "0"
+			return
+		}
+		val parsed = input.value.trim().replace(",", "").toIntOrNull()
+		if (parsed == null) {
+			input.value = state.page.toString()
+			return
+		}
+		val target = parsed.coerceIn(1, state.max)
+		input.value = target.toString()
+		showPage(target)
+	}
+
+	private fun syncPageInput() {
+		val input = pageNav?.pageInput ?: return
+		val state = pagingState()
+		input.value = if (state.count <= 0) "0" else state.page.toString()
+	}
+
+	private fun commitRowInput() {
+		val input = pageNav?.rowInput ?: return
+		val state = pagingState()
+		val raw = input.value.trim().replace(",", "")
+		if (raw.isEmpty()) return
+		val parsed = raw.toIntOrNull()
+		if (parsed == null || state.count <= 0) {
+			input.value = lastGoToRow?.toString().orEmpty()
+			return
+		}
+		val target = parsed.coerceIn(1, state.count)
+		val snapshot = (input.getAttribute("data-nav-snapshot") ?: "")
+			.trim()
+			.replace(",", "")
+			.toIntOrNull()
+			?.coerceIn(1, state.count)
+		input.value = target.toString()
+		input.setAttribute("data-nav-snapshot", input.value)
+		lastGoToRow = target
+		// Blur after a jump would otherwise call pageTo again and redraw the grid.
+		if (snapshot == target) return
+		goToDisplayRow(target)
+	}
+
+	private fun navInput(ariaLabel: String, extraClass: String, commit: () -> Unit, revert: () -> Unit, suppress: () -> Boolean, setSuppress: (Boolean) -> Unit): HTMLInputElement {
+		val input = document.createElement("input") as HTMLInputElement
+		input.type = "text"
+		input.className = "ft-control $extraClass"
+		input.setAttribute("inputmode", "numeric")
+		input.setAttribute("autocomplete", "off")
+		input.setAttribute("aria-label", ariaLabel)
+		input.addEventListener("focus", {
+			input.setAttribute("data-nav-snapshot", input.value)
+		})
+		input.addEventListener("keydown", { e ->
+			val ke = e as KeyboardEvent
+			when (ke.key) {
+				"Enter" -> {
+					ke.preventDefault()
+					commit()
+				}
+				"Escape" -> {
+					ke.preventDefault()
+					setSuppress(true)
+					revert()
+					input.blur()
+				}
+			}
+		})
+		input.addEventListener("blur", {
+			if (suppress()) {
+				setSuppress(false)
+				return@addEventListener
+			}
+			commit()
+		})
+		return input
+	}
+
+	private fun pageButton(icon: String, label: String, onClick: () -> Unit): HTMLButtonElement {
+		val btn = document.createElement("button") as HTMLButtonElement
+		btn.type = "button"
+		btn.className = "ft-page-btn"
+		btn.title = label
+		btn.setAttribute("aria-label", label)
+		btn.innerHTML = "<i class=\"fas $icon\" aria-hidden=\"true\"></i>"
+		btn.addEventListener("click", { e ->
+			e.preventDefault()
+			onClick()
+		})
+		return btn
+	}
+
+	private fun createPageNav(): PageNavElems {
+		val root = document.createElement("div") as HTMLElement
+		root.className = "ft-page-nav"
+		val stop: (Event) -> Unit = { e -> e.stopPropagation() }
+		root.addEventListener("click", stop)
+		root.addEventListener("mousedown", stop)
+		root.addEventListener("keydown", stop)
+		root.addEventListener("keyup", stop)
+
+		val pages = document.createElement("div") as HTMLElement
+		pages.className = "ft-page-cluster"
+		val first = pageButton("fa-step-backward", "First page") { showPage(1) }
+		val prev = pageButton("fa-angle-left", "Previous page") {
+			val state = pagingState()
+			if (state.count > 0) showPage(state.page - 1)
+		}
+		val pageInput = navInput(
+			ariaLabel = "Page number",
+			extraClass = "ft-page-input",
+			commit = { commitPageInput() },
+			revert = { syncPageInput() },
+			suppress = { suppressPageCommit },
+			setSuppress = { suppressPageCommit = it },
+		)
+		val ofLabel = document.createElement("span") as HTMLElement
+		ofLabel.className = "ft-page-of"
+		ofLabel.textContent = "of"
+		val pageMax = document.createElement("span") as HTMLElement
+		pageMax.className = "ft-page-max"
+		val next = pageButton("fa-angle-right", "Next page") {
+			val state = pagingState()
+			if (state.count > 0) showPage(state.page + 1)
+		}
+		val last = pageButton("fa-step-forward", "Last page") {
+			val state = pagingState()
+			if (state.count > 0) showPage(state.max)
+		}
+		val pageWord = document.createElement("span") as HTMLElement
+		pageWord.textContent = "Page"
+		pages.appendChild(first)
+		pages.appendChild(prev)
+		pages.appendChild(pageWord)
+		pages.appendChild(pageInput)
+		pages.appendChild(ofLabel)
+		pages.appendChild(pageMax)
+		pages.appendChild(next)
+		pages.appendChild(last)
+
+		val rowRange = document.createElement("span") as HTMLElement
+		rowRange.className = "ft-page-range"
+		rowRange.setAttribute("aria-live", "polite")
+
+		val goto = document.createElement("label") as HTMLElement
+		goto.className = "ft-page-goto"
+		val gotoWord = document.createElement("span") as HTMLElement
+		gotoWord.textContent = "Go to row"
+		val rowInput = navInput(
+			ariaLabel = "Row number",
+			extraClass = "ft-row-input",
+			commit = { commitRowInput() },
+			revert = { pageNav?.rowInput?.let { field -> field.value = lastGoToRow?.toString().orEmpty() } },
+			suppress = { suppressRowCommit },
+			setSuppress = { suppressRowCommit = it },
+		)
+		goto.appendChild(gotoWord)
+		goto.appendChild(rowInput)
+
+		root.appendChild(pages)
+		root.appendChild(rowRange)
+		root.appendChild(goto)
+		return PageNavElems(root, pageInput, pageMax, rowRange, rowInput, first, prev, next, last)
+	}
+
+	private fun injectPageNav() {
+		elems?.table?.let { hookPageLoaded(it) }
+		val footer = elems?.table?.getHTMLElement()
+			?.querySelector(".tabulator-footer") as? HTMLElement ?: return
+		val nav = pageNav ?: createPageNav().also { pageNav = it }
+		if (nav.root.parentElement !== footer) {
+			footer.appendChild(nav.root)
+		}
+		refreshPageNav()
+	}
+
+	private fun refreshPageNav() {
+		val nav = pageNav ?: return
+		val state = pagingState()
+		val empty = state.count <= 0
+		val filtered = hasActiveQuery()
+		if (document.activeElement !== nav.pageInput) {
+			nav.pageInput.value = if (empty) "0" else state.page.toString()
+		}
+		nav.pageMax.textContent = formatGrouped(if (empty) 0 else state.max)
+		nav.rowRange.textContent = if (empty) {
+			if (filtered) "Rows 0 of 0 matching" else "Rows 0 of 0"
+		} else {
+			val start = (state.page - 1) * state.pageSize + 1
+			val end = minOf(state.page * state.pageSize, state.count)
+			val suffix = if (filtered) " matching" else ""
+			"Rows ${formatGrouped(start)}–${formatGrouped(end)} of ${formatGrouped(state.count)}$suffix"
+		}
+		val atStart = empty || state.page <= 1
+		val atEnd = empty || state.page >= state.max
+		nav.first.disabled = atStart
+		nav.prev.disabled = atStart
+		nav.next.disabled = atEnd
+		nav.last.disabled = atEnd
+		nav.pageInput.disabled = empty
+		nav.rowInput.disabled = empty
+	}
+
+	/**
 	 * Custom header widgets are not part of Tabulator's column model, so every
 	 * redraw wipes them. Re-inject, then optionally re-fit column widths so the
 	 * header boxes (now containing search / menus) stay locked to body cells.
@@ -1518,6 +1827,8 @@ class FilterTable<T:PreprocessingData>(
 	private fun reinjectHeaderWidgets(refitColumns: Boolean = false) {
 		injectStatusColumnMenu()
 		injectIdColumnSearch()
+		// Footer is rebuilt with the header on redraw / setData / page-size changes.
+		injectPageNav()
 		if (refitColumns) scheduleColumnRefit()
 	}
 

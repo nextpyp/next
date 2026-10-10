@@ -14815,6 +14815,113 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 		.tabulator-footer {
 			border-top: 1px solid var(--ft-border);
 			background: #fafbfc;
+
+			/* Only the preprocessing table mounts .ft-page-nav. Other .filter-table
+			   paginators (My Jobs, admin) keep Tabulator's own buttons. */
+			&:has(.ft-page-nav) {
+				padding: 8px 12px;
+				text-align: left;
+				font-weight: 400;
+				white-space: normal;
+				user-select: auto;
+				color: var(--ft-secondary);
+
+				.tabulator-paginator {
+					display: none;
+				}
+			}
+		}
+	}
+
+	.ft-page-nav {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 16px;
+		width: 100%;
+		font-size: 0.85rem;
+		font-weight: 500;
+		color: var(--ft-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ft-page-cluster,
+	.ft-page-goto {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin: 0;
+		font-weight: 500;
+	}
+
+	.ft-page-of,
+	.ft-page-max {
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ft-page-range {
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.ft-page-nav .ft-page-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		margin: 0;
+		border-radius: 6px;
+		border: 1px solid var(--ft-border-strong);
+		background: var(--ft-surface);
+		color: var(--ft-secondary);
+		box-shadow: none;
+		flex-shrink: 0;
+
+		&:hover:not(:disabled) {
+			background: var(--ft-adjacent);
+			color: var(--ft-text);
+		}
+
+		&:focus {
+			outline: none;
+			border-color: var(--ft-accent);
+			box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
+		}
+
+		&:disabled {
+			background: #eef1f5;
+			border-color: transparent;
+			color: var(--ft-muted);
+			cursor: default;
+		}
+
+		i {
+			font-size: 0.75rem;
+			line-height: 1;
+		}
+	}
+
+	.ft-page-nav input.ft-control.ft-page-input,
+	.ft-page-nav input.ft-control.ft-row-input {
+		width: 5.5rem;
+		min-width: 5.5rem;
+		height: 28px;
+		min-height: 28px;
+		padding: 0 6px;
+		line-height: 26px;
+		font-size: 0.85rem;
+		font-weight: 500;
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+		user-select: text;
+		flex: 0 0 auto;
+
+		&:disabled {
+			background: #eef1f5;
+			color: var(--ft-muted);
 		}
 	}
 
