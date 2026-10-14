@@ -140,6 +140,15 @@ class TestTQDMProgress : DescribeSpec({
 				rate shouldBe 3.25.plusOrMinus(0.001)
 				unit shouldBe "batch/s"
 			}
+
+			// pyp's MPI completion line. The thousands separator used to split into 2/322 and draw
+			// a 1% bar (`functions(s) < finished`) right after the real 100% bar.
+			val finished = "2,322 functions(s) finished"
+			val finishedLogged = "2026-10-14 15:00:00 [INFO] pyp/system/mpi.py:188 | $finished"
+			TQDMProgressInfo.isProgress(finished) shouldBe false
+			TQDMProgressInfo.from(finished) shouldBe null
+			NativeProgressInfo.isProgress(finishedLogged) shouldBe false
+			NativeProgressInfo.from(finishedLogged) shouldBe null
 		}
 
 
@@ -314,6 +323,20 @@ class TestTQDMProgress : DescribeSpec({
 				|not progress: the before times
 				|100%|##########| 3/3 [00:00<?, ?it/s]
 				|not progress: aftermath
+			""".trimMargin()
+
+			// sub-volume extraction: the real bar collapses, and the completion line stays text
+			"""
+				|Running 2,322 function(s) (spk_extract_and_process)
+				|Progress:   1%|#         | 23/2322 [00:01<01:17, 29.40it/s]
+				|Progress: 100%|##########| 2322/2322 [01:18<00:00, 29.40it/s]
+				|2,322 functions(s) finished
+				|Wrote 2322 3D sub-tomograms for TS_03
+			""".trimMargin().collapseProgress() shouldBe """
+				|Running 2,322 function(s) (spk_extract_and_process)
+				|Progress: 100%|##########| 2322/2322 [01:18<00:00, 29.40it/s]
+				|2,322 functions(s) finished
+				|Wrote 2322 3D sub-tomograms for TS_03
 			""".trimMargin()
 
 			// IsoNet2: consecutive unicode bars collapse to the last tick

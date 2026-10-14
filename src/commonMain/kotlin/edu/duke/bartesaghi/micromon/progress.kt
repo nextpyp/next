@@ -30,6 +30,13 @@ data class TQDMProgressInfo(
 
 		fun from(line: String): TQDMProgressInfo? {
 
+			// The regex is the gate. Splitting on `|` and `,` also "parses" an ordinary record whose
+			// message starts with a thousands-separated count. pyp's `2,322 functions(s) finished`
+			// becomes 2/322, and the log then draws that as a second, empty bar after the real one.
+			if (!isProgress(line)) {
+				return null
+			}
+
 			// messages look like, eg:
 			// (unknown file):0 |  0%|          | 0/100 [00:00<?, ?it/s]
 			// (unknown file):0 | 10%|#         | 10/100 [00:00<00:04, 19.96it/s]
