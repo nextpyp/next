@@ -178,9 +178,9 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticlePickingNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 	}
 
-	test("SPA Particle Extraction sits between picking and 2D Classification") {
+	test("SPA Particle Extraction sits between picking or Class Selection and 2D Classification") {
 		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
-		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
@@ -206,7 +206,7 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
-		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false

@@ -132,10 +132,11 @@ object NodeConfigs {
 	 * - Forbidden: SPA 2D Classification / Class Selection / Relion 3D initial reference
 	 *   after native Particle refinement, Particle filtering, or Movie refinement
 	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
-	 * - SPA Class Selection only feeds 2D Classification, Relion 3D classification,
-	 *   Relion refinement, or Relion helical reconstruction (no nested Class Selection,
-	 *   and no Particle Extraction)
-	 * - SPA Particle Extraction only after Particle Picking
+	 * - SPA Class Selection only feeds 2D Classification, Particle Extraction,
+	 *   Relion 3D classification, Relion refinement, or Relion helical reconstruction
+	 *   (no nested Class Selection)
+	 * - SPA Particle Extraction after Particle Picking (first extract) or Class Selection
+	 *   (re-extract of the selected particles)
 	 * - Tomography Class Selection does not feed Particle Stack Extraction or
 	 *   Sub-volume Extraction
 	 * - Tomography Class Selection after legacy Sub-tomogram averaging (needed so that
@@ -211,9 +212,11 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction only after Particle Picking (not Class Selection)
+		// Particle Extraction after picking (first extract) or Class Selection (re-extract)
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
-			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID) {
+			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+			) {
 				return false
 			}
 		}
