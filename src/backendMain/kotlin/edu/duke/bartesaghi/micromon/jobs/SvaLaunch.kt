@@ -21,10 +21,16 @@ import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.listDirectoryEntries
 
-fun TomographySvaArgs.toDoc() = Document().also { it["values"] = values }
+fun TomographySvaArgs.toDoc() = Document().also {
+	it["values"] = values
+	it["filter"] = filter
+}
 
 fun TomographySvaArgs.Companion.fromDoc(doc: Document) =
-	TomographySvaArgs(doc.getString("values"))
+	TomographySvaArgs(
+		values = doc.getString("values"),
+		filter = doc.getString("filter")
+	)
 
 /**
  * [JobArgs.unrun] is a no-op when next args already exist, which leaves

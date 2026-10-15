@@ -84,6 +84,7 @@ class TomographyRelionClass3dNode(
 					|| upstreamNode is TomographySessionDataNode
 					|| upstreamNode is TomographyPurePreprocessingNode
 					|| upstreamNode is TomographyDenoisingEvalNode
+					|| upstreamNode.savedPickingTiltSeriesFilters()
 				add(TomographyRelionClass3dArgs::filter,
 					if (upstreamIsPreprocessing) {
 						SelectRemote(

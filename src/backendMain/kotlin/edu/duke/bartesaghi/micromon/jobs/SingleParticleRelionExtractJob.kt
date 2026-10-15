@@ -36,11 +36,13 @@ class SingleParticleRelionExtractJob(
 
 		private fun SingleParticleRelionExtractArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
+			doc["filterTable"] = filterTable
 		}
 
 		private fun SingleParticleRelionExtractArgs.Companion.fromDoc(doc: Document) =
 			SingleParticleRelionExtractArgs(
-				doc.getString("values")
+				values = doc.getString("values"),
+				filterTable = doc.getString("filterTable")
 			)
 	}
 
@@ -87,12 +89,19 @@ class SingleParticleRelionExtractJob(
 	override suspend fun launch(runId: Int) {
 
 		val project = projectOrThrow()
+		val newestArgs = args.newestOrThrow().args
 
 		wwwDir.recreate()
 
-		(inRefinements ?: inRefinement)?.resolveJob<Job>()
+		val upstreamJob = (inRefinements ?: inRefinement)?.resolveJob<Job>()
 			?: directParentJob()
 			?: throw IllegalStateException("no extraction input configured")
+
+		// Saved table filter from particle picking: list of micrographs to extract.
+		val filterSource = upstreamJob.findMicrographFilterSource()
+		newestArgs.filterTable?.let { name ->
+			filterSource?.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		}
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"

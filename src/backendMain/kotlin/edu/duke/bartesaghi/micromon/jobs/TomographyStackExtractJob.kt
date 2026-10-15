@@ -38,11 +38,13 @@ class TomographyStackExtractJob(
 
 		private fun TomographyStackExtractArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
+			doc["filter"] = filter
 		}
 
 		private fun TomographyStackExtractArgs.Companion.fromDoc(doc: Document) =
 			TomographyStackExtractArgs(
-				doc.getString("values")
+				values = doc.getString("values"),
+				filter = doc.getString("filter")
 			)
 	}
 
@@ -113,11 +115,15 @@ class TomographyStackExtractJob(
 
 		val project = projectOrThrow()
 
+		val newestArgs = args.newestOrThrow().args
+
 		wwwDir.recreate()
 
 		(inMovieRefinementsClasses ?: inMovieRefinements ?: inMovieRefinement)?.resolveJob<Job>()
 			?: directParentJob()
 			?: throw IllegalStateException("no extraction input configured")
+
+		writeSelectedTiltSeriesFilter(newestArgs.filter)
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"

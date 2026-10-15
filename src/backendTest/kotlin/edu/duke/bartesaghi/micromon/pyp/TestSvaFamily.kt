@@ -24,6 +24,7 @@ import edu.duke.bartesaghi.micromon.nodes.TomographyNewCoarseRefinementNodeConfi
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyMcoreRefineNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPreprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyReferenceBasedRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyRelionRefinementNodeConfig
@@ -85,6 +86,16 @@ class TestSvaFamily : FunSpec({
 		val order = listOf(8, 4, 5, 6, 9, 10)
 		SvaFamily.compactedClassNums(listOf(4, 5, 8, 9), order) shouldBe listOf(1, 2, 3, 5)
 		SvaFamily.compactedClassNums(listOf(1, 3, 5), emptyList()) shouldBe listOf(1, 3, 5)
+	}
+
+	test("STA centering only follows Sub-volume Extraction") {
+		feeds(TomographySubvolExtractNodeConfig, TomographySvaCenterNodeConfig) shouldBe true
+		feeds(TomographyPickingNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographyReferenceFreeRefinementNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographyReferenceBasedRefinementNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographySvaMraNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographyPreprocessingNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
 	}
 
 	test("centering only feeds classification and the reconstruction family") {

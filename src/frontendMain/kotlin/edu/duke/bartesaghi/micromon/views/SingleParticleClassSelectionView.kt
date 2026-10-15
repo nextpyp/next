@@ -334,15 +334,19 @@ class SingleParticleClassSelectionView(
 	}
 
 	private fun localParticles(excluded: Set<Int>, stale: Boolean, serverParticles: Long?): Long {
+		val fromClasses = currentClasses()
+			.filter { it.classNum !in excluded }
+			.fold(0L) { acc, cls -> acc + cls.numParticles }
+		if (fromClasses > 0L) {
+			return fromClasses
+		}
 		if (hasFinishedOutput && !stale) {
 			val fromServer = serverParticles ?: lastServerParticles
 			if (fromServer > 0L) {
 				return fromServer
 			}
 		}
-		return currentClasses()
-			.filter { it.classNum !in excluded }
-			.fold(0L) { acc, cls -> acc + cls.numParticles }
+		return fromClasses
 	}
 
 	private fun localStatus(@Suppress("UNUSED_PARAMETER") included: Int, total: Int): String? {

@@ -41,9 +41,15 @@ open class FetchImage(
 	}
 
 	private var fetchedUrl: FetchedUrl? = null
+	private var requestedUrl: String? = null
 	private var broken: Boolean = false
 
+	/** True once a real image has loaded. A missing-file placeholder does not count. */
+	var ready: Boolean = false
+		private set
+
 	fun fetch(url: String) {
+		requestedUrl = url
 
 		AppScope.launch {
 
@@ -58,15 +64,19 @@ open class FetchImage(
 				// NOTE: responses retrieved from the cache will have status 200 Ok,
 				//       even if the browser actually revalidated the request and the server returned 304 Not Modified
 				200.toShort() -> {
+					val etag = response.etag()
+					broken = false
+					ready = etag != "placeholder"
 					fetchedUrl = FetchedUrl.get(url)
-						?.takeIf { it.etag == response.etag() }
-						?: FetchedUrl.make(url, response)
+						?.takeIf { it.etag == etag }
+						?: FetchedUrl.make(url, response, etag)
 				}
 
 				// something else (like a 404, 403, or 500):
 				// treat this as a broken image
 				else -> {
 					broken = true
+					ready = false
 					fetchedUrl = null
 				}
 			}
@@ -76,9 +86,8 @@ open class FetchImage(
 	}
 
 	fun revalidate() {
-		val fetchedUrl = fetchedUrl
-			?: return
-		fetch(fetchedUrl.url)
+		val url = fetchedUrl?.url ?: requestedUrl ?: return
+		fetch(url)
 	}
 
 	private fun syncSrc() {
@@ -125,13 +134,13 @@ open class FetchImage(
 				}
 			}
 
-			suspend fun make(url: String, response: Response): FetchedUrl {
+			suspend fun make(url: String, response: Response, etag: String = response.etag()): FetchedUrl {
 
 				val blobUrl = URL.createObjectURL(response.blob().await())
 
 				val fetchedUrl = FetchedUrl(
 					url,
-					etag = response.etag(),
+					etag = etag,
 					blobUrl = blobUrl
 				)
 				val reg = garbage.register(fetchedUrl) {

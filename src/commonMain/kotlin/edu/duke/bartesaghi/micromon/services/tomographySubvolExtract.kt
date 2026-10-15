@@ -26,7 +26,9 @@ interface ITomographySubvolExtractService {
 
 @Serializable
 data class TomographySubvolExtractArgs(
-	val values: ArgValuesToml
+	val values: ArgValuesToml,
+	/** Saved table filter from particle picking or preprocessing. Null processes every tilt series. */
+	val filter: String? = null
 )
 
 

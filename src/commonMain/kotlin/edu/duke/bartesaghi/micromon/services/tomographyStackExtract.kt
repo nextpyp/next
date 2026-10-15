@@ -26,7 +26,9 @@ interface ITomographyStackExtractService {
 
 @Serializable
 data class TomographyStackExtractArgs(
-	val values: ArgValuesToml
+	val values: ArgValuesToml,
+	/** Saved table filter from particle picking or preprocessing. Null processes every tilt series. */
+	val filter: String? = null
 )
 
 

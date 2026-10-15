@@ -75,12 +75,16 @@ class TomographySubvolExtractNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<TomographySubvolExtractArgs>().apply {
+				add(TomographySubvolExtractArgs::filter, tiltSeriesFilterSelect(upstreamNode))
 				add(TomographySubvolExtractArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			form.init(args)
+			val mapper = noneFilterMapper(TomographySubvolExtractArgs::filter) { pending, filter ->
+				pending.copy(filter = filter)
+			}
+			form.init(args, mapper)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}

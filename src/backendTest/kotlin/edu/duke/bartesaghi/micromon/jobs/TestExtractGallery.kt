@@ -172,6 +172,17 @@ class TestExtractGallery : FunSpec({
 		ExtractGallery.particleCounts(dir, listOf("tilt1", "tilt2")) shouldBe listOf(2L, 1L)
 	}
 
+	test("countVolumeRows counts particle lines in the volumes file") {
+		val dir = java.nio.file.Files.createTempDirectory("subvol-count")
+		ExtractGallery.countVolumeRows(dir) shouldBe null
+		val frealign = dir / "frealign"
+		frealign.createDirectories()
+		(frealign / "job_original_volumes.txt").writeText(
+			"number\tlwedge\tfilename\n1\t-60\ta.rec\n2\t-60\tb.rec\n"
+		)
+		ExtractGallery.countVolumeRows(dir) shouldBe 2
+	}
+
 	test("countFilms includes a final name with no newline") {
 		val dir = java.nio.file.Files.createTempDirectory("stack-films")
 		(dir / "job.films").writeText("a\nb\nc")

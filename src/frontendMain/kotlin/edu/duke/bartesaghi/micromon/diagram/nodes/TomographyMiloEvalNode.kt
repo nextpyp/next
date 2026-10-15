@@ -87,6 +87,7 @@ class TomographyMiloEvalNode(
 					|| upstreamNode is TomographyImportDataPureNode
 					|| upstreamNode is TomographySessionDataNode
 					|| upstreamNode is TomographyRelionDataNode
+					|| upstreamNode.savedPickingTiltSeriesFilters()
 
 				add(TomographyMiloEvalArgs::filter,
 					// look for the preprocessing job in the upstream node to get the filter

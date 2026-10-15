@@ -9,12 +9,14 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographySvaMraNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.ProjectView
 import edu.duke.bartesaghi.micromon.views.SingleParticleClassSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView
+import edu.duke.bartesaghi.micromon.views.TomographySvaMraView
 import edu.duke.bartesaghi.micromon.views.TomographySvaRefineView
 import edu.duke.bartesaghi.micromon.views.Viewport
 import kotlinx.coroutines.Job
@@ -441,6 +443,7 @@ class ProjectJobsPanelHost(
 		TomographyClassSelectionView.discardActive()
 		TomographySvaClassifyView.discardActive()
 		TomographySvaRefineView.discardActive()
+		TomographySvaMraView.discardActive()
 		blockViewReloadJob = AppScope.launch {
 			clearBlockViewContent(layout)
 
@@ -617,7 +620,13 @@ class ProjectJobsPanelHost(
 						val job = realtimeMsg.job()
 						rememberJob(job)
 						jobsMonitor.updateJobName(job.jobId, job)
-						blockContext?.findNode(job.jobId)?.baseJob = job
+						val node = blockContext?.findNode(job.jobId)
+						// Mode 3 publishes the reference before alignments finish and notifies here.
+						if (node?.config?.id == TomographySvaMraNodeConfig.ID) {
+							node.refreshImagesOnNextJobUpdate = true
+							TomographySvaMraView.refreshReference()
+						}
+						node?.baseJob = job
 						if (job.jobId == focusJobIdForStatus) {
 							FocusBlockStats.notify(job)
 						}
@@ -637,13 +646,18 @@ class ProjectJobsPanelHost(
 										val job = loadBlockJob(focusId)
 										focusNode?.baseJob = job
 										FocusBlockStats.notify(job)
-										if (realtimeMsg.jobId == focusId
-											&& (focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
-												|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID
-												|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID)
-										) {
-											refreshFocusBlockView(focusNode)
-										}
+						if (realtimeMsg.jobId == focusId
+							&& focusNode?.config?.id == TomographySvaMraNodeConfig.ID
+						) {
+							TomographySvaMraView.refreshReference()
+						}
+						if (realtimeMsg.jobId == focusId
+							&& (focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
+								|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID
+								|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID)
+						) {
+							refreshFocusBlockView(focusNode)
+						}
 									} catch (_: Throwable) {
 										// leave stats as-is if refetch fails
 									}

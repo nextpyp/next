@@ -2,12 +2,25 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
+import edu.duke.bartesaghi.micromon.nodes.TomographyImportDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyImportDataPureNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyMergeDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyMergeParticlesNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPickingClosedNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPickingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPreprocessingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyPurePreprocessingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographySessionDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyWarpPreprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleImportDataNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePickingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePreprocessingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePrismPypNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticlePurePreprocessingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleSessionDataNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.TomographyPickingClosedNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.TomographyPickingNode
 import edu.duke.bartesaghi.micromon.services.BlocksServiceManager
 import edu.duke.bartesaghi.micromon.services.IBlocksService
 import edu.duke.bartesaghi.micromon.services.NoneFilterOption
@@ -123,6 +136,57 @@ fun spaMicrographFilterSourceNode(upstreamNode: Node): Node? {
 				|| it is SingleParticleSessionDataNode
 		}
 }
+
+/**
+ * Particle-picking blocks that save a table filter of tilt series.
+ * The next block downstream lists those names and writes the chosen subset at launch.
+ */
+fun Node.savedPickingTiltSeriesFilters(): Boolean =
+	this is TomographyPickingNode || this is TomographyPickingClosedNode
+
+
+private val tiltSeriesTableFilterOwnerIds = setOf(
+	TomographyPickingNodeConfig.ID,
+	TomographyPickingClosedNodeConfig.ID,
+	TomographyPreprocessingNodeConfig.ID,
+	TomographyPurePreprocessingNodeConfig.ID,
+	TomographyImportDataNodeConfig.ID,
+	TomographyImportDataPureNodeConfig.ID,
+	TomographySessionDataNodeConfig.ID,
+	TomographyRelionDataNodeConfig.ID,
+	TomographyMergeDataNodeConfig.ID,
+	TomographyMergeParticlesNodeConfig.ID,
+	TomographyWarpPreprocessingNodeConfig.ID,
+)
+
+/** The block this one is wired to, when that block saved a table filter of tilt series. */
+fun tiltSeriesFilterSourceNode(upstreamNode: Node): Node? =
+	upstreamNode.takeIf { it.config.id in tiltSeriesTableFilterOwnerIds }
+
+fun tiltSeriesFilterSelect(upstreamNode: Node, label: String = "Filter tilt-series"): StringFormControl {
+	val source = tiltSeriesFilterSourceNode(upstreamNode) ?: return HiddenString()
+	return SelectRemote(
+		serviceManager = BlocksServiceManager,
+		function = IBlocksService::filterOptions,
+		stateFunction = { source.jobId },
+		label = label,
+		preload = true
+	)
+}
+
+fun <T : Any> noneFilterMapper(
+	getFilter: (T) -> String?,
+	copyFilter: (T, String?) -> T,
+): ArgsMapper<T> =
+	ArgsMapper(
+		toForm = { args ->
+			if (getFilter(args) == null) copyFilter(args, NoneFilterOption) else args
+		},
+		fromForm = { args ->
+			if (getFilter(args) == NoneFilterOption) copyFilter(args, null) else args
+		}
+	)
+
 
 fun spaMicrographFilterControls(upstreamNode: Node): Pair<StringFormControl, StringFormControl> {
 	val source = spaMicrographFilterSourceNode(upstreamNode)

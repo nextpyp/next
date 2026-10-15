@@ -88,6 +88,7 @@ class TomographyParticlesEvalNode(
 					|| upstreamNode is TomographyImportDataPureNode
 					|| upstreamNode is TomographySessionDataNode
 					|| upstreamNode is TomographyRelionDataNode
+					|| upstreamNode.savedPickingTiltSeriesFilters()
 
 				add(TomographyParticlesEvalArgs::filter,
 					// look for the preprocessing job in the upstream node to get the filter

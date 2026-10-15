@@ -12,7 +12,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class TomographySvaArgs(
-	val values: ArgValuesToml
+	val values: ArgValuesToml,
+	/** Saved table filter from particle picking or preprocessing. Null processes every tilt series. */
+	val filter: String? = null
 ) {
 	companion object
 }

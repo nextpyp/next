@@ -145,6 +145,7 @@ object NodeConfigs {
 	 *   another legacy SVA, Reference-based refinement, or Ab-initio reconstruction
 	 * - Calculate reconstruction / Ab-initio / Reference-based after SVA centering,
 	 *   SVA classification, Class Selection, or legacy Sub-tomogram averaging
+	 * - STA centering only after Sub-volume Extraction
 	 * - Centering only feeds classification or the reconstruction family
 	 * - Classification only feeds refine or the reconstruction family
 	 * - Class Selection only feeds the reconstruction family (same off-ramps as
@@ -220,12 +221,12 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Class Selection cannot feed particle extraction (SPA or tomography)
+		// Tomography Class Selection does not feed Particle Stack Extraction or
+		// Sub-volume Extraction. SPA Class Selection does not feed those either.
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID
 			|| outNodeConfig.id == TomographyClassSelectionNodeConfig.ID
 		) {
-			if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
-				|| inNodeConfig.id == TomographyStackExtractNodeConfig.ID
+			if (inNodeConfig.id == TomographyStackExtractNodeConfig.ID
 				|| inNodeConfig.id == TomographySubvolExtractNodeConfig.ID
 			) {
 				return false
@@ -278,11 +279,12 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// SPA Class Selection only feeds 2D Classification, Relion 3D initial
-		// reference / classification / refinement, or Relion helical reconstruction;
-		// Class Selection cannot nest or feed Particle Extraction
+		// SPA Class Selection only feeds 2D Classification, Particle Extraction,
+		// Relion 3D initial reference / classification / refinement, or Relion
+		// helical reconstruction; Class Selection cannot nest
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
@@ -305,13 +307,11 @@ object NodeConfigs {
 		if (outNodeConfig.id == TomographySvaCenterNodeConfig.ID) {
 			return SvaFamily.isCenterDownstream(inNodeConfig.id) && inData.type == outData.type
 		}
-		if (inNodeConfig.id == TomographySvaCenterNodeConfig.ID) {
-			if (outNodeConfig.id == TomographySvaClassifyNodeConfig.ID
-				|| outNodeConfig.id == TomographySvaRefineNodeConfig.ID
-				|| outNodeConfig.id == TomographySvaMraNodeConfig.ID
-			) {
-				return false
-			}
+		// STA centering only after Sub-volume Extraction.
+		if (inNodeConfig.id == TomographySvaCenterNodeConfig.ID
+			&& outNodeConfig.id != TomographySubvolExtractNodeConfig.ID
+		) {
+			return false
 		}
 		if (inNodeConfig.id == TomographySvaClassifyNodeConfig.ID) {
 			if (outNodeConfig.id != TomographySvaCenterNodeConfig.ID

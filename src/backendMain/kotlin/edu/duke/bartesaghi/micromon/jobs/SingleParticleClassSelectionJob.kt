@@ -14,7 +14,14 @@ import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
+import java.nio.file.Path
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.div
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.isSymbolicLink
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readText
 
 
 class SingleParticleClassSelectionJob(
@@ -113,7 +120,7 @@ class SingleParticleClassSelectionJob(
 			diagramImageURL(),
 			excludedClassNums,
 			selectionSource,
-			spaDisplayedParticleCountForDisplay(),
+			selectedParticleCount().takeIf { it > 0L } ?: spaDisplayedParticleCountForDisplay(),
 			selectedClassNums(),
 			excludedBySplit,
 			splitIndexes()
@@ -187,8 +194,38 @@ class SingleParticleClassSelectionJob(
 		return classNums.filter { it !in excluded }
 	}
 
-	fun selectedParticleCount(): Long =
-		storedDisplayedParticleCount() ?: 0L
+	fun selectedParticleCount(): Long {
+		val fromClasses = countSelectedClassParticles()
+		if (fromClasses > 0L) {
+			if (fromClasses != displayedParticleCount) {
+				rememberDisplayedParticleCount(fromClasses)
+			}
+			return fromClasses
+		}
+		return storedDisplayedParticleCount() ?: 0L
+	}
+
+	/** Particles in the classes the user kept, from upstream 2D class occupancies. */
+	private fun countSelectedClassParticles(): Long {
+		val splits = splitIndexes()
+		if (splits.size > 1) {
+			val bySplit = latestUpstreamClassesBySplit()
+			if (bySplit.isEmpty()) {
+				return 0L
+			}
+			return splits.sumOf { split ->
+				selectedParticleCountFromClasses(
+					bySplit[split]?.classes.orEmpty(),
+					excludedForSplit(split).toSet()
+				)
+			}
+		}
+		val classes = latestUpstreamClasses()?.classes.orEmpty()
+		if (classes.isEmpty() || classes.all { it.numParticles <= 0 }) {
+			return 0L
+		}
+		return selectedParticleCountFromClasses(classes, excludedClassNums.toSet())
+	}
 
 	fun latestUpstreamClassesBySplit(): Map<Int, TwoDClasses> {
 		val upstream = findUpstreamClass2dJob() ?: return emptyMap()
@@ -257,6 +294,54 @@ class SingleParticleClassSelectionJob(
 		}
 		val file = outDir / "selected_classes.txt"
 		file.writeStringAs(project.osUsername, included.joinToString("\n"))
+		writeSelectedParticlesStar(included.toSet())
+	}
+
+	/**
+	 * Filament selection leaves every class in run_data.star and points
+	 * particles.star at that file. Downstream blocks and the particle count
+	 * read particles.star, so rewrite it to the classes kept in the UI.
+	 */
+	/** Replace a filament symlink with a star that contains only the kept classes. */
+	suspend fun ensureSelectedParticlesStar() {
+		val dest = selectDir() / "particles.star"
+		if (!dest.isSymbolicLink()) {
+			return
+		}
+		writeSelectedParticlesStar(selectedClassNums().toSet())
+	}
+
+	private suspend fun writeSelectedParticlesStar(included: Set<Int>) {
+		if (included.isEmpty()) {
+			return
+		}
+		val source = particleStarSource() ?: return
+		val parsed = SvaParticleClassFilter.parse(source.readText())
+		if (parsed.rows.none { it.classNum != null }) {
+			return
+		}
+		val project = projectOrThrow()
+		val dest = selectDir() / "particles.star"
+		if (dest.isSymbolicLink()) {
+			dest.deleteIfExists()
+		}
+		dest.writeStringAs(project.osUsername, parsed.filter(included))
+	}
+
+	/** Unfiltered particle STAR: filament run_data.star, else the latest Class2D data star. */
+	private fun particleStarSource(): Path? {
+		val runData = selectDir() / "run_data.star"
+		if (runData.isRegularFile() && !runData.isSymbolicLink()) {
+			return runData
+		}
+		val class2d = findUpstreamClass2dJob() ?: return null
+		val dir = class2d.dir / "relion" / "Class2D"
+		if (!dir.isDirectory()) {
+			return null
+		}
+		return dir.listDirectoryEntries("run_it*_data.star")
+			.filter { it.isRegularFile() }
+			.maxByOrNull { it.fileName.toString() }
 	}
 
 	fun hasFinishedOutput(): Boolean =

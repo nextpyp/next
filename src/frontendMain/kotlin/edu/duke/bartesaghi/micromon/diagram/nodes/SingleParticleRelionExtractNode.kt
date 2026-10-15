@@ -76,12 +76,30 @@ class SingleParticleRelionExtractNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticleRelionExtractArgs>().apply {
+				val filterSource = spaMicrographFilterSourceNode(upstreamNode)
+				add(
+					SingleParticleRelionExtractArgs::filterTable,
+					if (filterSource != null) {
+						micrographFilterSelect(filterSource, PreprocessingFilterType.TABLE, "Filter micrographs")
+					} else {
+						HiddenString()
+					}
+				)
 				add(SingleParticleRelionExtractArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			form.init(args)
+			val mapper = ArgsMapper<SingleParticleRelionExtractArgs>(
+				toForm = { pending ->
+					if (pending.filterTable == null) pending.copy(filterTable = NoneFilterOption) else pending
+				},
+				fromForm = { pending ->
+					if (pending.filterTable == NoneFilterOption) pending.copy(filterTable = null) else pending
+				}
+			)
+
+			form.init(args, mapper)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}

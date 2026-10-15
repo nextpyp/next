@@ -13,7 +13,7 @@ import org.bson.conversions.Bson
 class TomographyPickingClosedJob(
 	userId: String,
 	projectId: String
-) : Job(userId, projectId, config), TiltSeriesesJob {
+) : Job(userId, projectId, config), TiltSeriesesJob, FilteredJob {
 
 	val args = JobArgs<TomographyPickingClosedArgs>()
 	override var latestTiltSeriesId: String? = null
@@ -121,12 +121,21 @@ class TomographyPickingClosedJob(
 		Database.instance.tiltSeries.deleteAll(idOrThrow)
 		Database.instance.particleLists.deleteAll(idOrThrow)
 		Database.instance.particles.deleteAllParticles(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
 
 		// also reset the finished args
 		args.unrun()
 		latestTiltSeriesId = null
 		update()
 	}
+
+	override val filterableJobId get() = idOrThrow
+	override val filters get() = PreprocessingFilters.ofJob(idOrThrow)
+
+	override fun resolveFilter(filter: PreprocessingFilter): List<String> =
+		FilteredJob.resolveFilterTiltSeries(idOrThrow, filter)
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

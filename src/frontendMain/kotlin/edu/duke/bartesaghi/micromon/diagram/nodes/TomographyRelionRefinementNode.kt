@@ -86,6 +86,7 @@ class TomographyRelionRefinementNode(
 					|| upstreamNode is TomographySessionDataNode
 					|| upstreamNode is TomographyPurePreprocessingNode
 					|| upstreamNode is TomographyDenoisingEvalNode
+					|| upstreamNode.savedPickingTiltSeriesFilters()
 				add(TomographyRelionRefinementArgs::filter,
 					// look for the preprocessing job in the upstream node to get the filter
 					if (upstreamIsPreprocessing) {

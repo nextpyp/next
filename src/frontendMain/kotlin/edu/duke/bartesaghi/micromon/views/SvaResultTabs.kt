@@ -409,11 +409,27 @@ class SvaReferencesMapTab(
 	}
 
 	fun revalidate() {
+		revalidateImages()
+		reloadDownloads()
+	}
+
+	/** Reload the previews. Safe to call repeatedly: an unchanged image is left in place. */
+	fun revalidateImages() {
 		for (img in referencesImages) img.revalidate()
 		for (img in referencesFilteredImages) img.revalidate()
+	}
+
+	fun reloadDownloads() {
 		for (download in referencesMrcDownloads) download.load()
 		for (download in referencesFilteredMrcDownloads) download.load()
 	}
+
+	/** True once every reference preview is a real map, not a missing-file placeholder. */
+	fun referencesReady(): Boolean =
+		referencesImages.isNotEmpty()
+			&& referencesFilteredImages.isNotEmpty()
+			&& referencesImages.all { it.ready }
+			&& referencesFilteredImages.all { it.ready }
 }
 
 

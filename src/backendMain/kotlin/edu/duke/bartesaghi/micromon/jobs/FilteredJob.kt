@@ -67,3 +67,13 @@ interface FilteredJob {
 /** Nearest ancestor (including this job) that owns saved micrograph filters. */
 fun Job.findMicrographFilterSource(): FilteredJob? =
 	ancestry().filterIsInstance<FilteredJob>().firstOrNull()
+
+/** Write the named table filter from the block this job is wired to directly. */
+suspend fun Job.writeSelectedTiltSeriesFilter(name: String?) {
+	if (name == null) {
+		return
+	}
+	val source = inputs.singleOrNull()?.resolveJob<Job>() as? FilteredJob
+		?: throw ServiceException("no upstream block owns saved tilt-series filters")
+	source.writeFilter(name, dir, projectOrThrow().osUsername, PreprocessingFilterType.TABLE)
+}

@@ -84,6 +84,7 @@ class TomographyInitialRefineRelionNode(
 					|| upstreamNode is TomographySessionDataNode
 					|| upstreamNode is TomographyPurePreprocessingNode
 					|| upstreamNode is TomographyDenoisingEvalNode
+					|| upstreamNode.savedPickingTiltSeriesFilters()
 				add(TomographyInitialRefineRelionArgs::filter,
 					if (upstreamIsPreprocessing) {
 						SelectRemote(

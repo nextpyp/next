@@ -279,6 +279,33 @@ object ExtractGallery {
 		Class2dStarParser.countParticleRows(starFile).toLong()
 
 	/**
+	 * Particle rows in frealign/{job}_original_volumes.txt.
+	 * One file, one row per extracted sub-volume. Null when that file is not written yet.
+	 */
+	fun countVolumeRows(jobDir: Path): Long? {
+		val frealign = (jobDir / "frealign").toFile()
+		if (!frealign.isDirectory) {
+			return null
+		}
+		val volumes = frealign.listFiles()
+			?.filter { it.isFile && it.name.endsWith("_original_volumes.txt") }
+			?.maxByOrNull { it.lastModified() }
+			?: return null
+		var count = 0L
+		volumes.bufferedReader().use { reader ->
+			while (true) {
+				val line = reader.readLine() ?: break
+				val trimmed = line.trim()
+				if (trimmed.isEmpty() || trimmed.startsWith("number", ignoreCase = true)) {
+					continue
+				}
+				count++
+			}
+		}
+		return count
+	}
+
+	/**
 	 * Particle rows written by tomography stack extraction.
 	 * Warp export puts `{job}_particles.star` in `relion/`, not `relion/stacks/particles.star`.
 	 */

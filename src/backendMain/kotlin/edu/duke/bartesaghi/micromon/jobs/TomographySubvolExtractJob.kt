@@ -1,14 +1,13 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographySubvolExtractNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
-import kotlin.io.path.div
-import kotlin.io.path.exists
 
 
 class TomographySubvolExtractJob(
@@ -36,11 +35,13 @@ class TomographySubvolExtractJob(
 
 		private fun TomographySubvolExtractArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
+			doc["filter"] = filter
 		}
 
 		private fun TomographySubvolExtractArgs.Companion.fromDoc(doc: Document) =
 			TomographySubvolExtractArgs(
-				doc.getString("values")
+				values = doc.getString("values"),
+				filter = doc.getString("filter")
 			)
 	}
 
@@ -77,26 +78,38 @@ class TomographySubvolExtractJob(
 			ExtractGallery.imageUrls(idOrThrow, summary?.galleryNames.orEmpty())
 		)
 
-	fun extractedCount(): Long {
-		val sva = dir / "sva"
-		if (!sva.exists()) {
-			return 0
-		}
-		return sva.toFile().listFiles()
-			?.count { it.isFile && (it.name.endsWith(".rec") || (it.name.endsWith(".txt") && !it.name.endsWith("_stack.txt"))) }
-			?.toLong()
-			?: 0
-	}
+	fun extractedCount(): Long? =
+		ExtractGallery.countVolumeRows(dir)
 
 	fun seriesCount(): Long {
 		ExtractGallery.countFilms(dir)?.let { return it }
 		return ExtractGallery.readNames(dir).size.toLong()
 	}
 
-	private fun particleCountForDisplay(): Long? =
-		displayCount(storedDisplayedParticleCount()) {
-			extractedCount().also { rememberDisplayedParticleCount(it) }
+	private fun particleCountForDisplay(): Long? {
+		// Project load uses the count PYP stored when it wrote the volumes file.
+		// Opening the block reads that one file and replaces a stale saved count.
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return storedDisplayedParticleCount()
 		}
+		val counted = extractedCount()
+		if (counted != null && counted > 0L) {
+			if (counted != displayedParticleCount) {
+				rememberDisplayedParticleCount(counted)
+			}
+			return counted
+		}
+		return storedDisplayedParticleCount()
+	}
+
+	private fun clearDisplayedParticleCount() {
+		displayedParticleCount = null
+		val jobId = id ?: return
+		try {
+			Database.instance.jobs.update(jobId, Updates.set("displayedParticleCount", null))
+		} catch (_: Throwable) {
+		}
+	}
 
 	private fun seriesCountForDisplay(): Long? =
 		displayCount(storedDisplayedSeriesCount()) {
@@ -105,13 +118,19 @@ class TomographySubvolExtractJob(
 
 	override suspend fun launch(runId: Int) {
 
+		clearDisplayedParticleCount()
+
 		val project = projectOrThrow()
+
+		val newestArgs = args.newestOrThrow().args
 
 		wwwDir.recreate()
 
 		inMovieRefinement?.resolveJob<Job>()
 			?: directParentJob()
 			?: throw IllegalStateException("no extraction input configured")
+
+		writeSelectedTiltSeriesFilter(newestArgs.filter)
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"

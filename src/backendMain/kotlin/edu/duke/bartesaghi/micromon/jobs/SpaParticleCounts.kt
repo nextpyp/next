@@ -17,8 +17,8 @@ data class SpaSourceCounts(
 /**
  * Particle counts shown on Relion SPA blocks after 2D classification use Relion
  * extracted-particle rows (Extract/particles.star or Class2D data.star), including
- * helical segments. Class Selection reports Relion rows in Select/particles.star
- * (or selected-class occupancies before that subset exists). Upstream picking
+ * helical segments. Class Selection reports particles in the classes kept in the
+ * UI, not every row of an unfiltered filament run_data.star. Upstream picking
  * thumbnails stay in Mongo auto-particle units.
  *
  * PYP sends the row count when the block finishes. It is stored on the job as

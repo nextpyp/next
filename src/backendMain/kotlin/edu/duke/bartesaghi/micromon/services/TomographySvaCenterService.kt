@@ -3,12 +3,16 @@ package edu.duke.bartesaghi.micromon.services
 import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
+import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.TomographySvaCenterJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.jobs.seedSvaMode
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.TomographySvaCenterNodeConfig
 import edu.duke.bartesaghi.micromon.sanitizeExceptions
 import io.ktor.application.ApplicationCall
+import io.ktor.features.BadRequestException
 
 
 actual class TomographySvaCenterService : ITomographySvaCenterService, Service {
@@ -20,6 +24,19 @@ actual class TomographySvaCenterService : ITomographySvaCenterService, Service {
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		val upstreamJob = Job.fromIdOrThrow(inData.jobId)
+		val outData = upstreamJob.baseConfig.findOutput(inData.dataId)
+			?: throw BadRequestException("unknown upstream output ${inData.dataId}")
+		val allowed = TomographySvaCenterNodeConfig.inputs.any { candidate ->
+			NodeConfigs.isCompatibleConnection(
+				upstreamJob.baseConfig, outData,
+				TomographySvaCenterNodeConfig, candidate
+			)
+		}
+		if (!allowed) {
+			throw BadRequestException("STA centering can only follow Sub-volume Extraction")
+		}
 
 		val job = TomographySvaCenterJob(userId, projectId)
 		job.args.next = args.copy(values = seedSvaMode(args.values, "0"))

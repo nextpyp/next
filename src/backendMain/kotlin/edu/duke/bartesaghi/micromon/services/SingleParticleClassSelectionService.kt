@@ -68,6 +68,7 @@ actual class SingleParticleClassSelectionService : ISingleParticleClassSelection
 	override suspend fun getSelection(jobId: String): ClassSelectionState = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job
 		job.loadAutomaticSelectionIfNeeded()
+		job.ensureSelectedParticlesStar()
 		selectionState(job)
 	}
 
