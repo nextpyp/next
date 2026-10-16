@@ -626,6 +626,9 @@ class ProjectJobsPanelHost(
 							node.refreshImagesOnNextJobUpdate = true
 							TomographySvaMraView.refreshReference()
 						}
+						if (node?.config?.id == TomographySvaClassifyNodeConfig.ID && job.jobId == focusJobIdForStatus) {
+							TomographySvaClassifyView.refreshParticles()
+						}
 						node?.baseJob = job
 						if (job.jobId == focusJobIdForStatus) {
 							FocusBlockStats.notify(job)

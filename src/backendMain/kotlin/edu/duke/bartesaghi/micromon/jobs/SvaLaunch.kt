@@ -201,9 +201,10 @@ fun Job.svaClassSelectionOrder(): List<Int> {
  * Prefers on-disk PYP logs, then cluster stdout / streamed pypLog.
  */
 fun Job.svaClassOccupanciesFromLogs(): Map<Int, Int> {
-	if (!svaHasFinishedRun()) {
-		return emptyMap()
-	}
+	// Membership is logged ("Class N(count):") before the block is marked
+	// finished, while references are still being written. Read it then so
+	// the gallery does not keep the classes.txt fallback, which counts
+	// unassigned particles as class 1.
 	val fromFiles = SvaClassOccupancy.latestByClass(svaRunLogText())
 	if (fromFiles.isNotEmpty()) {
 		return fromFiles

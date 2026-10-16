@@ -181,7 +181,10 @@ class TomographySvaClassifyJob(
 	fun avgDir() = svaAvgDir()
 
 	suspend fun classList(): TomographyClassSelectionClasses {
-		if (!svaHasFinishedRun()) {
+		val params = params()
+		val n = params?.numClasses ?: 0
+		val occupancies = classOccupancies()
+		if (!svaHasFinishedRun() && occupancies.isEmpty()) {
 			return TomographyClassSelectionClasses(
 				upstreamJobId = idOrThrow,
 				numClasses = 0,
@@ -189,10 +192,7 @@ class TomographySvaClassifyJob(
 				metadataLabels = listOf(SvaThreefoldedness.METADATA_LABEL)
 			)
 		}
-		val params = params()
-		val n = params?.numClasses ?: 0
 		val blockIter = svaBlockIteration()
-		val occupancies = classOccupancies()
 		val scores = classThreefoldedness()
 		val label = SvaThreefoldedness.labelFor(scores, blockIter)
 		val classes = (1..n).map { classNum ->
@@ -243,11 +243,11 @@ class TomographySvaClassifyJob(
 	}
 
 	private suspend fun classOccupancies(): Map<Int, Int> {
-		val key = "${idOrThrow}:${params()?.numClasses ?: 0}:${params()?.numIterations ?: 0}"
-		occupancyCache[key]?.let { return it }
+		// Do not cache. A classes.txt read before the membership log is
+		// available would otherwise stick for the rest of the process, and
+		// cutOffset 0 includes particles that were never assigned.
 		val fromLogs = svaClassOccupanciesFromLogs()
 		if (fromLogs.isNotEmpty()) {
-			occupancyCache[key] = fromLogs
 			return fromLogs
 		}
 		val dataset = dir.fileName.toString()
@@ -265,7 +265,6 @@ class TomographySvaClassifyJob(
 			}
 			val counts = parsed.countsByClass()
 			if (counts.isNotEmpty()) {
-				occupancyCache[key] = counts
 				return counts
 			}
 		}

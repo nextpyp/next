@@ -108,10 +108,12 @@ class TomographySvaRefineJob(
 	override suspend fun data(): TomographySvaRefineData {
 		val available = displayedClassNums()
 		val included = selectedClassNums()
+		val latestIteration = discoverSvaClassOutputs(refined = true)?.second?.takeIf { it > 0 }
+			?: (params()?.numIterations ?: 1).coerceAtLeast(1)
 		return TomographySvaRefineData(
 			commonData(),
 			args,
-			ITomography3DAVGService.refinedClassImagePath(idOrThrow, 1, included.firstOrNull() ?: available.firstOrNull() ?: 1, ImageSize.Small),
+			ITomography3DAVGService.refinedClassImagePath(idOrThrow, latestIteration, included.firstOrNull() ?: available.firstOrNull() ?: 1, ImageSize.Small),
 			if (svaHasFinishedRun()) pypParametersOrNewestArgs().svaJobInfoString(
 				classCount = displayedClassNums().size.takeIf { it > 0 }
 					?: (params()?.numClasses ?: 0).takeIf { it > 0 }

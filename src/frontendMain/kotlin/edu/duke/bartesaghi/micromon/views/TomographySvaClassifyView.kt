@@ -41,6 +41,17 @@ class TomographySvaClassifyView(
 			active = null
 		}
 
+		/** Reload per-class particle counts on the open gallery. */
+		fun refreshParticles() {
+			val view = active ?: return
+			AppScope.launch {
+				try {
+					view.applyOccupancies(Services.tomographySvaClassify.getClasses(view.job.jobId))
+				} catch (_: Throwable) {
+				}
+			}
+		}
+
 		override fun register(routing: Routing, viewport: Viewport) {
 			routing.registerParams("^/project/($urlToken)/($urlToken)/${TomographySvaClassifyNode.urlFragment}/($urlToken)$") { userId, projectId, jobId ->
 				AppScope.launch {
@@ -318,19 +329,36 @@ class TomographySvaClassifyView(
 	}
 
 	private fun applyClassMetadata(meta: TomographyClassSelectionClasses) {
-		if (meta.classes.isEmpty()) return
-		val byNum = meta.classes.associateBy { it.classNum }
-		val current = classesInfo ?: return
-		classesInfo = current.copy(
-			classes = current.classes.map { cls ->
-				val extra = byNum[cls.classNum] ?: return@map cls
-				cls.copy(
-					numParticles = if (cls.numParticles > 0) cls.numParticles else extra.numParticles,
-					metadata = extra.metadata
-				)
-			},
-			metadataLabels = meta.metadataLabels.ifEmpty { current.metadataLabels }
-		)
+		applyOccupancies(meta)
+	}
+
+	private fun applyOccupancies(info: TomographyClassSelectionClasses) {
+		if (info.classes.isEmpty()) return
+		if (iterations.isEmpty()) {
+			val iters = info.galleryIterations().ifEmpty {
+				listOf(info.displayIteration).filter { it > 0 }
+			}
+			iterations.addAll(iters)
+			if (iterations.isNotEmpty()) {
+				iterationsNav.showItem(iterations.lastIndex, true)
+			}
+		}
+		val current = classesInfo
+		classesInfo = if (current == null || current.classes.isEmpty()) {
+			info
+		} else {
+			val byNum = info.classes.associateBy { it.classNum }
+			current.copy(
+				classes = current.classes.map { cls ->
+					val extra = byNum[cls.classNum] ?: return@map cls
+					cls.copy(
+						numParticles = if (extra.numParticles > 0) extra.numParticles else cls.numParticles,
+						metadata = extra.metadata.ifEmpty { cls.metadata }
+					)
+				},
+				metadataLabels = info.metadataLabels.ifEmpty { current.metadataLabels }
+			)
+		}
 		updateGallery()
 		refreshStatus()
 		syncDiagram()
