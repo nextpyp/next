@@ -59,6 +59,15 @@ class LogStreamer(
 	 */
 	private val logView = LogView(keepLevelsWhenCleared = true)
 	private var progressBar: LogProgressBar? = null
+
+	/**
+	 * A Relion bar read in pieces. The time prefix stays here until the mouse shows up on a later
+	 * message, including one that arrives in the next websocket frame.
+	 */
+	private val relionStitch = RelionFragmentStitcher<StreamLogMsg>(
+		liner = { it.msg },
+		rewrite = { item, text -> item.copy(msg = text) },
+	)
 	private val resultGlyphElem = Span(classes = setOf("array-log-result"))
 	private var websocketControl: WebsocketControl
 	private var waitingNotice: Component? = null
@@ -174,7 +183,7 @@ class LogStreamer(
 		waitingNotice = logView.showLoading(text)
 	}
 
-	private fun addMsgs(messages: List<StreamLogMsg>) {
+	private fun addMsgs(messages: List<StreamLogMsg>, stitch: Boolean = true) {
 
 		if (messages.isNotEmpty()) {
 			clearWaitingNotice()
@@ -191,7 +200,9 @@ class LogStreamer(
 			}
 
 			var numFormattedLines = formattedLineCount
-			for (msg in messages) {
+			for (incoming in messages) {
+				val ready = if (stitch) relionStitch.push(incoming) else listOf(incoming)
+				for (msg in ready) {
 
 				// every line goes through the classifier, in order and exactly once, so that a dump
 				// spanning several messages carries its severity across all of them
@@ -229,6 +240,7 @@ class LogStreamer(
 					else -> renderLine(msg, classified)
 				}
 				numFormattedLines += 1
+				}
 			}
 			flushPlain()
 			formattedLineCount = numFormattedLines
@@ -352,6 +364,11 @@ class LogStreamer(
 		if (streamEnded) {
 			return
 		}
+		val leftover = relionStitch.flush()
+		if (leftover.isNotEmpty()) {
+			// already released from the stitcher; pushing them again would hold the time prefix once more
+			addMsgs(leftover, stitch = false)
+		}
 		streamEnded = true
 		autoScroll.enabled = false
 		if (connectionClosing) {
@@ -407,6 +424,7 @@ class LogStreamer(
 			}
 
 			progressBar = null
+			relionStitch.clear()
 			updateClusterJobResultGlyph(resultGlyphElem, msgInit.resultType, msgInit.exitCode)
 			logView.clearLog()
 			clearWaitingNotice()

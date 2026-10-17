@@ -141,6 +141,58 @@ data class RelionProgressInfo(
 
 		private val timeRegex = Regex("\\d+\\.?\\d*\\s*/\\s*(?:\\?+|\\d+\\.?\\d*)\\s+(?:sec|min|hrs)")
 
+		/**
+		 * The part of a log line after pyp's `path:line | ` prefix, or the whole line when it has none.
+		 *
+		 * Fragments of one bar are logged as separate records, so a saved log line still carries the
+		 * prefix. The bar itself is the message.
+		 */
+		fun payloadOf(line: String): String {
+			val pipe = line.lastIndexOf(" | ")
+			return if (pipe >= 0) line.substring(pipe + 3) else line
+		}
+
+		fun withPayload(line: String, payload: String): String {
+			val pipe = line.lastIndexOf(" | ")
+			return if (pipe >= 0) line.substring(0, pipe + 3) + payload else payload
+		}
+
+		/** A cheese left on its own line when a redraw was cut short of `[oo]`. */
+		fun isCheeseOnly(line: String): Boolean {
+			val trimmed = payloadOf(line).trim()
+			return trimmed == "[oo]" || trimmed == "oo]"
+		}
+
+		/**
+		 * The front of a bar that was read before the mouse: `8/ 8 sec ..........`, nothing else.
+		 */
+		fun isTimeFragment(line: String): Boolean {
+			val payload = payloadOf(line)
+			if (payload.contains(MOUSE)) {
+				return false
+			}
+			val match = timeRegex.find(payload) ?: return false
+			val rest = payload.removeRange(match.range)
+			return rest.all { it == '.' || it.isWhitespace() }
+		}
+
+		/**
+		 * The rest of a split bar: dots, the mouse, `yum!`, and a cheese remnant (`[oo]`, `oo]`, `]`).
+		 *
+		 * A blank line is not one of these. It ends the bar the way any other log line does.
+		 */
+		fun isContinuation(line: String): Boolean {
+			val payload = payloadOf(line)
+			if (payload.isBlank()) {
+				return false
+			}
+			return continuationRegex.matches(payload)
+		}
+
+		private val continuationRegex = Regex(
+			"^[.\\s]*(?:" + Regex.escape(MOUSE) + ")?[.\\s]*(?:\\[oo\\]|oo\\]|\\])?[.\\s]*(?:yum!)?\\s*$"
+		)
+
 		fun isProgress(line: String): Boolean =
 			line.contains(MOUSE) && timeRegex.containsMatchIn(line)
 
@@ -223,12 +275,88 @@ data class NativeProgressInfo(
 }
 
 
+/**
+ * Joins a Relion bar that a non-blocking read split across log lines.
+ *
+ * Relion reprints the bar with a carriage return and no newline. A read that returns before the next
+ * carriage return logs the time (`8/ 8 sec ..........`) and the mouse (`~~(,_,">`) as separate lines,
+ * and neither one is a bar on its own. A leftover `[oo]` is the cheese from the redraw before.
+ *
+ * Holds the time prefix until the following line finishes it, drops a lone cheese, and lets any other
+ * line through. [flush] emits a prefix that never got its mouse, so it is not lost at the end of a log.
+ */
+class RelionFragmentStitcher<T>(
+	private val liner: (T) -> String,
+	private val rewrite: (T, String) -> T,
+) {
+	private var held: T? = null
+	private var heldText: String? = null
+
+	fun push(item: T): List<T> {
+		val text = liner(item)
+		val payload = RelionProgressInfo.payloadOf(text)
+		if (RelionProgressInfo.isCheeseOnly(payload)) {
+			return emptyList()
+		}
+
+		val pending = held
+		val pendingText = heldText
+		if (pending != null && pendingText != null && RelionProgressInfo.isContinuation(payload)) {
+			val joined = RelionProgressInfo.withPayload(
+				pendingText,
+				RelionProgressInfo.payloadOf(pendingText) + payload,
+			)
+			// More of the bar may still be on the next line. Keep holding until the mouse arrives.
+			if (RelionProgressInfo.isTimeFragment(joined)) {
+				heldText = joined
+				return emptyList()
+			}
+			held = null
+			heldText = null
+			return listOf(rewrite(pending, joined))
+		}
+
+		val out = ArrayList<T>(2)
+		release()?.let { out.add(it) }
+		if (RelionProgressInfo.isTimeFragment(payload)) {
+			held = item
+			heldText = text
+			return out
+		}
+		out.add(item)
+		return out
+	}
+
+	fun flush(): List<T> =
+		release()?.let { listOf(it) } ?: emptyList()
+
+	fun clear() {
+		held = null
+		heldText = null
+	}
+
+	private fun release(): T? {
+		val item = held ?: return null
+		val text = heldText ?: return null
+		held = null
+		heldText = null
+		return if (liner(item) == text) item else rewrite(item, text)
+	}
+}
+
+
 fun <T> Sequence<T>.collapseProgress(
 	transformer: ((T) -> T)? = null,
-	liner: (T) -> String
-): Sequence<T> = object : Sequence<T> {
+	rewrite: (T, String) -> T = { _, text ->
+		@Suppress("UNCHECKED_CAST")
+		text as T
+	},
+	liner: (T) -> String,
+): Sequence<T> {
+	val stitched = stitchRelionFragments(liner, rewrite)
+	return object : Sequence<T> {
 
-	val input = this@collapseProgress.iterator()
+	val input = stitched.iterator()
 		.peeking()
 	val buf = ArrayDeque<T>()
 
@@ -297,6 +425,23 @@ fun <T> Sequence<T>.collapseProgress(
 			return progress
 				?: throw NoSuchElementException()
 		}
+	}
+	}
+}
+
+
+private fun <T> Sequence<T>.stitchRelionFragments(
+	liner: (T) -> String,
+	rewrite: (T, String) -> T,
+): Sequence<T> = sequence {
+	val stitcher = RelionFragmentStitcher(liner, rewrite)
+	for (item in this@stitchRelionFragments) {
+		for (ready in stitcher.push(item)) {
+			yield(ready)
+		}
+	}
+	for (ready in stitcher.flush()) {
+		yield(ready)
 	}
 }
 

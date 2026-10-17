@@ -513,6 +513,67 @@ class TestTQDMProgress : DescribeSpec({
 			""".trimMargin()
 		}
 
+		it("stitches a bar that was split across lines") {
+
+			val time = "8/ 8 sec .........."
+			val mouse = ".".repeat(47) + RelionProgressInfo.MOUSE + "oo]"
+			val laterTime = "9/ 9 sec " + ".".repeat(37)
+			val laterMouse = ".".repeat(23) + RelionProgressInfo.MOUSE + "]"
+			val joined = laterTime + laterMouse
+
+			// neither half is a bar on its own
+			RelionProgressInfo.isProgress(time) shouldBe false
+			RelionProgressInfo.isProgress(mouse) shouldBe false
+			RelionProgressInfo.isCheeseOnly("[oo]") shouldBe true
+
+			"""
+				|[oo]
+				|$time
+				|$mouse
+				|[oo]
+				|$laterTime
+				|$laterMouse
+				|Auto-refine: Iteration= 2
+			""".trimMargin().collapseProgress() shouldBe """
+				|$joined
+				|Auto-refine: Iteration= 2
+			""".trimMargin()
+
+			RelionProgressInfo.from(joined).shouldNotBeNull().apply {
+				timeLabel shouldBe "9/ 9 sec"
+				value shouldBe 37 + 23
+				// the describe block's `done` sample shadows this property
+				this.done shouldBe false
+			}
+
+			// a prefix that never meets its mouse is still logged, and the line after it is kept
+			"""
+				|$time
+				|Maximization...
+			""".trimMargin().collapseProgress() shouldBe """
+				|$time
+				|Maximization...
+			""".trimMargin()
+
+			val prefix = "2025-01-16 15:05:26 [INFO] pyp/refine/relion/relion5.py:2198 | "
+			val prefixedTime = prefix + time
+			val prefixedMouse = prefix + ".".repeat(20) + RelionProgressInfo.MOUSE + "    [oo]"
+			val prefixedJoined = prefix + time + ".".repeat(20) + RelionProgressInfo.MOUSE + "    [oo]"
+			"""
+				|$prefixedTime
+				|$prefixedMouse
+				|Auto-refine: Iteration= 2
+			""".trimMargin().collapseProgress() shouldBe """
+				|$prefixedJoined
+				|Auto-refine: Iteration= 2
+			""".trimMargin()
+
+			RelionProgressInfo.from(prefixedJoined).shouldNotBeNull().apply {
+				timeLabel shouldBe "8/ 8 sec"
+				value shouldBe 10 + 20
+			}
+		}
+
 		it("matches") {
 			val a = RelionProgressInfo.from(start).shouldNotBeNull().toNative()
 			val b = RelionProgressInfo.from(mid).shouldNotBeNull().toNative()

@@ -146,6 +146,7 @@ object StreamLog {
 		}
 			.collapseProgress(
 				liner = { it.msg },
+				rewrite = { line, msg -> line.copy(msg = msg) },
 				transformer = carriageReturnTrimmer(
 					liner = { it.msg },
 					factory = { line, msg -> line.copy(msg = msg) }
