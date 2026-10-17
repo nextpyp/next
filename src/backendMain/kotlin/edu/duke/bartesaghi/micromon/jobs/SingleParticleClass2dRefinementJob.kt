@@ -9,7 +9,6 @@ import edu.duke.bartesaghi.micromon.projects.RepresentativeImage
 import edu.duke.bartesaghi.micromon.projects.RepresentativeImageType
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
-import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -98,25 +97,9 @@ class SingleParticleClass2dRefinementJob(
 	override suspend fun launch(runId: Int) {
 
 		val project = projectOrThrow()
-		val newestArgs = args.newestOrThrow().args
 
 		// clear caches
 		wwwDir.recreate()
-
-		val upstreamJob = (inRefinements ?: inRefinement)?.resolveJob<Job>()
-			?: directParentJob()
-			?: throw IllegalStateException("no refinement input configured")
-
-		// write the selected micrograph filter (from picking or preprocessing) for PYP
-		val filterSource = upstreamJob.findMicrographFilterSource()
-		if (filterSource != null) {
-			newestArgs.filterTable?.let { name ->
-				filterSource.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
-			}
-			newestArgs.filterPrismpyp?.let { name ->
-				filterSource.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
-			}
-		}
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()

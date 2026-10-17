@@ -80,34 +80,14 @@ class SingleParticleClass2dRefinementNode(
 			showBlockArgsForm(caption) { host ->
 
 			val form = host.formPanel<SingleParticleClass2dRefinementArgs>().apply {
-
-				val (tableFilter, prismpypFilter) = spaMicrographFilterControls(upstreamNode)
-				add(SingleParticleClass2dRefinementArgs::filterTable, tableFilter)
-				add(SingleParticleClass2dRefinementArgs::filterPrismpyp, prismpypFilter)
-
+				// 2D Classification follows particle extraction, not particle picking,
+				// so it has no micrograph filter to choose.
 				add(SingleParticleClass2dRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
-			form.layoutMicrographFiltersOnOneRow()
 
-			// use the none filter option for the dropdowns, since the control can't handle nulls
-			val mapper = ArgsMapper<SingleParticleClass2dRefinementArgs>(
-				toForm = { a ->
-					var out = a
-					if (a.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
-					if (a.filterPrismpyp == null) out = out.copy(filterPrismpyp = NoneFilterOption)
-					out
-				},
-				fromForm = { a ->
-					var out = a
-					if (a.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
-					if (a.filterPrismpyp == NoneFilterOption) out = out.copy(filterPrismpyp = null)
-					out
-				}
-			)
-
-			form.init(args, mapper)
+			form.init(args)
 			if (enabled) {
-				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)
+				host.addSaveResetButtons(form, args, saveAndRun = saveAndRun, onDone = onDone)
 			}
 			}
 		}
