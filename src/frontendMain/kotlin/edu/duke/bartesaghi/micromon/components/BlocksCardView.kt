@@ -383,6 +383,9 @@ class BlocksCardView(
 			add(RowActionsMenu.Item("Open", "far fa-eye") {
 				BlockPaths.go(project, job.jobId, BlockPageTab.View)
 			})
+			add(RowActionsMenu.Item("Notes", "fas fa-sticky-note") {
+				BlockPaths.go(project, job.jobId, BlockPageTab.Notes)
+			})
 			onRevealInGraph?.let { cb ->
 				add(RowActionsMenu.Item("Reveal in graph", "fas fa-bullseye") { cb(job.jobId) })
 			}
@@ -530,6 +533,13 @@ class BlocksCardView(
 					BlockStatus.createStatusIcon(node)?.let { statusIcon ->
 						div(classes = setOf("block-card-status")) {
 							add(statusIcon)
+						}
+					}
+					if (node.hasNotes) {
+						div(classes = setOf("block-card-status")) {
+							iconStyled("fas fa-sticky-note", classes = setOf("block-notes-indicator")) {
+								title = "This block has notes"
+							}
 						}
 					}
 					this@BlocksCardView.addStarButton(this, job.jobId)

@@ -100,6 +100,10 @@ interface IProjectsService {
 	@KVBindingRoute("projects/jobModifiedTimes")
 	suspend fun getJobModifiedTimes(userId: String, projectId: String): List<BlockJobModified>
 
+	/** Job ids in this project whose notes file is present. */
+	@KVBindingRoute("projects/jobsWithNotes")
+	suspend fun jobsWithNotes(userId: String, projectId: String): List<String>
+
 	@KVBindingRoute("projects/sharedUsers/get")
 	suspend fun getSharedUsers(userId: String, projectId: String): List<UserData>
 

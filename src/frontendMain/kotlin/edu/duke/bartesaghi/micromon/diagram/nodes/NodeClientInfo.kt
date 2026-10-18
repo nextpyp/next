@@ -73,7 +73,18 @@ interface NodeClientInfo {
 	): Node {
 		val argValuesCopy = copyFrom.newestArgValues() ?: ""
 		val jobCopy = makeJob(project, argValuesCopy, input)
-		return makeNode(viewport, diagram, project, jobCopy)
+		var copiedNotes = false
+		try {
+			Services.jobs.copyNotes(copyFrom.jobId, jobCopy.jobId)
+			copiedNotes = copyFrom.hasNotes
+		} catch (t: Throwable) {
+			console.error("Failed to copy block notes", t)
+		}
+		return makeNode(viewport, diagram, project, jobCopy).also { node ->
+			if (copiedNotes) {
+				node.hasNotes = true
+			}
+		}
 	}
 
 	/** create a job on the server, optionally with an input from another node */

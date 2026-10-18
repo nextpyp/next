@@ -301,6 +301,16 @@ abstract class Node(
 			renderButtons()
 		}
 
+	/** True when this block has a notes file. Set after the project graph loads. */
+	var hasNotes: Boolean = false
+		set(value) {
+			if (field == value) {
+				return
+			}
+			field = value
+			renderButtons()
+		}
+
 	enum class EditMode(val enabled: Boolean, val label: String, val title: String) {
 		None(false, "Read/Edit", "Reading and editing is disabled"),
 		Full(true, "Edit", "Edit the block options"),
@@ -369,6 +379,10 @@ abstract class Node(
 				)
 			}
 
+			if (hasNotes) {
+				i("fas fa-sticky-note block-notes-indicator", title = "This block has notes")
+			}
+
 			val enableDelete = when (status) {
 
 				Status.Changed,
@@ -422,6 +436,13 @@ abstract class Node(
 							EditMode.ReadOnly -> icon("far fa-file-alt", className = "icon")
 						}
 						text(editMode.label)
+					}
+
+					dropdownItem(title = "Open notes for this block", onClick = {
+						BlockPaths.go(project, baseJob.jobId, BlockPageTab.Notes)
+					}) {
+						icon("fas fa-sticky-note", className = "icon")
+						text("Notes")
 					}
 					dropdownDivider()
 

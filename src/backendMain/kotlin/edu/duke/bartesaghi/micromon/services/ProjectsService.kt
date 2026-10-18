@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.auth.allowedPathOrThrow
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.Cluster
+import edu.duke.bartesaghi.micromon.jobs.BlockNotes
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
@@ -479,6 +480,14 @@ actual class ProjectsService : IProjectsService {
 				jobId = job.idOrThrow,
 				modifiedMs = jobDirModifiedMs(job)
 			)
+		}
+	}
+
+	override suspend fun jobsWithNotes(userId: String, projectId: String): List<String> = sanitizeExceptions {
+		val user = call.authOrThrow()
+		user.authProjectOrThrow(ProjectPermission.Read, userId, projectId)
+		Job.allFromProject(userId, projectId).mapNotNull { job ->
+			job.idOrThrow.takeIf { BlockNotes.exists(job) }
 		}
 	}
 

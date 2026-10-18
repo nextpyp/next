@@ -514,6 +514,11 @@ class BlocksTable(
 					}
 					span(this@BlocksTable.statusLabel(row.status))
 					BlockStatus.createMissingRequiredIcon(row.node)?.let { add(it) }
+					if (row.node.hasNotes) {
+						iconStyled("fas fa-sticky-note", classes = setOf("block-notes-indicator")) {
+							title = "This block has notes"
+						}
+					}
 				}
 				span(
 					row.lastRunTimestamp?.let { this@BlocksTable.formatRelativeTime(it) } ?: "Never",
@@ -597,6 +602,9 @@ class BlocksTable(
 		if (row.blockPath != null) {
 			add(RowActionsMenu.Item("Open", "far fa-eye") {
 				openBlock(row, BlockPageTab.View)
+			})
+			add(RowActionsMenu.Item("Notes", "fas fa-sticky-note") {
+				openBlock(row, BlockPageTab.Notes)
 			})
 		}
 		onRevealInGraph?.let { cb ->

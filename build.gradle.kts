@@ -246,6 +246,8 @@ kotlin {
 				implementation("org.reflections:reflections:0.10.2") // Apache 2
 				implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf:$serializationVersion") // Apache 2
 				implementation("io.pebbletemplates:pebble:3.2.2") // BSD 3-Clause
+				implementation("org.jsoup:jsoup:1.17.2") // MIT
+				implementation("com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10") // LGPL
 
 				// library for WebP support in ImageIO
 				implementation("io.github.darkxanter:webp-imageio:0.2.3") // Apache 2
@@ -362,6 +364,26 @@ kotlin {
 				implementation(npm("ansicolor", "1.1.100")) // Unlicense
 				implementation(npm("stacktrace-js", "2.0.2")) // MIT
 				implementation(npm("codemirror", "5.65.16")) // MIT
+				implementation(npm("@tiptap/core", "2.11.5")) // MIT
+				implementation(npm("@tiptap/pm", "2.11.5")) // MIT
+				implementation(npm("@tiptap/starter-kit", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-link", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-image", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-table", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-table-row", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-table-cell", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-table-header", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-task-list", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-task-item", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-placeholder", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-code-block", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-code-block-lowlight", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-text-align", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-highlight", "2.11.5")) // MIT
+				implementation(npm("@tiptap/extension-underline", "2.11.5")) // MIT
+				implementation(npm("tiptap-markdown", "0.8.10")) // MIT
+				implementation(npm("lowlight", "2.9.0")) // MIT
+				implementation(npm("highlight.js", "11.9.0")) // BSD-3-Clause
 
 				// dependencies for react-diagrams, see: https://projectstorm.gitbook.io/react-diagrams/getting-started
 				implementation(npm("closest", "0.0.1")) // MIT
@@ -400,6 +422,32 @@ rootProject.plugins.withType<YarnPlugin> {
 		resolution("@projectstorm/react-diagrams-core", "6.2.0")
 		resolution("@projectstorm/react-diagrams-defaults", "6.2.0")
 		resolution("@projectstorm/react-diagrams-routing","6.2.0")
+		// starter-kit depends on ^2.11.5, which yarn otherwise installs as 2.27.x
+		// next to the pinned 2.11.5 editor. One core copy keeps extensions compatible.
+		resolution("@tiptap/core", "2.11.5")
+		resolution("@tiptap/pm", "2.11.5")
+		resolution("@tiptap/extension-blockquote", "2.11.5")
+		resolution("@tiptap/extension-bold", "2.11.5")
+		resolution("@tiptap/extension-bullet-list", "2.11.5")
+		resolution("@tiptap/extension-code", "2.11.5")
+		resolution("@tiptap/extension-code-block", "2.11.5")
+		resolution("@tiptap/extension-document", "2.11.5")
+		resolution("@tiptap/extension-dropcursor", "2.11.5")
+		resolution("@tiptap/extension-gapcursor", "2.11.5")
+		resolution("@tiptap/extension-hard-break", "2.11.5")
+		resolution("@tiptap/extension-heading", "2.11.5")
+		resolution("@tiptap/extension-history", "2.11.5")
+		resolution("@tiptap/extension-horizontal-rule", "2.11.5")
+		resolution("@tiptap/extension-italic", "2.11.5")
+		resolution("@tiptap/extension-list-item", "2.11.5")
+		resolution("@tiptap/extension-ordered-list", "2.11.5")
+		resolution("@tiptap/extension-paragraph", "2.11.5")
+		resolution("@tiptap/extension-strike", "2.11.5")
+		resolution("@tiptap/extension-text", "2.11.5")
+		resolution("@tiptap/extension-text-align", "2.11.5")
+		resolution("@tiptap/extension-text-style", "2.11.5")
+		resolution("@tiptap/extension-highlight", "2.11.5")
+		resolution("@tiptap/extension-underline", "2.11.5")
 	}
 }
 

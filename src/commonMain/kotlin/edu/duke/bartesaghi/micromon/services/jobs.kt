@@ -91,12 +91,57 @@ interface IJobsService {
 	@KVBindingRoute("jobs/gainCheck")
 	suspend fun getGainCheck(jobId: String): Option<GainCheckData>
 
+	@KVBindingRoute("jobs/notes")
+	suspend fun getNotes(jobId: String): BlockNotesData
+
+	@KVBindingRoute("jobs/notes/status")
+	suspend fun notesStatus(jobId: String): BlockNotesData
+
+	@KVBindingRoute("jobs/notes/save")
+	suspend fun saveNotes(jobId: String, markdown: String): BlockNotesData
+
+	@KVBindingRoute("jobs/notes/image")
+	suspend fun uploadNoteImage(jobId: String, filename: String, mediaType: String, base64: String): String
+
+	@KVBindingRoute("jobs/notes/pdf")
+	suspend fun exportNotesPdf(jobId: String, html: String): String
+
+	@KVBindingRoute("jobs/notes/copy")
+	suspend fun copyNotes(fromJobId: String, toJobId: String)
+
 	companion object {
 
 		fun outputImage(jobId: String, size: ImageSize): String =
 			"/kv/jobs/$jobId/image/${size.id}"
+
+		fun noteImageUrl(jobId: String, name: String): String =
+			"/kv/jobs/$jobId/notes-images/$name"
+
+		fun notesPdfUrl(jobId: String): String =
+			"/kv/jobs/$jobId/notes.pdf"
 	}
 }
+
+/** Download name such as `P12-Apoferritin B4-Pre-processing notes.pdf`. */
+fun notesDownloadFilename(projectName: String, blockName: String, extension: String): String {
+	val raw = "$projectName $blockName notes.$extension"
+	val cleaned = raw
+		.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), " ")
+		.replace(Regex("""\s+"""), " ")
+		.trim()
+		.trim('.')
+	return cleaned.ifBlank { "notes.$extension" }
+}
+
+
+/** Markdown notes for one block, plus enough status to show the saved indicator. */
+@Serializable
+data class BlockNotesData(
+	val markdown: String,
+	val updatedMs: Long? = null,
+	val writable: Boolean = false,
+	val hasNotes: Boolean = false,
+)
 
 
 /**

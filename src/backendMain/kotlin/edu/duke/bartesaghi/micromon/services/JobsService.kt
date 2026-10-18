@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.mongo.permissions
 import edu.duke.bartesaghi.micromon.pyp.*
 import io.ktor.application.*
 import io.ktor.features.*
@@ -69,6 +70,32 @@ actual class JobsService : IJobsService, Service {
 				fun PipelineContext<Unit, ApplicationCall>.authJob(permission: ProjectPermission): AuthInfo<Job> {
 					val jobId = call.parameters.getOrFail("jobId")
 					return call.authJob(jobId, permission)
+				}
+
+				get("notes-images/{name}") {
+					call.respondExceptions {
+						val job = authJob(ProjectPermission.Read).job
+						val name = call.parameters.getOrFail("name")
+						val type = BlockNotes.imageContentType(name)
+							?: throw BadRequestException("Unsupported image")
+						val bytes = BlockNotes.readImage(job, name)
+						call.response.header(HttpHeaders.CacheControl, "private, max-age=86400")
+						call.respondBytes(bytes, ContentType.parse(type))
+					}
+				}
+
+				get("notes.pdf") {
+					call.respondExceptions {
+						val job = authJob(ProjectPermission.Read).job
+						val bytes = BlockNotes.readPdf(job)
+							?: throw NotFoundException()
+						call.response.header(HttpHeaders.CacheControl, "no-store")
+						call.response.header(
+							HttpHeaders.ContentDisposition,
+							notesAttachmentDisposition(job.notesPdfFilename())
+						)
+						call.respondBytes(bytes, ContentType.Application.Pdf)
+					}
 				}
 				
 				get("micrographs") {
@@ -1099,6 +1126,38 @@ actual class JobsService : IJobsService, Service {
 			.toJson()
 	}
 
+	override suspend fun getNotes(jobId: String): BlockNotesData = sanitizeExceptions {
+		val auth = jobId.authJob(ProjectPermission.Read)
+		BlockNotes.read(auth.job).copy(writable = auth.job.notesWritable(auth.user))
+	}
+
+	override suspend fun notesStatus(jobId: String): BlockNotesData = sanitizeExceptions {
+		val auth = jobId.authJob(ProjectPermission.Read)
+		BlockNotes.status(auth.job).copy(writable = auth.job.notesWritable(auth.user))
+	}
+
+	override suspend fun saveNotes(jobId: String, markdown: String): BlockNotesData = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Write).job
+		BlockNotes.write(job, markdown)
+	}
+
+	override suspend fun uploadNoteImage(jobId: String, filename: String, mediaType: String, base64: String): String = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Write).job
+		BlockNotes.saveImage(job, filename, mediaType, base64)
+	}
+
+	override suspend fun exportNotesPdf(jobId: String, html: String): String = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Write).job
+		BlockNotes.writePdf(job, html)
+		IJobsService.notesPdfUrl(jobId)
+	}
+
+	override suspend fun copyNotes(fromJobId: String, toJobId: String) = sanitizeExceptions {
+		val from = fromJobId.authJob(ProjectPermission.Read).job
+		val to = toJobId.authJob(ProjectPermission.Write).job
+		BlockNotes.copy(from, to)
+	}
+
 	override suspend fun getGainCheck(jobId: String): Option<GainCheckData> = sanitizeExceptions {
 
 		val job = jobId.authJob(ProjectPermission.Read).job
@@ -1119,6 +1178,29 @@ actual class JobsService : IJobsService, Service {
 			null.toOption()
 		}
 	}
+}
+
+
+private fun Job.notesWritable(user: edu.duke.bartesaghi.micromon.User): Boolean =
+	ProjectPermission.Write in user.permissions(projectOrThrow())
+
+private fun Job.notesPdfFilename(): String {
+	val projectLabel = try {
+		val project = projectOrThrow()
+		project.projectNumber?.let { "P$it-${project.name}" } ?: project.name
+	} catch (_: Throwable) {
+		"project"
+	}
+	val blockLabel = jobNumber?.let { "B$it-$name" } ?: name
+	return notesDownloadFilename(projectLabel, blockLabel, "pdf")
+}
+
+private fun notesAttachmentDisposition(filename: String): String {
+	val ascii = filename.map { ch ->
+		if (ch.code in 32..126 && ch != '"' && ch != '\\') ch else '_'
+	}.joinToString("")
+	val encoded = java.net.URLEncoder.encode(filename, Charsets.UTF_8.name()).replace("+", "%20")
+	return "attachment; filename=\"$ascii\"; filename*=UTF-8''$encoded"
 }
 
 

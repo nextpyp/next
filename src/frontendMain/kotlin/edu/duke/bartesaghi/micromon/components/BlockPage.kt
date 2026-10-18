@@ -6,15 +6,17 @@ import edu.duke.bartesaghi.micromon.components.forms.refreshArgsFormResourcesTab
 import edu.duke.bartesaghi.micromon.components.forms.refreshInlineBlockFormActions
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.notesDownloadFilename
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
 
 
 /** Primary sections of the unified block page. */
-enum class BlockPageTab(val title: String, val icon: String) {
+enum class BlockPageTab(val title: String, val icon: String, val tooltip: String = title) {
 	Parameters("Parameters", "fas fa-sliders-h"),
 	View("View", "fas fa-eye"),
+	Notes("", "fas fa-sticky-note", "Notes"),
 	;
 
 	val id: Int get() = ordinal
@@ -34,6 +36,18 @@ class BlockPage(
 
 	val viewContent = Div(classes = setOf("block-page-pane", "block-page-view"))
 	private val parametersContent = Div(classes = setOf("block-page-pane", "block-page-parameters"))
+	private val notesContent = BlockNotesPane(
+		parametersText = { node?.newestArgValues() },
+		onHasNotes = { hasNotes -> setNotesIndicator(hasNotes) },
+		downloadFilename = { extension ->
+			val current = node
+			notesDownloadFilename(
+				current?.project?.numberedName ?: "project",
+				current?.baseJob?.numberedName ?: "block",
+				extension,
+			)
+		},
+	)
 
 	/** Host for block metadata in the status bar (after the accent divider). */
 	val metaHost: Div? =
@@ -74,7 +88,12 @@ class BlockPage(
 			barLeft.div(classes = setOf("block-page-tabs")) {
 				val tabButtonsRow = div(classes = setOf("block-page-tab-buttons"))
 				for (tab in BlockPageTab.values()) {
-					val tabLink = tabButtonsRow.button(tab.title, icon = tab.icon, classes = setOf("btn-primary-chip")).apply {
+					val classes = mutableSetOf("btn-primary-chip")
+					if (tab.title.isEmpty()) {
+						classes.add("block-page-tab-icon")
+					}
+					val tabLink = tabButtonsRow.button(tab.title, icon = tab.icon, classes = classes).apply {
+						title = tab.tooltip
 						onEvent { mousedown = { it.stopPropagation() } }
 						onClick {
 							it.stopPropagation()
@@ -88,6 +107,7 @@ class BlockPage(
 
 			add(viewContent)
 			add(parametersContent)
+			add(notesContent)
 			showTab(BlockPageTab.View)
 		} else {
 			add(viewContent)
@@ -105,6 +125,9 @@ class BlockPage(
 			BlockArgsForm.closeCurrent()
 			BlockArgsForm.inlineTabIndex = null
 			node = null
+			if (tabsEnabled) {
+				notesContent.prepare(jobId)
+			}
 		}
 		focusJobId = jobId
 	}
@@ -125,6 +148,10 @@ class BlockPage(
 			parametersLoaded &&
 			parametersContent.getChildren().isNotEmpty() &&
 			appliedParametersEditKey == editKey
+
+		if (tabsEnabled) {
+			notesContent.bind(job.jobId, activeTab == BlockPageTab.Notes)
+		}
 
 		if (sameParametersBinding) {
 			BlockArgsForm.currentNode = node
@@ -165,6 +192,7 @@ class BlockPage(
 
 		setPaneVisible(viewContent, tab == BlockPageTab.View)
 		setPaneVisible(parametersContent, tab == BlockPageTab.Parameters)
+		setPaneVisible(notesContent, tab == BlockPageTab.Notes)
 
 		when (tab) {
 			BlockPageTab.Parameters -> {
@@ -172,6 +200,7 @@ class BlockPage(
 				refreshParametersResourcesTabAlignment()
 			}
 			BlockPageTab.View -> activateViewTab()
+			BlockPageTab.Notes -> notesContent.open()
 		}
 	}
 
@@ -317,9 +346,19 @@ class BlockPage(
 	}
 
 	fun close() {
+		notesContent.close()
 		BlockArgsForm.inlineContainer = null
 		BlockArgsForm.runButtonHost = null
 		BlockArgsForm.clearInlineRun()
 		BlockArgsForm.closeCurrent()
+	}
+
+	private fun setNotesIndicator(hasNotes: Boolean) {
+		val button = tabButtons[BlockPageTab.Notes] ?: return
+		if (hasNotes) {
+			button.addCssClass("has-notes")
+		} else {
+			button.removeCssClass("has-notes")
+		}
 	}
 }

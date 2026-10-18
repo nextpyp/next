@@ -562,6 +562,14 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 
+				val noteJobIds = try {
+					Services.projects.jobsWithNotes(project.owner.id, project.projectId).toSet()
+				} catch (t: Throwable) {
+					console.warn("Could not load which blocks have notes", t)
+					emptySet()
+				}
+				driver.showBlockNotes(noteJobIds)
+
 				val pendingPlace = PendingBlockPlacement.consume()
 				val pendingJobIds = pendingPlace.map { it.jobId }.toSet()
 
@@ -889,6 +897,20 @@ class ProjectView(val project: ProjectData) : View {
 			} else {
 				blocksCardView?.syncFromStorage()
 			}
+		}
+
+		fun showBlockNotes(jobIds: Set<String>) {
+			if (jobIds.isEmpty()) {
+				return
+			}
+			diagram.batch {
+				for (node in diagram.nodes()) {
+					if (node.jobId in jobIds) {
+						node.hasNotes = true
+					}
+				}
+			}
+			refreshSecondaryViews()
 		}
 
 		fun refreshAllViews(includeRunPanel: Boolean = false) {

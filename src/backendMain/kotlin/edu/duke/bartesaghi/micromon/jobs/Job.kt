@@ -235,6 +235,9 @@ abstract class Job(
 		// NOTE: deleting many files from networked file systems (eg NFS)
 		// can be really slow, so do the deletion asynchronously and return
 		// from this function immediately
+		if (!baseConfig.hasFiles) {
+			BlockNotes.delete(this)
+		}
 		deleteFilesAsync()
 		if (baseConfig.hasFiles) {
 			LinkTree.jobDeleted(projectOrThrow(), this)
@@ -276,6 +279,7 @@ abstract class Job(
 		if (!baseConfig.hasFiles) {
 			return null
 		}
+		val notes = BlockNotes.snapshot(this)
 		val project = projectOrThrow()
 		val username = project.osUsername
 		val jobDir = dir
@@ -295,6 +299,7 @@ abstract class Job(
 		}
 
 		createFolder()
+		notes.restore(this)
 		return trashName
 	}
 
