@@ -8,6 +8,7 @@
 /run/mock-pyp
 /.gettext.json
 /local.properties
+/kotlin-js-store/yarn.lock
 *.sif
 *.imp
 *.ipr
