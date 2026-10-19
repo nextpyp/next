@@ -6948,6 +6948,13 @@ div.project-view > div.project-main-row div.panel-project-left > .project-view-s
 	background-color: var(--surface-canvas);
 }
 
+/* First paint is the library's 100% zoom. Keep it invisible until ProjectView fits the graph.
+   visibility, not display: hidden boxes still report a size, which the fit needs. */
+.project-view .project-view-diagram-wrap.diagram-pending-fit > .diagram,
+.project-view .project-view-diagram-wrap.diagram-pending-fit > .diagram-zoom-nav {
+	visibility: hidden;
+}
+
 /* Floating zoom navigation: minimap + zoom controls (sibling of .diagram) */
 .project-view .project-view-diagram-wrap > .diagram-zoom-nav {
 	position: absolute;

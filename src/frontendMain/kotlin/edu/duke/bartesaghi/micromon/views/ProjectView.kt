@@ -161,7 +161,9 @@ class ProjectView(val project: ProjectData) : View {
 		// Stack diagram and table in the same area; use CSS visibility (not display:none) so the
 		// diagram canvas keeps its dimensions and renders correctly when switching back
 		val viewSwitcherContainer = panelLeft.div(classes = setOf("project-view-switcher"))
-		val diagramWrapper = viewSwitcherContainer.div(classes = setOf("project-view-diagram-wrap"))
+		// Hidden until the first fit. The canvas otherwise paints at 100% zoom, then snaps out
+		// once card sizes arrive. visibility (not display) so those sizes can still be measured.
+		val diagramWrapper = viewSwitcherContainer.div(classes = setOf("project-view-diagram-wrap", "diagram-pending-fit"))
 		val diagram = Diagram(diagramWrapper).apply {
 			// don't lock the model, so users can drag nodes around
 			//locked = true
@@ -514,6 +516,9 @@ class ProjectView(val project: ProjectData) : View {
 		// load the jobs for this project
 		AppScope.launch {
 
+			// True once a size callback is registered to reveal the canvas. The launch's
+			// finally runs before those callbacks, so it must not reveal early.
+			var fitScheduled = false
 			try {
 
 				val jobs = try {
@@ -624,23 +629,40 @@ class ProjectView(val project: ProjectData) : View {
 				// arriving from a block page's Jobs panel: zoom onto that block instead of the whole graph
 				val graphJobId = consumePendingGraphJobId()
 
-				fun afterExistingSized() {
-					placePending()
-					diagram.nodes()
-						.toList()
-						.map { it.model }
-						.allSized {
-							// fit first either way, so a reveal animates in from the whole graph
-							diagram.zoomOutToFitNodes()
-							graphJobId
-								?.let { diagram.findNode(it) }
-								?.let { showBlockInGraph(it) }
-						}
+				fun revealDiagram() {
+					diagramWrapper.removeCssClass("diagram-pending-fit")
 				}
 
+				fun afterExistingSized() {
+					try {
+						placePending()
+						diagram.nodes()
+							.toList()
+							.map { it.model }
+							.allSized {
+								try {
+									// fit first either way, so a reveal animates in from the whole graph
+									diagram.zoomOutToFitNodes()
+									graphJobId
+										?.let { diagram.findNode(it) }
+										?.let { showBlockInGraph(it) }
+								} finally {
+									revealDiagram()
+								}
+							}
+					} catch (t: Throwable) {
+						revealDiagram()
+						throw t
+					}
+				}
+
+				fitScheduled = true
 				existingModels.allSized { afterExistingSized() }
 
 			} finally {
+				if (!fitScheduled) {
+					diagramWrapper.removeCssClass("diagram-pending-fit")
+				}
 				// Release the realtime handler even if the load failed, so a failed load
 				// can't leave it waiting on nodes that will never arrive.
 				driver.markJobsReady()
