@@ -115,19 +115,8 @@ fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
 		is SingleParticleClassSelectionJob -> storedDisplayedParticleCount() ?: 0L
 		is SingleParticleRelionExtractJob -> storedDisplayedParticleCount() ?: 0L
-		is SingleParticleClass2dRefinementJob -> {
-			val extracted = storedDisplayedParticleCount() ?: 0L
-			if (extracted > 0L) {
-				extracted
-			} else {
-				val parent = directParentJob()
-				if (parent is SingleParticleClassSelectionJob) {
-					parent.selectedParticleCount()
-				} else {
-					spaSourceCounts().numParticles
-				}
-			}
-		}
+		is SingleParticleClass2dRefinementJob ->
+			class2dDisplayedParticleCount() ?: spaSourceCounts().numParticles
 		is SingleParticleHelixInimodel2dJob,
 		is SingleParticleRelionRefinementJob,
 		is SingleParticleRelionClass3dJob,
@@ -147,9 +136,10 @@ fun Job.spaDisplayedParticleCountForDisplay(): Long? {
 	return when (this) {
 		is SingleParticleClassSelectionJob ->
 			if (stale) null else storedDisplayedParticleCount()
-		is SingleParticleRelionExtractJob,
-		is SingleParticleClass2dRefinementJob ->
+		is SingleParticleRelionExtractJob ->
 			storedDisplayedParticleCount()
+		is SingleParticleClass2dRefinementJob ->
+			class2dDisplayedParticleCount()
 		is SingleParticleHelixInimodel2dJob,
 		is SingleParticleRelionRefinementJob,
 		is SingleParticleRelionClass3dJob,
@@ -165,6 +155,24 @@ fun Job.spaDisplayedParticleCountForDisplay(): Long? {
 		}
 		else -> spaSourceCounts().numParticles
 	}
+}
+
+/**
+ * Particles this 2D classification used.
+ *
+ * A stored count from before Class Selection is the full extraction. When that
+ * count is larger than the parent selection, show the selection instead.
+ */
+private fun SingleParticleClass2dRefinementJob.class2dDisplayedParticleCount(): Long? {
+	val stored = storedDisplayedParticleCount()
+	val parent = directParentJob()
+	if (parent is SingleParticleClassSelectionJob) {
+		val selected = parent.selectedParticleCount()
+		if (selected > 0L && (stored == null || stored > selected)) {
+			return selected
+		}
+	}
+	return stored
 }
 
 fun formatParticleCount(n: Long): String =
