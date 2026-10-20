@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.Micrograph
@@ -11,6 +12,8 @@ import edu.duke.bartesaghi.micromon.services.PreprocessingFilters
 import io.kvision.remote.ServiceException
 import java.nio.file.Path
 import kotlin.io.path.div
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.isSymbolicLink
 
 
 interface FilteredJob {
@@ -42,6 +45,29 @@ interface FilteredJob {
 		}
 	}
 
+	suspend fun writeFilterOrClear(name: String?, dir: Path, osUsername: String?, filterType: PreprocessingFilterType) {
+		if (name.isNullOrBlank()) {
+			clearFilterList(dir, osUsername)
+		} else {
+			writeFilter(name, dir, osUsername, filterType)
+		}
+	}
+
+	suspend fun writeFiltersOrClear(
+		dir: Path,
+		osUsername: String?,
+		filters: List<Pair<String?, PreprocessingFilterType>>,
+	) {
+		val chosen = filters.filter { !it.first.isNullOrBlank() }
+		if (chosen.isEmpty()) {
+			clearFilterList(dir, osUsername)
+			return
+		}
+		for ((name, filterType) in chosen) {
+			writeFilter(name!!, dir, osUsername, filterType)
+		}
+	}
+
 	companion object {
 
 		fun resolveFilterMicrographs(jobId: String, filter: PreprocessingFilter): List<String> =
@@ -64,13 +90,30 @@ interface FilteredJob {
 	}
 }
 
+/**
+ * Dropdown cleared: remove the real list this block wrote so PYP uses the
+ * full parent set. Symlinks to a parent list, and raw/, stay in place.
+ * .films is removed too, otherwise the next start copies the old subset back.
+ */
+suspend fun clearFilterList(dir: Path, osUsername: String?) {
+	val stem = dir.fileName.toString()
+	for (suffix in listOf(".micrographs", ".films", ".real.classes", ".fft.classes")) {
+		val file = dir / "$stem$suffix"
+		if (file.isSymbolicLink() || !file.isRegularFile()) {
+			continue
+		}
+		file.deleteAs(osUsername)
+	}
+}
+
 /** Nearest ancestor (including this job) that owns saved micrograph filters. */
 fun Job.findMicrographFilterSource(): FilteredJob? =
 	ancestry().filterIsInstance<FilteredJob>().firstOrNull()
 
 /** Write the named table filter from the block this job is wired to directly. */
 suspend fun Job.writeSelectedTiltSeriesFilter(name: String?) {
-	if (name == null) {
+	if (name.isNullOrBlank()) {
+		clearFilterList(dir, projectOrThrow().osUsername)
 		return
 	}
 	val source = inputs.singleOrNull()?.resolveJob<Job>() as? FilteredJob

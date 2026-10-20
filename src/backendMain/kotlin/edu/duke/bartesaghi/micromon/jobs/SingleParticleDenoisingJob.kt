@@ -90,12 +90,14 @@ class SingleParticleDenoisingJob(
 			?: throw IllegalStateException("no micrographs input configured")
 
 		if (upstreamJob is FilteredJob) {
-			newestArgs.filterTable?.let { name ->
-				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
-			}
-			newestArgs.filterPrismpyp?.let { name ->
-				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
-			}
+			upstreamJob.writeFiltersOrClear(
+				dir,
+				project.osUsername,
+				listOf(
+					newestArgs.filterTable to PreprocessingFilterType.TABLE,
+					newestArgs.filterPrismpyp to PreprocessingFilterType.PRISMPYP,
+				),
+			)
 		}
 
 		// build the args for PYP

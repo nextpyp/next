@@ -87,8 +87,8 @@ class TomographyRelionClass3dJob(
 		val upstreamJob = (inMovieRefinements ?: inMovieRefinement)?.resolveJob<Job>()
 			?: throw IllegalStateException("no movie refinement input configured")
 
-		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
-			upstreamJob.writeFilter(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		if (upstreamJob is FilteredJob) {
+			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		ParticlesJobs.clear(project.osUsername, dir)

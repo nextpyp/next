@@ -94,8 +94,8 @@ class TomographySegmentationClosedJob(
 			?.let { ParticlesJobs.writeTomography(project.osUsername, upstreamJob, dir, it) }
 
 		// write out the filter from the upstream job, if needed
-		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
-			upstreamJob.writeFilter(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		if (upstreamJob is FilteredJob) {
+			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		// build the args for PYP

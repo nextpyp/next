@@ -86,8 +86,8 @@ class TomographyInitialRefineRelionJob(
 		val upstreamJob = inMovieRefinements?.resolveJob<Job>()
 			?: throw IllegalStateException("no calculate reconstruction input configured")
 
-		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
-			upstreamJob.writeFilter(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		if (upstreamJob is FilteredJob) {
+			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		ParticlesJobs.clear(project.osUsername, dir)

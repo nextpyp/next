@@ -86,8 +86,8 @@ class TomographySegmentationOpenJob(
 			?: throw IllegalStateException("no tomograms input configured")
 
 		// write out the filter from the upstream job, if needed
-		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
-			upstreamJob.writeFilter(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		if (upstreamJob is FilteredJob) {
+			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		// build the args for PYP

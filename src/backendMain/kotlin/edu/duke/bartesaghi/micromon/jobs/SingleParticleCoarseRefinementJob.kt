@@ -100,15 +100,14 @@ class SingleParticleCoarseRefinementJob(
 
 		// write the selected micrograph filter (from picking or preprocessing) for PYP
 		val filterSource = upstreamJob.findMicrographFilterSource()
-		if (filterSource != null) {
-			val tableName = newestArgs.filterTable ?: newestArgs.filter
-			if (tableName != null) {
-				filterSource.writeFilter(tableName, dir, project.osUsername, PreprocessingFilterType.TABLE)
-			}
-			newestArgs.filterPrismpyp?.let { name ->
-				filterSource.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.PRISMPYP)
-			}
-		}
+		filterSource?.writeFiltersOrClear(
+			dir,
+			project.osUsername,
+			listOf(
+				(newestArgs.filterTable ?: newestArgs.filter) to PreprocessingFilterType.TABLE,
+				newestArgs.filterPrismpyp to PreprocessingFilterType.PRISMPYP,
+			),
+		)
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()

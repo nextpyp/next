@@ -140,4 +140,24 @@ class TestArgVisibility : FunSpec({
 		args.arg("detect_milo", "use_iterative")!!.hidden.isVisibleInBlock("tomo_milo_train") shouldBe true
 		args.arg("detect_milo", "labels")!!.hidden.isVisibleInBlock("tomo_milo_eval") shouldBe false
 	}
+
+	test("fulltilt eval hides pre-processing and 2D classification resources") {
+		val config = listOf(
+			java.io.File("../pyp/config/pyp_config.toml"),
+			java.io.File("/nfs/bartesaghilab/micromon/research-bartesaghilab-03/pyp/config/pyp_config.toml")
+		).firstOrNull { it.exists() } ?: return@test
+		val args = Args.fromToml(config.readText())
+		for (argId in listOf(
+			"daemon_tasks",
+			"daemon_memory_per_task",
+			"daemon_gres",
+			"daemon_walltime",
+			"class2d_tasks",
+			"class2d_memory_per_task",
+			"class2d_gres",
+			"class2d_walltime",
+		)) {
+			args.arg("slurm", argId)!!.hidden.isVisibleInBlock("tomo_fulltilt_eval") shouldBe false
+		}
+	}
 })

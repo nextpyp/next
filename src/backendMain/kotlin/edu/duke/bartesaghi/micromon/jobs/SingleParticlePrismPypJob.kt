@@ -96,9 +96,7 @@ class SingleParticlePrismPypJob(
 			?: throw IllegalStateException("no micrographs input configured")
 
 		if (upstreamJob is FilteredJob) {
-			newestArgs.filterTable?.let { name ->
-				upstreamJob.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
-			}
+			upstreamJob.writeFilterOrClear(newestArgs.filterTable, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		val pypArgs = launchArgValues()

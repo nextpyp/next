@@ -90,8 +90,8 @@ class TomographyFulltiltEvalJob(
 			?: throw IllegalStateException("no particles input configured")
 
 		// write out the filter from the upstream job, if needed
-		if (upstreamJob is FilteredJob && newestArgs.filter != null) {
-			upstreamJob.writeFilter(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		if (upstreamJob is FilteredJob) {
+			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
 		}
 
 		// write out manual particles from the upstream job (next/*.next, train/*.txt)

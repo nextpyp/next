@@ -99,9 +99,7 @@ class SingleParticleRelionExtractJob(
 
 		// Saved table filter from particle picking: list of micrographs to extract.
 		val filterSource = upstreamJob.findMicrographFilterSource()
-		newestArgs.filterTable?.let { name ->
-			filterSource?.writeFilter(name, dir, project.osUsername, PreprocessingFilterType.TABLE)
-		}
+		filterSource?.writeFilterOrClear(newestArgs.filterTable, dir, project.osUsername, PreprocessingFilterType.TABLE)
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"
