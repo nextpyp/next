@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.cluster
 
+import com.mongodb.client.model.Projections
 import com.mongodb.client.model.Updates.*
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.cluster.slurm.Template
@@ -659,6 +660,53 @@ class ClusterJob(
 
 		fun get(dbId: String): ClusterJob? =
 			fromDoc(Database.instance.cluster.launches.get(dbId))
+
+		/**
+		 * The directory, user, and owner of a job, without its command list.
+		 *
+		 * A split job's commands are one line per micrograph or tilt series. Reading a single series
+		 * log only needs to know where the project is and who may read it.
+		 */
+		/**
+		 * The files one array element runs, without loading every other element's commands.
+		 *
+		 * A split job stores one command per file, grouped by bundle. Asking for one group is what the
+		 * series menu needs. Commands that were spilled out of the launch document are read in full,
+		 * since the file is not indexed by element.
+		 */
+		fun seriesFileNames(dbId: String, arrayId: Int): List<String> {
+			if (arrayId < 1) {
+				return emptyList()
+			}
+			val doc = Database.instance.cluster.launches.commandGroup(dbId, arrayId - 1)
+				?: return emptyList()
+			return when (doc.getString("type")) {
+				CommandsGrid.ID -> {
+					val group = doc.get("group") as? List<*> ?: return emptyList()
+					commandFileNames(group.mapNotNull { it as? String })
+				}
+				Commands.EXTERNAL_ID ->
+					get(dbId)?.commands?.arrayElementNames()?.getOrNull(arrayId - 1).orEmpty()
+				else -> emptyList()
+			}
+		}
+
+		fun locate(dbId: String): ClusterJob? {
+			val doc = Database.instance.cluster.launches.get(
+				dbId,
+				Projections.include("_id", "osUsername", "dir", "owner"),
+			) ?: return null
+			val dir = doc.getString("dir") ?: return null
+			return ClusterJob(
+				osUsername = doc.getString("osUsername"),
+				containerId = null,
+				commands = CommandsScript(emptyList(), null),
+				dir = Paths.get(dir),
+				ownerId = doc.getString("owner"),
+			).apply {
+				id = doc.getObjectId("_id").toStringId()
+			}
+		}
 
 		fun getOrThrow(dbId: String): ClusterJob =
 			get(dbId)

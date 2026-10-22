@@ -176,19 +176,22 @@ class LogArrayNameSearch(
 
 			names.forEachIndexed { index, elementNames ->
 				val arrayId = index + 1
-				val hit = elementNames.any { it.contains(query, ignoreCase = true) }
-				if (hit && none { it.arrayId == arrayId }) {
-					add(Match(arrayId, label(arrayId, names)))
+				val hit = elementNames.firstOrNull { it.contains(query, ignoreCase = true) }
+				if (hit != null && none { it.arrayId == arrayId }) {
+					// one matching file, not every file in the bundle: a bundle of a thousand would
+					// otherwise put a thousand names on one button
+					add(Match(arrayId, "#$arrayId · $hit"))
 				}
 			}
 		}
 
 	private fun label(arrayId: Int, names: List<List<String>>): String {
-		val elementNames = names
-			.getOrNull(arrayId - 1)
-			?.takeIf { it.isNotEmpty() }
-			?: return "#$arrayId"
-		return "#$arrayId · ${elementNames.joinToString(", ")}"
+		val elementNames = names.getOrNull(arrayId - 1).orEmpty()
+		return when (elementNames.size) {
+			0 -> "#$arrayId"
+			1 -> "#$arrayId · ${elementNames[0]}"
+			else -> "#$arrayId · ${elementNames.size} files"
+		}
 	}
 
 	private fun hint(text: String) =

@@ -164,7 +164,15 @@ class LogLevelControl(
 	val value: LogLevelFilter
 		get() = choice.value
 
-	private val valueLabel = Span(classes = setOf("log-level-value"))
+	private val valueLabel = Span(
+		content = preference.label,
+		classes = setOf("log-level-value", "log-level-option-${preference.id}"),
+	).also { label ->
+		// the letters and their colour have to be in the first vnode. Putting the colour on in the
+		// insert hook fades "Info" from the button's own text colour.
+		label.setStyle("transition", "none")
+		label.setStyle("color", preference.cssColor())
+	}
 
 	private val button = Button(
 		"",
@@ -253,6 +261,8 @@ class LogLevelControl(
 	private fun syncUi() {
 		val elem = valueLabel.getHTMLElement()
 			?: return
+		elem.style.setProperty("transition", "none", "important")
+		elem.style.setProperty("color", value.cssColor(), "important")
 		elem.textContent = value.label
 		for (level in LogLevelFilter.values()) {
 			if (level == value) {
@@ -262,6 +272,13 @@ class LogLevelControl(
 			}
 		}
 	}
+
+	private fun LogLevelFilter.cssColor(): String =
+		when (this) {
+			LogLevelFilter.Info -> "#00cc00"
+			LogLevelFilter.Debug -> "#007bff"
+			LogLevelFilter.Trace -> "#cc00cc"
+		}
 
 	private fun levelClassname(level: LogLevelFilter): String =
 		"log-level-option-${level.id}"

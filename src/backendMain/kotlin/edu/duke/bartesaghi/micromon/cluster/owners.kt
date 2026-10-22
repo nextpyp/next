@@ -99,9 +99,24 @@ enum class ClusterJobPermission {
 }
 
 
-fun User.authClusterJobOrThrow(permission: ClusterJobPermission, clusterJobId: String): ClusterJob {
+fun User.authClusterJobOrThrow(permission: ClusterJobPermission, clusterJobId: String): ClusterJob =
+	authClusterJobOrThrow(permission, clusterJobId) { ClusterJob.get(it) }
 
-	val clusterJob = ClusterJob.get(clusterJobId)
+/**
+ * Authorizes a job loaded without its command list.
+ *
+ * For reading one series log. The full launch document carries every swarm line, which this does not need.
+ */
+fun User.authLocatedClusterJobOrThrow(permission: ClusterJobPermission, clusterJobId: String): ClusterJob =
+	authClusterJobOrThrow(permission, clusterJobId) { ClusterJob.locate(it) }
+
+private fun User.authClusterJobOrThrow(
+	permission: ClusterJobPermission,
+	clusterJobId: String,
+	load: (String) -> ClusterJob?,
+): ClusterJob {
+
+	val clusterJob = load(clusterJobId)
 		?: throw ServiceException("cluster job not found")
 
 	when (val owner = clusterJob.findOwner()) {

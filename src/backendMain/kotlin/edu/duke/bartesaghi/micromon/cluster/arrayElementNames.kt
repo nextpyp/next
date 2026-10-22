@@ -16,12 +16,15 @@ package edu.duke.bartesaghi.micromon.cluster
  */
 fun Commands.arrayElementNames(): List<List<String>> =
 	when (this) {
-		is CommandsGrid -> commands.map { element ->
-			element.mapNotNull { pypFileArgument(it) }
-				.distinct()
-		}
+		is CommandsGrid -> commands.map { commandFileNames(it) }
 		else -> emptyList()
 	}
+
+
+/** File names carried by one array element's commands, in order, without duplicates. */
+fun commandFileNames(commands: List<String>): List<String> =
+	commands.mapNotNull { pypFileArgument(it) }
+		.distinct()
 
 
 /**

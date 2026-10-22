@@ -4,11 +4,19 @@ import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.Cluster
+import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.ClusterJobPermission
 import edu.duke.bartesaghi.micromon.cluster.arrayElementNames
 import edu.duke.bartesaghi.micromon.cluster.authClusterJobOrThrow
+import edu.duke.bartesaghi.micromon.cluster.authLocatedClusterJobOrThrow
+import edu.duke.bartesaghi.micromon.cluster.seriesLogFileName
+import edu.duke.bartesaghi.micromon.cluster.seriesLogPath
+import edu.duke.bartesaghi.micromon.cluster.seriesLogTailLines
 import edu.duke.bartesaghi.micromon.cluster.slurm.SlurmQueue
+import edu.duke.bartesaghi.micromon.cluster.takeTailLines
+import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import io.ktor.application.ApplicationCall
+import io.ktor.features.BadRequestException
 
 
 actual class ClusterJobsService : IClusterJobsService {
@@ -26,16 +34,28 @@ actual class ClusterJobsService : IClusterJobsService {
 		clusterJob.toData()
 	}
 
-	override suspend fun arrayLog(clusterJobId: String, arrayId: Int): ClusterJobArrayLog = sanitizeExceptions {
+	override suspend fun arrayLog(clusterJobId: String, arrayId: Int, seriesName: String?): ClusterJobArrayLog = sanitizeExceptions {
 
-		// authenticate the user for this job
+		// The command list is one line per file. A series log only needs the project directory.
 		val user = call.authOrThrow()
-		val clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
+		val clusterJob = user.authLocatedClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 
-		// load the array element log
+		// The series file is the small one. The Mongo document's combined output is every series in
+		// the bundle, so it is read only when that file is missing, or when no series was asked for.
+		val series = seriesName?.let { clusterJob.readSeriesLog(it) }
+		if (series != null) {
+			return ClusterJobArrayLog(null, null, series.collapseProgress())
+		}
 		val log = clusterJob.getLog(arrayId)
+		val text = if (seriesName != null) {
+			log?.result?.out?.takeTailLines(seriesLogTailLines)?.let { tail ->
+				"(Per-series log was not found. Showing the last $seriesLogTailLines lines of this element's combined output.)\n$tail"
+			}
+		} else {
+			log?.result?.out
+		}
 
-		return ClusterJobArrayLog(log?.result?.type, log?.result?.exitCode, log?.result?.out?.collapseProgress())
+		return ClusterJobArrayLog(log?.result?.type, log?.result?.exitCode, text?.collapseProgress())
 	}
 
 	override suspend fun arrayElementNames(clusterJobId: String): ClusterJobArrayElementNames = sanitizeExceptions {
@@ -45,6 +65,35 @@ actual class ClusterJobsService : IClusterJobsService {
 		val clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 
 		return ClusterJobArrayElementNames(clusterJob.commands.arrayElementNames())
+	}
+
+	override suspend fun seriesNames(clusterJobId: String, arrayId: Int): ClusterJobSeriesNames = sanitizeExceptions {
+
+		val user = call.authOrThrow()
+		user.authLocatedClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
+		if (arrayId < 1) {
+			throw BadRequestException("Invalid array element")
+		}
+		return ClusterJobSeriesNames(ClusterJob.seriesFileNames(clusterJobId, arrayId))
+	}
+
+	/**
+	 * pyp tees each tilt series to `log/{name}.log` under the project. A bundle runs several of those
+	 * in one array element, so this is the file for one of them rather than the combined stdout.
+	 *
+	 * A name that is not a single path segment is rejected. A file that cannot be read returns null,
+	 * and the caller falls back to a tail of the combined output.
+	 */
+	private suspend fun ClusterJob.readSeriesLog(seriesName: String): String? {
+		val fileName = seriesLogFileName(seriesName)
+			?: throw BadRequestException("Invalid series name")
+		val path = seriesLogPath(dir, fileName)
+		return try {
+			path.readStringAs(osUsername)
+		} catch (t: Throwable) {
+			Backend.log.info("Per-series log for $seriesName was not readable at $path", t)
+			null
+		}
 	}
 
 	override suspend fun waitingReason(clusterJobId: String): String = sanitizeExceptions {

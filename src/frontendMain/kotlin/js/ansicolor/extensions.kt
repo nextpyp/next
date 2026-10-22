@@ -26,13 +26,24 @@ fun String.stripAnsi(): String =
 
 fun SegmentInfo.toSpan(): Span {
 
-	val span = Span()
+	val span = Span(classes = levelClass()?.let { setOf(it) } ?: emptySet())
 	span.content = text
+	// In the same vnode as the letters. A colour applied on a later pass fades from the body text,
+	// which is black, and INFO is the one that shows it.
+	span.setStyle("transition", "none")
+	val fixed = levelCssColor()
 
 	// attempt to parse the CSS string into something KVision can understand
 	// (just so it can render it back into the original CSS string again ... *sigh*)
 	forEachStyle { name, value ->
+		if (name.equals("color", ignoreCase = true) && fixed != null) {
+			span.setStyle("color", fixed)
+			return@forEachStyle
+		}
 		span.setStyle(name, value)
+	}
+	if (fixed != null) {
+		span.setStyle("color", fixed)
 	}
 
 	return span
@@ -54,13 +65,53 @@ fun SegmentInfo.toElem(): HTMLElement {
 
 	val elem = document.createElement("span") as HTMLElement
 	elem.textContent = text
+	levelClass()?.let { elem.className = it }
+	elem.style.setProperty("transition", "none", "important")
+	val fixed = levelCssColor()
 
 	forEachStyle { name, value ->
+		if (name.equals("color", ignoreCase = true) && fixed != null) {
+			return@forEachStyle
+		}
 		elem.style.setProperty(name, value)
+	}
+	if (fixed != null) {
+		elem.style.setProperty("color", fixed, "important")
 	}
 
 	return elem
 }
+
+/**
+ * A class for the level word itself, so its colour is in the stylesheet on the first paint.
+ *
+ * The inline colour from the ANSI codes arrives as a style on that same span. Without the class,
+ * INFO is ordinary text until that style is applied, and it fades from black to green. WARNING's
+ * ANSI colour is already the colour the row uses, so it never shows that fade.
+ */
+private fun SegmentInfo.levelClass(): String? =
+	when (text.trim()) {
+		"INFO" -> "log-level-info"
+		"WARNING" -> "log-level-warning"
+		"ERROR", "CRITICAL" -> "log-level-error"
+		"DEBUG" -> "log-level-debug"
+		"TRACE" -> "log-level-trace"
+		else -> null
+	}
+
+/** The colour the level word is drawn in, as a literal, so it is set before the span is shown. */
+private fun SegmentInfo.levelCssColor(): String? =
+	when (levelClass()) {
+		"log-level-info" -> LogLevelColors.info.cssHex()
+		"log-level-warning" -> LogLevelColors.warning.cssHex()
+		"log-level-error" -> LogLevelColors.error.cssHex()
+		"log-level-debug" -> LogLevelColors.debug.cssHex()
+		"log-level-trace" -> LogLevelColors.trace.cssHex()
+		else -> null
+	}
+
+private fun Int.cssHex(): String =
+	"#${toString(16).padStart(6, '0')}"
 
 /** The library's CSS string for this segment, one property at a time, in the app's colours. */
 private inline fun SegmentInfo.forEachStyle(block: (String, String) -> Unit) {

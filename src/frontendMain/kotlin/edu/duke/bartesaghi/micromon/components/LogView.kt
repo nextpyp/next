@@ -93,15 +93,6 @@ class LogView(
 		 */
 		private const val maxNumRestLinesFormatted = 20_000
 
-		/**
-		 * How long a block has to stay in view before it is formatted.
-		 *
-		 * A scrub through a long log has every block pass through the view, none of them looked at, so
-		 * this is the difference between formatting what is being read and formatting everything. It
-		 * also keeps the work off the moments when the log is moving.
-		 */
-		private const val restFormatDelayMs = 150
-
 		/** How far outside the scroller a block starts formatting, so it is ready when it arrives. */
 		private const val restFormatMarginPx = 400
 
@@ -181,6 +172,12 @@ class LogView(
 
 		var severity: LogSeverity = LogSeverity.Normal
 			private set
+
+		/**
+		 * How many log lines this row stands for. Zero for a note that is not part of the log, so a tail
+		 * trim can tell the two apart without a side table.
+		 */
+		var logLineWeight: Int = 0
 
 		init {
 			td {
@@ -329,6 +326,14 @@ class LogView(
 			cursor = -1
 		}
 
+		/** Replaces the list, keeping the cursor when the problem it was on is still there. */
+		fun retain(kept: List<Problem>) {
+			val current = problems.getOrNull(cursor)
+			problems.clear()
+			problems.addAll(kept)
+			cursor = current?.let { problems.indexOf(it) }?.takeIf { it >= 0 } ?: -1
+		}
+
 		fun add(problem: Problem) {
 			problems.add(problem)
 		}
@@ -421,7 +426,7 @@ class LogView(
 	 * than as a row of columns per line. Spending four elements on [restBlockLines] lines instead of
 	 * a dozen each is what the cutoff is for.
 	 *
-	 * A block formats itself once it has been scrolled to and stayed there, so the part of a log that
+	 * A block formats itself once it has been scrolled to, so the part of a log that
 	 * is actually being read looks like the rest of the app's logs, however far into the log it is,
 	 * while the part that never gets looked at costs what it always did. Formatting is only a
 	 * presentation of text that is on the screen either way: nothing appears, disappears or moves when
@@ -435,7 +440,7 @@ class LogView(
 	 */
 	private inner class RestBlock(
 		/** Which block this is, so the observer's reports can be traced back to it. */
-		private val index: Int,
+		private var index: Int,
 		private val row: LineElem,
 		private val lines: List<String>,
 		private val plain: List<String>,
@@ -443,9 +448,6 @@ class LogView(
 
 		/** Whether the lines are drawn as columns, rather than as the text they were lumped into. */
 		private var formatted = false
-
-		/** Pending [format], if this block is in view but has not been there long enough yet. */
-		private var timer: Int? = null
 
 		/** The element the block is watched on, since a remount replaces it with another. */
 		private var watched: HTMLElement? = null
@@ -462,6 +464,24 @@ class LogView(
 		/** Whether this block is still waiting to be formatted, ie is worth watching. */
 		val waiting: Boolean
 			get() = !formatted
+
+		fun isRow(other: LineElem): Boolean =
+			row === other
+
+		/** Drops the watch and the formatted-line charge. The row itself is removed by the caller. */
+		fun discard() {
+			watched?.let { restObserver?.unobserve(it) }
+			watched = null
+			if (formatted) {
+				formatted = false
+				numRestLinesFormatted -= lines.size
+			}
+		}
+
+		fun reindex(index: Int) {
+			this.index = index
+			watched?.setAttribute(restBlockAttr, index.toString())
+		}
 
 		/** The lumped text, carrying the columns the display options ask for. */
 		fun text(): String =
@@ -538,24 +558,40 @@ class LogView(
 		}
 
 		fun inView(visible: Boolean) {
-			cancelFormat()
-			if (formatted || !visible) {
+			if (!visible) {
 				return
 			}
-			// Past the budget the block stays as it is. Checked before the wait rather than after, so
-			// that a log which has spent it is not still doing this on every scroll.
+			formatNow()
+		}
+
+		/**
+		 * Formats this block when its row overlaps the scroller.
+		 *
+		 * Used when the view is jumped to the bottom. The tail of a long log is plain text until then,
+		 * and Follow lands on it, so the INFO there would otherwise sit black until a later pass
+		 * replaced it with the coloured word.
+		 */
+		fun formatIfOnScreen(top: Double, bottom: Double) {
+			if (!waiting) {
+				return
+			}
+			val elem = row.getHTMLElement() ?: return
+			val rect = elem.getBoundingClientRect()
+			if (rect.bottom > top && rect.top < bottom) {
+				formatNow()
+			}
+		}
+
+		private fun formatNow() {
+			if (formatted) {
+				return
+			}
+			// Past the budget the block stays as it is, so a log which has spent it is not still
+			// doing this on every scroll.
 			if (numRestLinesFormatted + lines.size > maxNumRestLinesFormatted) {
 				return
 			}
-			timer = window.setTimeout({
-				timer = null
-				format()
-			}, restFormatDelayMs)
-		}
-
-		fun cancelFormat() {
-			timer?.let { window.clearTimeout(it) }
-			timer = null
+			format()
 		}
 
 		/**
@@ -596,6 +632,16 @@ class LogView(
 
 	/** How many lumped lines scrolling has formatted so far, against [maxNumRestLinesFormatted]. */
 	private var numRestLinesFormatted = 0
+
+	/** Log lines currently held, counting every line inside a lumped block. */
+	private var heldLines = 0
+
+	/** Shown above a running bundle once older lines have been dropped. */
+	private var tailNotice: LineElem? = null
+
+	/** The bar a later tick of the same run should move, and the row it lives on. */
+	private var activeProgress: LogProgressBar? = null
+	private var activeProgressRow: LineElem? = null
 
 	private var restObserver: IntersectionObserver? = null
 	private var restObserverRoot: HTMLElement? = null
@@ -1085,13 +1131,12 @@ class LogView(
 	 */
 	fun clearLog() {
 		lines.removeAll()
-		// the blocks' rows are about to be detached, so nothing about them is worth waiting for
+		// the blocks' rows are about to be detached, so nothing about them is worth watching
 		dropRestObserver()
-		for (block in restBlocks) {
-			block.cancelFormat()
-		}
 		restBlocks.clear()
 		numRestLinesFormatted = 0
+		heldLines = 0
+		tailNotice = null
 		nextLineNum = 1
 		explainedRest = false
 		blockSeverity = LogBlockSeverity()
@@ -1107,16 +1152,18 @@ class LogView(
 		// the ticks point at lines that are about to be detached, so they can't be reused even if the
 		// new log happens to measure the same
 		lastStripSignature = null
+		activeProgress = null
+		activeProgressRow = null
 		updateProblemControls()
 		setPlaceholder(null)
 	}
 
-	fun setLog(log: String?) {
+	fun setLog(log: String?, collapsed: Boolean = false) {
 		clearLog()
 		when (log) {
 			null -> setPlaceholder("This log is not available")
 			"" -> setPlaceholder("The log exists, but is empty")
-			else -> addMsg(log)
+			else -> addMsg(log, collapsed)
 		}
 	}
 
@@ -1130,11 +1177,12 @@ class LogView(
 			}
 	}
 
-	fun addMsg(msg: String) {
+	fun addMsg(msg: String, collapsed: Boolean = false) {
 		batch {
 			setPlaceholder(null)
 
-			val rest = msg.collapseProgress().lineSequence().iterator()
+			// A file fetched from the server has already had its progress runs collapsed.
+			val rest = (if (collapsed) msg else msg.collapseProgress()).lineSequence().iterator()
 
 			// show the first few lines in pretty formatting
 			for (i in 0 until maxNumFormattedLines) {
@@ -1222,13 +1270,22 @@ class LogView(
 		blockSeverity.of(text, streamedLineSeverity(level, text))
 
 	private fun addFormattedLine(text: String, classified: ClassifiedLine, recordLevel: LogRecordLevel) {
+		val progress = NativeProgressInfo.from(text)
+		if (progress != null && tryAdvanceProgress(progress)) {
+			return
+		}
 		val line = LineElem(nextLineNum++)
-		line.contentElem.addParsedLogLine(text)
+		val bar = line.contentElem.addParsedLogLine(text)
 		line.setSeverity(classified.severity)
 		line.setRecordLevel(recordLevel)
 		noteRecordLevel(classified.severity, recordLevel)
 		trackProblem(line, classified.continuesProblem)
 		lines.add(line)
+		line.logLineWeight = 1
+		heldLines += 1
+		if (bar != null) {
+			rememberProgress(bar, line)
+		}
 	}
 
 	/**
@@ -1262,7 +1319,7 @@ class LogView(
 		continuesProblem: Boolean = false,
 		recordLevel: LogRecordLevel = LogRecordLevel.Other,
 		block: (Container) -> Unit,
-	) {
+	): LineElem {
 		setPlaceholder(null)
 		val line = LineElem(nextLineNum++)
 		block(line.contentElem)
@@ -1271,6 +1328,35 @@ class LogView(
 		noteRecordLevel(severity, recordLevel)
 		trackProblem(line, continuesProblem)
 		lines.add(line)
+		line.logLineWeight = 1
+		heldLines += 1
+		return line
+	}
+
+	/**
+	 * Moves the bar already on screen when [info] is a later tick of that same run.
+	 *
+	 * A tqdm update is not a new log line. Drawing one widget per tick stacked a staircase of the
+	 * same bar. Other lines may sit between ticks; the bar stays on the row where the run started.
+	 */
+	fun tryAdvanceProgress(info: NativeProgressInfo): Boolean {
+		val current = activeProgress ?: return false
+		val row = activeProgressRow ?: return false
+		if (lines.getChildren().none { it === row }) {
+			activeProgress = null
+			activeProgressRow = null
+			return false
+		}
+		if (!current.info.matches(info)) {
+			return false
+		}
+		current.info = info
+		return true
+	}
+
+	fun rememberProgress(bar: LogProgressBar, row: LineElem) {
+		activeProgress = bar
+		activeProgressRow = row
 	}
 
 	fun addRest(text: String) {
@@ -1317,6 +1403,85 @@ class LogView(
 		}
 
 		lines.add(row)
+		row.logLineWeight = rawLines.size
+		heldLines += rawLines.size
+	}
+
+	/**
+	 * Drops the oldest lines until at most [maxLines] remain.
+	 *
+	 * A running bundle appends every tilt series into one pane. Keeping the whole thing is what stalls
+	 * the browser; the recent tail is enough until the element finishes and one series file replaces it.
+	 *
+	 * Returns whether any line was dropped.
+	 */
+	fun trimToTail(maxLines: Int): Boolean {
+		if (heldLines <= maxLines) {
+			return false
+		}
+		ensureTailNotice()
+		val removed = ArrayList<LineElem>()
+		for (child in lines.getChildren().toList()) {
+			if (heldLines <= maxLines) {
+				break
+			}
+			val row = child as? LineElem
+				?: continue
+			if (row === tailNotice) {
+				continue
+			}
+			val weight = row.logLineWeight
+			lines.remove(row)
+			if (weight == 0) {
+				// the note about formatting the rest on scroll; it does not apply once the head is gone
+				continue
+			}
+			heldLines -= weight
+			removed.add(row)
+			discardRestRow(row)
+		}
+		if (removed.isEmpty()) {
+			return false
+		}
+		dropProblemsTouching(removed)
+		updateProblemControls()
+		return true
+	}
+
+	private fun ensureTailNotice() {
+		if (tailNotice != null) {
+			return
+		}
+		val notice = LineElem(null)
+		notice.contentElem.content =
+			"(Earlier lines of this running bundle are hidden. When it finishes, this view shows one tilt series.)"
+		tailNotice = notice
+		lines.add(0, notice)
+	}
+
+	private fun discardRestRow(row: LineElem) {
+		val index = restBlocks.indexOfFirst { it.isRow(row) }
+		if (index < 0) {
+			return
+		}
+		restBlocks[index].discard()
+		restBlocks.removeAt(index)
+		for (i in index until restBlocks.size) {
+			restBlocks[i].reindex(i)
+		}
+	}
+
+	private fun dropProblemsTouching(removed: List<LineElem>) {
+		val gone = removed.toSet()
+		val kept = problems.filter { it.firstLine !in gone && it.lastLine !in gone }
+		if (kept.size == problems.size) {
+			return
+		}
+		problems.clear()
+		problems.addAll(kept)
+		errorNav.retain(kept.filter { it.severity == LogSeverity.Error })
+		warningNav.retain(kept.filter { it.severity == LogSeverity.Warning })
+		problemSpansVersion += 1
 	}
 
 	/**
@@ -1402,9 +1567,16 @@ class LogView(
 
 	fun scrollToBottom() {
 		val elem = scroller.getHTMLElement() ?: return
-		fun apply() {
+		fun pin() {
 			val max = (elem.scrollHeight - elem.clientHeight).toDouble()
 			elem.scrollTop = maxOf(0.0, max)
+		}
+		fun apply() {
+			pin()
+			// The tail is plain text until its block is formatted. Do that while it is already at the
+			// bottom, before the browser paints, then pin again because formatting can change the height.
+			formatVisibleRestBlocks()
+			pin()
 		}
 		// Scroll immediately so streaming feels responsive; one rAF re-apply after layout (KVision / DOM).
 		apply()
@@ -1414,6 +1586,15 @@ class LogView(
 		scrollBottomFrame = window.requestAnimationFrame {
 			scrollBottomFrame = null
 			apply()
+		}
+	}
+
+	/** Formats the plain blocks that are inside the scroller right now. */
+	private fun formatVisibleRestBlocks() {
+		val root = scroller.getHTMLElement() ?: return
+		val rect = root.getBoundingClientRect()
+		for (block in restBlocks) {
+			block.formatIfOnScreen(rect.top, rect.bottom)
 		}
 	}
 }
@@ -1479,7 +1660,7 @@ object LogLevelColors {
  * lines before it (see [LogBlockSeverity]), so it is decided by the caller walking the log in order
  * rather than as a side effect of rendering one line.
  */
-fun Container.addParsedLogLine(text: String) {
+fun Container.addParsedLogLine(text: String): LogProgressBar? {
 
 	val progressInfo = NativeProgressInfo.from(text)
 	if (progressInfo != null) {
@@ -1498,8 +1679,9 @@ fun Container.addParsedLogLine(text: String) {
 				textNode(" ")
 			}
 		}
-		add(LogProgressBar(progressInfo))
-		return
+		val bar = LogProgressBar(progressInfo)
+		add(bar)
+		return bar
 	}
 
 	// parse the line into columns
@@ -1528,6 +1710,7 @@ fun Container.addParsedLogLine(text: String) {
 		// show the line without columns
 		addAnsiContent(text)
 	}
+	return null
 }
 
 

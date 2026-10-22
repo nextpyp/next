@@ -12104,6 +12104,94 @@ div.gain-profile-canvas-host > canvas {
 	overflow: visible;
 }
 
+/* one tilt series inside a bundle; the names are longer than an array index */
+.log-view .controls .array-series-picker.array-id-picker {
+	flex: 0 1 auto;
+	width: auto;
+	min-width: 8rem;
+	max-width: 18rem;
+}
+
+.log-view .controls .array-series-picker .array-id-dropdown-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 15rem;
+}
+
+/* The menu used to match the button, which is narrower than a name like Jan24-b6g1-TS-101,
+   so the name wrapped. It hangs left from the right edge and grows to the name. */
+.log-view .controls .array-series-picker .array-id-dropdown-menu:not(.array-series-filter) {
+	left: auto;
+	right: 0;
+	width: max-content;
+	min-width: 100%;
+	max-width: min(36rem, 70vw);
+	box-sizing: border-box;
+}
+
+.log-view .controls .array-series-picker .array-id-dropdown-item {
+	width: auto;
+	white-space: nowrap;
+	overflow-wrap: normal;
+	word-break: normal;
+}
+
+/* a long bundle filters instead of listing every file. The control sits at the right edge of the
+   row, so the menu hangs left, over the pane, rather than past the edge. Past the edge the pane
+   gains a horizontal scrollbar and the controls move. */
+.log-view .controls .array-series-picker .array-id-dropdown-menu.array-series-filter {
+	position: absolute;
+	left: auto;
+	right: 0;
+	width: 22rem;
+	max-width: min(22rem, 70vw);
+	max-height: 280px;
+	padding: 6px;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+.log-view .controls .array-series-picker .array-series-filter-input {
+	display: block;
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+	height: var(--log-control-height);
+	margin: 0 0 4px;
+	padding: 0 6px;
+	box-sizing: border-box;
+	color-scheme: light;
+	background-color: #ffffff;
+	color: #2c3043;
+	font-size: 13px;
+	line-height: 1.5;
+	border: 1px solid #bdc1da;
+	border-radius: 4px;
+	flex: 0 0 auto;
+}
+
+.log-view .controls .array-series-picker .array-series-filter-input:focus {
+	outline: none;
+	border-color: #2563d4;
+	box-shadow: 0 0 0 2px #e9f1fc;
+}
+
+.log-view .controls .array-series-picker .array-series-filter-results {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	max-height: 220px;
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+
+.log-view .controls .array-series-picker .array-series-filter-hint {
+	padding: 4px 8px;
+	font-size: 12px;
+	color: #767b90;
+}
+
 .log-view .controls .array-id-picker > * {
 	width: 100%;
 	min-width: 0;
@@ -12298,6 +12386,8 @@ div.gain-profile-canvas-host > canvas {
 	line-height: 1.4;
 	text-align: left;
 	box-shadow: none;
+	/* these are .btn, whose colour fades; a pick was flashing the label */
+	transition: none !important;
 }
 
 .log-view .controls .array-id-picker .array-id-dropdown-item:hover,
@@ -19730,6 +19820,8 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	gap: 5px;
 	font-size: 12px;
 	line-height: 1;
+	/* .btn fades its text colour; the level name would arrive black and then turn green */
+	transition: none !important;
 }
 
 /* the level names carry the colour, so they are set solid enough to read it at this size */
@@ -19749,19 +19841,24 @@ and in the menu alike, so the button reads as the level it is showing. Both sele
 the element they sit on: the check menu colours its labels, and the button its text, with selectors
 of the same weight as these.
 */
+.log-view .controls .log-level-value,
+.row-actions-menu.ft-check-menu .ft-check-label {
+	transition: none !important;
+}
+
 .log-view .controls .log-level-value.log-level-option-info,
 .row-actions-menu.ft-check-menu .ft-check-label.log-level-option-info {
-	color: #00cc00;
+	color: #00cc00 !important;
 }
 
 .log-view .controls .log-level-value.log-level-option-debug,
 .row-actions-menu.ft-check-menu .ft-check-label.log-level-option-debug {
-	color: #007bff;
+	color: #007bff !important;
 }
 
 .log-view .controls .log-level-value.log-level-option-trace,
 .row-actions-menu.ft-check-menu .ft-check-label.log-level-option-trace {
-	color: #cc00cc;
+	color: #cc00cc !important;
 }
 
 .log-view .controls .log-font-size-glyph {
@@ -19825,6 +19922,42 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 .log-view .log-line-warning td:first-child {
 	border-left-color: #cc6600;
 	color: #a35200;
+}
+
+/*
+ * The level word. Its colour has to be here, not only in the inline style the ANSI codes become,
+ * so it is green on the first paint. Otherwise INFO fades from the body text colour. WARNING does
+ * not, because that ANSI yellow is already this orange.
+ */
+.log-view .log-line,
+.log-view .log-line * {
+	/* a colour set after the word is drawn otherwise fades in; INFO goes black then green */
+	transition: none !important;
+	animation: none !important;
+}
+
+.log-view .log-line .tqdm-progress .bar {
+	transition: width 0.12s ease !important;
+}
+
+.log-view .log-level-info {
+	color: #00cc00 !important;
+}
+
+.log-view .log-level-warning {
+	color: #cc6600 !important;
+}
+
+.log-view .log-level-error {
+	color: #c72e2e !important;
+}
+
+.log-view .log-level-debug {
+	color: #007bff !important;
+}
+
+.log-view .log-level-trace {
+	color: #cc00cc !important;
 }
 
 /* the error and warning counters sit further apart than the parts within either one */

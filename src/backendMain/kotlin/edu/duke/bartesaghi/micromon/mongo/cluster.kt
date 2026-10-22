@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.mongo
 
 import com.mongodb.client.MongoDatabase
+import com.mongodb.client.model.Aggregates
 import com.mongodb.client.model.Filters
 import com.mongodb.client.model.Projections
 import com.mongodb.client.model.UpdateOptions
@@ -40,10 +41,30 @@ class ClusterJobs(db: MongoDatabase) {
 		fun filter(id: String) =
 			Filters.eq("_id", id.toObjectId())
 
-		fun get(id: String) =
-			collection.find(filter(id)).useCursor { cursor ->
-				cursor.firstOrNull()
-			}
+		/**
+		 * One array element's command strings, and the commands field's type.
+		 *
+		 * A bundle of a thousand files is one element of `commands.commands`. Projecting that element
+		 * leaves the other elements on the server. [group] is null when this job's commands are not an
+		 * inline grid, or when [index] is past the end.
+		 */
+		fun commandGroup(id: String, index: Int): Document? =
+			collection.aggregate(listOf(
+				Aggregates.match(filter(id)),
+				Aggregates.project(Document().apply {
+					this["type"] = "\$commands.type"
+					this["group"] = Document("\$arrayElemAt", listOf("\$commands.commands", index))
+				})
+			)).firstOrNull()
+
+		fun get(id: String, projection: Bson? = null) =
+			collection.find(filter(id))
+				.let { found ->
+					if (projection != null) found.projection(projection) else found
+				}
+				.useCursor { cursor ->
+					cursor.firstOrNull()
+				}
 
 		fun getMany(ids: Collection<String>, projection: Bson? = null): Map<String, Document> {
 			if (ids.isEmpty()) {

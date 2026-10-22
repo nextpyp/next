@@ -14,11 +14,26 @@ interface IClusterJobsService {
 	@KVBindingRoute("clusterJobs/log")
 	suspend fun log(clusterJobId: String): ClusterJobLog
 
+	/**
+	 * One array element's output.
+	 *
+	 * [seriesName], when set, is one tilt series or micrograph inside a bundle. The response is that
+	 * series' own log file rather than the element's combined output, which is several series long.
+	 */
 	@KVBindingRoute("clusterJobs/arrayLog")
-	suspend fun arrayLog(clusterJobId: String, arrayId: Int): ClusterJobArrayLog
+	suspend fun arrayLog(clusterJobId: String, arrayId: Int, seriesName: String? = null): ClusterJobArrayLog
 
 	@KVBindingRoute("clusterJobs/arrayElementNames")
 	suspend fun arrayElementNames(clusterJobId: String): ClusterJobArrayElementNames
+
+	/**
+	 * The files one array element works on.
+	 *
+	 * A bundle can hold hundreds of micrographs. This is that one element's names, rather than every
+	 * element's, so opening its log does not ship the whole grid.
+	 */
+	@KVBindingRoute("clusterJobs/seriesNames")
+	suspend fun seriesNames(clusterJobId: String, arrayId: Int): ClusterJobSeriesNames
 
 	@KVBindingRoute("clusterJobs/waitingReason")
 	suspend fun waitingReason(clusterJobId: String): String
@@ -81,6 +96,13 @@ class ClusterJobLaunchResultData(
 	val command: String?,
 	val out: String,
 	val success: Boolean
+)
+
+
+/** The files one array element works on. */
+@Serializable
+class ClusterJobSeriesNames(
+	val names: List<String>
 )
 
 
