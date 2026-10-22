@@ -126,6 +126,10 @@ object NodeConfigs {
 	 *   Not after Sub-tomogram averaging.
 	 * - Particle Stack Extraction also feeds Relion 3D initial reference. Its output port is
 	 *   MovieRefinement; those Relion inputs are MovieRefinements, so that pair is a cross-type bridge.
+	 * - Masking follows Relion 3D initial reference, Relion refinement, Relion 3D classification,
+	 *   and M-core. Post-processing follows Relion refinement and M-core, not Relion 3D
+	 *   classification or Relion 3D initial reference.
+	 *   Those outputs are RelionRefinements / RelionMovieRefinements.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
 	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
 	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
@@ -364,6 +368,31 @@ object NodeConfigs {
 		}
 		if (inData.type == outData.type) {
 			return true
+		}
+		// Masking follows Relion 3D initial reference, refinement, 3D classification, and M-core.
+		// Post-processing follows Relion refinement and M-core only.
+		// SPA parents write RelionRefinements; tomography parents write RelionMovieRefinements.
+		if (inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
+			|| inNodeConfig.id == SingleParticlePostprocessingNodeConfig.ID
+		) {
+			val masking = inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
+			val spaParent = outNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| (masking && (
+					outNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+						|| outNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+					))
+			val tomoParent = outNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+				|| outNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
+				|| (masking && (
+					outNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
+						|| outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
+					))
+			if (spaParent && inData.id == SingleParticleMaskingNodeConfig.refinements.id) {
+				return true
+			}
+			if (tomoParent && inData.id == SingleParticleMaskingNodeConfig.movieRefinements.id) {
+				return true
+			}
 		}
 		// MiLoPYP (eval) has a single port typed as MiloCoordinates but also feeds MovieRefinement consumers.
 		if (outNodeConfig.id == TomographyMiloEvalNodeConfig.ID

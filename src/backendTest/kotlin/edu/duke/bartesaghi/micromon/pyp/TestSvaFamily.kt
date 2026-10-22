@@ -9,7 +9,9 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFlexibleRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleMaskingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticlePostprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionExtractNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionCtfRefineNodeConfig
@@ -150,6 +152,27 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographyClassSelectionNodeConfig, TomographyPickingNodeConfig) shouldBe false
 		feeds(TomographyClassSelectionNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
 		feeds(TomographyClassSelectionNodeConfig, TomographySubvolExtractNodeConfig) shouldBe false
+	}
+
+	test("Relion 3D and M-core feed masking and post-processing") {
+		for (parent in listOf(
+			SingleParticleRelionRefinementNodeConfig,
+			TomographyRelionRefinementNodeConfig,
+			TomographyMcoreRefineNodeConfig,
+		)) {
+			feeds(parent, SingleParticleMaskingNodeConfig) shouldBe true
+			feeds(parent, SingleParticlePostprocessingNodeConfig) shouldBe true
+		}
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleMaskingNodeConfig) shouldBe true
+		feeds(TomographyRelionClass3dNodeConfig, SingleParticleMaskingNodeConfig) shouldBe true
+		feeds(SingleParticleInitialRefineRelionNodeConfig, SingleParticleMaskingNodeConfig) shouldBe true
+		feeds(TomographyInitialRefineRelionNodeConfig, SingleParticleMaskingNodeConfig) shouldBe true
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+		feeds(TomographyRelionClass3dNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+		feeds(SingleParticleInitialRefineRelionNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+		feeds(TomographyInitialRefineRelionNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
+		feeds(TomographyPickingNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
 	}
 
 	test("Particle Stack Extraction feeds tomography Relion blocks") {
