@@ -60,6 +60,9 @@ class JobsMonitor(
 		const val DeletedLogsText = "These logs are no longer available"
 		const val BlockNameMenuTitle = "Show block options"
 
+		/** Cluster-job rows above this stay collapsed and out of the DOM until the block row is opened. */
+		const val ClusterJobsInlineLimit = 40
+
 		private fun applyStatusClass(elem: Widget, status: RunStatus) {
 			for (s in RunStatus.values()) {
 				elem.removeCssClass("status-${s.name.lowercase()}")
@@ -400,6 +403,15 @@ class JobsMonitor(
 
 			val clusterJobEntries = HashMap<String,ClusterJobEntry>()
 
+			/** False while a long cluster-job list is collapsed and its leaves are not in the DOM. */
+			private var clusterJobsMounted = true
+
+			/** True once this row has crossed [ClusterJobsInlineLimit] and leaves mount only while open. */
+			private var lazyClusterJobs = false
+
+			/** Avoids rescanning every cluster job on each Jobs-panel filter pass. */
+			private var displayedStatusCache: RunStatus? = null
+
 			val statusElem = IconStyled("", classes = setOf("status-icon"))
 			val clusterJobsElem = Div(classes = setOf("cluster-jobs"))
 
@@ -474,8 +486,16 @@ class JobsMonitor(
 			/**
 			 * Status shown on the Jobs tab for this block: queued cluster work stays
 			 * Waiting even after the block process has launched.
+			 *
+			 * Cached until [refreshDisplay]. Filtering the Jobs panel reads this for every
+			 * loaded block row, and a long cluster-job list must not be walked twice per click.
 			 */
 			fun displayedStatus(): RunStatus {
+				displayedStatusCache?.let { return it }
+				return computeDisplayedStatus().also { displayedStatusCache = it }
+			}
+
+			private fun computeDisplayedStatus(): RunStatus {
 				if (status != RunStatus.Running) {
 					return status
 				}
@@ -502,6 +522,7 @@ class JobsMonitor(
 			}
 
 			fun refreshDisplay() {
+				displayedStatusCache = null
 				val shown = displayedStatus()
 				statusElem.icon = shown.toIcon()
 				applyStatusClass(elem, shown)
@@ -549,6 +570,9 @@ class JobsMonitor(
 
 				clusterJobsElem.removeAll()
 				clusterJobEntries.clear()
+				lazyClusterJobs = false
+				clusterJobsMounted = data.clusterJobs.size <= ClusterJobsInlineLimit
+				elem.onOpenChanged = null
 
 				for (cjob in data.clusterJobs) {
 					val entry = ClusterJobEntry(
@@ -569,6 +593,12 @@ class JobsMonitor(
 					addClusterJobEntry(entry)
 				}
 
+				if (!clusterJobsMounted) {
+					lazyClusterJobs = true
+					elem.onOpenChanged = { open -> syncClusterJobMount(open) }
+					elem.open = false
+				}
+
 				updateDisclosureIcon()
 				refreshDisplay()
 				updateBlockTiming()
@@ -580,7 +610,50 @@ class JobsMonitor(
 					return
 				}
 				clusterJobEntries[entry.clusterJobId] = entry
-				clusterJobsElem.add(entry.elem)
+				if (clusterJobsMounted) {
+					clusterJobsElem.add(entry.elem)
+				}
+			}
+
+			/**
+			 * Long cluster-job lists stay out of the vnode until the row is opened.
+			 * Realtime updates still land in [clusterJobEntries] while the leaves are detached.
+			 */
+			private fun syncClusterJobMount(open: Boolean) {
+				if (open) {
+					if (clusterJobsMounted) {
+						return
+					}
+					clusterJobsMounted = true
+					val entries = clusterJobEntries.values.toList()
+					clusterJobsElem.batch {
+						for (entry in entries) {
+							clusterJobsElem.add(entry.elem)
+						}
+					}
+				} else {
+					if (!clusterJobsMounted) {
+						return
+					}
+					clusterJobsMounted = false
+					clusterJobsElem.batch {
+						clusterJobsElem.removeAll()
+					}
+				}
+			}
+
+			/** First time this row grows past [ClusterJobsInlineLimit], collapse it and detach the leaves. */
+			private fun ensureLazyClusterJobs() {
+				if (lazyClusterJobs || clusterJobEntries.size <= ClusterJobsInlineLimit) {
+					return
+				}
+				lazyClusterJobs = true
+				elem.onOpenChanged = { open -> syncClusterJobMount(open) }
+				if (elem.open) {
+					elem.open = false
+				} else {
+					syncClusterJobMount(false)
+				}
 			}
 
 			fun submitClusterJob(msg: RealTimeS2C.ClusterJobSubmit) {
@@ -595,6 +668,7 @@ class JobsMonitor(
 						msg.arraySize
 					)
 				)
+				ensureLazyClusterJobs()
 				updateDisclosureIcon()
 				refreshDisplay()
 				this@RunEntry.updateProgress()
@@ -1930,9 +2004,8 @@ class JobsMonitor(
 	/**
 	 * Filter the Jobs panel to the given block job IDs.
 	 *
-	 * Null or empty shows every block. Membership is a HashSet, and the scan is
-	 * over already-loaded run rows rather than the project graph, so this stays
-	 * cheap even when many blocks are selected.
+	 * Null or empty shows every block. Project-page selection defers this call so the
+	 * highlight can paint first. Label, counts, and row visibility update in one render.
 	 */
 	fun filterByJobs(jobIds: Collection<String>?) {
 		if (jobIds.isNullOrEmpty()) {
@@ -1945,9 +2018,11 @@ class JobsMonitor(
 			}
 			jobFilter = HashSet(jobIds)
 		}
-		updateFilterLabel()
-		updateFilterCounts()
-		applyFilters()
+		elem.batch {
+			updateFilterLabel()
+			updateFilterCounts()
+			applyFilters()
+		}
 		onJobFilterChanged?.invoke()
 	}
 

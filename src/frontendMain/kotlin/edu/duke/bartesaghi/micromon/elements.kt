@@ -314,9 +314,13 @@ class Disclosure(
 		labelElem.onClick { toggle() }
 	}
 
+	/** Fired when [open] actually changes. Not called for a write of the current value. */
+	var onOpenChanged: ((Boolean) -> Unit)? = null
+
 	var open: Boolean
 		get() = disclosedElem.visible
 		set(value) {
+			val changed = disclosedElem.visible != value
 			iconElem.icon = when (value) {
 				true -> "fas fa-chevron-down"
 				false -> "fas fa-chevron-right"
@@ -327,6 +331,9 @@ class Disclosure(
 				addCssClass("open")
 			} else {
 				removeCssClass("open")
+			}
+			if (changed) {
+				onOpenChanged?.invoke(value)
 			}
 		}
 

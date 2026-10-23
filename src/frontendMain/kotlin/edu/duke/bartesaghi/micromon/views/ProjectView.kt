@@ -408,7 +408,8 @@ class ProjectView(val project: ProjectData) : View {
 		diagram.onSelectionChanged = { selectedNodes ->
 
 			if ((Storage.projectViewTabIndex ?: 0) == 0) {
-				driver.syncJobsPanelToBlockSelection(selectedNodes, diagram.nodeCount())
+				// Read the diagram again when the timer fires so a second click replaces this one.
+				driver.scheduleJobsPanelSync { driver.syncJobsPanelToDiagramSelection() }
 			}
 
 			// rebuild the selection menu
@@ -782,37 +783,37 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun detachJobsPanel() {
+			cancelJobsPanelSync()
 			stackPanel.visible = false
+		}
+
+		private var jobsPanelFilterTimer: Int? = null
+
+		/**
+		 * Run [sync] after this click returns, so the selection highlight can paint before
+		 * the Jobs panel filters. A newer selection cancels the pending sync.
+		 */
+		fun scheduleJobsPanelSync(sync: () -> Unit) {
+			jobsPanelFilterTimer?.let { kotlinx.browser.window.clearTimeout(it) }
+			jobsPanelFilterTimer = kotlinx.browser.window.setTimeout({
+				jobsPanelFilterTimer = null
+				sync()
+			}, 0)
+		}
+
+		private fun cancelJobsPanelSync() {
+			jobsPanelFilterTimer?.let { kotlinx.browser.window.clearTimeout(it) }
+			jobsPanelFilterTimer = null
 		}
 
 		/** Clears the per-block filter applied when a list/gallery block is selected. */
 		fun clearJobsPanelJobFilter() {
+			cancelJobsPanelSync()
 			jobsMonitor.filterByJobs(null)
 		}
 
-		/**
-		 * Restrict the Jobs panel to [selectedNodes].
-		 * Empty selection, or selecting every block, shows all rows so Select All
-		 * on a large project does not build a huge membership set.
-		 */
-		fun syncJobsPanelToBlockSelection(selectedNodes: List<Node>, totalNodeCount: Int? = null) {
-			if (selectedNodes.isEmpty()) {
-				jobsMonitor.filterByJobs(null)
-				return
-			}
-			val total = totalNodeCount ?: diagram.nodeCount()
-			if (total > 0 && selectedNodes.size >= total) {
-				jobsMonitor.filterByJobs(null)
-				return
-			}
-			val ids = HashSet<String>()
-			for (node in selectedNodes) {
-				ids.add(node.jobId)
-			}
-			jobsMonitor.filterByJobs(ids)
-		}
-
 		fun syncJobsPanelToDiagramSelection() {
+			cancelJobsPanelSync()
 			val ids = HashSet<String>()
 			var total = 0
 			for (node in diagram.nodes()) {
@@ -829,10 +830,12 @@ class ProjectView(val project: ProjectData) : View {
 		}
 
 		fun syncJobsPanelToTableSelection() {
+			cancelJobsPanelSync()
 			jobsMonitor.filterByJob(blocksTable?.selectedJobId)
 		}
 
 		fun syncJobsPanelToGallerySelection() {
+			cancelJobsPanelSync()
 			jobsMonitor.filterByJob(blocksCardView?.selectedNode?.jobId)
 		}
 
@@ -1114,6 +1117,7 @@ class ProjectView(val project: ProjectData) : View {
 							blocksTable?.setSelectionSize(sizeBytes)
 						},
 					)
+					scheduleJobsPanelSync { syncJobsPanelToTableSelection() }
 				},
 			)
 			stageContainer.add(blocksTable!!)
@@ -1199,6 +1203,7 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					},
 				)
+				scheduleJobsPanelSync { syncJobsPanelToGallerySelection() }
 			}
 
 			stageContainer.removeAll()
@@ -1217,12 +1222,10 @@ class ProjectView(val project: ProjectData) : View {
 
 			if (jobId == null) {
 				onClear()
-				jobsMonitor.filterByJob(null)
 				return
 			}
 
 			onCalculating()
-			jobsMonitor.filterByJob(jobId)
 
 			contextMenuBuildJob = AppScope.launch {
 				val info = try {
