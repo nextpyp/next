@@ -27,6 +27,9 @@ class LogArrayElementPicker(
 	/** Fired when the user picks a different element, never for a re-pick of the current one. */
 	var onChange: ((Int) -> Unit)? = null
 
+	/** Fired when Failed only is switched, so a bundle's file menu can drop the files with no error. */
+	var onFailedOnlyChange: ((Boolean) -> Unit)? = null
+
 	var arrayId: Int = initialArrayId.coerceIn(1, arraySize)
 		private set
 
@@ -88,7 +91,8 @@ class LogArrayElementPicker(
 	init {
 
 		failedOnly.enabled = failedArrayIds.isNotEmpty()
-		failedOnly.onChange = {
+		failedOnly.onChange = { only ->
+			onFailedOnlyChange?.invoke(only)
 			syncControls()
 			select(selectedInVisibleControl())
 		}

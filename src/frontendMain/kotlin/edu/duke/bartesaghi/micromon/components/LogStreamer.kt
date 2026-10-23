@@ -82,6 +82,12 @@ class LogStreamer(
 	/** Names already fetched, by array element. A large bundle is fetched one element at a time. */
 	private val namesByElement = HashMap<Int, List<String>>()
 
+	/** Files in an element whose log contains an error, for Failed only. */
+	private val errorNamesByElement = HashMap<Int, List<String>>()
+
+	/** Whether the array picker is showing only elements that logged an error. */
+	private var failedOnly = false
+
 	/** The series on screen inside a bundle, or null to take the last one once the element has ended. */
 	private var selectedSeries: String? = null
 
@@ -461,6 +467,16 @@ class LogStreamer(
 					)
 						.also { made ->
 							made.onChange = { arrayId -> this@LogStreamer.switchElement(arrayId) }
+							made.onFailedOnlyChange = { only ->
+								failedOnly = only
+								val id = arrayId
+								if (id != null) {
+									val generation = viewGeneration
+									AppScope.launch {
+										prepareSeries(id, generation)
+									}
+								}
+							}
 							elementPicker = made
 							logView.addTrailingControl(made)
 						}
@@ -590,15 +606,26 @@ class LogStreamer(
 	 * Returns false when the view has moved on.
 	 */
 	private suspend fun prepareSeries(arrayId: Int, generation: Int): Boolean {
-		val names = try {
+		val all = try {
 			namesFor(arrayId)
 		} catch (t: Throwable) {
 			emptyList()
 		}
+		// Failed only lists the files that logged an error. The element's own exit code is one result
+		// for every file in the bundle, so the menu would otherwise still offer the ones that did not.
+		val names = if (failedOnly && all.size > 1) {
+			try {
+				errorNamesFor(arrayId)
+			} catch (t: Throwable) {
+				all
+			}
+		} else {
+			all
+		}
 		if (generation != viewGeneration) {
 			return false
 		}
-		bundledElement = names.size > 1
+		bundledElement = all.size > 1
 		keepLiveTail = bundledElement && !streamEnded
 		if (!bundledElement) {
 			seriesPicker?.visible = false
@@ -606,10 +633,10 @@ class LogStreamer(
 		}
 		// A finished bundle opens one series file, the last one unless the user already chose. A running
 		// bundle stays on the combined tail until they pick a name.
-		if (streamEnded && selectedSeries !in names) {
-			selectedSeries = names.last()
+		if (streamEnded && selectedSeries !in all) {
+			selectedSeries = all.last()
 		}
-		val shown = if (streamEnded) selectedSeries ?: names.last() else pinnedSeries
+		val shown = if (streamEnded) selectedSeries ?: all.last() else pinnedSeries
 		val picker = seriesPicker
 		if (picker == null) {
 			val made = LogSeriesPicker(names, shown, includeLive = !streamEnded)
@@ -893,6 +920,18 @@ class LogStreamer(
 		namesByElement[arrayId]?.let { return it }
 		val names = Services.clusterJobs.seriesNames(clusterJobId, arrayId).names
 		namesByElement[arrayId] = names
+		return names
+	}
+
+	/** Files in [arrayId] whose log contains an error. Kept once the element has finished. */
+	private suspend fun errorNamesFor(arrayId: Int): List<String> {
+		if (streamEnded) {
+			errorNamesByElement[arrayId]?.let { return it }
+		}
+		val names = Services.clusterJobs.seriesNames(clusterJobId, arrayId, errorsOnly = true).names
+		if (streamEnded) {
+			errorNamesByElement[arrayId] = names
+		}
 		return names
 	}
 

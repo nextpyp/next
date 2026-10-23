@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.iconStyled
 import edu.duke.bartesaghi.micromon.onClick
 import io.kvision.core.onEvent
@@ -96,7 +97,10 @@ class LogSeriesPicker(
 			liveItem = live
 			menu.add(live)
 		}
-		if (names.size <= plainMenuMax) {
+		if (names.isEmpty()) {
+			menu.removeCssClass("array-series-filter")
+			menu.add(Div("No files with errors", classes = setOf("array-series-filter-hint")))
+		} else if (names.size <= plainMenuMax) {
 			menu.removeCssClass("array-series-filter")
 			for (name in names) {
 				menu.add(nameButton(name))
@@ -139,43 +143,47 @@ class LogSeriesPicker(
 
 	private fun renderFiltered() {
 		val results = resultsElem ?: return
-		results.removeAll()
+		// One paint for the whole list. Each add on its own rebuilds the page, and a live bundle's
+		// log is already on that page, so a keystroke was doing that once per match.
 		val query = filterInput?.value?.trim().orEmpty()
-		if (query.isEmpty()) {
-			results.add(Div(
-				"${names.size} files. Type part of a name.",
-				classes = setOf("array-series-filter-hint"),
-			))
-			return
-		}
 		val matches = ArrayList<String>(filterResultsMax + 1)
-		for (name in names) {
-			if (name.contains(query, ignoreCase = true)) {
-				matches.add(name)
-				if (matches.size > filterResultsMax) {
-					break
+		if (query.isNotEmpty()) {
+			for (name in names) {
+				if (name.contains(query, ignoreCase = true)) {
+					matches.add(name)
+					if (matches.size > filterResultsMax) {
+						break
+					}
 				}
 			}
 		}
-		if (matches.isEmpty()) {
-			results.add(Div("Nothing matches.", classes = setOf("array-series-filter-hint")))
-			return
-		}
-		val more = matches.size > filterResultsMax
-		for (name in matches.take(filterResultsMax)) {
-			val item = Button(name, classes = setOf("array-id-dropdown-item")).apply {
-				title = name
-				if (name == seriesName) {
-					addCssClass("active")
+		results.batch {
+			results.removeAll()
+			if (query.isEmpty()) {
+				results.add(Div(
+					"${names.size} files. Type part of a name.",
+					classes = setOf("array-series-filter-hint"),
+				))
+			} else if (matches.isEmpty()) {
+				results.add(Div("Nothing matches.", classes = setOf("array-series-filter-hint")))
+			} else {
+				val more = matches.size > filterResultsMax
+				for (name in matches.take(filterResultsMax)) {
+					val item = Button(name, classes = setOf("array-id-dropdown-item")).apply {
+						title = name
+						if (name == seriesName) {
+							addCssClass("active")
+						}
+						onClick {
+							this@LogSeriesPicker.choose(name)
+						}
+					}
+					results.add(item)
 				}
-				onClick {
-					this@LogSeriesPicker.choose(name)
+				if (more) {
+					results.add(Div("Keep typing to narrow this down.", classes = setOf("array-series-filter-hint")))
 				}
 			}
-			results.add(item)
-		}
-		if (more) {
-			results.add(Div("Keep typing to narrow this down.", classes = setOf("array-series-filter-hint")))
 		}
 	}
 

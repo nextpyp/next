@@ -11,6 +11,31 @@ import java.nio.file.Path
  */
 const val seriesLogTailLines = 4_000
 
+/**
+ * A pyp error record, as opposed to a warning or the word "error" in ordinary text.
+ *
+ * Used to decide which array elements and which files inside a bundle belong in Failed only.
+ * A non-zero exit by itself is not enough: a bundle is one exit code for every file it ran, so a
+ * bundle can be marked failed when most of its files logged no error.
+ */
+const val logErrorPattern =
+	"""\[31mERROR|\[ERROR\]|ERROR\(S\):|nextPYP \([^)]{0,80}\) failed|Warp/M command failed"""
+
+private val logErrorRegex = Regex(logErrorPattern)
+
+fun String.containsLogError(): Boolean =
+	logErrorRegex.containsMatchIn(this)
+
+/** Whether this series log file contains an error record. A missing file does not. */
+fun Path.containsLogError(): Boolean {
+	if (!java.nio.file.Files.isRegularFile(this)) {
+		return false
+	}
+	return java.nio.file.Files.newBufferedReader(this).use { reader ->
+		generateSequence { reader.readLine() }.any { it.containsLogError() }
+	}
+}
+
 
 /**
  * File name of the per-series log pyp writes under the project's `log/` directory.

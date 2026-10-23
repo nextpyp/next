@@ -21,6 +21,13 @@ class TestSeriesLog : DescribeSpec({
 			seriesLogPath(Paths.get("/proj"), "TS_01.log") shouldBe Paths.get("/proj/log/TS_01.log")
 		}
 
+		it("tells an error record from a warning") {
+			"[\u001B[31mERROR\u001B[0m] pyp/pyp_main.py:1 | nextPYP (sprswarm) failed".containsLogError() shouldBe true
+			"nextPYP (sprswarm) failed".containsLogError() shouldBe true
+			"[\u001B[33mWARNING\u001B[0m] careful".containsLogError() shouldBe false
+			"finished successfully".containsLogError() shouldBe false
+		}
+
 		it("rejects a name that is a path") {
 			seriesLogFileName("../etc/passwd") shouldBe null
 			seriesLogFileName("raw/TS_01") shouldBe null
