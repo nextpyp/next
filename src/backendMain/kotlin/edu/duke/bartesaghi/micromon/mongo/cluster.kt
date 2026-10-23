@@ -6,6 +6,7 @@ import com.mongodb.client.model.Filters
 import com.mongodb.client.model.Projections
 import com.mongodb.client.model.UpdateOptions
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.cluster.logErrorPattern
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.toObjectId
 import edu.duke.bartesaghi.micromon.toStringId
@@ -206,27 +207,43 @@ class ClusterJobs(db: MongoDatabase) {
 		}
 
 		fun findArrayIdsByResultType(clusterJobId: String, resultType: ClusterJobResultType): List<Int> {
-			val filter = Filters.and(
+			// Log ids are either in the form `<clusterJobId>` or the form `<clusterJobId>/<arrayId>`.
+			// Here, we want to match all logs with an array id, so we match the `<clusterJobId>/` prefix of the id.
+			// NOTE: Sadly, we didn't have the foresight to add explicit clusterJobId and arrayId fields in log documents.
+			//       So to match array jobs (and not their parent jobs) with a filter, we need to use a regex filter.
+			//       Normally, a general regex filter would be pretty slow on a large collection like the cluster logs,
+			//       but the Mongo docs assure us if we form the regex as a case-sensitive prefix match (eg /^foo/),
+			//       then the DMBS can optimize that case with the index and give pretty good query performance.
+			//       See: https://www.mongodb.com/docs/manual/reference/operator/query/regex/#index-use
+			val idAndType = Filters.and(
 				Filters.regex("_id", "^$clusterJobId\\/"),
-				// Log ids are either in the form `<clusterJobId>` or the form `<clusterJobId>/<arrayId>`.
-				// Here, we want to match all logs with an array id, so we match the `<clusterJobId>/` prefix of the id.
-				// NOTE: Sadly, we didn't have the foresight to add explicit clusterJobId and arrayId fields in log documents.
-				//       So to match array jobs (and not their parent jobs) with a filter, we need to use a regex filter.
-				//       Normally, a general regex filter would be pretty slow on a large collection like the cluster logs,
-				//       but the Mongo docs assure us if we form the regex as a case-sensitive prefix match (eg /^foo/),
-				//       then the DMBS can optimize that case with the index and give pretty good query performance.
-				//       See: https://www.mongodb.com/docs/manual/reference/operator/query/regex/#index-use
-				Filters.eq("result.type", resultType.id)
+				Filters.eq("result.type", resultType.id),
 			)
-			return collection.find(filter).useCursor { cursor ->
-				cursor
-					.mapNotNull { doc ->
-						val (_, arrayId) = parseId(doc.getString("_id"))
-						arrayId
-					}
-					.toList()
+			// Only the id comes back. A bundle's combined output is many megabytes, and returning those
+			// documents is what made opening this log fail.
+			if (resultType == ClusterJobResultType.Failure) {
+				try {
+					return idsOf(Filters.and(idAndType, Filters.regex("result.out", logErrorPattern)))
+				} catch (t: Throwable) {
+					// The pattern match can fail on a huge output. The log must still open.
+					org.slf4j.LoggerFactory.getLogger("ClusterLog")
+						.warn("Could not match error text in logs of $clusterJobId", t)
+				}
 			}
+			return idsOf(idAndType)
 		}
+
+		private fun idsOf(filter: Bson): List<Int> =
+			collection.find(filter)
+				.projection(Projections.include("_id"))
+				.useCursor { cursor ->
+					cursor
+						.mapNotNull { doc ->
+							val (_, arrayId) = parseId(doc.getString("_id"))
+							arrayId
+						}
+						.toList()
+				}
 
 		fun findParentsWithoutResult(): List<Document> =
 			collection.find(

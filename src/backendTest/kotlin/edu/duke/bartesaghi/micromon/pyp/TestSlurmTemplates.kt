@@ -29,6 +29,7 @@ class TestSlurmTemplates : FunSpec({
 		slurmResourceSectionForClusterJob(null, "pyp_relion_classify") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_class_ranker") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_helix_inimodel2d") shouldBe SlurmResourceSection.Relion
+		slurmResourceSectionForClusterJob(null, "pyp_relion_image_handler") shouldBe SlurmResourceSection.Relion
 		slurmResourceSectionForClusterJob(null, "pyp_relion_extract") shouldBe SlurmResourceSection.Split
 		slurmResourceSectionForClusterJob(null, "pyp_relion_extract_merge") shouldBe SlurmResourceSection.Merge
 		slurmResourceSectionForClusterJob(null, "pyp_warptools_refine") shouldBe SlurmResourceSection.Warp

@@ -16,7 +16,7 @@ import io.kvision.html.*
 enum class BlockPageTab(val title: String, val icon: String, val tooltip: String = title) {
 	Parameters("Parameters", "fas fa-sliders-h"),
 	View("View", "fas fa-eye"),
-	Notes("", "fas fa-sticky-note", "Notes"),
+	Notes("Notes", "fas fa-sticky-note"),
 	;
 
 	val id: Int get() = ordinal
@@ -89,8 +89,8 @@ class BlockPage(
 				val tabButtonsRow = div(classes = setOf("block-page-tab-buttons"))
 				for (tab in BlockPageTab.values()) {
 					val classes = mutableSetOf("btn-primary-chip")
-					if (tab.title.isEmpty()) {
-						classes.add("block-page-tab-icon")
+					if (tab == BlockPageTab.Notes) {
+						classes.add("block-page-notes-tab")
 					}
 					val tabLink = tabButtonsRow.button(tab.title, icon = tab.icon, classes = classes).apply {
 						title = tab.tooltip

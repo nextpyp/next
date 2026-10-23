@@ -194,6 +194,7 @@ object BlockViewContents {
 		register(SingleParticleFineRefinementNodeConfig, integratedRefinement)
 		register(SingleParticlePostprocessingNodeConfig, integratedRefinement)
 		register(SingleParticleMaskingNodeConfig, integratedRefinement)
+		register(SingleParticleImageHandlerNodeConfig, integratedRefinement)
 		register(TomographyInitialRefinementNodeConfig, integratedRefinement)
 		register(TomographyRelionRefinementNodeConfig, integratedRefinement)
 		register(TomographyRelionClass3dNodeConfig, integratedRefinement)

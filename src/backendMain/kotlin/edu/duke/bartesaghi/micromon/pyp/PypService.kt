@@ -21,6 +21,14 @@ import java.text.NumberFormat
 import java.util.Locale
 
 
+private fun formatMapDensity(value: Double): String =
+	when {
+		!value.isFinite() -> "nan"
+		value == 0.0 -> "0"
+		else -> String.format(Locale.US, "%.4g", value)
+	}
+
+
 // this warning is incorrect here, the linter is probably confused by the reflection
 @Suppress("RedundantSuspendModifier")
 object PypService {
@@ -401,7 +409,20 @@ object PypService {
 				val particlesUsed = formatter.format(metadata.particlesUsed.toInt())
 				val particlesTotal = formatter.format(metadata.particlesTotal.toInt())
 				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
+				val mapMetadata = params.getObjectOrThrow("metadata")
+				if (job is SingleParticleImageHandlerJob) {
+					job.latestReconstructionId = reconstructionId
+					job.mapSize = mapMetadata.getString("map_size").orEmpty()
+					val densityMin = mapMetadata.getDouble("density_min")
+					val densityMax = mapMetadata.getDouble("density_max")
+					job.densityRange = if (densityMin != null && densityMax != null) {
+						"Density ${formatMapDensity(densityMin)} to ${formatMapDensity(densityMax)}"
+					} else {
+						""
+					}
+				}
 				val jobInfoString = when {
+					job is SingleParticleImageHandlerJob -> null
 					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
 					job is TomographyRelionRefinementJob
@@ -415,11 +436,17 @@ object PypService {
 					else ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal projections"
 				}
-				Database.instance.jobs.update(owner.id,
+				val jobUpdates = mutableListOf(
 					set("latestReconstructionId", reconstructionId),
-					// TODO: we should store structured data in the database, and do presentation formatting in the UI
-					set("jobInfoString", jobInfoString)
 				)
+				if (job is SingleParticleImageHandlerJob) {
+					jobUpdates.add(set("mapSize", job.mapSize.orEmpty()))
+					jobUpdates.add(set("densityRange", job.densityRange.orEmpty()))
+				} else if (jobInfoString != null) {
+					// TODO: we should store structured data in the database, and do presentation formatting in the UI
+					jobUpdates.add(set("jobInfoString", jobInfoString))
+				}
+				Database.instance.jobs.update(owner.id, jobUpdates)
 
 				// update the job on the client
 				// (reload the job so it gets the latest reconstruction we just wrote)

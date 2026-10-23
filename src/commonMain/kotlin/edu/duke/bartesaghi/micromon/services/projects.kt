@@ -560,6 +560,7 @@ interface JobData {
 					subclass(SingleParticleFlexibleRefinementData::class)
 					subclass(SingleParticlePostprocessingData::class)
 					subclass(SingleParticleMaskingData::class)
+					subclass(SingleParticleImageHandlerData::class)
 					subclass(Tomography3DAVGData::class)
 					subclass(TomographySvaCenterData::class)
 					subclass(TomographySvaClassifyData::class)
@@ -650,6 +651,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleFlexibleRefinementData -> args
 	is SingleParticlePostprocessingData -> args
 	is SingleParticleMaskingData -> args
+	is SingleParticleImageHandlerData -> args
 	is Tomography3DAVGData -> args
 	is TomographySvaCenterData -> args
 	is TomographySvaClassifyData -> args

@@ -39,6 +39,7 @@ object Jobs {
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementJob.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingJob.Companion,
 		SingleParticleMaskingNodeConfig to SingleParticleMaskingJob.Companion,
+		SingleParticleImageHandlerNodeConfig to SingleParticleImageHandlerJob.Companion,
 		Tomography3DAVGNodeConfig to Tomography3DAVGJob.Companion,
 		TomographySvaCenterNodeConfig to TomographySvaCenterJob.Companion,
 		TomographySvaClassifyNodeConfig to TomographySvaClassifyJob.Companion,

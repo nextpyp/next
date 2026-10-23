@@ -704,14 +704,11 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	border-radius: 0;
 }
 
-.block-page-tab-buttons .btn.block-page-tab-icon {
-	width: var(--chrome-bar-btn-size);
-	min-width: var(--chrome-bar-btn-size);
-	padding: 0;
+.block-page-tab-buttons .btn.block-page-notes-tab {
 	position: relative;
 }
 
-.block-page-tab-buttons .btn.block-page-tab-icon.has-notes::after {
+.block-page-tab-buttons .btn.block-page-notes-tab.has-notes::after {
 	content: "";
 	position: absolute;
 	top: 5px;

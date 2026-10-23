@@ -22,6 +22,7 @@ private val refinementNodes = listOf(
 	SingleParticleFineRefinementNode,
 	SingleParticlePostprocessingNode,
 	SingleParticleMaskingNode,
+	SingleParticleImageHandlerNode,
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
 	TomographyRelionClass3dNode,
@@ -212,7 +213,7 @@ class IntegratedRefinementView(
 		val particles: LazyTabPanel.LazyTab?,
 		val scores: LazyTabPanel.LazyTab?,
 		val weights: LazyTabPanel.LazyTab?,
-		val threeDee: LazyTabPanel.LazyTab,
+		val threeDee: LazyTabPanel.LazyTab?,
 		val classesMovie: LazyTabPanel.LazyTab?,
 		val metadata: LazyTabPanel.LazyTab?
 	)
@@ -365,7 +366,8 @@ class IntegratedRefinementView(
 		// so we don't need to pay attention to iterations and classes
 		val singleMode = nodeInfo in listOf(
 			SingleParticlePostprocessingNode,
-			SingleParticleMaskingNode
+			SingleParticleMaskingNode,
+			SingleParticleImageHandlerNode
 		)
 
 		val maskMapsLazyTab = if (nodeInfo == SingleParticleMaskingNode) {

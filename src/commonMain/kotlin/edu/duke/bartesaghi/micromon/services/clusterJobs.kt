@@ -32,8 +32,14 @@ interface IClusterJobsService {
 	 * A bundle can hold hundreds of micrographs. This is that one element's names, rather than every
 	 * element's, so opening its log does not ship the whole grid.
 	 */
+	/**
+	 * The files one array element works on.
+	 *
+	 * [errorsOnly] keeps the files whose own log contains an error record. That is what Failed only
+	 * shows inside a bundle: the element's exit code covers every file it ran.
+	 */
 	@KVBindingRoute("clusterJobs/seriesNames")
-	suspend fun seriesNames(clusterJobId: String, arrayId: Int): ClusterJobSeriesNames
+	suspend fun seriesNames(clusterJobId: String, arrayId: Int, errorsOnly: Boolean = false): ClusterJobSeriesNames
 
 	@KVBindingRoute("clusterJobs/waitingReason")
 	suspend fun waitingReason(clusterJobId: String): String

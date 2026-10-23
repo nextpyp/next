@@ -678,16 +678,22 @@ class ClusterJob(
 			if (arrayId < 1) {
 				return emptyList()
 			}
-			val doc = Database.instance.cluster.launches.commandGroup(dbId, arrayId - 1)
-				?: return emptyList()
-			return when (doc.getString("type")) {
-				CommandsGrid.ID -> {
-					val group = doc.get("group") as? List<*> ?: return emptyList()
-					commandFileNames(group.mapNotNull { it as? String })
+			return try {
+				val doc = Database.instance.cluster.launches.commandGroup(dbId, arrayId - 1)
+					?: return emptyList()
+				when (doc.getString("type")) {
+					CommandsGrid.ID -> {
+						val group = doc.get("group") as? List<*> ?: return emptyList()
+						commandFileNames(group.mapNotNull { it as? String })
+					}
+					Commands.EXTERNAL_ID ->
+						get(dbId)?.commands?.arrayElementNames()?.getOrNull(arrayId - 1).orEmpty()
+					else -> emptyList()
 				}
-				Commands.EXTERNAL_ID ->
-					get(dbId)?.commands?.arrayElementNames()?.getOrNull(arrayId - 1).orEmpty()
-				else -> emptyList()
+			} catch (t: Throwable) {
+				org.slf4j.LoggerFactory.getLogger(ClusterJob::class.java)
+					.warn("Could not read file names for array element $arrayId of $dbId", t)
+				emptyList()
 			}
 		}
 

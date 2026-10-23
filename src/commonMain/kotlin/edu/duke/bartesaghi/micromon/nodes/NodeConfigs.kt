@@ -35,6 +35,7 @@ object NodeConfigs {
 		SingleParticleFlexibleRefinementNodeConfig,
 		SingleParticlePostprocessingNodeConfig,
 		SingleParticleMaskingNodeConfig,
+		SingleParticleImageHandlerNodeConfig,
 		Tomography3DAVGNodeConfig,
 		TomographySvaCenterNodeConfig,
 		TomographySvaClassifyNodeConfig,
@@ -369,13 +370,13 @@ object NodeConfigs {
 		if (inData.type == outData.type) {
 			return true
 		}
-		// Masking follows Relion 3D initial reference, refinement, 3D classification, and M-core.
-		// Post-processing follows Relion refinement and M-core only.
+		// Masking and map operations follow Relion 3D initial reference, refinement,
+		// 3D classification, and M-core. Post-processing follows Relion refinement and M-core only.
 		// SPA parents write RelionRefinements; tomography parents write RelionMovieRefinements.
-		if (inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
-			|| inNodeConfig.id == SingleParticlePostprocessingNodeConfig.ID
-		) {
-			val masking = inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
+		val mapSink = inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
+			|| inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
+		if (mapSink || inNodeConfig.id == SingleParticlePostprocessingNodeConfig.ID) {
+			val masking = mapSink
 			val spaParent = outNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
 				|| (masking && (
 					outNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID

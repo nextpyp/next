@@ -42,6 +42,7 @@ object Nodes {
 		SingleParticleFlexibleRefinementNodeConfig to SingleParticleFlexibleRefinementNode.Companion,
 		SingleParticlePostprocessingNodeConfig to SingleParticlePostprocessingNode.Companion,
 		SingleParticleMaskingNodeConfig to SingleParticleMaskingNode.Companion,
+		SingleParticleImageHandlerNodeConfig to SingleParticleImageHandlerNode.Companion,
 		Tomography3DAVGNodeConfig to Tomography3DAVGNode.Companion,
 		TomographySvaCenterNodeConfig to TomographySvaCenterNode.Companion,
 		TomographySvaClassifyNodeConfig to TomographySvaClassifyNode.Companion,

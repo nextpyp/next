@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.cluster.ClusterJobPermission
 import edu.duke.bartesaghi.micromon.cluster.arrayElementNames
 import edu.duke.bartesaghi.micromon.cluster.authClusterJobOrThrow
 import edu.duke.bartesaghi.micromon.cluster.authLocatedClusterJobOrThrow
+import edu.duke.bartesaghi.micromon.cluster.containsLogError
 import edu.duke.bartesaghi.micromon.cluster.seriesLogFileName
 import edu.duke.bartesaghi.micromon.cluster.seriesLogPath
 import edu.duke.bartesaghi.micromon.cluster.seriesLogTailLines
@@ -17,6 +18,10 @@ import edu.duke.bartesaghi.micromon.cluster.takeTailLines
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import io.ktor.application.ApplicationCall
 import io.ktor.features.BadRequestException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 
 actual class ClusterJobsService : IClusterJobsService {
@@ -67,14 +72,54 @@ actual class ClusterJobsService : IClusterJobsService {
 		return ClusterJobArrayElementNames(clusterJob.commands.arrayElementNames())
 	}
 
-	override suspend fun seriesNames(clusterJobId: String, arrayId: Int): ClusterJobSeriesNames = sanitizeExceptions {
+	override suspend fun seriesNames(clusterJobId: String, arrayId: Int, errorsOnly: Boolean): ClusterJobSeriesNames = sanitizeExceptions {
 
 		val user = call.authOrThrow()
-		user.authLocatedClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
+		val clusterJob = user.authLocatedClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 		if (arrayId < 1) {
 			throw BadRequestException("Invalid array element")
 		}
-		return ClusterJobSeriesNames(ClusterJob.seriesFileNames(clusterJobId, arrayId))
+		val names = ClusterJob.seriesFileNames(clusterJobId, arrayId)
+		if (!errorsOnly) {
+			return ClusterJobSeriesNames(names)
+		}
+		val withErrors = try {
+			clusterJob.namesWithLogErrors(names)
+		} catch (t: Throwable) {
+			Backend.log.warn("Could not scan series logs for errors in $clusterJobId element $arrayId", t)
+			names
+		}
+		return ClusterJobSeriesNames(withErrors)
+	}
+
+	/** Files in [names] whose own log contains an error record. */
+	private suspend fun ClusterJob.namesWithLogErrors(names: List<String>): List<String> =
+		coroutineScope {
+			names.chunked(32).flatMap { chunk ->
+				chunk.map { name ->
+					async(Dispatchers.IO) {
+						if (seriesLogHasError(name)) name else null
+					}
+				}.awaitAll().filterNotNull()
+			}
+		}
+
+	private suspend fun ClusterJob.seriesLogHasError(name: String): Boolean {
+		val fileName = seriesLogFileName(name) ?: return false
+		val path = seriesLogPath(dir, fileName)
+		try {
+			if (java.nio.file.Files.isRegularFile(path)) {
+				return path.containsLogError()
+			}
+		} catch (_: Throwable) {
+			// the process cannot read the file itself; the user processor might
+		}
+		val text = try {
+			path.readStringAs(osUsername)
+		} catch (_: Throwable) {
+			return false
+		}
+		return text.containsLogError()
 	}
 
 	/**

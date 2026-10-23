@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.RearrangeablePanels
 import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.errorMessage
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleImageHandlerNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleMaskingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.JobData
@@ -68,7 +69,7 @@ open class MapTab(
 
 		val mrcDownloads = when {
 			maskTargets -> listOf(MRCType.FULL)
-			job.clientInfo == SingleParticleMaskingNode ->
+			job.clientInfo == SingleParticleMaskingNode || job.clientInfo == SingleParticleImageHandlerNode ->
 				listOf(MRCType.CROP, MRCType.FULL)
 			else ->
 				listOf(MRCType.CROP, MRCType.FULL, MRCType.RESMAP)

@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFlexibleRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleImageHandlerNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMaskingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePostprocessingNodeConfig
@@ -173,6 +174,22 @@ class TestSvaFamily : FunSpec({
 		feeds(TomographyInitialRefineRelionNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
 		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+	}
+
+	test("map operations accepts the same parents as masking") {
+		for (parent in listOf(
+			SingleParticleRelionRefinementNodeConfig,
+			TomographyRelionRefinementNodeConfig,
+			TomographyMcoreRefineNodeConfig,
+			SingleParticleRelionClass3dNodeConfig,
+			TomographyRelionClass3dNodeConfig,
+			SingleParticleInitialRefineRelionNodeConfig,
+			TomographyInitialRefineRelionNodeConfig,
+		)) {
+			feeds(parent, SingleParticleImageHandlerNodeConfig) shouldBe true
+		}
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe false
+		feeds(TomographyPickingNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe false
 	}
 
 	test("Particle Stack Extraction feeds tomography Relion blocks") {
