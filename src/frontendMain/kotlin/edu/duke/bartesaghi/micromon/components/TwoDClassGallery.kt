@@ -237,10 +237,17 @@ class TwoDClassGallery(
 			applySortOrder()
 		}
 		labelSelect.onEvent {
-			change = {
-				metadataLabel = labelSelect.value ?: defaultMetadataLabel()
-				Storage.twodClassMetadataLabel = metadataLabel
-				renderTiles()
+			change = { event ->
+				val selected = (event.target as? org.w3c.dom.HTMLSelectElement)?.value?.takeIf { it.isNotBlank() }
+					?: labelSelect.value
+				if (!selected.isNullOrBlank()) {
+					selectMetadataLabel(selected)
+				}
+			}
+		}
+		labelSelect.subscribe { value ->
+			if (!value.isNullOrBlank()) {
+				selectMetadataLabel(value)
 			}
 		}
 		minusButton.onClick { setTileSize(tileSize.smaller()) }
@@ -386,8 +393,8 @@ class TwoDClassGallery(
 		RowActionsMenu.toggleCheckMenu(anchor) { selectionMenuItems() }
 	}
 
-	private fun selectionMenuItems(): List<RowActionsMenu.Item> =
-		listOf(
+	private fun selectionMenuItems(): List<RowActionsMenu.Item> {
+		val items = mutableListOf(
 			RowActionsMenu.Item(
 				label = "Selected only",
 				checked = showIncludedOnly,
@@ -412,13 +419,17 @@ class TwoDClassGallery(
 				label = "Invert",
 				iconClass = "fas fa-exchange-alt",
 				onClick = { onInvertSelection?.invoke() }
-			),
-			RowActionsMenu.Item(
+			)
+		)
+		if (onRestoreAuto != null) {
+			items += RowActionsMenu.Item(
 				label = "Restore auto",
 				iconClass = "fas fa-undo",
 				onClick = { onRestoreAuto?.invoke() }
 			)
-		)
+		}
+		return items
+	}
 
 	private fun overlayMenuItems(): List<RowActionsMenu.Item> {
 		val items = mutableListOf(
@@ -484,12 +495,31 @@ class TwoDClassGallery(
 			else -> TwoDClassData.DEFAULT_METADATA_LABEL
 		}
 
+	private fun selectMetadataLabel(label: String) {
+		if (label == metadataLabel && OVERLAY_METADATA in visibleOverlayIds) {
+			return
+		}
+		metadataLabel = label
+		Storage.twodClassMetadataLabel = metadataLabel
+		if (OVERLAY_METADATA !in visibleOverlayIds) {
+			visibleOverlayIds.add(OVERLAY_METADATA)
+			persistVisibleOverlays()
+		}
+		renderTiles()
+	}
+
 	private fun syncLabelSelect() {
-		labelSelect.options = metadataLabels.map { it to prettyLabel(it) }
-		if (metadataLabel in metadataLabels) {
-			labelSelect.value = metadataLabel
-		} else if (metadataLabels.isNotEmpty()) {
-			labelSelect.value = defaultMetadataLabel()
+		val labelOptions = metadataLabels.map { it to prettyLabel(it) }
+		if (labelSelect.options != labelOptions) {
+			labelSelect.options = labelOptions
+		}
+		val selected = when {
+			metadataLabel in metadataLabels -> metadataLabel
+			metadataLabels.isNotEmpty() -> defaultMetadataLabel()
+			else -> null
+		}
+		if (selected != null && labelSelect.value != selected) {
+			labelSelect.value = selected
 		}
 		labelSelect.visible = metadataLabels.size > 1
 		val hasScores = classes.any { it.classScore != null }
@@ -524,6 +554,18 @@ class TwoDClassGallery(
 		}
 	}
 
+	private fun metadataValue(cls: TwoDClassData, label: String): Double? {
+		val direct = cls.metadata[label]
+		if (label == "Occupancy") {
+			val percent = cls.metadata["Occupancy percent"]
+			// Older iterations stored the unused OCC column, which refine2d leaves at 0.
+			if ((direct == null || direct == 0.0) && percent != null) {
+				return percent
+			}
+		}
+		return direct
+	}
+
 	private fun formatMetadata(value: Double?): String {
 		if (value == null) return "—"
 		val abs = abs(value)
@@ -546,6 +588,7 @@ class TwoDClassGallery(
 		if (value == null) return number
 		return when {
 			label.contains("EstimatedResolution", ignoreCase = true) -> "$number Å"
+			label.contains("Occupancy percent", ignoreCase = true) -> "$number%"
 			label.contains("AccuracyRotations", ignoreCase = true) -> "$number°"
 			label.contains("AccuracyTranslationsAngst", ignoreCase = true) ||
 				label.contains("AccuracyTranslationAngst", ignoreCase = true) -> "$number Å"
@@ -558,7 +601,7 @@ class TwoDClassGallery(
 		val ascending = when (sort) {
 			TwoDClassSort.ClassNum -> classes.sortedBy { it.classNum }
 			TwoDClassSort.Particles -> classes.sortedBy { it.numParticles }
-			TwoDClassSort.Metadata -> classes.sortedBy { it.metadata[metadataLabel] ?: missing }
+			TwoDClassSort.Metadata -> classes.sortedBy { metadataValue(it, metadataLabel) ?: missing }
 			TwoDClassSort.Included -> classes.sortedWith(
 				compareBy<TwoDClassData> { it.classNum in excludedClassNums }.thenBy { it.classNum }
 			)
@@ -569,7 +612,7 @@ class TwoDClassGallery(
 
 	private fun rebuildHistogram() {
 		histElem.removeAll()
-		val allValues = classes.mapNotNull { it.metadata[metadataLabel] }
+		val allValues = classes.mapNotNull { metadataValue(it, metadataLabel) }
 		if (allValues.isEmpty()) {
 			histElem.visible = false
 			return
@@ -577,7 +620,7 @@ class TwoDClassGallery(
 		histElem.visible = true
 		val values = if (showPills) {
 			classes.filter { it.classNum !in excludedClassNums }
-				.mapNotNull { it.metadata[metadataLabel] }
+				.mapNotNull { metadataValue(it, metadataLabel) }
 		} else {
 			allValues
 		}
@@ -698,7 +741,7 @@ class TwoDClassGallery(
 				frame.span("Class ${cls.classNum}", classes = setOf("thumbnail-overlay"))
 			}
 			if (showMetadata || showParticles) {
-				val metaText = formatMetadata(selectedMeta, cls.metadata[selectedMeta])
+				val metaText = formatMetadata(selectedMeta, metadataValue(cls, selectedMeta))
 				frame.div(classes = setOf("label")) {
 					if (showMetadata) {
 						span(metaText, classes = setOf("metadata"))

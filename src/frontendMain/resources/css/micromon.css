@@ -18700,6 +18700,42 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	margin-left: 0;
 }
 
+.session .twod-classes {
+	display: flex;
+	flex-direction: column;
+	min-height: 480px;
+}
+
+.session .twod-classes .controls {
+	flex-shrink: 0;
+}
+
+.session .twod-classes .session-two-d-class-host {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 420px;
+}
+
+.session .twod-classes .two-d-class-gallery {
+	flex: 1 1 auto;
+	min-height: 420px;
+	overflow: visible;
+}
+
+.session .twod-classes .two-d-class-gallery .gallery-toolbar,
+.session .twod-classes .two-d-class-gallery .selection-status {
+	flex-shrink: 0;
+}
+
+.session .twod-classes .two-d-class-gallery .tiles {
+	flex: 1 1 auto;
+	min-height: 360px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
 .class2d-view .controls,
 .class-selection-view .controls {
 	display: flex;

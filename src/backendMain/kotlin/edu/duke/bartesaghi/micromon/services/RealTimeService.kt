@@ -569,7 +569,9 @@ object RealTimeService {
 			slowIOs {
 				outgoing.sendSessionLargeData(
 					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
+						classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
+					}
 				) { chunks ->
 					Micrograph.getAllAsync(session.idOrThrow) { cursor ->
 						for (micrograph in cursor) {
@@ -595,7 +597,10 @@ object RealTimeService {
 				outgoing.trySendMessage(RealTimeS2C.SessionMicrograph(micrograph.getMetadata()))
 			}
 			listener.onTwoDClasses = listener@{ twoDClasses ->
-				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(twoDClasses.toData()))
+				val shown = slowIOs {
+					twoDClasses.forSessionDisplay(TwoDClasses.imagePath(session, twoDClasses.twoDClassesId))
+				}
+				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(shown.toData()))
 			}
 			listener.onExport = listener@{ export ->
 				outgoing.trySendMessage(RealTimeS2C.SessionExport(export.toData()))
@@ -653,7 +658,9 @@ object RealTimeService {
 				outgoing.sendSessionLargeData(
 					autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
 					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { it.toData() }
+					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
+						classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
+					}
 				) { chunks ->
 					TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
 						for (tiltSeries in cursor) {
@@ -681,7 +688,10 @@ object RealTimeService {
 				))
 			}
 			listener.onTwoDClasses = listener@{ twoDClasses ->
-				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(twoDClasses.toData()))
+				val shown = slowIOs {
+					twoDClasses.forSessionDisplay(TwoDClasses.imagePath(session, twoDClasses.twoDClassesId))
+				}
+				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(shown.toData()))
 			}
 			listener.onExport = listener@{ export ->
 				outgoing.trySendMessage(RealTimeS2C.SessionExport(export.toData()))

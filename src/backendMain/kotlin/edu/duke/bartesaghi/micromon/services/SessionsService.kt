@@ -124,6 +124,41 @@ actual class SessionsService : ISessionsService, Service {
 								?.respondPlaceholder(call, size)
 						}
 					}
+
+					get("class/{classNum}/image/{size}") {
+						call.respondExceptions {
+
+							val session = authSession(SessionPermission.Read).session
+							val twoDClassesId = call.parameters.getOrFail("twoDClassesId")
+							val classNum = call.parameters.getOrFail("classNum").toIntOrNull()
+								?: throw BadRequestException("classNum must be an integer")
+							val size = parseSize()
+
+							val classes = TwoDClasses.get(session.idOrThrow, twoDClassesId)?.classes.orEmpty()
+							val numClasses = TwoDClasses.sessionMontageClassCount(classes)
+							val tileIndex = TwoDClasses.sessionTilePosition(classes, classNum)
+							val imagePath = when (session) {
+								is SingleParticleSession -> TwoDClasses.imagePath(session, twoDClassesId)
+								is TomographySession -> TwoDClasses.imagePath(session, twoDClassesId)
+								else -> throw BadRequestException("unsupported session type: ${session::class.simpleName}")
+							}
+							val cachePath = Class2dTileCache.tile(
+								wwwDir = session.wwwDir,
+								imagePath = imagePath,
+								twoDClassesId = twoDClassesId,
+								classNum = classNum,
+								numClasses = numClasses,
+								size = size,
+								tileIndex = tileIndex,
+							)
+							if (cachePath == null) {
+								ImageType.Webp.respondPlaceholder(call, size)
+								return@respondExceptions
+							}
+							ImageType.Webp.respond(call, cachePath)
+								?.respondPlaceholder(call, size)
+						}
+					}
 				}
 			}
 		}

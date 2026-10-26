@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.pyp
 
+import edu.duke.bartesaghi.micromon.services.TwoDClassData
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.awt.image.BufferedImage
@@ -49,5 +50,40 @@ class TestClass2dMontage : FunSpec({
 		val cropped = Class2dMontage.cropForDiagramThumb(image, numClasses = 0)
 		cropped.width shouldBe 200
 		cropped.height shouldBe 120
+	}
+
+	test("single-particle 256px classes crop on a 258px cell") {
+		val image = grid(10, 4, tile = 258)
+		image.width shouldBe 2580
+		image.height shouldBe 1032
+		Class2dMontage.inferContactSheetCount(image.width, image.height) shouldBe 40
+		val cropped = Class2dMontage.cropClass(image, classNum = 1, numClasses = 40)
+		cropped.width shouldBe 258
+		cropped.height shouldBe 258
+	}
+
+	test("single-particle contact sheets infer 10 columns") {
+		Class2dMontage.inferContactSheetCount(2580, 516) shouldBe 20
+		Class2dMontage.inferContactSheetCount(2580, 1032) shouldBe 40
+	}
+
+	test("20-class contact sheet crops a 96px cell") {
+		val image = grid(10, 2, tile = 96)
+		Class2dMontage.inferContactSheetCount(image.width, image.height) shouldBe 20
+		val cropped = Class2dMontage.cropClass(image, classNum = 1, numClasses = 20)
+		cropped.width shouldBe 96
+		cropped.height shouldBe 96
+	}
+
+	test("session montage rank puts the fuller class first") {
+		val classes = listOf(
+			TwoDClassData(classNum = 1, numParticles = 10),
+			TwoDClassData(classNum = 2, numParticles = 50),
+			TwoDClassData(classNum = 3, numParticles = 10),
+		)
+		TwoDClasses.sessionTilePosition(classes, 2) shouldBe 1
+		TwoDClasses.sessionTilePosition(classes, 1) shouldBe 2
+		TwoDClasses.sessionTilePosition(classes, 3) shouldBe 3
+		TwoDClasses.sessionTilePosition(emptyList(), 4) shouldBe 4
 	}
 })

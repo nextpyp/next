@@ -23,6 +23,31 @@ object Class2dMontage {
 	/** Diagram thumbs show only this many class rows so the node matches a landscape 3D map tile. */
 	const val DIAGRAM_THUMB_MAX_ROWS = 6
 
+	/**
+	 * Class count for a PYP session contact sheet when the database has no class rows.
+	 * fypd uses 10 columns. A 960×192 sheet is 10×2 cells of 96 px.
+	 */
+	fun inferContactSheetCount(width: Int, height: Int): Int {
+		if (width < 16 || height < 16) {
+			return 0
+		}
+		val cols = 10
+		val cell = width / cols
+		if (cell >= 16) {
+			val rows = height / cell
+			val widthSlack = abs(width - cols * cell)
+			val heightSlack = abs(height - rows * cell)
+			if (rows >= 1 && widthSlack <= 1 && heightSlack <= 1 && (rows >= 2 || abs(height - cell) <= 1)) {
+				return cols * rows
+			}
+		}
+		val tiles = round(width.toDouble() / height).toInt()
+		if (tiles >= 2 && abs(width.toDouble() / tiles - height) / height <= 0.08) {
+			return tiles
+		}
+		return 0
+	}
+
 	fun cropClass(image: BufferedImage, classNum: Int, numClasses: Int): BufferedImage {
 		val count = numClasses.coerceAtLeast(1)
 		val montage = infer(image.width, image.height, count)

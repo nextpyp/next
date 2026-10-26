@@ -865,16 +865,7 @@ class TomographySessionView(
 
 		private val list = ArrayList<TwoDClassesData>()
 		private val descriptionElem = Div(classes = setOf("description"))
-		private val imagePanel = SizedPanel(
-			title = "2D Classes",
-			initialSize = Storage.twodClassesImageSize
-		).apply {
-			onResize = { imageSize ->
-				Storage.twodClassesImageSize = imageSize
-				this@TwoDClassesTab.update()
-			}
-		}
-		private val panelElem = Div()
+		private val gallery = SessionTwoDClassGallery()
 
 		private val nav = BigListNav(
 			items = list,
@@ -902,8 +893,7 @@ class TomographySessionView(
 						add(me.nav)
 						add(me.descriptionElem)
 					}
-					add(imagePanel)
-					imagePanel.add(panelElem)
+					add(me.gallery)
 
 					// update the list nav
 					list.clear()
@@ -932,31 +922,31 @@ class TomographySessionView(
 
 		private fun update() {
 
-			panelElem.removeAll()
 			descriptionElem.content = ""
 
 			if (list.isEmpty()) {
-				panelElem.div("(No 2D classes to show here)", classes = setOf("empty"))
+				gallery.clearIterations()
 				return
 			}
 
 			val currentIndex = nav.currentIndex
 				?: run {
-					panelElem.div("(no iteration selected)", classes = setOf("empty"))
+					gallery.clearDisplayed()
 					return
 				}
 			val twoDClasses = list.getOrNull(currentIndex)
 				?: run {
-					panelElem.div("(selected 2D classes not found)", classes = setOf("empty"))
+					gallery.clearDisplayed()
 					return
 				}
 
 			descriptionElem.content = "Iteration ${currentIndex + 1} at ${Date(twoDClasses.created).toLocaleString()}"
-			panelElem.image(twoDClasses.imageUrlSession(imagePanel.size))
+			gallery.showIteration(twoDClasses)
 		}
 
 		fun clearTwoDClasses() {
 			list.clear()
+			gallery.clearIterations()
 			nav.cleared()
 			update()
 		}

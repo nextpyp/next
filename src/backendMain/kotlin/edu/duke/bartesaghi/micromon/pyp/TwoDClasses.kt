@@ -171,10 +171,49 @@ class TwoDClasses(
 		}
 
 		fun imagePath(session: SingleParticleSession, twoDClassesId: String): Path =
-			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
+			storedImageOr(session.idOrThrow, twoDClassesId) {
+				session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
+			}
 
 		fun imagePath(session: TomographySession, twoDClassesId: String): Path =
-			session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
+			storedImageOr(session.idOrThrow, twoDClassesId) {
+				session.pypDir(session.newestArgs().pypNamesOrThrow()) / "class2d" / "${twoDClassesId}_classes.webp"
+			}
+
+		/**
+		 * Session contact sheets are ordered by particle count, then class number.
+		 * The returned value is the 1-based tile position [Class2dMontage.cropClass] expects.
+		 * An empty class list means the sheet was written in class-number order.
+		 */
+		fun sessionTilePosition(classes: List<TwoDClassData>, classNum: Int): Int {
+			if (classes.isEmpty()) {
+				return classNum
+			}
+			val ordered = classes.sortedWith(
+				compareByDescending<TwoDClassData> { it.numParticles }.thenBy { it.classNum }
+			)
+			val index = ordered.indexOfFirst { it.classNum == classNum }
+			return if (index >= 0) index + 1 else classNum
+		}
+
+		/** Class count from stored rows. Zero means the caller should infer it from the montage. */
+		fun sessionMontageClassCount(classes: List<TwoDClassData>): Int {
+			if (classes.isEmpty()) {
+				return 0
+			}
+			return maxOf(classes.size, classes.maxOf { it.classNum })
+		}
+
+		private fun storedImageOr(ownerId: String, twoDClassesId: String, fallback: () -> Path): Path {
+			val stored = get(ownerId, twoDClassesId)?.imageFile
+			if (!stored.isNullOrBlank()) {
+				val path = java.nio.file.Paths.get(stored)
+				if (path.exists() && path.isRegularFile()) {
+					return path
+				}
+			}
+			return fallback()
+		}
 
 		fun imagePath(job: Job, twoDClassesId: String): Path {
 			val stored = get(job.idOrThrow, twoDClassesId)?.imageFile
@@ -262,6 +301,33 @@ class TwoDClasses(
 		splitIndex: Int? = this.splitIndex,
 		imageFile: String? = this.imageFile
 	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex, imageFile)
+
+	/**
+	 * Iterations that only saved a montage still need one row per tile or the
+	 * gallery draws nothing. The placeholders are not written back to the database.
+	 */
+	fun forSessionDisplay(imagePath: Path): TwoDClasses {
+		if (classes.isNotEmpty()) {
+			return this
+		}
+		if (!imagePath.exists() || !imagePath.isRegularFile()) {
+			return this
+		}
+		val image = try {
+			Class2dTileCache.readWebp(imagePath)
+		} catch (_: Throwable) {
+			return this
+		}
+		val count = Class2dMontage.inferContactSheetCount(image.width, image.height)
+		if (count <= 0) {
+			return this
+		}
+		return copy(
+			classes = (1..count).map { classNum ->
+				TwoDClassData(classNum = classNum, numParticles = 0)
+			}
+		)
+	}
 
 	fun withSplitFromImage(): TwoDClasses {
 		val id = Class2dSplitIds.storageId(twoDClassesId, imageFile)

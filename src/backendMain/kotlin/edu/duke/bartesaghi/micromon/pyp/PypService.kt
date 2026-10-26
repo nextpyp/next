@@ -765,7 +765,9 @@ object PypService {
 
 			is ClusterJobOwner.Session -> {
 
-				// notify any listening clients
+				// Per-class occupancy, score, and sigma were aggregated while the
+				// scratch parameter file still existed. Do not read .par, .parx,
+				// or .cistem from the session directory.
 				SingleParticleSession.events.getListeners(owner.id)
 					.forEach { it.onTwoDClasses?.invoke(twoDClasses) }
 

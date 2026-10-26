@@ -40,7 +40,8 @@ object Class2dTileCache {
 		twoDClassesId: String,
 		classNum: Int,
 		numClasses: Int,
-		size: ImageSize
+		size: ImageSize,
+		tileIndex: Int = classNum,
 	): Path? {
 		val srcMtime = imagePath.mtime() ?: return null
 		val cache = cachePath(wwwDir, twoDClassesId, classNum, size)
@@ -49,7 +50,15 @@ object Class2dTileCache {
 			return cache
 		}
 		val montage = montage(imagePath, srcMtime.toMillis())
-		val bytes = Class2dMontage.cropClass(montage, classNum, numClasses)
+		val count = if (numClasses > 0) {
+			numClasses
+		} else {
+			Class2dMontage.inferContactSheetCount(montage.width, montage.height)
+		}
+		if (count <= 0) {
+			return null
+		}
+		val bytes = Class2dMontage.cropClass(montage, tileIndex, count)
 			.resize(size.approxWidth)
 			.write(ImageType.Webp)
 		wwwDir.createIfNeeded()
@@ -83,7 +92,7 @@ object Class2dTileCache {
 		return wwwDir.path / "${key.id}.${size.id}.${ImageType.Webp.extension}"
 	}
 
-	private fun readWebp(path: Path): BufferedImage {
+	internal fun readWebp(path: Path): BufferedImage {
 		val reader = ImageIO.getImageReadersByMIMEType(ImageType.Webp.mimeType())
 			.takeIf { it.hasNext() }
 			?.next()
