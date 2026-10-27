@@ -128,7 +128,8 @@ object NodeConfigs {
 	 * - Particle Stack Extraction also feeds Relion 3D initial reference. Its output port is
 	 *   MovieRefinement; those Relion inputs are MovieRefinements, so that pair is a cross-type bridge.
 	 * - Masking follows Relion 3D initial reference, Relion refinement, Relion 3D classification,
-	 *   and M-core. Post-processing follows Relion refinement and M-core, not Relion 3D
+	 *   and M-core. Map operations follows those and Relion helical reconstruction.
+	 *   Post-processing follows Relion refinement and M-core, not Relion 3D
 	 *   classification or Relion 3D initial reference.
 	 *   Those outputs are RelionRefinements / RelionMovieRefinements.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
@@ -371,17 +372,20 @@ object NodeConfigs {
 			return true
 		}
 		// Masking and map operations follow Relion 3D initial reference, refinement,
-		// 3D classification, and M-core. Post-processing follows Relion refinement and M-core only.
+		// 3D classification, and M-core. Map operations also follows Relion helical
+		// reconstruction. Post-processing follows Relion refinement and M-core only.
 		// SPA parents write RelionRefinements; tomography parents write RelionMovieRefinements.
 		val mapSink = inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
 			|| inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
 		if (mapSink || inNodeConfig.id == SingleParticlePostprocessingNodeConfig.ID) {
 			val masking = mapSink
+			val mapOperations = inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
 			val spaParent = outNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
 				|| (masking && (
 					outNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 						|| outNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 					))
+				|| (mapOperations && outNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID)
 			val tomoParent = outNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
 				|| outNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
 				|| (masking && (

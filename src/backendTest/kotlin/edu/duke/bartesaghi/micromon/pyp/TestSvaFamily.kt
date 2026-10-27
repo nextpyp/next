@@ -190,6 +190,9 @@ class TestSvaFamily : FunSpec({
 		}
 		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe false
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
+		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
 	}
 
 	test("Particle Stack Extraction feeds tomography Relion blocks") {
