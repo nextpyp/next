@@ -15,6 +15,7 @@ object Services {
 
 	val admin = AdminService()
 	val projects = ProjectsService()
+	val projectTransfers = ProjectTransfersService()
 	val forms = FormService()
 	val blocks = BlocksService()
 	val sessions = SessionsService()

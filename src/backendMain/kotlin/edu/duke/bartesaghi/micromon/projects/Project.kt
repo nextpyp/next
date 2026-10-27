@@ -36,7 +36,8 @@ class Project(
 	val created: Instant,
 	val readerUserIds: Set<String> = emptySet(),
 	/** When set, project data is stored at this path; otherwise at default User.dir/projects/projectId */
-	val path: String? = null
+	val path: String? = null,
+	val importing: Boolean = false
 ) {
 
 	constructor (doc: Document) : this(
@@ -49,7 +50,8 @@ class Project(
 		readerUserIds = doc.getKeySet("readerUserIds")
 			.map { it.fromMongoSafeKey() }
 			.toSet(),
-		path = doc.getString("path")
+		path = doc.getString("path"),
+		importing = doc.getBoolean("importing", false)
 	)
 
 	companion object {
@@ -290,7 +292,8 @@ class Project(
 			name,
 			created.toEpochMilli(),
 			representativeImages[userId, projectId],
-			dir.toString()
+			dir.toString(),
+			importing
 		)
 	}
 

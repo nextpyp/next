@@ -708,6 +708,11 @@ div.session-view div.block-view-main .block-view-log-area:empty {
 	position: relative;
 }
 
+.block-page-tab-buttons .btn.block-page-notes-tab:not(.has-notes) > i,
+.block-page-tab-buttons .btn.block-page-notes-tab:not(.has-notes) > span.icon {
+	display: none;
+}
+
 .block-page-tab-buttons .btn.block-page-notes-tab.has-notes::after {
 	content: "";
 	position: absolute;
@@ -5490,6 +5495,79 @@ div.sessions div.panel-host-left {
 	background-color: var(--surface-page);
 }
 
+/* Import and export logs: bottom dock under the project list, overlay when untucked. */
+div.dashboard div.dashboard-main {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+div.dashboard div.dashboard-main > div.projects {
+	min-height: 0;
+}
+
+div.dashboard div.dashboard-main > div.dashboard-log-area {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 40;
+	pointer-events: none;
+}
+
+div.dashboard div.dashboard-main > div.dashboard-log-area:empty {
+	display: none;
+}
+
+div.dashboard div.dashboard-log-area .cluster-job-log-panel.cluster-job-logs-chrome-project:not(.cluster-job-logs-pinned) {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	pointer-events: auto;
+	margin: 0;
+	width: 100%;
+	max-width: 100%;
+	padding: 0;
+	background-color: var(--surface-panel);
+	border-radius: 0;
+	border: 1px solid var(--border-default);
+	box-shadow: var(--shadow-panel);
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+div.dashboard div.dashboard-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-0:not(.cluster-job-logs-pinned) {
+	right: calc(100% - var(--logs-split-percent, 50%));
+	width: auto;
+}
+
+div.dashboard div.dashboard-log-area.docked-logs-split .cluster-job-log-panel.cluster-job-logs-chrome-project.logs-pane-1:not(.cluster-job-logs-pinned) {
+	left: var(--logs-split-percent, 50%);
+	width: auto;
+}
+
+div.dashboard div.panel-host-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open {
+	margin: 2px 0 0 0;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+div.dashboard div.panel-host-left > .panel-project-bottom.logs-panel-resizable.docked-logs-open > .cluster-job-log-panel.cluster-job-logs-chrome-project.cluster-job-logs-pinned {
+	background-color: var(--surface-panel);
+	border-radius: 0;
+	border: 1px solid var(--border-default);
+	box-shadow: var(--shadow-panel);
+	padding: 0;
+	margin: 0;
+	box-sizing: border-box;
+}
+
 /* Right column that hosts the running sidebar */
 div.panel-host-row div.panel-project-right {
 	background-color: var(--surface-jobs);
@@ -7624,6 +7702,26 @@ div.project-view div.diagram div.node div.title span.buttons {
 	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
+	gap: 6px;
+}
+
+/* Each chrome glyph gets its own box. Without one, fa-copy paints on top of the status icon. */
+div.project-view div.diagram div.node div.title span.buttons > i {
+	flex: 0 0 auto;
+	display: inline-block;
+	width: 1.25em;
+	min-width: 1.25em;
+	text-align: center;
+	line-height: 1;
+	font-size: 13px;
+}
+
+div.project-view div.diagram div.node div.title span.buttons > i.block-transfer-indicator {
+	color: var(--jobs-running, #3b6fd8);
+}
+
+div.project-view div.diagram div.node div.title span.buttons > .btn-group {
+	flex: 0 0 auto;
 }
 
 div.project-view div.diagram div.node div.title span.buttons button {
@@ -7631,7 +7729,7 @@ div.project-view div.diagram div.node div.title span.buttons button {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	margin: 0 0 0 2px;
+	margin: 0;
 	border: none;
 	background: transparent;
 	color: #6c757d;
@@ -21893,3 +21991,312 @@ div.admin .block-view-content .slurm-queue-host {
 	padding: 0;
 }
 
+
+/* Import and export dialogs stay wide enough for the cluster resource grid. */
+div.transfer-form-popup div.modal-dialog,
+div.modal.transfer-form-wide div.modal-dialog {
+	width: min(1240px, calc(100vw - 2rem));
+	max-width: min(1240px, calc(100vw - 2rem));
+}
+
+.transfer-form-popup .args-form,
+.transfer-form-popup .args-form-body,
+.transfer-form-popup .args-form .tabs,
+.transfer-form-popup .args-form-body > .args-inputs,
+.transfer-form-wide .args-form,
+.transfer-form-wide .args-form-body,
+.transfer-form-wide .args-form .tabs,
+.transfer-form-wide .args-form-body > .args-inputs {
+	width: 100%;
+	max-width: none;
+	min-width: 0;
+}
+
+div.transfer-form-popup div.modal-body {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+div.transfer-form-popup .export-options {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 12px;
+}
+
+div.transfer-form-popup .export-options .labeled-toggle,
+div.transfer-form-popup .export-field,
+div.transfer-form-popup .export-upstream {
+	margin: 0;
+}
+
+div.transfer-form-popup .export-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+div.transfer-form-popup .export-label {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--text-secondary, #5c6675);
+}
+
+div.transfer-form-popup .export-folder-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+div.transfer-form-popup .export-folder-row > .btn {
+	flex: 0 0 auto;
+}
+
+div.transfer-form-popup .export-folder-row > :not(.btn),
+div.transfer-form-popup .export-field > .form-control,
+div.transfer-form-popup .export-field > .form-group,
+div.transfer-form-popup .export-field input,
+div.transfer-form-popup .export-field select {
+	flex: 1 1 auto;
+	min-width: 0;
+	width: 100%;
+	margin-bottom: 0;
+}
+
+div.transfer-form-popup .export-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 12px 14px;
+	border: 1px solid var(--border-default, #e1e4ec);
+	border-radius: 8px;
+	background: var(--surface-muted, #f6f7fb);
+	max-height: 240px;
+	overflow: auto;
+	line-height: 1.45;
+}
+
+div.transfer-form-popup .export-preview-heading {
+	font-weight: 600;
+}
+
+div.transfer-form-popup .export-preview-note {
+	margin-top: 8px;
+	color: var(--text-secondary, #5c6675);
+}
+
+/* Folder location uses the same label and full-width field as the inputs above it. */
+div.transfer-form-popup .create-project-advanced .create-folder-chooser {
+	min-width: 0;
+	width: 100%;
+	gap: 6px;
+}
+
+div.transfer-form-popup .create-project-advanced .create-folder-chooser > .form-group:has(input) {
+	display: none;
+}
+
+div.transfer-form-popup .create-project-advanced .create-folder-chooser > .form-group {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	margin: 0;
+	width: 100%;
+}
+
+div.transfer-form-popup .create-project-advanced .create-folder-chooser > .form-group > label {
+	width: auto;
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--text-secondary, #5c6675);
+}
+
+div.transfer-form-popup .create-project-advanced .filesystem-picker {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+}
+
+div.transfer-form-popup .create-project-advanced .filesystem-picker > .path {
+	order: -1;
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: calc(1.5em + 0.75rem + 2px);
+	padding: 0.375rem 0.75rem;
+	border: 1px solid var(--bs-border-color, #ced4da);
+	border-radius: var(--bs-border-radius, 0.375rem);
+	background: var(--bs-body-bg, #fff);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+div.transfer-form-popup .create-project-advanced .filesystem-picker > button.btn {
+	flex: 0 0 auto;
+	height: calc(1.5em + 0.75rem + 2px);
+	margin: 0;
+}
+
+/* Project export / import / block copy */
+.transfer-monitor {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 8px 10px;
+	flex: 0 0 auto;
+	border-top: 1px solid var(--jobs-border, var(--border-default, #e1e4ec));
+	background: var(--jobs-header-bg, var(--surface-jobs-header, transparent));
+}
+div.jobs-monitor.collapsed > div.transfer-monitor {
+	display: none;
+}
+div.running-panel div.jobs-panel-content > .transfer-monitor {
+	border-bottom: none;
+}
+.transfer-monitor .transfer-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.transfer-monitor .transfer-title-line {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.stop {
+	flex-shrink: 0;
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	border: none;
+	border-radius: 10px;
+	box-shadow: none;
+	outline: none;
+	background: #fce8e8;
+	color: #c72e2e;
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.stop:hover:not(:disabled):not(.disabled) {
+	background: #f9d7d7;
+	color: #a82424;
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.stop.stopping {
+	cursor: pointer;
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.logs {
+	flex-shrink: 0;
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	border: none;
+	border-radius: 10px;
+	box-shadow: none;
+	outline: none;
+	background: #e9f1fc;
+	color: var(--jobs-running, #3b6fd8);
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.logs:hover:not(:disabled):not(.disabled) {
+	background: #d9e7fa;
+	color: var(--jobs-running, #3b6fd8);
+}
+.transfer-monitor .transfer-title-line button.jobs-action-btn.logs > i,
+.transfer-monitor .transfer-title-line button.jobs-action-btn.logs > span.icon {
+	display: none;
+}
+div.project-view div.jobs-monitor div.transfer-monitor div.transfer-title-line button.jobs-action-btn.dismiss:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear),
+div.running-panel div.transfer-monitor div.transfer-title-line button.jobs-action-btn.dismiss:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear) {
+	flex-shrink: 0;
+	width: auto;
+	min-width: 0;
+	height: 22px;
+	padding: 0 9px;
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+	border: none;
+	border-radius: 10px;
+	box-shadow: none;
+	outline: none;
+	background: #eef1f7;
+	color: var(--jobs-text, #2c3142);
+}
+div.project-view div.jobs-monitor div.transfer-monitor div.transfer-title-line button.jobs-action-btn.dismiss:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled),
+div.running-panel div.transfer-monitor div.transfer-title-line button.jobs-action-btn.dismiss:not(.error):not(.cancel):not(.start):not(.stop):not(.restart):not(.clear):hover:not(:disabled):not(.disabled) {
+	background: #e2e6f1;
+	color: var(--jobs-text, #2c3142);
+}
+.transfer-monitor .transfer-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 13px;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.transfer-monitor .transfer-detail {
+	font-size: 12px;
+	color: var(--jobs-muted, #767b90);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.transfer-monitor .xfer-bar {
+	height: 8px;
+	border-radius: 6px;
+	background: #eef0f5;
+	overflow: hidden;
+}
+.transfer-monitor .xfer-fill {
+	height: 100%;
+	width: 0;
+	border-radius: 6px;
+	background: var(--jobs-running, #3b6fd8);
+	transition: width 0.2s ease;
+}
+.transfer-monitor .xfer-fill.finished { background: var(--jobs-succeeded, #2e8b57); }
+.transfer-monitor .xfer-fill.failed { background: var(--jobs-failed, #c72e2e); }
+.transfer-monitor .xfer-fill.canceled { background: var(--jobs-canceled, #9296a6); }
+.project-transfer { margin-top: 6px; }
+.project-transfer .xfer-bar {
+	height: 6px;
+	border-radius: 6px;
+	background: #eef0f5;
+	overflow: hidden;
+}
+.project-transfer .xfer-fill {
+	height: 100%;
+	background: #3b6fd8;
+}
+.project-transfer-label {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	color: #767b90;
+}

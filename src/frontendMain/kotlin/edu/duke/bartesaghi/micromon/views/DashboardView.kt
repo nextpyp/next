@@ -138,6 +138,10 @@ class DashboardView : View {
 	private val projectSizeElem = Div(classes = setOf("project-size-readout"))
 	private val projectsElem = Div(classes = setOf("projects"))
 	private val runningJobsPanel = RunningJobsPanel()
+	/** Covers the project list when logs are untucked, same role as the project page's log area. */
+	private val logArea = Div(classes = setOf("project-log-area", "dashboard-log-area"))
+	/** Bottom dock for import and export logs. */
+	private val logDock = Div(classes = setOf("panel-project-bottom"))
 	private val searchResultsElem = Span(classes = setOf("search-results"))
 	private val dashboardListColumns = listOf(
 		ResizableListColumns.Column(defaultPx = 130, minPx = 80),
@@ -202,6 +206,12 @@ class DashboardView : View {
 
 	/** indexed by projectId */
 	private val projectStats = HashMap<String, ProjectStats>()
+
+	/**
+	 * Import cards are refreshed when the project first appears and again when the
+	 * import finishes. A slower reply must not paint over a newer one.
+	 */
+	private val importCardRefresh = HashMap<String, Int>()
 
 	private var selectedProject: ProjectData? = null
 	private var sizeRequestId = 0
@@ -275,19 +285,29 @@ class DashboardView : View {
 			return
 		}
 
-		projectsElem.onClick {
-			if (selectedProject != null) {
-				selectNothing()
-			}
-		}
-
 		val mainRow = Div(classes = setOf("panel-host-row"))
 		val mainLeft = Div(classes = setOf("panel-host-left"))
 		mainLeft.div(classes = setOf("dock-window")) {
 			add(selectionElem)
 			add(selectionButtonsElem)
 		}
-		mainLeft.add(projectsElem)
+		val mainHost = Div(classes = setOf("dashboard-main"))
+		mainHost.add(projectsElem)
+		mainHost.add(logArea)
+		mainHost.onClick { event ->
+			val target = event.target as? org.w3c.dom.Element
+			// A card handles its own click, including clicking it again to clear.
+			// The log dock is not the canvas.
+			if (target?.closest(".project, .dashboard-log-area, .panel-project-bottom") != null) {
+				return@onClick
+			}
+			if (selectedProject != null) {
+				selectNothing()
+			}
+		}
+		mainLeft.add(mainHost)
+		mainLeft.add(logDock)
+		runningJobsPanel.bindLogDock(logDock, logArea)
 		mainRow.add(mainLeft)
 
 		val panelRight = Div(classes = setOf("panel-project-right"))
@@ -342,6 +362,7 @@ class DashboardView : View {
 			live = null
 		}
 		RowActionsMenu.closeOpen()
+		ClusterJobLogViewer.prepareDockForLayoutRebuild(logDock)
 		runningJobsPanel.close()
 	}
 
@@ -369,8 +390,17 @@ class DashboardView : View {
 
 		val isDemo = Session.get()?.isdemo ?: true
 
-		selectionButtonsElem.button("Create new project", icon = "fas fa-plus-square").enableClickIf(!isDemo) {
+		selectionButtonsElem.button("Create New Project", icon = "fas fa-plus-square").enableClickIf(!isDemo) {
 			showCreateProjectPopup()
+		}
+		selectionButtonsElem.button("Import Project", icon = "fas fa-file-import").enableClickIf(!isDemo) {
+			ProjectImportDialog(null, emptyList()) { result ->
+				onTransfer(result.transfer)
+				if (projects.none { it.projectId == result.project.projectId && it.owner.id == result.project.owner.id }) {
+					projects.add(result.project)
+					updateSearchResults()
+				}
+			}.show()
 		}
 
 		selectionButtonsElem.button("Go to Sessions", icon = "fas fa-server")
@@ -412,7 +442,7 @@ class DashboardView : View {
 	private fun showCreateProjectPopup() {
 
 		val win = Modal(
-			caption = "Create new project",
+			caption = "Create New Project",
 			escape = true,
 			closeButton = true,
 			classes = setOf("dashboard-popup", "create-project-popup")
@@ -590,6 +620,7 @@ class DashboardView : View {
 				}
 
 				updateSearchResults()
+				runningJobsPanel.repaintTransfers()
 				block()
 			} finally {
 				projectsElem.remove(loadingElem)
@@ -665,6 +696,7 @@ class DashboardView : View {
 				onRenamed = { updated -> replaceProject(updated) },
 				onDeleted = { afterProjectDeleted(project) },
 				onDeleteFailed = { restoreDeletedProject(project) },
+				onTransferStarted = { runningJobsPanel.showTransfer(it) },
 			))
 		}
 
@@ -744,10 +776,18 @@ class DashboardView : View {
 		}
 	}
 
+	private fun isSelected(project: ProjectData): Boolean =
+		selectedProject?.owner?.id == project.owner.id && selectedProject?.projectId == project.projectId
+
 	private fun bindProjectSelection(widget: Widget, project: ProjectData) {
+		widget.setAttribute("title", "Click to select \u00b7 Click again to clear \u00b7 Double-click to open")
 		widget.onClick { event ->
-			select(project)
 			event.stopPropagation()
+			if (isSelected(project)) {
+				selectNothing()
+			} else {
+				select(project)
+			}
 		}
 		widget.onEvent {
 			dblclick = { event ->
@@ -798,8 +838,6 @@ class DashboardView : View {
 		for (project in projects) {
 			val stats = projectStats[project.projectId]
 			projectElems[project] = projectsElem.div(classes = setOf("project", "dock-window")) {
-
-				setAttribute("title", "Click to select \u00b7 Double-click to open")
 
 				div(classes = setOf("project-title")) {
 
@@ -903,7 +941,6 @@ class DashboardView : View {
 					addStarButton(this, project)
 					addActionsMenuButton(this, project)
 				}
-
 			}.also { bindProjectSelection(it, project) }
 		}
 
@@ -1021,6 +1058,43 @@ class DashboardView : View {
 		updateRunningJobsPanel()
 	}
 
+	private fun onTransfer(transfer: ProjectTransferData) {
+		runningJobsPanel.showTransfer(transfer)
+		if (transfer.kind != ProjectTransferKind.Import) return
+		val finished = transfer.status == ProjectTransferStatus.Finished
+		val known = projects.any { it.projectId == transfer.projectId && it.owner.id == transfer.userId }
+		// Progress ticks leave the card alone. The first sighting fills Blocks and
+		// Last run, and the finished event replaces them with the imported project.
+		if (!finished && known && transfer.projectId in projectStats) return
+		refreshImportCard(transfer.userId, transfer.projectId, replaceProject = finished)
+	}
+
+	private fun refreshImportCard(userId: String, projectId: String, replaceProject: Boolean) {
+		val key = "$userId/$projectId"
+		val generation = (importCardRefresh[key] ?: 0) + 1
+		importCardRefresh[key] = generation
+		AppScope.launch {
+			try {
+				val project = Services.projects.get(userId, projectId)
+				val stats = Services.projects.getProjectStats(project.owner.id, project.projectId)
+				if (importCardRefresh[key] != generation) return@launch
+				val idx = projects.indexOfFirst {
+					it.projectId == project.projectId && it.owner.id == project.owner.id
+				}
+				if (idx >= 0) {
+					if (replaceProject) projects[idx] = project
+				} else {
+					projects.add(project)
+				}
+				projectStats[project.projectId] = stats
+				updateSearchResults()
+				runningJobsPanel.repaintTransfers()
+			} catch (_: Throwable) {
+				// the card updates on the next refresh
+			}
+		}
+	}
+
 	private fun updateRunningJobsPanel() {
 		runningJobsPanel.show(
 			filterProjects(allRunningProjects, sharingSelect.value, searchBox.value)
@@ -1035,6 +1109,13 @@ class DashboardView : View {
 			allRunningProjects.addAll(projects)
 			updateRunningJobsPanel()
 		}
+		runningJobsPanel.projectLabel = { userId, projectId ->
+			projects.find { it.owner.id == userId && it.projectId == projectId }?.let { project ->
+				val number = project.projectNumber?.let { "P$it " }.orEmpty()
+				"$number${project.projectName}"
+			}
+		}
+		runningJobsPanel.onTransfer = { onTransfer(it) }
 		runningJobsPanel.start(session.id)
 	}
 

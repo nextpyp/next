@@ -296,6 +296,28 @@ class Jobs(db: MongoDatabase) {
 		}
 	}
 
+	/**
+	 * Insert prepared job documents, assigning each the next per-project job number.
+	 * Each document must already have its `_id`.
+	 */
+	fun insertNumbered(userId: String, projectId: String, docs: List<Document>) {
+		if (docs.isEmpty()) {
+			return
+		}
+		synchronized(jobNumberLock(userId, projectId)) {
+			var jobNumber = getAllInProject(userId, projectId) { cursor ->
+				cursor.maxOfOrNull { it.getInteger("jobNumber") ?: 0 } ?: 0
+			}
+			for (doc in docs) {
+				jobNumber += 1
+				doc["jobNumber"] = jobNumber
+				doc["userId"] = userId
+				doc["projectId"] = projectId
+				collection.insertOne(doc)
+			}
+		}
+	}
+
 	fun update(jobId: String, vararg updates: Bson) =
 		update(jobId, updates.toList())
 

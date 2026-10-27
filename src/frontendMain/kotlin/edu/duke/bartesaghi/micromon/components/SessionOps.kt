@@ -125,7 +125,7 @@ class SessionOps(val session: SessionData?, val panelBottom: Container? = null, 
 			caption = "Export ${display.name}: ${display.detail}",
 			escape = true,
 			closeButton = true,
-			classes = setOf("dashboard-popup", "args-form-popup")
+			classes = setOf("dashboard-popup", "transfer-form-popup")
 		)
 
 		win.add(display.elem)

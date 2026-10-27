@@ -1501,6 +1501,13 @@ class JobsMonitor(
 		}
 	}
 
+	/** Open the jobs panel so a transfer bar at the top of it is on screen. */
+	fun reveal() {
+		if (!panelOpen) {
+			setPanelOpen(true)
+		}
+	}
+
 	/** Expand or collapse the whole jobs panel. */
 	private fun setPanelOpen(open: Boolean, animate: Boolean = true) {
 		panelOpen = open

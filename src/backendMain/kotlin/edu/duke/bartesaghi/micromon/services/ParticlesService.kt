@@ -275,6 +275,7 @@ actual class ParticlesService : IParticlesService, Service {
 			is ClusterJobOwner.Job -> owner.job.pypParameters()
 			is ClusterJobOwner.Session -> owner.session.pypParameters()
 			is ClusterJobOwner.SessionExport -> null
+			is ClusterJobOwner.Transfer -> null
 		}
 		values?.detectRad?.v.toOption()
 	}
@@ -285,6 +286,7 @@ actual class ParticlesService : IParticlesService, Service {
 			is ClusterJobOwner.Job -> owner.job.pypParameters()
 			is ClusterJobOwner.Session -> owner.session.pypParameters()
 			is ClusterJobOwner.SessionExport -> null
+			is ClusterJobOwner.Transfer -> null
 		}
 		values?.detectMethod?.id.toOption()
 	}

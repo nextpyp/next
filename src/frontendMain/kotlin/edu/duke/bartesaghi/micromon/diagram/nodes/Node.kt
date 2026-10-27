@@ -59,9 +59,14 @@ abstract class Node(
 		set(value) {
 			field = value
 			model.name = value.numberedName
+			renderButtons()
 			renderContent(refreshImagesOnNextJobUpdate)
 			refreshImagesOnNextJobUpdate = false
 		}
+
+	/** True while an export, import, or copy is still writing this block. */
+	fun isTransferring(): Boolean =
+		transferLabel != null || !baseJob.common.transferId.isNullOrBlank()
 
 	val model = type.model().apply {
 		name = baseJob.numberedName
@@ -311,6 +316,22 @@ abstract class Node(
 			renderButtons()
 		}
 
+	/** Shown on the block while a transfer is copying or exporting its files. */
+	var transferLabel: String? = null
+		private set
+
+	/** Export uses a different chrome icon from copy and import. */
+	private var transferExport: Boolean = false
+
+	fun indicateTransfer(label: String?, export: Boolean = false) {
+		if (transferLabel == label && transferExport == export) {
+			return
+		}
+		transferLabel = label
+		transferExport = export
+		renderButtons()
+	}
+
 	enum class EditMode(val enabled: Boolean, val label: String, val title: String) {
 		None(false, "Read/Edit", "Reading and editing is disabled"),
 		Full(true, "Edit", "Edit the block options"),
@@ -383,7 +404,13 @@ abstract class Node(
 				i("fas fa-sticky-note block-notes-indicator", title = "This block has notes")
 			}
 
-			val enableDelete = when (status) {
+			transferLabel?.let { label ->
+				val icon = if (transferExport) "fas fa-file-export" else "fas fa-copy"
+				i("$icon block-transfer-indicator", title = label)
+			}
+
+			val transferring = isTransferring()
+			val enableDelete = !transferring && when (status) {
 
 				Status.Changed,
 				Status.Ended -> true
@@ -491,7 +518,11 @@ abstract class Node(
 						text("Make up-to-date")
 					}
 
-					dropdownItem(enabled = project.canWrite(), title = "Delete any intermediate files and data produced by this block, but keep the block configuration", onClick = {
+					dropdownItem(enabled = project.canWrite() && !transferring, title = if (transferring) {
+						"Can't delete files while this block is being copied"
+					} else {
+						"Delete any intermediate files and data produced by this block, but keep the block configuration"
+					}, onClick = {
 						onDeleteFilesClick?.invoke()
 					}) {
 						icon("fas fa-eraser", className = "icon")
@@ -501,7 +532,11 @@ abstract class Node(
 					dropdownDivider()
 
 					// delete link
-					dropdownItem(enabled = project.canWrite() && enableDelete, title = "Delete this block", onClick = {
+					dropdownItem(enabled = project.canWrite() && enableDelete, title = if (transferring) {
+						"Can't delete this block while it is being copied"
+					} else {
+						"Delete this block"
+					}, onClick = {
 						onDeleteClick?.invoke()
 					}) {
 						icon("fas fa-trash", className = "icon")

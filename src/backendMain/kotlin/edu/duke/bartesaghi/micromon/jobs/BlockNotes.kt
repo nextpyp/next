@@ -53,8 +53,9 @@ object BlockNotes {
 		)
 	}
 
+	/** True when `notes.md` exists and has text. An empty file is not notes. */
 	suspend fun exists(job: Job): Boolean =
-		markdownPath(job).isFile(job)
+		!readText(job, markdownPath(job)).isNullOrBlank()
 
 	suspend fun status(job: Job): BlockNotesData {
 		val markdown = readText(job, markdownPath(job))
@@ -292,7 +293,8 @@ class NotesSnapshot(
 	private val images: List<Pair<String, ByteArray>>,
 ) {
 	suspend fun restore(job: Job) {
-		if (markdown == null && updated == null && pdf == null && images.isEmpty()) {
+		val text = markdown?.toString(Charsets.UTF_8)
+		if (text.isNullOrBlank()) {
 			return
 		}
 		val username = job.projectOrThrow().osUsername

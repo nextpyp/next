@@ -208,6 +208,10 @@ class ProjectJobsPanelHost(
 			})
 		}
 	}
+	// After the Jobs tab, so the bar sits at the bottom of the panel.
+	private val transfersMonitor = TransfersMonitor(panelBottom) { transfer ->
+		transfer.userId == project.owner.id && transfer.projectId == project.projectId
+	}.also { jobsMonitorElem.add(it) }
 	private var connector: WebsocketConnector? = null
 	private val hiddenDiagramHost = Div(classes = setOf("project-block-context-diagram"))
 	private var blockContext: ProjectBlockContext? = null
@@ -237,6 +241,7 @@ class ProjectJobsPanelHost(
 	/** Shows the block-view jobs monitor inside the shared right panel. */
 	fun showJobsPanel() {
 		stackPanel.visible = true
+		transfersMonitor.sync()
 	}
 
 	/** Hides the block-view jobs monitor while the project diagram view is active. */
@@ -292,6 +297,7 @@ class ProjectJobsPanelHost(
 
 		logArea = layout.logArea
 		jobsMonitor.area = logArea
+		transfersMonitor.area = logArea
 		jobsMonitor.filterByJob(focusJobId)
 		focusJobIdForStatus = focusJobId
 		currentBarRight = layout.barRight
@@ -362,6 +368,18 @@ class ProjectJobsPanelHost(
 			hiddenDiagramHost,
 		).also { blockContext = it }
 		context.onFocusBlockDataWiped = { node -> refreshFocusBlockView(node) }
+		context.onCopyFiles = {
+			jobsMonitor.reveal()
+			transfersMonitor.showPending("Copying files…")
+		}
+		context.onTransfer = { transfer ->
+			jobsMonitor.reveal()
+			transfersMonitor.update(transfer)
+		}
+		context.onCopyFailed = { message ->
+			jobsMonitor.reveal()
+			transfersMonitor.showError("Copy", message)
+		}
 
 		blockActionsBuildJob = AppScope.launch {
 			context.ensureLoaded(focusJobId) { node ->
@@ -691,6 +709,36 @@ class ProjectJobsPanelHost(
 						jobsMonitor.finishClusterJob(realtimeMsg)
 						refreshFocusBlockStatus()
 					}
+					is RealTimeS2C.ProjectTransferUpdate -> {
+						jobsMonitor.reveal()
+						transfersMonitor.update(realtimeMsg.transfer)
+						val transfer = realtimeMsg.transfer
+						if (transfer.status == ProjectTransferStatus.Canceled && transfer.kind != ProjectTransferKind.Export) {
+							val removed = transfer.jobIds.toSet()
+							blockContext?.removeNodes(removed)
+							for (jobId in removed) {
+								jobsById.remove(jobId)
+								jobsMonitor.jobDeleted(jobId)
+							}
+							val focus = focusJobIdForStatus
+							if (blockPageActive && focus != null && focus in removed) {
+								viewport?.setView(ProjectView(project))
+							}
+						} else {
+							val label = if (transfer.isActive()) {
+								"${transfer.progress.phase} ${transfer.progress.percent()}%"
+							} else {
+								null
+							}
+							for (jobId in transfer.jobIds) {
+								val node = blockContext?.findNode(jobId) ?: continue
+								node.indicateTransfer(label, export = transfer.kind == ProjectTransferKind.Export)
+								if (transfer.status == ProjectTransferStatus.Finished && jobId == focusJobIdForStatus) {
+									refreshFocusBlockView(node)
+								}
+							}
+						}
+					}
 					else -> Unit
 				}
 			}
@@ -729,6 +777,7 @@ class ProjectJobsPanelHost(
 		connector = null
 		jobsById.clear()
 		jobsMonitor.area = null
+		transfersMonitor.area = null
 	}
 }
 

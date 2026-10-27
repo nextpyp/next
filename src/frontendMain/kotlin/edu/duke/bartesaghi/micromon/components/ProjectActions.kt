@@ -54,6 +54,7 @@ object ProjectActions {
 		onRenamed: (ProjectData) -> Unit = {},
 		onDeleted: () -> Unit = {},
 		onDeleteFailed: () -> Unit = {},
+		onTransferStarted: (ProjectTransferData) -> Unit = {},
 	): List<RowActionsMenu.Item> = buildList {
 		if (includeStar) {
 			val starred = isStarred(project)
@@ -77,6 +78,11 @@ object ProjectActions {
 		add(RowActionsMenu.Item("Get location", "fas fa-location-arrow") {
 			PathPopup.show("Project filesystem location", project.path)
 		})
+		if (project.canWrite()) {
+			add(RowActionsMenu.Item("Export project", "fas fa-file-export") {
+				ProjectExportDialog(project, emptyList(), onTransferStarted).show()
+			})
+		}
 		if (project.canWrite() && !isPendingDelete(project)) {
 			add(RowActionsMenu.Item("Delete", "fas fa-trash-alt") {
 				confirmDelete(project, onDeleted, onDeleteFailed)

@@ -70,19 +70,32 @@ interface NodeClientInfo {
 		project: ProjectData,
 		input: CommonJobData.DataId?,
 		copyFrom: Node,
+		onCopyFiles: () -> Unit = {},
+		onTransfer: (ProjectTransferData) -> Unit = {},
 	): Node {
-		val argValuesCopy = copyFrom.newestArgValues() ?: ""
-		val jobCopy = makeJob(project, argValuesCopy, input)
-		var copiedNotes = false
-		try {
-			Services.jobs.copyNotes(copyFrom.jobId, jobCopy.jobId)
-			copiedNotes = copyFrom.hasNotes
-		} catch (t: Throwable) {
-			console.error("Failed to copy block notes", t)
+		// `input` is the live upstream socket. The clone keeps that link when the
+		// upstream block is not itself being copied.
+		if (input != null && copyFrom.baseJob.common.inputs.values.none { it?.jobId == input.jobId }) {
+			// still copy; the server rewrites inputs from the saved block
 		}
-		return makeNode(viewport, diagram, project, jobCopy).also { node ->
-			if (copiedNotes) {
-				node.hasNotes = true
+		val options = edu.duke.bartesaghi.micromon.components.CopyBlocksDialog.ask(listOf(copyFrom))
+			?: throw edu.duke.bartesaghi.micromon.components.TransferCancelled()
+		if (options.copyFiles) onCopyFiles()
+		val result = Services.projectTransfers.startClone(ProjectCloneRequest(
+			userId = project.owner.id,
+			projectId = project.projectId,
+			jobIds = listOf(copyFrom.jobId),
+			copyFiles = options.copyFiles,
+			copyParticlesToManual = options.copyParticlesToManual,
+			slurmValues = options.slurmValues
+		))
+		result.transfer?.let(onTransfer)
+		val cloned = result.jobs.single()
+		val job = JobData.deserialize(cloned.job)
+		return makeNode(viewport, diagram, project, job).also { node ->
+			node.hasNotes = copyFrom.hasNotes
+			if (job.common.transferId != null) {
+				node.indicateTransfer("Copying files…")
 			}
 		}
 	}

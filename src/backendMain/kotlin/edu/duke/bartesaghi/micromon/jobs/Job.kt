@@ -59,6 +59,9 @@ abstract class Job(
 
 	var stale: Boolean = true
 
+	/** Set while a project transfer is copying this block's files. */
+	var transferId: String? = null
+
 	/**
 	 * Particle rows PYP counted for this block (Extract, Class2D, or Class Selection).
 	 * Project load reads this instead of scanning STAR files again.
@@ -147,6 +150,7 @@ abstract class Job(
 		doc["x"] = x
 		doc["y"] = y
 		doc["stale"] = stale
+		transferId?.let { doc["transferId"] = it }
 		displayedParticleCount?.let { doc["displayedParticleCount"] = it }
 		displayedSeriesCount?.let { doc["displayedSeriesCount"] = it }
 		summary?.let { doc["summary"] = it.toDoc() }
@@ -158,6 +162,7 @@ abstract class Job(
 		updates.add(set("x", x))
 		updates.add(set("y", y))
 		updates.add(set("stale", stale))
+		updates.add(set("transferId", transferId))
 		updates.add(set("displayedParticleCount", displayedParticleCount))
 		updates.add(set("displayedSeriesCount", displayedSeriesCount))
 		updates.add(set("summary", summary?.toDoc()))
@@ -171,6 +176,7 @@ abstract class Job(
 		x = doc.getDouble("x") ?: 0.0
 		y = doc.getDouble("y") ?: 0.0
 		stale = doc.getBoolean("stale") ?: false
+		transferId = doc.getString("transferId")
 		displayedParticleCount = doc.getNumberAsLong("displayedParticleCount")
 		displayedSeriesCount = doc.getNumberAsLong("displayedSeriesCount")
 		summary = BlockSummary.fromDoc(doc.getDocument("summary"))
@@ -321,8 +327,20 @@ abstract class Job(
 		// nothing to do by default
 	}
 
+	/**
+	 * Copy this block's Mongo rows (micrographs, particles, refinements, …) from [otherJobId].
+	 * File copies are separate; see [copyFilesFrom].
+	 */
 	open fun copyDataFrom(otherJobId: String) {
-		throw UnsupportedOperationException("not implemented")
+		val other = fromIdOrThrow(otherJobId)
+		val ctx = edu.duke.bartesaghi.micromon.transfers.Remap.Context(
+			jobIds = mapOf(otherJobId to idOrThrow),
+			pathRewrites = listOf(other.dir.toString() to dir.toString()),
+			dirRenames = listOf(
+				"${other.baseConfig.id}-$otherJobId" to "${baseConfig.id}-$idOrThrow"
+			)
+		)
+		edu.duke.bartesaghi.micromon.transfers.JobScopedCollections.copy(otherJobId, idOrThrow, ctx)
 	}
 
 	suspend fun copyFilesFrom(osUsername: String?, otherJobId: String) {
@@ -343,7 +361,8 @@ abstract class Job(
 			jobNumber,
 			dir.toString(),
 			x, y,
-			stale
+			stale,
+			transferId = transferId
 		)
 
 		for (inputData in baseConfig.inputs) {

@@ -383,6 +383,10 @@ object Storage {
 	var projectJobsPanelWidth by IntStorageItem("projectJobsPanelWidth")
 	/** When false, the dashboard's running-jobs sidebar is collapsed. Null/true means expanded. */
 	var dashboardRunningJobsPanelOpen by BoolStorageItem("dashboardRunningJobsPanelOpen")
+	/** Copy/import/export rows the user has not closed. */
+	var openProjectTransfers by StringStorageItem("openProjectTransfers")
+	/** Copy/import/export rows the user closed, so a later update cannot put them back. */
+	var closedTransferIds by StringSetStorageItem("closedTransferIds")
 	/** When false, the sessions page's running-sessions sidebar is collapsed. Null/true means expanded. */
 	var sessionsRunningPanelOpen by BoolStorageItem("sessionsRunningPanelOpen")
 	var dockedLogsPanelHeight by IntStorageItem("dockedLogsPanelHeight")

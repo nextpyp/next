@@ -257,6 +257,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(TomographyFlexibleRefinementServiceManager)
 		applyRoutes(TomographyAfterFlexibleRefinementServiceManager)
 		applyRoutes(FormServiceManager)
+		applyRoutes(ProjectTransfersServiceManager)
 		applyRoutes(BlocksServiceManager)
 		applyRoutes(SessionsServiceManager)
 		applyRoutes(SingleParticleSessionServiceManager)
@@ -311,6 +312,7 @@ fun Application.main(config: Config.Web) {
 	Session.init()
 	Workflows.init()
 	SessionExport.init()
+	edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.init()
 	AppEndpoints.init()
 	// Finish any `.wipe-*` folders left behind by a prior server restart.
 	WipeTrash.resumeAbandoned()

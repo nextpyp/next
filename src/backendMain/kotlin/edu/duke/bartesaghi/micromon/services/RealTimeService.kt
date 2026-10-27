@@ -54,6 +54,11 @@ object RealTimeService {
 				hasOlderRuns = olderRuns.isNotEmpty(),
 				blocks = Backend.instance.pypArgs.blocks
 			))
+			for (transfer in edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listForProject(msg.userId, msg.projectId)) {
+				if (transfer.isActive()) {
+					outgoing.sendMessage(RealTimeS2C.ProjectTransferUpdate(transfer.toData()))
+				}
+			}
 
 			// route job events to the client
 			val listenerId = Backend.instance.projectEventListeners.add(
@@ -112,9 +117,20 @@ object RealTimeService {
 				}
 			)
 
+			val transferListener = edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.add(
+				msg.userId,
+				msg.projectId
+			) { transfer ->
+				outgoing.trySendMessage(RealTimeS2C.ProjectTransferUpdate(transfer))
+			}
+
 			// wait for the connection to close, then cleanup the listeners
-			incoming.waitForClose(outgoing)
-			Backend.instance.projectEventListeners.remove(listenerId)
+			try {
+				incoming.waitForClose(outgoing)
+			} finally {
+				Backend.instance.projectEventListeners.remove(listenerId)
+				edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.remove(transferListener)
+			}
 		}
 
 		routing.webSocket(RealTimeServices.runningProjects) handler@{
@@ -177,7 +193,12 @@ object RealTimeService {
 					snapshotOf(project)
 				}
 			}
-			outgoing.sendMessage(RealTimeS2C.RunningProjectsSnapshot(initial))
+			val activeTransfers = slowIOs {
+				edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listActive().filter { transfer ->
+					visible(transfer.userId, transfer.projectId)
+				}.map { it.toData() }
+			}
+			outgoing.sendMessage(RealTimeS2C.RunningProjectsSnapshot(initial, activeTransfers))
 
 			val runnerId = JobRunner.addListener(object : JobRunner.Listener {
 
@@ -231,10 +252,17 @@ object RealTimeService {
 				}
 			})
 
+			val transferListener = edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.add(null, null) { transfer ->
+				if (visible(transfer.userId, transfer.projectId)) {
+					outgoing.trySendMessage(RealTimeS2C.RunningProjectTransfer(transfer))
+				}
+			}
+
 			try {
 				incoming.waitForClose(outgoing)
 			} finally {
 				JobRunner.removeListener(runnerId)
+				edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.remove(transferListener)
 			}
 		}
 

@@ -955,6 +955,7 @@ object PypService {
 	private fun particleDetectRadA(owner: ClusterJobOwner): ValueA? =
 		when (owner) {
 			is ClusterJobOwner.SessionExport -> null
+			is ClusterJobOwner.Transfer -> null
 			is ClusterJobOwner.Session -> owner.session.pypParameters()?.detectRad
 			is ClusterJobOwner.Job -> {
 				owner.job.pypParameters()?.detectRad

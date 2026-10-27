@@ -95,11 +95,15 @@ class ReactBuilder {
 				val sizeId = src.substringAfterLast('/')
 				val imageSize = ImageSize[sizeId] ?: ImageSize.Small
 				val placeholder = "/img/placeholder/${imageSize.id}"
+				it["data-image-src"] = src
 				// NOTE: `it` here is the React props object, not the DOM element, so we can't cast it
 				// to HTMLImageElement. Use React's onError prop instead, whose event target is the real <img>.
 				it.onError = onError@{ event: dynamic ->
 					val target = event.target as? HTMLImageElement ?: return@onError
-					if (target.src != placeholder) {
+					if (target.getAttribute("data-image-src").isNullOrBlank()) {
+						target.setAttribute("data-image-src", src)
+					}
+					if (!target.src.endsWith(placeholder)) {
 						target.src = placeholder
 					}
 				}

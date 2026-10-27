@@ -144,12 +144,7 @@ class TomographyPickingJob(
 	}
 
 	override fun copyDataFrom(otherJobId: String) {
-
-		Database.instance.tiltSeries.copyAll(otherJobId, idOrThrow)
-		Database.instance.particleLists.copyAll(otherJobId, idOrThrow)
-		Database.instance.particles.copyAllParticles(otherJobId, idOrThrow)
-		Database.instance.parameters.copy(otherJobId, idOrThrow)
-
+		super.copyDataFrom(otherJobId)
 		latestTiltSeriesId = fromIdOrThrow(otherJobId).cast<TomographyPickingJob>().latestTiltSeriesId
 		update()
 	}

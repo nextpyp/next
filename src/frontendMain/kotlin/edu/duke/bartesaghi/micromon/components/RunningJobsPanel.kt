@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.messages
 import edu.duke.bartesaghi.micromon.receiveMessage
 import edu.duke.bartesaghi.micromon.sendMessage
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Container
 import io.kvision.html.span
 
 
@@ -29,10 +30,54 @@ class RunningJobsPanel : RunningSidebarPanel(
 
 	private val periods = RunningJobsPeriods()
 	private val widgets = HashMap<String, RunningProject>()
+	private val transfersMonitor = TransfersMonitor()
+	private val shownTransfers = LinkedHashMap<String, ProjectTransferData>()
+	private val openedTransfers = HashSet<String>()
 	private var connector: WebsocketConnector? = null
 	private var visibleKeys: Set<String> = emptySet()
 	private var hasFilter = false
 	var onProjectsChanged: ((List<ProjectData>) -> Unit)? = null
+	var onTransfer: ((ProjectTransferData) -> Unit)? = null
+	/** Project title for a transfer row. The dashboard knows the name; the event does not. */
+	var projectLabel: (userId: String, projectId: String) -> String? = { _, _ -> null }
+
+	init {
+		// Under the job list, same place as the project Jobs panel.
+		pinBelowList(transfersMonitor)
+		for (transfer in ProjectTransferShelf.load()) {
+			shownTransfers[transfer.transferId] = transfer
+		}
+	}
+
+	/** Import and export logs open in the page's bottom dock, same as project logs. */
+	fun bindLogDock(panelBottom: Container, area: Container) {
+		transfersMonitor.bindLogDock(panelBottom, area)
+	}
+
+	fun showTransfer(transfer: ProjectTransferData) {
+		shownTransfers[transfer.transferId] = transfer
+		paintTransfer(transfer)
+		if (transfer.isActive() && openedTransfers.add(transfer.transferId)) {
+			revealPanel()
+		}
+	}
+
+	/** Project names may arrive after the first progress event. */
+	fun repaintTransfers() {
+		shownTransfers.values.forEach { paintTransfer(it) }
+	}
+
+	private fun paintTransfer(transfer: ProjectTransferData) {
+		val name = projectLabel(transfer.userId, transfer.projectId)
+		val label = when {
+			name.isNullOrBlank() -> transfer.label
+			transfer.label.startsWith(name) -> transfer.label
+			else -> "$name · ${transfer.label}"
+		}
+		ProjectTransferShelf.remember(transfer)
+		val shown = if (label == transfer.label) transfer else transfer.copy(label = label)
+		transfersMonitor.update(shown, persist = false)
+	}
 
 	fun start(userId: String) {
 		closeConnector()
@@ -41,6 +86,10 @@ class RunningJobsPanel : RunningSidebarPanel(
 			val snapshot = input.receiveMessage<RealTimeS2C.RunningProjectsSnapshot>()
 			signaler.connected()
 			applySnapshot(snapshot)
+			snapshot.transfers.forEach {
+				showTransfer(it)
+				onTransfer?.invoke(it)
+			}
 			for (msg in input.messages()) {
 				when (msg) {
 					is RealTimeS2C.RunningProjectAdded -> addOrReplace(msg.snapshot)
@@ -61,6 +110,10 @@ class RunningJobsPanel : RunningSidebarPanel(
 						widget(msg.userId, msg.projectId)?.jobFinish(msg.runId, msg.jobId, msg.status)
 					is RealTimeS2C.RunningProjectRunFinish ->
 						widget(msg.userId, msg.projectId)?.runFinish(msg.runId, msg.status)
+					is RealTimeS2C.RunningProjectTransfer -> {
+						showTransfer(msg.transfer)
+						onTransfer?.invoke(msg.transfer)
+					}
 					else -> Unit
 				}
 			}

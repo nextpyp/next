@@ -544,7 +544,7 @@ fun blockBarActionState(project: ProjectData, node: Node): BlockBarActionState {
 		canRename = canWrite,
 		canMakeRunnable = canWrite && !running && !runnable,
 		canMarkUpToDate = canWrite && !running && runnable,
-		canMutate = canWrite && !running,
+		canMutate = canWrite && !running && !node.isTransferring(),
 	)
 }
 
@@ -564,10 +564,12 @@ fun wireBlockBarRunnableButtons(
 	val deleteFilesTitle = "Delete files and data produced by this block, but keep the block configuration"
 	val deleteBlockTitle = "Delete this block"
 	val runningTitle = "Disabled while this block is running"
+	val copyingTitle = "Can't change this block while it is being copied"
 
 	fun update() {
 		val canWrite = project.canWrite()
 		val running = BlockRunState.isRunningOrWaiting(node)
+		val copying = node.isTransferring()
 		val form = inlineFormFor(node)
 		val runnable = isInlineRunnable(node, form)
 		val canMakeRunnable = !running && !runnable
@@ -584,10 +586,18 @@ fun wireBlockBarRunnableButtons(
 			canMarkUpToDate -> "Mark this block as up to date"
 			else -> "Disabled while this block is already up to date"
 		}
-		deleteFiles?.enabled = canWrite && !running
-		deleteFiles?.title = if (running) runningTitle else deleteFilesTitle
-		deleteBlock?.enabled = canWrite && !running
-		deleteBlock?.title = if (running) runningTitle else deleteBlockTitle
+		deleteFiles?.enabled = canWrite && !running && !copying
+		deleteFiles?.title = when {
+			copying -> copyingTitle
+			running -> runningTitle
+			else -> deleteFilesTitle
+		}
+		deleteBlock?.enabled = canWrite && !running && !copying
+		deleteBlock?.title = when {
+			copying -> copyingTitle
+			running -> runningTitle
+			else -> deleteBlockTitle
+		}
 	}
 	makeRunnable.onClick {
 		if (makeRunnable.enabled) {

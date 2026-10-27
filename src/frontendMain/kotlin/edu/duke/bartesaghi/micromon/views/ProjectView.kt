@@ -186,6 +186,7 @@ class ProjectView(val project: ProjectData) : View {
 		// layout the toolbar
 		val importDataButton = toolbarLeft.button("Import Data", icon = "fas fa-microscope")
 		val importWorkflowButton = toolbarLeft.button("Import Workflow", icon = "fas fa-forward")
+		val importBundleButton = toolbarLeft.button("Import Blocks", icon = "fas fa-file-import")
 		WorkflowCatalog.prefetch()
 		val selectionDropdown = toolbarLeft.dropDown("Selection", icon = "fas fa-object-ungroup")
 
@@ -405,6 +406,21 @@ class ProjectView(val project: ProjectData) : View {
 		importWorkflowButton.enableClickIf(project.canWrite()) {
 			driver.showImportWorkflowModal()
 		}
+		importBundleButton.enableClickIf(project.canWrite()) {
+			ProjectImportDialog(project, driver.attachChoices()) { result ->
+				driver.showTransfer(result.transfer)
+				if (result.project.projectId == project.projectId && result.project.owner.id == project.owner.id) {
+					driver.installImported(result.jobs.mapNotNull { serialized ->
+						try {
+							JobData.deserialize(serialized)
+						} catch (t: Throwable) {
+							console.warn("Skipping an imported block", t)
+							null
+						}
+					})
+				}
+			}.show()
+		}
 		diagram.onSelectionChanged = { selectedNodes ->
 
 			if ((Storage.projectViewTabIndex ?: 0) == 0) {
@@ -450,6 +466,11 @@ class ProjectView(val project: ProjectData) : View {
 						driver.copySelectedNodes(selectedNodes)
 					}
 				}
+				selectionDropdown.ddLink("Export selected …").enableClickIf(project.canWrite()) {
+					ClusterJobLogViewer.closeCurrentAreaViewer()
+					BlockArgsForm.closeCurrent()
+					ProjectExportDialog(project, selectedNodes.map { it.jobId }) { driver.showTransfer(it) }.show()
+				}
 				selectionDropdown.ddLink("Export as workflow …").enableClickIf(project.canWrite()) {
 					ClusterJobLogViewer.closeCurrentAreaViewer()
 					BlockArgsForm.closeCurrent()
@@ -457,7 +478,8 @@ class ProjectView(val project: ProjectData) : View {
 						driver.invalidateImportWorkflowsCache()
 					}
 				}
-				selectionDropdown.ddLink("Delete selected ...").enableClickIf(project.canWrite()) {
+				val copying = selectedNodes.any { it.isTransferring() }
+				selectionDropdown.ddLink("Delete selected ...").enableClickIf(project.canWrite() && !copying) {
 					ClusterJobLogViewer.closeCurrentAreaViewer()
 				BlockArgsForm.closeCurrent()
 					driver.showDeleteForm(selectedNodes)
@@ -498,6 +520,7 @@ class ProjectView(val project: ProjectData) : View {
 					is RealTimeS2C.ClusterJobArrayStart -> driver.onClusterJobArrayStart(msg)
 					is RealTimeS2C.ClusterJobArrayEnd -> driver.onClusterJobArrayFinish(msg)
 					is RealTimeS2C.ClusterJobEnd -> driver.onClusterJobFinish(msg)
+					is RealTimeS2C.ProjectTransferUpdate -> driver.showTransfer(msg.transfer)
 					else -> Unit
 				}
 			}
@@ -575,6 +598,18 @@ class ProjectView(val project: ProjectData) : View {
 					emptySet()
 				}
 				driver.showBlockNotes(noteJobIds)
+				for (node in diagram.nodes()) {
+					if (node.baseJob.common.transferId != null) {
+						node.indicateTransfer("Transfer in progress")
+					}
+				}
+				try {
+					for (transfer in Services.projectTransfers.list(project.owner.id, project.projectId)) {
+						if (transfer.isActive()) driver.showTransfer(transfer)
+					}
+				} catch (t: Throwable) {
+					console.warn("Could not load project transfers", t)
+				}
 
 				val pendingPlace = PendingBlockPlacement.consume()
 				val pendingJobIds = pendingPlace.map { it.jobId }.toSet()
@@ -707,16 +742,23 @@ class ProjectView(val project: ProjectData) : View {
 		private val stackPanel = panelRight.stackPanel(activateLast = false).apply {
 			addCssClass("project-jobs-panel-mount")
 		}
+		// The stack shows one child. Progress belongs inside the jobs panel, not as
+		// another page, or the Jobs and Run tabs are the hidden page.
+		private val jobsMonitorElem = Div(classes = setOf("jobs-monitor")).also { stackPanel.add(it) }
 		private val jobsMonitor = JobsMonitor(
 			panelBottom,
 			project,
-			elem = Div(classes = setOf("jobs-monitor")).also { stackPanel.add(it) },
+			elem = jobsMonitorElem,
 			getJobs = { diagram.nodes().map { it.baseJob } },
 			area = logArea,
 			linkBlockNames = true,
 		).also {
 			it.onRunTabActivated = { activateRunTab() }
 		}
+		// After the Jobs and Run tabs, so the bar sits at the bottom of the panel.
+		private val transfersMonitor = TransfersMonitor(panelBottom, logArea) { transfer ->
+			transfer.userId == project.owner.id && transfer.projectId == project.projectId
+		}.also { jobsMonitorElem.add(it) }
 		/** Installed by the project view, so Jobs-panel block names can act on the graph. */
 		var blockGraphActions: ((String) -> List<RowActionsMenu.Item>)? = null
 			set(value) {
@@ -2234,10 +2276,18 @@ class ProjectView(val project: ProjectData) : View {
 						project,
 						input,
 						copyFrom,
+						onCopyFiles = {
+							jobsMonitor.reveal()
+							transfersMonitor.showPending("Copying files…")
+						},
+						onTransfer = { showTransfer(it) },
 					)
 					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
+				} catch (_: TransferCancelled) {
+					// the copy dialog was closed
 				} catch (t: Throwable) {
-					Toast.error(t.message ?: "(Unknown error)", options = bottomLeftToastOptions)
+					jobsMonitor.reveal()
+					transfersMonitor.showError("Copy", t.message ?: "Copy failed")
 				}
 			}
 		}
@@ -2277,14 +2327,24 @@ class ProjectView(val project: ProjectData) : View {
 			var noneRunning = true
 
 			fun UnorderedList.showNode(node: Node) {
-				if (node.status in listOf(Node.Status.Changed, Node.Status.Ended)) {
-					element(node.baseJob.numberedName)
-				} else {
-					noneRunning = false
-					element {
-						span(node.baseJob.numberedName)
-						span(" - ")
-						span("RUNNING", classes = setOf("running-job"))
+				when {
+					node.isTransferring() -> {
+						noneRunning = false
+						element {
+							span(node.baseJob.numberedName)
+							span(" - ")
+							span("COPYING", classes = setOf("running-job"))
+						}
+					}
+					node.status in listOf(Node.Status.Changed, Node.Status.Ended) ->
+						element(node.baseJob.numberedName)
+					else -> {
+						noneRunning = false
+						element {
+							span(node.baseJob.numberedName)
+							span(" - ")
+							span("RUNNING", classes = setOf("running-job"))
+						}
 					}
 				}
 			}
@@ -2312,7 +2372,7 @@ class ProjectView(val project: ProjectData) : View {
 			if (noneRunning) {
 				win.div("This action can't be undone.")
 			} else {
-				win.div("Running jobs can't be deleted.", classes = setOf("running-job"))
+				win.div("Blocks that are running or being copied can't be deleted.", classes = setOf("running-job"))
 			}
 
 			val nodesToDelete = nodes + downstreamNodes
@@ -2383,123 +2443,164 @@ class ProjectView(val project: ProjectData) : View {
 			win.show()
 		}
 
-		suspend fun copySelectedNodes(selectedNodes: List<Node>) {
-
-			val selectedNodesLookup = selectedNodes
-				.associateBy { it.jobId }
-
-			abstract class Signal(val upstream: Node.Upstream) // would be a sealed interface, but can't use interfaces or sealed here =(
-			class SignalCopy(upstream: Node.Upstream, var upstreamCopy: Node.Upstream? = null) : Signal(upstream)
-			class SignalDirect(upstream: Node.Upstream) : Signal(upstream)
-
-			// figure out which nodes are upstream of the selected nodes
-			// if the upstream node is also selected, leave a signal to connect to the *copy* of the upstream node
-			val signalsByJobId = HashMap<String,Signal>()
-			for (node in selectedNodes) {
-				val upstream = node.getUpstreams()
-					.takeIf { it.size == 1 }
-					?.first()
-					?: continue
-				signalsByJobId[node.jobId] =
-					if (upstream.node.jobId in selectedNodesLookup) {
-						SignalCopy(upstream)
-					} else {
-						SignalDirect(upstream)
+		fun showTransfer(transfer: ProjectTransferData) {
+			jobsMonitor.reveal()
+			transfersMonitor.update(transfer)
+			// Cancel deletes the new blocks on the server. Drop them here too, or they
+			// stay on the open project page until the next reload.
+			if (transfer.status == ProjectTransferStatus.Canceled && transfer.kind != ProjectTransferKind.Export) {
+				dropCanceledCopies(transfer.jobIds.toSet())
+				return
+			}
+			val active = transfer.isActive()
+			val label = if (active) {
+				"${transfer.progress.phase} ${transfer.progress.percent()}%"
+			} else {
+				null
+			}
+			for (node in diagram.nodes()) {
+				if (node.jobId in transfer.jobIds) {
+					node.indicateTransfer(label, export = transfer.kind == ProjectTransferKind.Export)
+					if (transfer.status == ProjectTransferStatus.Finished) {
+						node.render(refreshImages = true)
 					}
+				}
+			}
+		}
+
+		private fun dropCanceledCopies(jobIds: Set<String>) {
+			val nodes = diagram.nodes().filter { it.jobId in jobIds }
+			if (nodes.isEmpty()) {
+				return
+			}
+			for (node in nodes) {
+				val links = (node.inPorts + node.outPorts)
+					.flatMap { it.getLinks().values }
+					.distinct()
+				for (link in links) {
+					diagram.removeLink(link)
+				}
+				diagram.removeNode(node)
+				lastRunTimestampByJobId.remove(node.jobId)
+				jobsMonitor.jobDeleted(node.jobId)
+			}
+			val starredKeys = Storage.starredBlockKeys.toMutableSet()
+			if (starredKeys.removeAll(jobIds)) {
+				Storage.starredBlockKeys = starredKeys
+				Storage.noteStarredBlocksChanged()
+			}
+			diagram.update()
+			diagram.onSelectionChanged(diagram.nodes().filter { it.selected })
+			refreshAllViews(includeRunPanel = true)
+		}
+
+		fun attachChoices(): List<TransferAttachChoice> =
+			diagram.nodes().flatMap { node ->
+				node.config.outputs.map { output ->
+					TransferAttachChoice(node.jobId, output.id, "${node.baseJob.numberedName} · ${output.name}")
+				}
 			}
 
-			// also index the signals by the upstream jobId
-			val signalsByUpstreamJobId = HashMap<String,MutableList<Signal>>()
-			for (signal in signalsByJobId.values) {
-				signalsByUpstreamJobId
-					.getOrPut(signal.upstream.node.jobId) { ArrayList() }
-					.add(signal)
-			}
-
-			// copy the nodes
-			val copiedBySourceJobId = HashMap<String,Node>()
-			val nodesToCopy = selectedNodes
-				.toMutableList()
+		fun installImported(jobs: List<JobData>) {
+			if (jobs.isEmpty()) return
+			val created = ArrayList<Node>()
 			diagram.beginUpdate()
 			try {
-			while (nodesToCopy.isNotEmpty()) {
-
-				// find all the nodes we can copy this round
-				val nodesAndUpstreams = nodesToCopy
-					.mapNotNull { node ->
-
-						// find the upstream signal, if any
-						when (val signal = signalsByJobId[node.jobId]) {
-
-							is SignalCopy -> {
-								if (signal.upstreamCopy != null) {
-									node to signal.upstreamCopy
-								} else {
-									// skip for now, upstream node hasn't been copied yet
-									return@mapNotNull null
-								}
-							}
-
-							is SignalDirect -> node to signal.upstream
-
-							// no upstream node, can copy without link
-							else -> node to null
+				diagram.batch {
+					val byId = HashMap<String, Node>()
+					for (existing in diagram.nodes()) byId[existing.jobId] = existing
+					for (job in jobs) {
+						val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+						wireEvents(node)
+						if (job.common.transferId != null) node.indicateTransfer("Importing…")
+						diagram.addNode(node)
+						byId[job.jobId] = node
+						created.add(node)
+					}
+					for (job in jobs) {
+						val node = byId[job.jobId] ?: continue
+						for (input in job.clientInfo.config.inputs) {
+							val inputId = job.common.inputs[input.id] ?: continue
+							val upstream = byId[inputId.jobId] ?: continue
+							val outData = upstream.config.findOutput(inputId.dataId) ?: continue
+							diagram.addLink(upstream.getOutPortOrThrow(outData).link(node.getInPortOrThrow(input)))
 						}
 					}
-
-				if (nodesAndUpstreams.isEmpty()) {
-					throw IllegalStateException("No nodes can be copied this round, this is a bug!")
 				}
-
-				for ((node, upstream) in nodesAndUpstreams) {
-
-					// remove the node from the list so we won't try to copy it again
-					nodesToCopy.remove(node)
-
-					// create the new node
-					val argValuesCopy = node.newestArgValues() ?: ""
-					val jobCopy = node.config.clientInfo.makeJob(project, argValuesCopy, upstream?.outDataId())
-					val nodeCopy = node.config.clientInfo.makeNode(viewport, diagram, project, jobCopy)
-					copiedBySourceJobId[node.jobId] = nodeCopy
-
-					// if we have any downstream nodes, update their upstream signals with the newly-copied node
-					signalsByUpstreamJobId[node.jobId]
-						?.filterIsInstance<SignalCopy>()
-						?.forEach { downstreamSignal ->
-							downstreamSignal.upstreamCopy = downstreamSignal.upstream.copy(node = nodeCopy)
-						}
-
-					// wire up events before doing anything to the node that would trigger a render,
-					// since the render logic depends on which events are connected
-					wireEvents(nodeCopy)
-
-					// add the node to the diagram
-					nodeCopy.status = Node.Status.Changed
-					diagram.addNode(nodeCopy)
-
-					// add a linker to the source node, if any
-					if (upstream != null) {
-						val outPort = upstream.node.getOutPortOrThrow(upstream.outData)
-						val inPort = nodeCopy.getInPortOrThrow(upstream.inData)
-						diagram.addLink(outPort.link(inPort))
-					}
-				}
-			}
-
-			// place the copies as one collection so relative positions stay put
-			val copiedNodes = selectedNodes.mapNotNull { source ->
-				copiedBySourceJobId[source.jobId]?.let { it to source }
-			}
-			diagram.placeSet(copiedNodes)
-
-			// move the selection to the copied nodes
-			selectedNodes.forEach { it.selected = false }
-			copiedNodes.forEach { (copy, _) -> copy.selected = true }
-			diagram.onSelectionChanged(copiedNodes.map { it.first })
+				diagram.placeNewSet(created)
 			} finally {
 				diagram.endUpdate()
 			}
+			refreshAllViews(includeRunPanel = true)
+		}
 
+		suspend fun copySelectedNodes(selectedNodes: List<Node>) {
+			val options = try {
+				CopyBlocksDialog.ask(selectedNodes)
+			} catch (t: Throwable) {
+				Toast.error(t.message ?: "Could not open the copy dialog")
+				return
+			} ?: return
+			if (options.copyFiles) {
+				jobsMonitor.reveal()
+				transfersMonitor.showPending("Copying files…")
+			}
+			val result = try {
+				Services.projectTransfers.startClone(ProjectCloneRequest(
+					userId = project.owner.id,
+					projectId = project.projectId,
+					jobIds = selectedNodes.map { it.jobId },
+					copyFiles = options.copyFiles,
+					copyParticlesToManual = options.copyParticlesToManual,
+					slurmValues = options.slurmValues
+				))
+			} catch (t: Throwable) {
+				jobsMonitor.reveal()
+				transfersMonitor.showError("Copy", t.message ?: "Copy failed")
+				return
+			}
+			result.transfer?.let { showTransfer(it) }
+			val sources = selectedNodes.associateBy { it.jobId }
+			val copies = ArrayList<Pair<Node, Node>>()
+			diagram.beginUpdate()
+			try {
+				diagram.batch {
+					val byId = diagram.nodes().associateBy { it.jobId }.toMutableMap()
+					for (cloned in result.jobs) {
+						val job = try {
+							JobData.deserialize(cloned.job)
+						} catch (t: Throwable) {
+							console.warn("Skipping a copied block", t)
+							continue
+						}
+						val node = job.clientInfo.makeNode(viewport, diagram, project, job)
+						wireEvents(node)
+						sources[cloned.sourceJobId]?.let { node.hasNotes = it.hasNotes }
+						if (job.common.transferId != null) node.indicateTransfer("Copying files…")
+						diagram.addNode(node)
+						byId[job.jobId] = node
+						sources[cloned.sourceJobId]?.let { copies.add(node to it) }
+					}
+					val jobs = result.jobs.mapNotNull {
+						try { JobData.deserialize(it.job) } catch (_: Throwable) { null }
+					}
+					for (job in jobs) {
+						val node = byId[job.jobId] ?: continue
+						for (input in job.clientInfo.config.inputs) {
+							val inputId = job.common.inputs[input.id] ?: continue
+							val upstream = byId[inputId.jobId] ?: continue
+							val outData = upstream.config.findOutput(inputId.dataId) ?: continue
+							diagram.addLink(upstream.getOutPortOrThrow(outData).link(node.getInPortOrThrow(input)))
+						}
+					}
+				}
+				diagram.placeSet(copies)
+				selectedNodes.forEach { it.selected = false }
+				copies.forEach { (copy, _) -> copy.selected = true }
+				diagram.onSelectionChanged(copies.map { it.first })
+			} finally {
+				diagram.endUpdate()
+			}
 			refreshAllViews(includeRunPanel = true)
 		}
 

@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.User
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobOwner
 import edu.duke.bartesaghi.micromon.mongo.authJobOrThrow
+import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.mongo.permissions as projectPermissions
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.services.ProjectPermission
@@ -37,13 +38,25 @@ sealed class ClusterJobOwner(
 		override fun toString(): String =
 			"SessionExport[session=${export.sessionId},export=${export.id}]"
 	}
+
+	class Transfer(val transfer: edu.duke.bartesaghi.micromon.transfers.ProjectTransfer) : ClusterJobOwner(transfer.id) {
+
+		override fun toString(): String =
+			"ProjectTransfer[${transfer.kind},${transfer.id}]"
+	}
 }
 
 
 fun ClusterJob.findOwner(): ClusterJobOwner? {
 
-	if (ownerId == null) {
-		return null
+	val ownerId = ownerId ?: return null
+
+	// Copy, import, and export jobs use "xfer:<transferId>". That string is not an
+	// object id, and the session lookup below decodes its argument as one.
+	if (ownerId.startsWith(edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.OWNER_PREFIX)) {
+		val transferId = ownerId.removePrefix(edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.OWNER_PREFIX)
+		return edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.get(transferId)
+			?.let { ClusterJobOwner.Transfer(it) }
 	}
 
 	// try jobs
@@ -53,13 +66,14 @@ fun ClusterJob.findOwner(): ClusterJobOwner? {
 		return ClusterJobOwner.Job(job)
 	}
 
-	// try sessions
-	Session.fromId(ownerId)?.let { session ->
+	// try sessions. A non-id owner used to throw out of toObjectId and the log
+	// request became "Internal server error".
+	runCatching { Session.fromId(ownerId) }.getOrNull()?.let { session ->
 		return ClusterJobOwner.Session(session)
 	}
 
 	// try session exports
-	SessionExport.get(ownerId)?.let { export ->
+	runCatching { SessionExport.get(ownerId) }.getOrNull()?.let { export ->
 		return ClusterJobOwner.SessionExport(export)
 	}
 
@@ -129,6 +143,11 @@ private fun User.authClusterJobOrThrow(
 		is ClusterJobOwner.Job -> authJobOrThrow(permission.toProject(), owner.job.idOrThrow)
 		is ClusterJobOwner.Session -> authSessionOrThrow(owner.session.idOrThrow, permission.toSession())
 		is ClusterJobOwner.SessionExport -> authSessionOrThrow(owner.export.sessionId, permission.toSession())
+		is ClusterJobOwner.Transfer -> authProjectOrThrow(
+			permission.toProject(),
+			owner.transfer.userId,
+			owner.transfer.projectId
+		)
 	}
 
 	return clusterJob
@@ -149,6 +168,11 @@ fun User.canReadClusterJob(clusterJob: ClusterJob): Boolean {
 				val session = Session.fromId(owner.export.sessionId)
 					?: return false
 				SessionPermission.Read in sessionPermissions(session)
+			}
+			is ClusterJobOwner.Transfer -> {
+				val project = Project[owner.transfer.userId, owner.transfer.projectId]
+					?: return false
+				ProjectPermission.Read in projectPermissions(project)
 			}
 		}
 	} catch (_: AuthException) {

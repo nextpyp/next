@@ -100,7 +100,7 @@ interface IProjectsService {
 	@KVBindingRoute("projects/jobModifiedTimes")
 	suspend fun getJobModifiedTimes(userId: String, projectId: String): List<BlockJobModified>
 
-	/** Job ids in this project whose notes file is present. */
+	/** Job ids in this project whose notes file has text. */
 	@KVBindingRoute("projects/jobsWithNotes")
 	suspend fun jobsWithNotes(userId: String, projectId: String): List<String>
 
@@ -222,7 +222,9 @@ data class ProjectData(
 	val created: Long,
 	/** urls of representative images for the project, small size */
 	val images: List<String>,
-	val path: String
+	val path: String,
+	/** True while a bundle is being imported into this project. */
+	val importing: Boolean = false
 ) {
 
 	@ExportServiceProperty(skip=true)
@@ -475,7 +477,10 @@ data class CommonJobData(
 	var stale: Boolean,
 
 	/** keyed by input data id */
-	val inputs: MutableMap<String,DataId?> = HashMap()
+	val inputs: MutableMap<String,DataId?> = HashMap(),
+
+	/** Set while a transfer is copying this block's files. */
+	val transferId: String? = null
 ) {
 
 	/**

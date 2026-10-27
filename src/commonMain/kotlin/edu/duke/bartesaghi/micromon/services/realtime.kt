@@ -51,7 +51,8 @@ object RealTimeServices {
 			RealTimeS2C.ClusterJobStart::class,
 			RealTimeS2C.ClusterJobArrayStart::class,
 			RealTimeS2C.ClusterJobArrayEnd::class,
-			RealTimeS2C.ClusterJobEnd::class
+			RealTimeS2C.ClusterJobEnd::class,
+			RealTimeS2C.ProjectTransferUpdate::class
 		]
 	)
 	val project by RealTimeService()
@@ -66,7 +67,8 @@ object RealTimeServices {
 			RealTimeS2C.RunningProjectRunStart::class,
 			RealTimeS2C.RunningProjectJobStart::class,
 			RealTimeS2C.RunningProjectJobFinish::class,
-			RealTimeS2C.RunningProjectRunFinish::class
+			RealTimeS2C.RunningProjectRunFinish::class,
+			RealTimeS2C.RunningProjectTransfer::class
 		]
 	)
 	val runningProjects by RealTimeService()
@@ -340,7 +342,18 @@ sealed class RealTimeS2C {
 
 	@Serializable
 	data class RunningProjectsSnapshot(
-		val projects: List<RunningProjectSnapshot>
+		val projects: List<RunningProjectSnapshot>,
+		val transfers: List<ProjectTransferData> = emptyList()
+	) : RealTimeS2C()
+
+	@Serializable
+	data class ProjectTransferUpdate(
+		val transfer: ProjectTransferData
+	) : RealTimeS2C()
+
+	@Serializable
+	data class RunningProjectTransfer(
+		val transfer: ProjectTransferData
 	) : RealTimeS2C()
 
 	@Serializable

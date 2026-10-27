@@ -48,46 +48,6 @@ class TomographyPickingNode(
 		override fun makeNode(viewport: Viewport, diagram: Diagram, project: ProjectData, job: JobData) =
 			TomographyPickingNode(viewport, diagram, project, job as TomographyPickingData)
 
-		override suspend fun copyBlock(
-			viewport: Viewport,
-			diagram: Diagram,
-			project: ProjectData,
-			input: CommonJobData.DataId?,
-			copyFrom: Node,
-		): Node {
-			@Suppress("NAME_SHADOWING")
-			val input = input
-				?: throw IllegalArgumentException("input required to copy block for ${config.id}")
-			val srcNode = copyFrom as TomographyPickingNode
-			var args = srcNode.job.args.newest()?.args
-			var copyArgs: TomographyPickingCopyArgs? = null
-
-			if (args != null) {
-				copyArgs = showCopyForm(srcNode)
-				if (copyArgs.copyParticlesToManual) {
-					val values = args.values.toArgValues(pypArgs.get())
-					values.tomoPickMethod = TomoPickMethod.Manual
-					args = args.copy(values.toToml())
-				}
-			}
-
-			val jobArgs = if (args != null) {
-				JobArgs.fromNext(args)
-			} else {
-				JobArgs.fromNext(TomographyPickingArgs(newArgValues(project, input), null, null))
-			}
-			val saveArgs = jobArgs.newest()?.args
-				?: TomographyPickingArgs(newArgValues(project, input), null, null)
-			val data = addNodeMaybeCopyingFiles(
-				project,
-				srcNode,
-				input,
-				saveArgs,
-				copyArgs,
-			)
-			return TomographyPickingNode(viewport, diagram, project, data)
-		}
-
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
 
 			// handle copying from the source node

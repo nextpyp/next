@@ -36,7 +36,56 @@ actual class ClusterJobsService : IClusterJobsService {
 		val user = call.authOrThrow()
 		val clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 
-		clusterJob.toData()
+		val data = try {
+			clusterJob.toData()
+		} catch (t: Throwable) {
+			Backend.log.error("Could not build the log for $clusterJobId", t)
+			return ClusterJobLog(
+				representativeCommand = "",
+				commandParams = null,
+				submitFailure = t.message ?: "Could not read the log",
+				template = null,
+				launchScript = null,
+				launchResult = null,
+				resultType = null,
+				exitCode = null,
+				log = null,
+				arraySize = null,
+				failedArrayIds = emptyList()
+			)
+		}
+		// The finished output is copied into the database when the job ends. Until then, SLURM
+		// is still writing the file, which is what a running copy/import/export has to show.
+		if (!data.log.isNullOrBlank() || clusterJob.commands.isArray) {
+			return data
+		}
+		val fileOut = try {
+			clusterJob.outPath().readStringAs(clusterJob.osUsername)
+		} catch (_: Throwable) {
+			null
+		}
+		if (fileOut.isNullOrBlank()) {
+			return data
+		}
+		val liveLog = try {
+			fileOut.collapseProgress()
+		} catch (t: Throwable) {
+			Backend.log.warn("Could not tidy the live log for $clusterJobId", t)
+			fileOut
+		}
+		return ClusterJobLog(
+			representativeCommand = data.representativeCommand,
+			commandParams = data.commandParams,
+			submitFailure = data.submitFailure,
+			template = data.template,
+			launchScript = data.launchScript,
+			launchResult = data.launchResult,
+			resultType = data.resultType,
+			exitCode = data.exitCode,
+			log = liveLog,
+			arraySize = data.arraySize,
+			failedArrayIds = data.failedArrayIds
+		)
 	}
 
 	override suspend fun arrayLog(clusterJobId: String, arrayId: Int, seriesName: String?): ClusterJobArrayLog = sanitizeExceptions {
@@ -147,7 +196,12 @@ actual class ClusterJobsService : IClusterJobsService {
 		val user = call.authOrThrow()
 		val clusterJob = user.authClusterJobOrThrow(ClusterJobPermission.Read, clusterJobId)
 
-		return Cluster.waitingReason(clusterJob)
+		return try {
+			Cluster.waitingReason(clusterJob)
+		} catch (t: Throwable) {
+			Backend.log.warn("Could not read the cluster status for $clusterJobId", t)
+			"Could not ask the cluster about this job."
+		}
 	}
 
 	override suspend fun queue(): List<SlurmQueueRow> = sanitizeExceptions {

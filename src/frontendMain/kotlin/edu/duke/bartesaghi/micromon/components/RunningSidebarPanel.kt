@@ -90,6 +90,18 @@ open class RunningSidebarPanel(
 		loadOpen()?.let { setPanelOpen(it, animate = false) }
 	}
 
+	/** Keep [widget] at the bottom of the body, under the scrolling list. */
+	protected fun pinBelowList(widget: Div) {
+		contentElem.add(widget)
+	}
+
+	/** Expand a collapsed panel. Later progress updates do not call this. */
+	protected fun revealPanel() {
+		if (!panelOpen) {
+			setPanelOpen(true)
+		}
+	}
+
 	/** Clear the list and show the empty-state placeholder. */
 	protected fun showEmpty() {
 		listElem.removeAll()

@@ -45,11 +45,42 @@ class ProjectBlockContext(
 	/** Called when files and data are deleted for a block shown in the block page. */
 	var onFocusBlockDataWiped: ((Node) -> Unit)? = null
 
+	/** Open the jobs panel and show a bar before a file copy starts. */
+	var onCopyFiles: (() -> Unit)? = null
+
+	/** A copy or import transfer the page should draw. */
+	var onTransfer: ((ProjectTransferData) -> Unit)? = null
+
+	/** The copy failed before a transfer existed. */
+	var onCopyFailed: ((String) -> Unit)? = null
+
 	private fun requireDiagram(): Diagram =
 		diagram ?: error("block context diagram not loaded")
 
 	fun findNode(jobId: String): Node? =
 		if (loaded) requireDiagram().findNode(jobId) else null
+
+	/** Drop blocks the server already deleted, such as a canceled copy. */
+	fun removeNodes(jobIds: Set<String>) {
+		val diagram = diagram ?: return
+		if (!loaded || jobIds.isEmpty()) {
+			return
+		}
+		val nodes = jobIds.mapNotNull { diagram.findNode(it) }
+		if (nodes.isEmpty()) {
+			return
+		}
+		for (node in nodes) {
+			val links = (node.inPorts + node.outPorts)
+				.flatMap { it.getLinks().values }
+				.distinct()
+			for (link in links) {
+				diagram.removeLink(link)
+			}
+			diagram.removeNode(node)
+		}
+		diagram.update()
+	}
 
 	/** Job data for every block in the hidden diagram, when loaded. */
 	fun diagramJobs(): Iterable<JobData> =
@@ -318,6 +349,8 @@ class ProjectBlockContext(
 							project,
 							input,
 							node,
+							onCopyFiles = { onCopyFiles?.invoke() },
+							onTransfer = { onTransfer?.invoke(it) },
 						)
 						wireEvents(inNode)
 						inNode.status = when (inNode.baseJob.isChanged()) {
@@ -333,9 +366,12 @@ class ProjectBlockContext(
 						diagram.update()
 						PendingBlockPlacement.enqueue(inNode.jobId, listOfNotNull(upstream?.node?.jobId))
 						BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
+					} catch (_: TransferCancelled) {
+						// the copy dialog was closed
 					} catch (t: Throwable) {
 						t.reportError()
-						Toast.error(t.message ?: "Failed to copy block")
+						val message = t.message ?: "Failed to copy block"
+						onCopyFailed?.invoke(message) ?: Toast.error(message)
 					}
 				}
 			}
@@ -456,14 +492,24 @@ class ProjectBlockContext(
 		var noneRunning = true
 
 		fun UnorderedList.showNode(node: Node) {
-			if (node.status in listOf(Node.Status.Changed, Node.Status.Ended)) {
-				element(node.baseJob.numberedName)
-			} else {
-				noneRunning = false
-				element {
-					span(node.baseJob.numberedName)
-					span(" - ")
-					span("RUNNING", classes = setOf("running-job"))
+			when {
+				node.isTransferring() -> {
+					noneRunning = false
+					element {
+						span(node.baseJob.numberedName)
+						span(" - ")
+						span("COPYING", classes = setOf("running-job"))
+					}
+				}
+				node.status in listOf(Node.Status.Changed, Node.Status.Ended) ->
+					element(node.baseJob.numberedName)
+				else -> {
+					noneRunning = false
+					element {
+						span(node.baseJob.numberedName)
+						span(" - ")
+						span("RUNNING", classes = setOf("running-job"))
+					}
 				}
 			}
 		}
@@ -491,7 +537,7 @@ class ProjectBlockContext(
 		if (noneRunning) {
 			win.div("This action can't be undone.")
 		} else {
-			win.div("Running jobs can't be deleted.", classes = setOf("running-job"))
+			win.div("Blocks that are running or being copied can't be deleted.", classes = setOf("running-job"))
 		}
 
 		val nodesToDelete = nodes + downstreamNodes

@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
 import edu.duke.bartesaghi.micromon.jobs.JobRunner
 import edu.duke.bartesaghi.micromon.jobs.WipeTrash
+import edu.duke.bartesaghi.micromon.transfers.ProjectTransfer
 import edu.duke.bartesaghi.micromon.jobs.jobInfo
 import edu.duke.bartesaghi.micromon.linux.DU
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
@@ -311,12 +312,9 @@ actual class ProjectsService : IProjectsService {
 	override suspend fun deleteJobs(jobIds: List<String>) = sanitizeExceptions {
 
 		val user = call.authOrThrow()
-
-		for (jobId in jobIds) {
-
-			// authenticate the user for this job
-			val job = user.authJobOrThrow(ProjectPermission.Write, jobId)
-
+		val jobs = jobIds.map { user.authJobOrThrow(ProjectPermission.Write, it) }
+		jobs.forEach { it.refuseIfTransferring() }
+		for (job in jobs) {
 			job.delete()
 		}
 	}
@@ -359,6 +357,9 @@ actual class ProjectsService : IProjectsService {
 		// authenticate the user for this job
 		val user = call.authOrThrow()
 		val job = user.authJobOrThrow(ProjectPermission.Write, jobId)
+		if (deleteFilesAndData) {
+			job.refuseIfTransferring()
+		}
 
 		var wipeTrashName: String? = null
 		if (deleteFilesAndData) {
@@ -813,4 +814,13 @@ fun listRunningProjectsFor(user: User, userId: String): List<Project> {
 		}
 
 	return projects.distinctBy { "${it.userId}/${it.projectId}" }
+}
+
+private fun Job.refuseIfTransferring() {
+	val transferId = transferId?.takeIf { it.isNotBlank() } ?: return
+	val transfer = ProjectTransfer.get(transferId) ?: return
+	if (!transfer.isActive()) return
+	throw ServiceException(
+		"$name is being copied and can't be deleted until the copy finishes. Cancel the copy first if you need to stop it."
+	)
 }

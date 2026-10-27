@@ -658,6 +658,10 @@ fun NodeList.elements(): List<HTMLElement> =
  * and if there is, downloading it and displaying it
  */
 fun HTMLImageElement.revalidate() {
+	// A missing preview swaps this image to a placeholder. Keep the real URL so a
+	// later refresh (the file copy finishing) does not reload the placeholder.
+	val saved = getAttribute("data-image-src")?.takeIf { it.isNotBlank() }
+	val url = saved ?: src
 	// All dynamic images use cache-control headers now,
 	// so we just need to get the browser to send a revalidation request.
 	// HOWEVER: browsers seem to have some kind of extra in-memory cache,
@@ -674,7 +678,6 @@ fun HTMLImageElement.revalidate() {
 	// first iframe image request, but the second outer document image request will return a 304 without an image in the body.
 	// So the new image, if there is one, is still only downloaded once.
 	// At least in Firefox. Who knows what all the other browsers do ...
-	val url = src
 	AppScope.launch {
 
 		// get the body. if there's no body, then there's also no image to reload, so we're done here
@@ -778,7 +781,10 @@ fun Image.ifNonExistentUsePlaceholder(imageSize: ImageSize) {
 fun org.w3c.dom.HTMLImageElement.ifNonExistentUsePlaceholder(imageSize: ImageSize) {
 	val placeholder = "/img/placeholder/${imageSize.id}"
 	addEventListener("error", {
-		if (src != placeholder) {
+		if (getAttribute("data-image-src").isNullOrBlank() && !src.endsWith(placeholder)) {
+			setAttribute("data-image-src", src)
+		}
+		if (!src.endsWith(placeholder)) {
 			src = placeholder
 		}
 	})

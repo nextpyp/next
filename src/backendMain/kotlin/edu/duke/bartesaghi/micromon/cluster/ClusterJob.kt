@@ -189,8 +189,12 @@ class ClusterJob(
 					launchResult = doc.getDocument("sbatch")?.let { LaunchResult.fromDoc(it) },
 					arrayProgress = doc.getDocument("arrayProgress")?.let { ArrayProgress.fromDoc(it) },
 					history = ArrayList<HistoryEntry>().apply {
-						doc.getList("history", List::class.java)
-							?.forEach { add(HistoryEntry.fromDBList(it)) }
+						val raw = doc.get("history") as? List<*> ?: return@apply
+						for (item in raw) {
+							val list = item as? List<*> ?: continue
+							@Suppress("UNCHECKED_CAST")
+							HistoryEntry.fromDBList(list as List<Any?>)?.let { add(it) }
+						}
 					},
 					result = doc.getDocument("result")?.let { Result.fromDoc(it) },
 					failures = ArrayList<FailureEntry>().apply {
@@ -259,12 +263,13 @@ class ClusterJob(
 			listOf(status.id, timestamp)
 
 		companion object {
-			fun fromDBList(list: List<Any?>) =
-				HistoryEntry(
-					status = Status[list[0] as String],
-					timestamp = (list.getOrNull(1) as? Number)?.toLong()
-						?: throw IllegalArgumentException("history entry has no timestamp")
-				)
+			fun fromDBList(list: List<Any?>): HistoryEntry? {
+				val statusId = list.getOrNull(0) as? String ?: return null
+				val status = Status.values().find { it.id == statusId || it.oldIds?.contains(statusId) == true }
+					?: return null
+				val timestamp = (list.getOrNull(1) as? Number)?.toLong() ?: 0L
+				return HistoryEntry(status, timestamp)
+			}
 		}
 	}
 
@@ -447,7 +452,9 @@ class ClusterJob(
 		companion object {
 
 			fun fromDoc(doc: Document) = Result(
-				type = ClusterJobResultType[doc.getString("type")],
+				type = doc.getString("type")
+					?.let { id -> ClusterJobResultType.values().find { it.id == id } }
+					?: ClusterJobResultType.Failure,
 				out = doc.getString("out"),
 				cancelReason = doc.getString("cancelReason"),
 				exitCode = doc.getInteger("exitCode")
@@ -637,11 +644,25 @@ class ClusterJob(
 	fun toData(): ClusterJobLog {
 
 		// load the main log
-		val log = getLog()
+		val log = try {
+			getLog()
+		} catch (t: Throwable) {
+			org.slf4j.LoggerFactory.getLogger(ClusterJob::class.java)
+				.warn("Could not read the stored log for $id", t)
+			null
+		}
+		val failedArrayIds = try {
+			Database.instance.cluster.log.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
+				.sorted()
+		} catch (t: Throwable) {
+			org.slf4j.LoggerFactory.getLogger(ClusterJob::class.java)
+				.warn("Could not list failed array elements for $id", t)
+			emptyList()
+		}
 
 		return ClusterJobLog(
-			representativeCommand = commands.representativeCommand(),
-			commandParams = commands.params(),
+			representativeCommand = runCatching { commands.representativeCommand() }.getOrDefault(""),
+			commandParams = runCatching { commands.params() }.getOrNull(),
 			submitFailure = log?.submitFailure,
 			template = templateName(),
 			launchScript = log?.launchScript,
@@ -649,9 +670,8 @@ class ClusterJob(
 			resultType = log?.result?.type,
 			exitCode = log?.result?.exitCode,
 			log = log?.result?.out?.collapseProgress(),
-			arraySize = commands.arraySize,
-			failedArrayIds = Database.instance.cluster.log.findArrayIdsByResultType(idOrThrow, ClusterJobResultType.Failure)
-				.sorted()
+			arraySize = runCatching { commands.arraySize }.getOrNull(),
+			failedArrayIds = failedArrayIds
 		)
 	}
 

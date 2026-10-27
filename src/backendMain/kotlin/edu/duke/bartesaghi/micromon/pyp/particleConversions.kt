@@ -74,6 +74,7 @@ fun SavedParticles<Particle3DUntyped>.toUnbinned3D(owner: ClusterJobOwner, list:
 				is ClusterJobOwner.Job -> owner.job.pypParametersOrThrow()
 				is ClusterJobOwner.Session -> owner.session.pypParametersOrThrow()
 				is ClusterJobOwner.SessionExport -> throw Error("Session export has no particles")
+				is ClusterJobOwner.Transfer -> throw Error("A project transfer has no particles")
 			}
 
 			val tomoBinning = argValues.tomoRecBinningOrDefault

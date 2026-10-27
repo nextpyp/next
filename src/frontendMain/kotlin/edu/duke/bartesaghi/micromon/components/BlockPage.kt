@@ -126,6 +126,7 @@ class BlockPage(
 			BlockArgsForm.inlineTabIndex = null
 			node = null
 			if (tabsEnabled) {
+				setNotesIndicator(false)
 				notesContent.prepare(jobId)
 			}
 		}
@@ -360,5 +361,6 @@ class BlockPage(
 		} else {
 			button.removeCssClass("has-notes")
 		}
+		node?.hasNotes = hasNotes
 	}
 }
