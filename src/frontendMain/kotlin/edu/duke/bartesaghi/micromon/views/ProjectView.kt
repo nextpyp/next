@@ -604,8 +604,26 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 				try {
-					for (transfer in Services.projectTransfers.list(project.owner.id, project.projectId)) {
-						if (transfer.isActive()) driver.showTransfer(transfer)
+					val listed = Services.projectTransfers.list(project.owner.id, project.projectId)
+					val openIds = ProjectTransferShelf.load()
+						.filter { it.userId == project.owner.id && it.projectId == project.projectId }
+						.map { it.transferId }
+						.toSet()
+					val listedIds = listed.map { it.transferId }.toSet()
+					for (transfer in listed) {
+						// Finished rows stay on the shelf until Close. A reload used to
+						// keep the last Running or queued snapshot and never replace it.
+						if (transfer.isActive() || transfer.transferId in openIds) {
+							driver.showTransfer(transfer)
+						}
+					}
+					for (saved in ProjectTransferShelf.load()) {
+						if (saved.userId != project.owner.id || saved.projectId != project.projectId) continue
+						if (!saved.isActive() || saved.transferId in listedIds) continue
+						driver.showTransfer(saved.copy(
+							status = ProjectTransferStatus.Finished,
+							progress = saved.progress.copy(phase = "done", message = "Finished")
+						))
 					}
 				} catch (t: Throwable) {
 					console.warn("Could not load project transfers", t)

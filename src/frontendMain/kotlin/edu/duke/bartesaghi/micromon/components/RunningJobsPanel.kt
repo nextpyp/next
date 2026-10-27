@@ -90,6 +90,9 @@ class RunningJobsPanel : RunningSidebarPanel(
 				showTransfer(it)
 				onTransfer?.invoke(it)
 			}
+			// The shelf can still say Running or queued after the transfer finished.
+			// The snapshot only carries active transfers, so ask for the ones it left out.
+			refreshShelvedTransfers(snapshot.transfers.map { it.transferId }.toSet())
 			for (msg in input.messages()) {
 				when (msg) {
 					is RealTimeS2C.RunningProjectAdded -> addOrReplace(msg.snapshot)
@@ -120,6 +123,34 @@ class RunningJobsPanel : RunningSidebarPanel(
 		}
 		this.connector = connector
 		connector.connect()
+	}
+
+	/**
+	 * A refresh keeps whatever phase was saved last. If that was "queued" or a
+	 * file-copy phase, the bar stays on Stop even though the transfer finished.
+	 */
+	private suspend fun refreshShelvedTransfers(liveIds: Set<String>) {
+		val stale = ProjectTransferShelf.load().filter { row ->
+			row.isActive() && row.transferId !in liveIds
+		}
+		val byProject = stale.groupBy { it.userId to it.projectId }
+		for ((key, rows) in byProject) {
+			val current = try {
+				Services.projectTransfers.list(key.first, key.second)
+			} catch (t: Throwable) {
+				console.warn("Could not refresh a finished transfer", t)
+				continue
+			}
+			val byId = current.associateBy { it.transferId }
+			for (row in rows) {
+				val fresh = byId[row.transferId] ?: row.copy(
+					status = ProjectTransferStatus.Finished,
+					progress = row.progress.copy(phase = "done", message = "Finished")
+				)
+				showTransfer(fresh)
+				onTransfer?.invoke(fresh)
+			}
+		}
 	}
 
 	/** Show only these projects in the tree. Others keep receiving events off-screen. */
