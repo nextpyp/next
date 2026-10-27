@@ -278,29 +278,31 @@ class ProjectTransfer(
 			// Return before the metadata dump and the file copy. Both can outlive
 			// the HTTP request; progress and failures arrive on the websocket.
 			transfer.runLater {
-				bundleDir.createDirsIfNeededAs(project.osUsername)
-				writeBundleDatabase(bundleDir, project, selected, request, rootName, transfer)
-				if (get(transfer.id)?.isActive() != true) {
-					transfer.removeExportArtifacts()
-					return@runLater
-				}
-				val planJobs = selected.mapNotNull { job ->
-					val src = project.dir / job.dirName()
-					if (!src.isDirectory(project.osUsername)) return@mapNotNull null
-					BundlePlanJob(src.toString(), (bundleDir / "files" / job.dirName()).toString(), job.dirName(), job.dirName())
-				}
-				markTracked(transfer)
-				val plan = BundlePlan(
-					mode = BundleManifest.mode(request.mode),
-					jobs = planJobs,
-					light = if (request.mode == ProjectTransferMode.Light) LightRules() else null,
-					bundleDir = bundleDir.toString(),
-					tarPath = tarPath?.toString(),
-					tarRoot = rootName,
-					removeAfterTar = if (request.packTar) bundleDir.toString() else null
-				)
-				if (planJobs.isEmpty()) transfer.succeed() else {
-					TransferLauncher.launch(transfer, plan, project.osUsername, request.userId, request.slurmValues)
+				TransferWebsiteQueue.run(transfer) {
+					bundleDir.createDirsIfNeededAs(project.osUsername)
+					writeBundleDatabase(bundleDir, project, selected, request, rootName, transfer)
+					if (get(transfer.id)?.isActive() != true) {
+						transfer.removeExportArtifacts()
+						return@run
+					}
+					val planJobs = selected.mapNotNull { job ->
+						val src = project.dir / job.dirName()
+						if (!src.isDirectory(project.osUsername)) return@mapNotNull null
+						BundlePlanJob(src.toString(), (bundleDir / "files" / job.dirName()).toString(), job.dirName(), job.dirName())
+					}
+					markTracked(transfer)
+					val plan = BundlePlan(
+						mode = BundleManifest.mode(request.mode),
+						jobs = planJobs,
+						light = if (request.mode == ProjectTransferMode.Light) LightRules() else null,
+						bundleDir = bundleDir.toString(),
+						tarPath = tarPath?.toString(),
+						tarRoot = rootName,
+						removeAfterTar = if (request.packTar) bundleDir.toString() else null
+					)
+					if (planJobs.isEmpty()) transfer.succeed() else {
+						TransferLauncher.launch(transfer, plan, project.osUsername, request.userId, request.slurmValues)
+					}
 				}
 			}
 			return transfer
@@ -484,52 +486,54 @@ class ProjectTransfer(
 				throw ServiceException(userMessage(t))
 			}
 			transfer.runLater {
-				val names = JobScopedCollections.names(false)
-				var done = 0L
-				val total = (prepared.idMap.size.toLong() * names.size).coerceAtLeast(1)
-				for ((old, _) in prepared.idMap) {
-					if (get(transfer.id)?.isActive() != true) return@runLater
-					for (name in names) {
-						slowIOs {
-							JobScopedCollections.copyCollection(name, old, ctx) {
-								get(transfer.id)?.isActive() == true
+				TransferWebsiteQueue.run(transfer) {
+					val names = JobScopedCollections.names(false)
+					var done = 0L
+					val total = (prepared.idMap.size.toLong() * names.size).coerceAtLeast(1)
+					for ((old, _) in prepared.idMap) {
+						if (get(transfer.id)?.isActive() != true) return@run
+						for (name in names) {
+							slowIOs {
+								JobScopedCollections.copyCollection(name, old, ctx) {
+									get(transfer.id)?.isActive() == true
+								}
 							}
+							if (get(transfer.id)?.isActive() != true) return@run
+							done++
+							transfer.progress = transfer.progress.copy(
+								phase = "metadata",
+								docsDone = done,
+								docsTotal = total,
+								message = "Copying block records"
+							)
+							if (!transfer.save()) return@run
+							ProjectTransferEvents.fire(transfer.toData())
 						}
-						if (get(transfer.id)?.isActive() != true) return@runLater
-						done++
-						transfer.progress = transfer.progress.copy(
-							phase = "metadata",
-							docsDone = done,
-							docsTotal = total,
-							message = "Copying block records"
-						)
-						if (!transfer.save()) return@runLater
-						ProjectTransferEvents.fire(transfer.toData())
 					}
-				}
-				if (get(transfer.id)?.isActive() != true) return@runLater
-				if (request.copyParticlesToManual) {
-					newJobs.forEach { makePickedParticlesManual(it) }
-				}
-				transfer.refreshTrackedJobs()
-				val planJobs = pairs.mapNotNull { (source, created) ->
-					val src = project.dir / source.dirName()
-					if (!src.isDirectory(project.osUsername)) return@mapNotNull null
-					BundlePlanJob(
-						src.toString(),
-						created.dir.toString(),
-						source.dirName(),
-						"${created.baseConfig.id}-${created.idOrThrow}"
+					if (get(transfer.id)?.isActive() != true) return@run
+					if (request.copyParticlesToManual) {
+						newJobs.forEach { makePickedParticlesManual(it) }
+					}
+					transfer.refreshTrackedJobs()
+					val planJobs = pairs.mapNotNull { (source, created) ->
+						val src = project.dir / source.dirName()
+						if (!src.isDirectory(project.osUsername)) return@mapNotNull null
+						BundlePlanJob(
+							src.toString(),
+							created.dir.toString(),
+							source.dirName(),
+							"${created.baseConfig.id}-${created.idOrThrow}"
+						)
+					}
+					val plan = BundlePlan(
+						mode = "full",
+						jobs = planJobs,
+						pathRewrites = prepared.pathRewrites,
+						renames = prepared.dirRenames
 					)
-				}
-				val plan = BundlePlan(
-					mode = "full",
-					jobs = planJobs,
-					pathRewrites = prepared.pathRewrites,
-					renames = prepared.dirRenames
-				)
-				if (planJobs.isEmpty()) transfer.succeed() else {
-					TransferLauncher.launch(transfer, plan, project.osUsername, request.userId, request.slurmValues)
+					if (planJobs.isEmpty()) transfer.succeed() else {
+						TransferLauncher.launch(transfer, plan, project.osUsername, request.userId, request.slurmValues)
+					}
 				}
 			}
 			ProjectCloneResult(transfer.toData(), copied)
@@ -561,12 +565,33 @@ class ProjectTransfer(
 	}
 
 	private suspend fun succeed() {
+		// Wait for the website queue before taking the transfer lock. Stop has to
+		// be able to mark this canceled while another transfer still holds the slot.
+		if (kind == ProjectTransferKind.Import) {
+			try {
+				val admitted = TransferWebsiteQueue.run(this) {
+					val current = get(id) ?: return@run
+					if (!current.isActive()) return@run
+					current.progress = current.progress.copy(
+						phase = "database",
+						message = "Importing block records"
+					)
+					if (!current.save()) return@run
+					ProjectTransferEvents.fire(current.toData())
+					current.importDatabase()
+				}
+				if (!admitted) return
+			} catch (t: Throwable) {
+				Backend.log.error("Transfer $id failed while importing records", t)
+				fail(userMessage(t))
+				return
+			}
+		}
 		mutex(id).withLock {
 			val current = get(id) ?: return
 			if (!current.isActive()) return
 			try {
 				if (current.kind == ProjectTransferKind.Import) {
-					current.importDatabase()
 					current.importRepresentativeImages()
 				}
 				if (current.kind == ProjectTransferKind.Clone) {
