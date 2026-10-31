@@ -125,8 +125,9 @@ object NodeConfigs {
 	 * - Relion refinement / Class3D (tomo) only after native 3D refinement, Calculate reconstruction,
 	 *   or Particle Stack Extraction (or Relion 3D initial reference / Relion refinement / Relion Class3D).
 	 *   Not after Sub-tomogram averaging.
-	 * - Particle Stack Extraction also feeds Relion 3D initial reference. Its output port is
-	 *   MovieRefinement; those Relion inputs are MovieRefinements, so that pair is a cross-type bridge.
+	 * - Particle Stack Extraction only feeds Relion 3D initial reference, Relion refinement,
+	 *   and Relion 3D classification. Its output port is MovieRefinement; those Relion inputs
+	 *   are MovieRefinements, so that pair is a cross-type bridge.
 	 * - Masking follows Relion 3D initial reference, Relion refinement, Relion 3D classification,
 	 *   and M-core. Map operations follows those and Relion helical reconstruction.
 	 *   Post-processing follows Relion refinement and M-core, not Relion 3D
@@ -152,6 +153,9 @@ object NodeConfigs {
 	 * - Calculate reconstruction / Ab-initio / Reference-based after SVA centering,
 	 *   SVA classification, Class Selection, or legacy Sub-tomogram averaging
 	 * - STA centering only after Sub-volume Extraction
+	 * - Sub-volume Extraction only feeds STA centering
+	 * - Particle Stack Extraction only feeds Relion 3D initial reference, Relion refinement,
+	 *   and Relion 3D classification
 	 * - Centering only feeds classification or the reconstruction family
 	 * - Classification only feeds refine or the reconstruction family
 	 * - Class Selection only feeds the reconstruction family (same off-ramps as
@@ -367,6 +371,19 @@ object NodeConfigs {
 			if (!classifyOffRamp) {
 				return false
 			}
+		}
+		// Sub-volume Extraction only feeds STA centering.
+		if (outNodeConfig.id == TomographySubvolExtractNodeConfig.ID) {
+			return inNodeConfig.id == TomographySvaCenterNodeConfig.ID && inData.type == outData.type
+		}
+		// Particle Stack Extraction only feeds Relion 3D initial reference, refinement, and Class3D.
+		// The MovieRefinement → MovieRefinements bridge for those inputs is below.
+		if (outNodeConfig.id == TomographyStackExtractNodeConfig.ID
+			&& inNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
+			&& inNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
+			&& inNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
+		) {
+			return false
 		}
 		if (inData.type == outData.type) {
 			return true

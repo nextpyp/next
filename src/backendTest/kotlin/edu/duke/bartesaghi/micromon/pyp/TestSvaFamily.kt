@@ -101,6 +101,23 @@ class TestSvaFamily : FunSpec({
 		feeds(TomographyPreprocessingNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
 	}
 
+	test("Sub-volume Extraction only feeds STA centering") {
+		feeds(TomographySubvolExtractNodeConfig, TomographySvaCenterNodeConfig) shouldBe true
+		feeds(TomographySubvolExtractNodeConfig, TomographySvaClassifyNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographySvaRefineNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, Tomography3DAVGNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographySubvolExtractNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+		feeds(TomographySubvolExtractNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
+	}
+
 	test("centering only feeds classification and the reconstruction family") {
 		compatible(TomographySvaCenterNodeConfig, TomographySvaClassifyNodeConfig) shouldBe true
 		compatible(TomographySvaCenterNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
@@ -195,11 +212,20 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
 	}
 
-	test("Particle Stack Extraction feeds tomography Relion blocks") {
+	test("Particle Stack Extraction only feeds tomography Relion blocks") {
 		feeds(TomographyStackExtractNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographySvaCenterNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, Tomography3DAVGNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographySubvolExtractNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
+		feeds(TomographyStackExtractNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe false
 		feeds(TomographyPickingNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe false
