@@ -75,15 +75,16 @@ fun String.popPath(): Pair<String?,String> =
 
 /**
  * A simple implementation of a glob matcher, so we don't have to import another JS library.
- * Only supports the * and ? operators, for now.
+ * Supports the * and ? operators. `|` separates alternative patterns.
  */
 class GlobMatcher(val glob: String) {
 
-	// convert it into a regex
-	val regex = Regex(Regex.escape(glob)
-		.replace("\\*", ".*")
-		.replace("\\?", ".")
-	)
+	// `|` separates alternative patterns. Each alternative is escaped on its own.
+	val regex = Regex(glob.split('|').joinToString("|") { part ->
+		Regex.escape(part)
+			.replace("\\*", ".*")
+			.replace("\\?", ".")
+	})
 
 	fun matches(q: String): Boolean =
 		regex.matches(q)

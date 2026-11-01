@@ -932,7 +932,11 @@ class ArgsInputs(
 					is ArgInput.CsFile -> ArgInputFile(arg, "*.cs", outNodes) { it.projectDir }
 					is ArgInput.PthtarFile -> ArgInputFile(arg, "*.pth.tar", outNodes) { it.projectDir }
 					is ArgInput.TxtFile -> ArgInputFile(arg, "*.txt", outNodes) { Paths.join(it.jobDir, "frealign") }
-					is ArgInput.InitialModel -> ArgInputFile(arg, "*.mrc", outNodes) { Paths.join(it.jobDir, "frealign/maps") }
+					is ArgInput.InitialModel -> ArgInputFile(
+						arg,
+						if (arg.fullId == "image_handler_input") "*.mrc|*.mrcs|*.star" else "*.mrc",
+						outNodes
+					) { Paths.join(it.jobDir, "frealign/maps") }
 					is ArgInput.HalfMap -> ArgInputFile(arg, "*_half1.mrc", outNodes) { Paths.join(it.jobDir, "frealign/maps") }
 					is ArgInput.TopazTrainedModel -> ArgInputFile(arg, "*.sav", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.IsonetTrainedModel -> ArgInputFile(arg, "*.h5", outNodes) { Paths.join(it.jobDir, "train") }
