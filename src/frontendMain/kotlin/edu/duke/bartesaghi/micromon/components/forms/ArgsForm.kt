@@ -936,7 +936,10 @@ class ArgsInputs(
 						arg,
 						if (arg.fullId == "image_handler_input") "*.mrc|*.mrcs|*.star" else "*.mrc",
 						outNodes
-					) { Paths.join(it.jobDir, "frealign/maps") }
+					) {
+						val folder = if (arg.fullId == "image_handler_input") "relion" else "frealign/maps"
+						Paths.join(it.jobDir, folder)
+					}
 					is ArgInput.HalfMap -> ArgInputFile(arg, "*_half1.mrc", outNodes) { Paths.join(it.jobDir, "frealign/maps") }
 					is ArgInput.TopazTrainedModel -> ArgInputFile(arg, "*.sav", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.IsonetTrainedModel -> ArgInputFile(arg, "*.h5", outNodes) { Paths.join(it.jobDir, "train") }
