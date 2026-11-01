@@ -34,11 +34,13 @@ data class SingleParticleImageHandlerData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticleImageHandlerArgs>,
 	val imageURL: String,
-	/** Output box, for example `Size 256 × 256 × 256`. Empty before the map exists. */
+	/** Output box, for example `Size 256 × 256 × 256`, or `7 images, 256 × 256` for a stack. Empty before the map exists. */
 	val mapSize: String = "",
 	/** Finite density range, for example `Density -0.021 to 1.43`. */
 	val densityRange: String = ""
 ) : JobData {
+	fun isImageStack(): Boolean = mapSize.contains("images")
+
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
 	override fun nextArgValues() = args.next?.values

@@ -11,6 +11,7 @@ import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.MRCType
 import edu.duke.bartesaghi.micromon.services.ReconstructionData
 import edu.duke.bartesaghi.micromon.services.Services
+import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.PathableTab
 import edu.duke.bartesaghi.micromon.views.RegisterableTab
@@ -69,6 +70,8 @@ open class MapTab(
 
 		val mrcDownloads = when {
 			maskTargets -> listOf(MRCType.FULL)
+			job is SingleParticleImageHandlerData && job.isImageStack() ->
+				listOf(MRCType.STACK)
 			job.clientInfo == SingleParticleMaskingNode || job.clientInfo == SingleParticleImageHandlerNode ->
 				listOf(MRCType.CROP, MRCType.FULL)
 			else ->

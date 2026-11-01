@@ -28,10 +28,15 @@ class MapDownloads(
 			MRCType.HALF1 -> "Half-Map 1"
 			MRCType.HALF2 -> "Half-Map 2"
 			MRCType.FILTSHARP -> "Sharpened Map"
+			MRCType.STACK -> "Image stack"
 		}
 
 	private val selector = simpleSelect(
-		options = listOf(nopValue to "Select an MRC file to download")
+		options = listOf(nopValue to if (types.singleOrNull() == MRCType.STACK) {
+			"Select an image stack to download"
+		} else {
+			"Select an MRC file to download"
+		})
 			+ types.map { it.name to it.label() },
 		value = nopValue
 	).apply {

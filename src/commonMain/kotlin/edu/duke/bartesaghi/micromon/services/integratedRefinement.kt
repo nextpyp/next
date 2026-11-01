@@ -162,14 +162,20 @@ class Reconstructions {
 /**
  * Keep up with MRC file suffixes
  */
-enum class MRCType(val id: String, val filenameFragment: String?, val usesIteration: Boolean) {
+enum class MRCType(
+	val id: String,
+	val filenameFragment: String?,
+	val usesIteration: Boolean,
+	val extension: String = "mrc"
+) {
 
 	HALF1("half1", "half1", false),
 	HALF2("half2", "half2", false),
 	FILTSHARP("filtsharp", "filtsharp", false),
 	CROP("crop","crop", true),
 	RESMAP("resmap","resmap", true),
-	FULL("full", null, true);
+	FULL("full", null, true),
+	STACK("stack", null, true, "mrcs");
 
 	companion object {
 

@@ -533,10 +533,15 @@ class IntegratedRefinementView(
 			null
 		}
 
-		val threeDeeLazyTab = tabsPanel.addTab("3D View", "fas fa-cube") { lazyTab ->
-			lazyTab.elem.div {
-				threeDeeTab = ThreeDeeTab(state.reconstructions.all(), job)
-					.addAndTrack(lazyTab)
+		val imageStack = (job as? SingleParticleImageHandlerData)?.isImageStack() == true
+		val threeDeeLazyTab = if (imageStack) {
+			null
+		} else {
+			tabsPanel.addTab("3D View", "fas fa-cube") { lazyTab ->
+				lazyTab.elem.div {
+					threeDeeTab = ThreeDeeTab(state.reconstructions.all(), job)
+						.addAndTrack(lazyTab)
+				}
 			}
 		}
 

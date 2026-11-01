@@ -80,7 +80,7 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 						val suffix = type.filenameFragment
 							?.let { "_$it" }
 							?: ""
-						val filename = "$fragment$suffix.mrc"
+						val filename = "$fragment$suffix.${type.extension}"
 						val path = job.mapsDir / filename
 
 						call.respondFileMrc(path, filename)
