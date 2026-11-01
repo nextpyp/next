@@ -37,12 +37,14 @@ class SingleParticleRelionExtractJob(
 		private fun SingleParticleRelionExtractArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filterTable"] = filterTable
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun SingleParticleRelionExtractArgs.Companion.fromDoc(doc: Document) =
 			SingleParticleRelionExtractArgs(
 				values = doc.getString("values"),
-				filterTable = doc.getString("filterTable")
+				filterTable = doc.getString("filterTable"),
+				filterCombo = doc.getString("filterCombo")
 			)
 	}
 
@@ -99,7 +101,11 @@ class SingleParticleRelionExtractJob(
 
 		// Saved table filter from particle picking: list of micrographs to extract.
 		val filterSource = upstreamJob.findMicrographFilterSource()
-		filterSource?.writeFilterOrClear(newestArgs.filterTable, dir, project.osUsername, PreprocessingFilterType.TABLE)
+		filterSource?.writeFiltersOrClear(
+			dir,
+			project.osUsername,
+			chosenIdFilters(newestArgs.filterTable, newestArgs.filterCombo),
+		)
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"

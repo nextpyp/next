@@ -92,6 +92,7 @@ class SingleParticleSessionView(
 	private var micrographsTab: MicrographsTab? = null
 	private var micrographsTabId: Int? = null
 	private var tableTab: TableTab? = null
+	private var scatterTab: ScatterTab? = null
 	private var galleryTab: GalleryTab? = null
 	private var connector: WebsocketConnector? = null
 	private val micrographs = ArrayList<MicrographMetadata>()
@@ -178,6 +179,11 @@ class SingleParticleSessionView(
 			tableTab = TableTab(session)
 			addTab("Table", "fas fa-table") {
 				tableTab?.show(it)
+			}
+
+			scatterTab = ScatterTab(session)
+			addTab("Scatter", "fas fa-braille") {
+				scatterTab?.show(it)
 			}
 
 			galleryTab = GalleryTab(session)
@@ -283,6 +289,7 @@ class SingleParticleSessionView(
 								micrographsTab?.listNav?.newItem()
 								plotsTab?.onMicrograph(msg)
 								tableTab?.onMicrograph(msg.micrograph)
+								scatterTab?.onMicrograph(msg.micrograph)
 								galleryTab?.onMicrograph()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
@@ -332,6 +339,7 @@ class SingleParticleSessionView(
 		updateStatistics()
 		plotsTab?.reloadPlotsIfLoaded()
 		tableTab?.onMicrograph()
+		scatterTab?.onMicrograph()
 		galleryTab?.onMicrograph()
 		micrographsTab?.onPreprocessingDataCleared()
 	}
@@ -704,6 +712,50 @@ class SingleParticleSessionView(
 				return
 			}
 			table.update(changed)
+		}
+	}
+
+	private inner class ScatterTab(val session: SessionData?) : Div() {
+
+		private val scatter = session?.let { session ->
+			sessionScatterSelect(
+				micrographs,
+				MicrographProp.tableColumns,
+				writable = SessionPermission.Write in session.permissions,
+				sessionId = session.sessionId,
+				inclusion = inclusion,
+				exportCombination = { name ->
+					opsTab?.export(SessionExportRequest.Filter(name, PreprocessingFilterType.COMBO))
+				},
+			
+			showDetail = { elem, index, micrograph ->
+					elem.add(SessionMicrographImage(session, micrograph).apply {
+						loadParticles()
+					})
+					elem.add(SessionMicrograph1DPlot(session, micrograph).apply {
+						loadData()
+					})
+					elem.add(SessionMicrograph2DPlot(session, micrograph))
+				},)
+		}
+
+		init {
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			}
+		}
+
+		fun show(lazyTab: LazyTabPanel.LazyTab) {
+			lazyTab.elem.add(this)
+			val scatter = scatter ?: return
+			if (scatter !in getChildren()) {
+				add(scatter)
+				scatter.load()
+			}
+		}
+
+		fun onMicrograph(changed: MicrographMetadata? = null) {
+			scatter?.update(changed)
 		}
 	}
 

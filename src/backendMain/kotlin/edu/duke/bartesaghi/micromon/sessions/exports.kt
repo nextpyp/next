@@ -212,19 +212,15 @@ private val exportHandlers = mapOf<KClass<out SessionExportRequest>,SessionExpor
 	SessionExportRequest.Filter::class to SessionExportHandler(
 
 		prep = f@{ session, export ->
-			export.request as SessionExportRequest.Filter
-
-			// load the data filter
-			val filter = PreprocessingFilters.ofSession(session.idOrThrow)
-				.get(export.request.name)
-				?: return@f
+			val request = export.request as SessionExportRequest.Filter
+			val ids = session.resolveStoredFilter(request.name, request.filterType)
 
 			// write the micrographs file to the export dir
 			// yeah, use this file name even for tilt series
 			val names = session.newestArgs().pypNames()
 				?: return@f
 			val file = export.dir(session) / "${names.session}.micrographs"
-			file.writeString(session.resolveFilter(filter).joinToString("\n"))
+			file.writeString(ids.joinToString("\n"))
 		},
 
 		result = { session, export ->

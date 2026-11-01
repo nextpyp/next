@@ -95,14 +95,15 @@ class TomographyMiloEvalNode(
 						SelectRemote(
 							serviceManager = BlocksServiceManager,
 							function = IBlocksService::filterOptions,
-							stateFunction = { upstreamNode.jobId },
+							stateFunction = { "${upstreamNode.jobId},ALL" },
 							label = "Filter tomograms",
 							preload = true
-						)
+						).openMenuOnBody()
 					} else {
 						HiddenString()
 					}
 				)
+				add(TomographyMiloEvalArgs::filterCombo, HiddenString())
 
 				add(TomographyMiloEvalArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
@@ -111,18 +112,16 @@ class TomographyMiloEvalNode(
 			// since the control can't handle nulls
 			val mapper = ArgsMapper<TomographyMiloEvalArgs>(
 				toForm = { args ->
-					if (args.filter == null) {
-						args.copy(filter = NoneFilterOption)
-					} else {
-						args
-					}
+					var out = args
+					if (out.filter == null) out = out.copy(filter = NoneFilterOption)
+					if (out.filterCombo == null) out = out.copy(filterCombo = NoneFilterOption)
+					out
 				},
 				fromForm = { args ->
-					if (args.filter == NoneFilterOption) {
-						args.copy(filter = null)
-					} else {
-						args
-					}
+					var out = args
+					if (out.filter == NoneFilterOption) out = out.copy(filter = null)
+					if (out.filterCombo == NoneFilterOption) out = out.copy(filterCombo = null)
+					out
 				}
 			)
 

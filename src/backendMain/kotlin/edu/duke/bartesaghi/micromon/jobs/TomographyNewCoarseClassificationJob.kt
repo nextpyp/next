@@ -43,12 +43,14 @@ class TomographyNewCoarseClassificationJob(
 		private fun TomographyNewCoarseClassificationArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyNewCoarseClassificationArgs.Companion.fromDoc(doc: Document) =
 			TomographyNewCoarseClassificationArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 	}
 
@@ -90,7 +92,7 @@ class TomographyNewCoarseClassificationJob(
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		// write out manual particles from the upstream job, so we can use them for training

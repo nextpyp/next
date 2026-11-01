@@ -78,12 +78,16 @@ class Tomography3DAVGNode(
 
 			val form = host.formPanel<Tomography3DAVGArgs>().apply {
 				add(Tomography3DAVGArgs::filter, tiltSeriesFilterSelect(upstreamNode))
+				add(Tomography3DAVGArgs::filterCombo, tiltSeriesCombinationFilterSelect(upstreamNode))
 				add(Tomography3DAVGArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			val mapper = noneFilterMapper(Tomography3DAVGArgs::filter) { pending, filter ->
-				pending.copy(filter = filter)
-			}
+			val mapper = noneFilterPairMapper(
+				getFilter = Tomography3DAVGArgs::filter,
+				copyFilter = { pending, filter -> pending.copy(filter = filter) },
+				getCombo = Tomography3DAVGArgs::filterCombo,
+				copyCombo = { pending, filter -> pending.copy(filterCombo = filter) },
+			)
 			form.init(args, mapper)
 			if (enabled) {
 				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)

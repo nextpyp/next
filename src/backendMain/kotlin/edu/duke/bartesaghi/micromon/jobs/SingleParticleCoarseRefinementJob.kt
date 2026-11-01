@@ -46,6 +46,7 @@ class SingleParticleCoarseRefinementJob(
 			doc["filterTable"] = filterTable
 			doc["filterPrismpyp"] = filterPrismpyp
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun SingleParticleCoarseRefinementArgs.Companion.fromDoc(doc: Document): SingleParticleCoarseRefinementArgs {
@@ -57,7 +58,8 @@ class SingleParticleCoarseRefinementJob(
 				values = values,
 				filterTable = filterTable ?: legacyFilter,
 				filterPrismpyp = filterPrismpyp,
-				filter = legacyFilter
+				filter = legacyFilter,
+				filterCombo = doc.getString("filterCombo"),
 			)
 		}
 	}
@@ -103,9 +105,10 @@ class SingleParticleCoarseRefinementJob(
 		filterSource?.writeFiltersOrClear(
 			dir,
 			project.osUsername,
-			listOf(
-				(newestArgs.filterTable ?: newestArgs.filter) to PreprocessingFilterType.TABLE,
-				newestArgs.filterPrismpyp to PreprocessingFilterType.PRISMPYP,
+			chosenIdFilters(
+				newestArgs.filterTable ?: newestArgs.filter,
+				newestArgs.filterCombo,
+				newestArgs.filterPrismpyp,
 			),
 		)
 

@@ -127,6 +127,8 @@ class TomographySessionDataJob(
 		Database.instance.tiltSeriesDriftMetadata.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PLOT.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.COMBO.name}")
 		Database.instance.particleLists.deleteAll(idOrThrow)
 		Database.instance.particles.deleteAllParticles(idOrThrow)
 		Database.instance.tiltExclusions.delete(idOrThrow)

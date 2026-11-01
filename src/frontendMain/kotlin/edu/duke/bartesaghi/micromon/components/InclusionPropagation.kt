@@ -140,7 +140,8 @@ class InclusionPropagation(
 		table.onExcludedChanged = { ids, changedId -> setExcludedIds(ids, changedId) }
 		table.onDisplayOrderChanged = { setDisplayOrder(it) }
 		setExcludedIds(table.excludedIds())
-		// Re-apply preferred order: FilterTable finishes load() before attach.
+		// load() has not published rows yet, so this is the only full catalog build
+		// and it already includes a saved display order.
 		table.update()
 		// Refresh clickable state now that we know writable
 		lastChangedDatumId = null

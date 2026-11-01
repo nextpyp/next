@@ -31,7 +31,8 @@ data class SingleParticleCoarseRefinementArgs(
 	/** PrismPyp (class-based) filter name; use prismpyp dropdown. */
 	val filterPrismpyp: String? = null,
 	@Deprecated("Use filterTable and filterPrismpyp")
-	val filter: String? = null
+	val filter: String? = null,
+	val filterCombo: String? = null
 )
 
 @Serializable

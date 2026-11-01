@@ -112,10 +112,15 @@ private fun RemoteOption.toSelectOption(selected: Boolean): SelectOption =
 
 fun tableMicrographFilterSelect(upstreamNode: Node): StringFormControl =
 	if (upstreamNode is SingleParticlePurePreprocessingNode) {
-		micrographFilterSelect(upstreamNode, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
+		idFilterSelect(upstreamNode, "Filter micrographs")
 	} else {
 		HiddenString()
 	}
+
+
+/** Kept so older forms still bind the field. Combinations are chosen from the Filter dropdown. */
+fun tableMicrographCombinationSelect(@Suppress("UNUSED_PARAMETER") upstreamNode: Node): StringFormControl =
+	HiddenString()
 
 
 fun prismPypMicrographFilterSelect(upstreamNode: Node): StringFormControl =
@@ -163,16 +168,38 @@ private val tiltSeriesTableFilterOwnerIds = setOf(
 fun tiltSeriesFilterSourceNode(upstreamNode: Node): Node? =
 	upstreamNode.takeIf { it.config.id in tiltSeriesTableFilterOwnerIds }
 
+fun tiltSeriesCombinationFilterSelect(
+	@Suppress("UNUSED_PARAMETER") upstreamNode: Node,
+	@Suppress("UNUSED_PARAMETER") label: String = "Filter (Combination)",
+): StringFormControl = HiddenString()
+
+
 fun tiltSeriesFilterSelect(upstreamNode: Node, label: String = "Filter tilt-series"): StringFormControl {
 	val source = tiltSeriesFilterSourceNode(upstreamNode) ?: return HiddenString()
-	return SelectRemote(
-		serviceManager = BlocksServiceManager,
-		function = IBlocksService::filterOptions,
-		stateFunction = { source.jobId },
-		label = label,
-		preload = true
-	)
+	return idFilterSelect(source, label)
 }
+
+fun <T : Any> noneFilterPairMapper(
+	getFilter: (T) -> String?,
+	copyFilter: (T, String?) -> T,
+	getCombo: (T) -> String?,
+	copyCombo: (T, String?) -> T,
+): ArgsMapper<T> =
+	ArgsMapper(
+		toForm = { args ->
+			var out = args
+			if (getFilter(out) == null) out = copyFilter(out, NoneFilterOption)
+			if (getCombo(out) == null) out = copyCombo(out, NoneFilterOption)
+			out
+		},
+		fromForm = { args ->
+			var out = args
+			if (getFilter(out) == NoneFilterOption) out = copyFilter(out, null)
+			if (getCombo(out) == NoneFilterOption) out = copyCombo(out, null)
+			out
+		}
+	)
+
 
 fun <T : Any> noneFilterMapper(
 	getFilter: (T) -> String?,
@@ -188,10 +215,14 @@ fun <T : Any> noneFilterMapper(
 	)
 
 
+fun spaCombinationFilterSelect(@Suppress("UNUSED_PARAMETER") upstreamNode: Node): StringFormControl =
+	HiddenString()
+
+
 fun spaMicrographFilterControls(upstreamNode: Node): Pair<StringFormControl, StringFormControl> {
 	val source = spaMicrographFilterSourceNode(upstreamNode)
 		?: return HiddenString() to HiddenString()
-	val table = micrographFilterSelect(source, PreprocessingFilterType.TABLE, "Filter micrographs (Table)")
+	val table = idFilterSelect(source, "Filter micrographs")
 	val prismpyp = if (source is SingleParticlePickingNode) {
 		HiddenString()
 	} else {
@@ -199,6 +230,34 @@ fun spaMicrographFilterControls(upstreamNode: Node): Pair<StringFormControl, Str
 	}
 	return table to prismpyp
 }
+
+/**
+ * Keep the open menu on document.body, next to the button.
+ * The args panel clips and repositions an in-flow menu.
+ */
+fun SelectRemote<*>.openMenuOnBody(): SelectRemote<*> = apply {
+	input.setAttribute("data-container", "body")
+	input.addAfterDestroyHook {
+		val jq = input.getElementJQueryD()
+		if (jq != null && jq.data("selectpicker") != null) {
+			jq.selectpicker("destroy")
+		}
+	}
+}
+
+
+/** Table, lasso, and combination filters in one dropdown. The option label names the kind. */
+fun idFilterSelect(upstreamNode: Node, label: String): SelectRemote<*> =
+	SelectRemote(
+		serviceManager = BlocksServiceManager,
+		function = IBlocksService::filterOptions,
+		stateFunction = { "${upstreamNode.jobId},ALL" },
+		label = label,
+		preload = true
+	).apply {
+		addCssClass("micrograph-filter-select")
+	}.openMenuOnBody()
+
 
 fun micrographFilterSelect(
 	upstreamNode: Node,
@@ -213,7 +272,7 @@ fun micrographFilterSelect(
 		preload = true
 	).apply {
 		addCssClass("micrograph-filter-select")
-	}
+	}.openMenuOnBody()
 
 
 fun FormPanel<*>.layoutMicrographFiltersOnOneRow() {

@@ -34,7 +34,8 @@ interface ITomographyMiloTrainService {
 @Serializable
 data class TomographyMiloTrainArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

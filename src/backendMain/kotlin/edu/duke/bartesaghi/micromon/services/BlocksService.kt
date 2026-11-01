@@ -58,24 +58,37 @@ actual class BlocksService : IBlocksService, Service {
 
 		jobId.authJob(ProjectPermission.Read)
 
-		val typeLabel = when (filterType) {
-			PreprocessingFilterType.TABLE -> "Table"
-			PreprocessingFilterType.PRISMPYP -> "prismpyp"
-		}
 		val header = listOf(
 			RemoteOption(NoneFilterOption, "(None)"),
 			RemoteOption(divider = true)
 		)
 
-		val options = PreprocessingFilters.ofJob(jobId, filterType).getAll()
-			.map { filter ->
-				RemoteOption(filter.name, "${filter.name} ($typeLabel)")
-			}
+		val types = filterType?.let { listOf(it) } ?: listOf(
+			PreprocessingFilterType.TABLE,
+			PreprocessingFilterType.PLOT,
+			PreprocessingFilterType.COMBO,
+		)
+		val options = types.flatMap { type -> filterOptionsFor(jobId, type) }
 
 		return header + options
 	}
 
-	private fun parseFilterOptionsState(state: String?): Pair<String, PreprocessingFilterType> {
+	private fun filterOptionsFor(jobId: String, filterType: PreprocessingFilterType): List<RemoteOption> {
+		val typeLabel = when (filterType) {
+			PreprocessingFilterType.TABLE -> "Table"
+			PreprocessingFilterType.PRISMPYP -> "prismpyp"
+			PreprocessingFilterType.PLOT -> "Lasso"
+			PreprocessingFilterType.COMBO -> "Combination"
+		}
+		return PreprocessingFilters.ofJob(jobId, filterType).getAll()
+			.sortedBy { it.name }
+			.map { filter ->
+				RemoteOption(encodeFilterChoice(filterType, filter.name), "${filter.name} ($typeLabel)")
+			}
+	}
+
+	/** Null filter type means table, lasso, and combination together. */
+	private fun parseFilterOptionsState(state: String?): Pair<String, PreprocessingFilterType?> {
 		val raw = state?.trim() ?: throw BadRequestException("no state given")
 		val comma = raw.indexOf(',')
 		// Legacy: nodes passed only the preprocessing job id (table filters); default to TABLE.
@@ -83,10 +96,13 @@ actual class BlocksService : IBlocksService, Service {
 			return raw to PreprocessingFilterType.TABLE
 		}
 		val jobId = raw.substring(0, comma).trim()
-		val type = when (raw.substring(comma + 1).trim().uppercase()) {
+		val type = when (val kind = raw.substring(comma + 1).trim().uppercase()) {
 			"TABLE" -> PreprocessingFilterType.TABLE
 			"PRISMPYP" -> PreprocessingFilterType.PRISMPYP
-			else -> throw BadRequestException("filterType must be TABLE or PRISMPYP")
+			"PLOT" -> PreprocessingFilterType.PLOT
+			"COMBO" -> PreprocessingFilterType.COMBO
+			"ALL" -> null
+			else -> throw BadRequestException("filterType must be TABLE, PRISMPYP, PLOT, COMBO, or ALL, not $kind")
 		}
 		return jobId to type
 	}

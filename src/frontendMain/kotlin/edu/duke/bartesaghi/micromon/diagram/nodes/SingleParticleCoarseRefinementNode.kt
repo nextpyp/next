@@ -83,6 +83,7 @@ class SingleParticleCoarseRefinementNode(
 				val (tableFilter, prismpypFilter) = spaMicrographFilterControls(upstreamNode)
 				add(SingleParticleCoarseRefinementArgs::filterTable, tableFilter)
 				add(SingleParticleCoarseRefinementArgs::filterPrismpyp, prismpypFilter)
+				add(SingleParticleCoarseRefinementArgs::filterCombo, spaCombinationFilterSelect(upstreamNode))
 
 				add(SingleParticleCoarseRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
@@ -94,12 +95,14 @@ class SingleParticleCoarseRefinementNode(
 					var out = a
 					if (a.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
 					if (a.filterPrismpyp == null) out = out.copy(filterPrismpyp = NoneFilterOption)
+					if (out.filterCombo == null) out = out.copy(filterCombo = NoneFilterOption)
 					out
 				},
 				fromForm = { a ->
 					var out = a
 					if (a.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
 					if (a.filterPrismpyp == NoneFilterOption) out = out.copy(filterPrismpyp = null)
+					if (out.filterCombo == NoneFilterOption) out = out.copy(filterCombo = null)
 					out
 				}
 			)

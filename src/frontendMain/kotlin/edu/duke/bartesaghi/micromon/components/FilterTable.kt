@@ -194,6 +194,10 @@ class FilterTable<T:PreprocessingData>(
 	private var lastMatchedIds: List<String> = emptyList()
 	/** [data].size as of the last table publish, so a live append can add one row. */
 	private var lastPublishedSize = 0
+	/** First catalog publish. Later opens and live updates must not repeat it. */
+	private var rowsPublished = false
+	/** setData asks Tabulator to walk every row; skip that walk when the order is already known. */
+	private var suppressOrderRead = false
 	private val filterElems = mutableListOf<FilterElem>()
 	/**
 	 * Persistent raw <input> for the ID-column header search. It is NOT a KVision
@@ -951,9 +955,6 @@ class FilterTable<T:PreprocessingData>(
 				}
 				add(addButton)
 				add(unsavedBadge)
-				div(classes = setOf("ft-toolbar-right")) {
-					add(columnsButton)
-				}
 			}
 		}
 
@@ -971,6 +972,9 @@ class FilterTable<T:PreprocessingData>(
 		val chipsLeft = chipsRow.div(classes = setOf("ft-chips-left"))
 		chipsLeft.add(clearAll)
 		chipsRow.add(liveLine)
+		chipsRow.div(classes = setOf("ft-chips-right")) {
+			add(columnsButton)
+		}
 		val editors = div(classes = setOf("ft-editors"))
 
 		val tableSectionDiv = div(classes = setOf("table-section"))
@@ -1185,7 +1189,11 @@ class FilterTable<T:PreprocessingData>(
 					// Column sorts re-run formatters; KVision can park those nodes
 					// as siblings of the real Tabulator chrome.
 					scheduleOrphanScrub()
-					publishDisplayOrder()
+					// Tabulator builds a component for every row before this callback.
+					// The initial publish already knows the order, so don't walk them again.
+					if (!suppressOrderRead) {
+						publishDisplayOrder()
+					}
 					// The ID column uses a custom header, so update its sort arrow too.
 					updateIdSortIndicator()
 				},
@@ -1207,7 +1215,6 @@ class FilterTable<T:PreprocessingData>(
 			)
 		)
 		hookPageLoaded(table)
-		table.setData(data.indices.map { DatumPointer(it) }.toTypedArray())
 
 		val viewpaneContent = Div(classes = setOf("viewpane-content"))
 		val includeButton = Button("Include", icon = "fas fa-check", classes = setOf("status-chip", "included", "ft-status-action")).apply {
@@ -1301,21 +1308,24 @@ class FilterTable<T:PreprocessingData>(
 		injectPageNav()
 		installShowScrubber()
 		HyperGallery.scrubOrphanedDom()
-		// Redraw first, then inject header widgets — redraw wipes custom header DOM.
+		setViewNone()
+		// One publish, after InclusionPropagation can supply a saved row order.
+		// A second setData here used to build a Row for every micrograph, then throw it away.
 		window.setTimeout({
+			if (!rowsPublished) {
+				update()
+			}
+			val host = getHTMLElement()
+			val hidden = host == null || (host.clientWidth == 0 && host.clientHeight == 0)
+			if (hidden) return@setTimeout
+			// Already on screen: one layout pass. A hidden tab waits for the resize observer.
 			pinTableBodyScroll()
 			elems?.table?.jsTabulator?.let { tab ->
 				tab.asDynamic().redraw(true)
 			}
-			window.setTimeout({
-				pinTableBodyScroll()
-				reinjectHeaderWidgets(refitColumns = true)
-				HyperGallery.scrubOrphanedDom()
-				scheduleOrphanScrub()
-			}, 0)
+			reinjectHeaderWidgets(refitColumns = true)
+			scheduleOrphanScrub()
 		}, 0)
-		setViewNone()
-		updateFilter(emptyList())
 	}
 
 	private fun tableBodyNeedsPin(): Boolean {
@@ -1364,19 +1374,14 @@ class FilterTable<T:PreprocessingData>(
 				// Realign header vs. body columns: when the table is first built while
 				// hidden (e.g. inside a lazy tab) Tabulator sizes columns against a
 				// zero-width container, so once shown the header and rows can be out of
-				// sync. A forced redraw now that we have real dimensions recomputes the
-				// widths. redraw() wipes our custom header DOM, so re-inject afterwards.
-				pinTableBodyScroll()
-				elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
-				reinjectHeaderWidgets(refitColumns = true)
-				scheduleOrphanScrub()
-				// Formatters/header rebuild often land a tick after the tab becomes visible.
-				window.setTimeout({
+				// sync. One redraw after layout. redraw(true) reinitializes every row,
+				// so a second pass is not worth the wait on a large catalog.
+				window.requestAnimationFrame {
 					pinTableBodyScroll()
 					elems?.table?.jsTabulator?.let { it.asDynamic().redraw(true) }
 					reinjectHeaderWidgets(refitColumns = true)
 					scheduleOrphanScrub()
-				}, 50)
+				}
 			} else if (tableBodyNeedsPin()) {
 				// First layout after the tab pane gets a height. setHeight redraws.
 				if (pinTableBodyScroll()) {
@@ -1388,6 +1393,11 @@ class FilterTable<T:PreprocessingData>(
 	}
 
 	fun update(changed: T? = null) {
+		if (!rowsPublished) {
+			rowsPublished = true
+			updateFilter(filterElems.map { it.makeFilter() })
+			return
+		}
 		if (changed != null && tryIncrementalLiveUpdate(changed)) {
 			return
 		}
@@ -2171,13 +2181,24 @@ class FilterTable<T:PreprocessingData>(
 					.thenByDescending { it.first.timestamp }
 			)
 		} else {
-			filtered.sortedBy { (datum, _) -> datum.timestamp }.reversed()
+			filtered.sortedByDescending { (datum, _) -> datum.timestamp }
 		}
-		elems.table.setData(filtered.map { (_, i) -> DatumPointer(i) }.toTypedArray())
-		scheduleOrphanScrub()
-		lastMatchedCount = filtered.size
-		lastMatchedIds = filtered.map { (datum, _) -> datum.id }
+		val pointers = Array(filtered.size) { DatumPointer(0) }
+		val ids = ArrayList<String>(filtered.size)
+		filtered.forEachIndexed { index, (datum, dataIndex) ->
+			pointers[index] = DatumPointer(dataIndex)
+			ids.add(datum.id)
+		}
+		lastMatchedCount = ids.size
+		lastMatchedIds = ids
 		lastPublishedSize = data.size
+		suppressOrderRead = true
+		try {
+			elems.table.setData(pointers)
+		} finally {
+			suppressOrderRead = false
+		}
+		scheduleOrphanScrub()
 		refreshDirtyState()
 		refreshChipsBar()
 		elems.prop.top = (elems.table.getHTMLElement()?.clientHeight ?: 100).px
@@ -2185,13 +2206,14 @@ class FilterTable<T:PreprocessingData>(
 			reinjectHeaderWidgets(refitColumns = true)
 			HyperGallery.scrubOrphanedDom()
 			scheduleOrphanScrub()
-			publishDisplayOrder(lastMatchedIds)
+			publishDisplayOrder(ids)
 		}, 0)
 	}
 
-	/** Publish the current Table row order (Tabulator active rows, or [fallbackIds]). */
-	private fun publishDisplayOrder(fallbackIds: List<String>? = null) {
-		val ids = readActiveDisplayOrder() ?: fallbackIds ?: return
+	/** Publish the current Table row order (Tabulator active rows, or [knownIds]). */
+	private fun publishDisplayOrder(knownIds: List<String>? = null) {
+		val ids = knownIds ?: readActiveDisplayOrder() ?: return
+		if (ids == preferredDisplayOrder) return
 		preferredDisplayOrder = ids
 		onDisplayOrderChanged?.invoke(ids)
 		// Sorting / setData can leave formatter DOM outside cells; scrub after publish.

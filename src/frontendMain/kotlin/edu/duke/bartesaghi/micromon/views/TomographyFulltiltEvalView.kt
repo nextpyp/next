@@ -63,6 +63,7 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private var scatter: ScatterSelect<TiltSeriesData>? = null
 	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
@@ -175,6 +176,25 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 				}
 			}
 
+			addTab("Scatter", "fas fa-braille") { lazyTab ->
+				scatter = jobScatterSelect(
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					writable = project.canWrite(),
+					jobId = job.jobId,
+					inclusion = inclusion,
+				
+				showDetail = { elem, index, tiltSeries ->
+						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
+							loadParticles()
+						})
+					},).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
 					html = { tiltSeries ->
@@ -214,6 +234,7 @@ class TomographyFulltiltEvalView(override val project: ProjectData, val job: Tom
 
 						plots?.update(msg.tiltSeries)
 						filterTable?.update(msg.tiltSeries)
+						scatter?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}

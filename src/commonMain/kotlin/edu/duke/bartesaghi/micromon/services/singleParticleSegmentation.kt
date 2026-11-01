@@ -28,7 +28,8 @@ interface ISingleParticleSegmentationService {
 data class SingleParticleSegmentationArgs(
 	val values: ArgValuesToml,
 	val filterTable: String? = null,
-	val filterPrismpyp: String? = null
+	val filterPrismpyp: String? = null,
+	val filterCombo: String? = null
 )
 
 @Serializable

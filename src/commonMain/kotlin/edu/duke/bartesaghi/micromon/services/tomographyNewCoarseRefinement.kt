@@ -27,7 +27,8 @@ interface ITomographyNewCoarseRefinementService {
 @Serializable
 data class TomographyNewCoarseRefinementArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

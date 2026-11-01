@@ -43,12 +43,14 @@ class TomographyCoarseRefinementJob(
 		private fun TomographyCoarseRefinementArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyCoarseRefinementArgs.Companion.fromDoc(doc: Document) =
 			TomographyCoarseRefinementArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 	}
 
@@ -90,7 +92,7 @@ class TomographyCoarseRefinementJob(
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		// write out manual particles from the upstream job, so we can use them for training

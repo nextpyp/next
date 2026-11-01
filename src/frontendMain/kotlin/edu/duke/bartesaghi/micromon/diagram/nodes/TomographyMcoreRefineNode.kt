@@ -78,6 +78,9 @@ class TomographyMcoreRefineNode(
 			val form = host.formPanel<TomographyMcoreRefineArgs>().apply {
 
 				add(TomographyMcoreRefineArgs::filter, HiddenString())
+				add(TomographyMcoreRefineArgs::filterCombo,
+					HiddenString()
+				)
 
 				add(TomographyMcoreRefineArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
@@ -88,12 +91,18 @@ class TomographyMcoreRefineNode(
 					if (a.filter == null) {
 						a = a.copy(filter = NoneFilterOption)
 					}
+					if (a.filterCombo == null) {
+						a = a.copy(filterCombo = NoneFilterOption)
+					}
 					a
 				},
 				fromForm = { args ->
 					var a = args
 					if (a.filter == NoneFilterOption) {
 						a = a.copy(filter = null)
+					}
+					if (a.filterCombo == NoneFilterOption) {
+						a = a.copy(filterCombo = null)
 					}
 					a
 				}

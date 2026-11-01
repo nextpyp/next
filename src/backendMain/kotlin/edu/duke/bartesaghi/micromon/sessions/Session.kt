@@ -524,6 +524,28 @@ sealed class Session(
 
 	/** return the data ids included by the filter */
 	abstract fun resolveFilter(filter: PreprocessingFilter): List<String>
+
+	fun resolveStoredFilter(name: String, filterType: PreprocessingFilterType): List<String> {
+		val filter = PreprocessingFilters.ofSession(idOrThrow, filterType)[name]
+			?: throw ServiceException("unrecognized filter: $name")
+		return if (filterType == PreprocessingFilterType.COMBO) {
+			resolveCombination(filter)
+		} else {
+			resolveFilter(filter)
+		}
+	}
+
+	fun resolveCombination(filter: PreprocessingFilter): List<String> {
+		val tables = PreprocessingFilters.ofSession(idOrThrow, PreprocessingFilterType.TABLE)
+		val plots = PreprocessingFilters.ofSession(idOrThrow, PreprocessingFilterType.PLOT)
+		return resolveCombinationIds(
+			filter,
+			availableTables = tables.getAll().map { it.name }.toSet(),
+			availablePlots = plots.getAll().map { it.name }.toSet(),
+			resolveTable = { name -> resolveFilter(tables[name]!!) },
+			resolvePlot = { name -> resolveFilter(plots[name]!!) },
+		)
+	}
 }
 
 fun SessionArgs.pypNames(): Session.PypNames? {

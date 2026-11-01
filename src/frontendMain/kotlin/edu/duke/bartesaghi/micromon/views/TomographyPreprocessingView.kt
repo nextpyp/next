@@ -66,6 +66,7 @@ class TomographyPreprocessingView(override val project: ProjectData, val job: To
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<TiltSeriesData>? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private var scatter: ScatterSelect<TiltSeriesData>? = null
 	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
@@ -89,10 +90,12 @@ class TomographyPreprocessingView(override val project: ProjectData, val job: To
 			excludedIndexesByTiltSeries[tiltSeriesId] = excluded
 			gallery?.update()
 			filterTable?.update()
+			scatter?.update()
 		} catch (_: Throwable) {
 			excludedIndexesByTiltSeries.remove(tiltSeriesId)
 			gallery?.update()
 			filterTable?.update()
+			scatter?.update()
 		}
 	}
 
@@ -110,6 +113,7 @@ class TomographyPreprocessingView(override val project: ProjectData, val job: To
 		}
 		gallery?.update()
 		filterTable?.update()
+		scatter?.update()
 	}
 
 	override fun init(viewport: Viewport) {
@@ -237,6 +241,29 @@ class TomographyPreprocessingView(override val project: ProjectData, val job: To
 				}
 			}
 
+			addTab("Scatter", "fas fa-braille") { lazyTab ->
+				scatter = jobScatterSelect(
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					writable = project.canWrite(),
+					jobId = job.jobId,
+					inclusion = inclusion,
+				
+				showDetail = { elem, index, tiltSeries ->
+						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
+							loadParticles()
+						})
+						elem.add(TiltSeries1DPlot(job, tiltSeries).apply {
+							loadData()
+						})
+						elem.add(TiltSeries2DPlot(job, tiltSeries))
+					},).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				// Show gallery immediately; load ignored-views overlay in background so display is not blocked
 				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
@@ -288,6 +315,7 @@ class TomographyPreprocessingView(override val project: ProjectData, val job: To
 						// update tabs
 						plots?.update(msg.tiltSeries)
 						filterTable?.update(msg.tiltSeries)
+						scatter?.update(msg.tiltSeries)
 						gallery?.update()
 						liveTab?.listNav?.newItem()
 					}

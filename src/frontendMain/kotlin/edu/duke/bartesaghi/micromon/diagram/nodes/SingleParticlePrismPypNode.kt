@@ -78,12 +78,15 @@ class SingleParticlePrismPypNode(
 
 			val form = host.formPanel<SingleParticlePrismPypArgs>().apply {
 				add(SingleParticlePrismPypArgs::filterTable, tableMicrographFilterSelect(upstreamNode))
+				add(SingleParticlePrismPypArgs::filterCombo, tableMicrographCombinationSelect(upstreamNode))
 				add(SingleParticlePrismPypArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			val mapper = prismPypFilterArgsMapper(
+			val mapper = noneFilterPairMapper(
 				getFilter = SingleParticlePrismPypArgs::filterTable,
-				copyFilter = { args, filter -> args.copy(filterTable = filter) }
+				copyFilter = { args, filter -> args.copy(filterTable = filter) },
+				getCombo = SingleParticlePrismPypArgs::filterCombo,
+				copyCombo = { args, filter -> args.copy(filterCombo = filter) },
 			)
 
 			form.init(args, mapper)

@@ -4459,7 +4459,7 @@ div.your-account .admin-users-filters {
 
 div.admin input.useridSearch,
 div.your-account input.useridSearch {
-	width: 220px;
+	width: 250px;
 	max-width: 100%;
 	margin-bottom: 0;
 }
@@ -15051,16 +15051,28 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 	}
 
 	.ft-filters-section {
-		margin: 0 0 4px;
+		margin: 0 0 8px;
+		box-sizing: border-box;
+		padding: 12px;
+		border: 1px solid var(--ft-border-strong);
+		border-radius: 8px;
+		background: #f8f9fb;
+	}
+
+	.ft-filters-section .filter-toolbar {
+		padding-bottom: 0;
 	}
 
 	.ft-section-title {
+		display: block;
+		margin: 0 0 8px;
+		padding: 4px 10px;
+		border-radius: 4px;
+		background: var(--ft-accent-soft);
+		color: var(--ft-text);
 		font-size: 0.95rem;
 		font-weight: 600;
-		color: var(--ft-text);
 		letter-spacing: 0.01em;
-		margin: 0 0 8px;
-		padding: 0;
 	}
 
 	.filter-toolbar {
@@ -15137,6 +15149,13 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 		gap: 8px;
 		min-width: 0;
 		flex: 1 1 auto;
+	}
+
+	.ft-chips-right {
+		display: inline-flex;
+		align-items: center;
+		margin-left: auto;
+		flex: 0 0 auto;
 	}
 
 	.ft-chip {
@@ -17009,6 +17028,240 @@ body > .vrow,
 
 .preprocessing-plots {
 	margin-top: 20px;
+}
+
+.scatter-select {
+	margin: 12px;
+}
+
+.scatter-select .scatter-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+
+.scatter-select .scatter-axis {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	width: auto;
+	flex: 0 0 auto;
+	margin: 0;
+}
+
+.scatter-select .scatter-axis-label {
+	display: block;
+	flex: 0 0 auto;
+	margin: 0;
+	padding: 0;
+	line-height: 1.2;
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: #1b1f2a;
+}
+
+.scatter-select .scatter-axis .form-group {
+	margin: 0;
+	padding: 0;
+	width: 250px;
+	min-height: 0;
+	float: none;
+}
+
+.scatter-select .scatter-axis .form-group > label,
+.scatter-select .scatter-axis .control-label {
+	display: none;
+}
+
+.scatter-select .scatter-axis .bootstrap-select,
+.scatter-select .scatter-axis .dropdown.bootstrap-select,
+.scatter-select .scatter-axis .btn.dropdown-toggle {
+	width: 250px !important;
+}
+
+.scatter-select .scatter-clear {
+	align-self: center;
+	margin: 0;
+	height: 38px;
+}
+
+.scatter-select .scatter-status {
+	display: block;
+	margin: 6px 0;
+}
+
+.scatter-select .scatter-stage {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 420px;
+	align-items: stretch;
+	width: 100%;
+	min-height: 520px;
+}
+
+.scatter-select .scatter-plot-column {
+	grid-column: 1;
+	grid-row: 1;
+	min-width: 0;
+	width: auto;
+	max-width: none;
+	display: flex;
+	flex-direction: column;
+	overflow: visible;
+}
+
+.scatter-select .scatter-plot-host {
+	flex: 0 0 auto;
+	width: 100%;
+	min-width: 0;
+	min-height: 520px;
+	overflow: visible;
+}
+
+.scatter-select .scatter-detail {
+	grid-column: 2;
+	grid-row: 1;
+	width: 420px;
+	max-width: 420px;
+	min-width: 0;
+	align-self: stretch;
+	display: flex;
+}
+
+.scatter-select .scatter-detail .viewpane {
+	flex: 1 1 auto;
+	width: 100% !important;
+	max-width: 100% !important;
+	min-width: 0 !important;
+	align-self: stretch;
+	max-height: none;
+	overflow: auto;
+}
+
+.scatter-select .scatter-detail.detail-collapsed {
+	width: 40px;
+	max-width: 40px;
+	min-width: 40px;
+}
+
+.scatter-select .scatter-detail.detail-collapsed .viewpane {
+	display: none;
+}
+
+.scatter-select .scatter-detail .ft-detail-collapsed-bar {
+	display: none;
+	flex: 1 1 auto;
+	width: 40px;
+	min-width: 40px;
+	align-self: stretch;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 4px;
+	box-sizing: border-box;
+	border-left: 1px solid var(--ft-border, #d0d5dd);
+	background: var(--ft-adjacent, #f4f6f8);
+	cursor: pointer;
+	user-select: none;
+}
+
+.scatter-select .scatter-detail.detail-collapsed .ft-detail-collapsed-bar {
+	display: flex;
+}
+
+.scatter-select .scatter-detail .ft-detail-collapsed-label {
+	writing-mode: vertical-rl;
+	transform: rotate(180deg);
+	font-size: 0.78rem;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: #5a6478;
+	line-height: 1;
+}
+
+.scatter-select .viewpane-content > .sized-panel {
+	display: block;
+	width: 100% !important;
+	max-width: 100%;
+	margin: 0 0 8px 0;
+	container-type: normal;
+}
+
+.scatter-select .scatter-categories {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 16px;
+	margin-top: 12px;
+	width: 100%;
+	overflow: visible;
+}
+
+.scatter-select .scatter-category {
+	flex: 1 1 280px;
+	min-width: 240px;
+	box-sizing: border-box;
+	padding: 12px;
+	border: 1px solid #d0d5dd;
+	border-radius: 8px;
+	background: #f8f9fb;
+}
+
+.scatter-select .scatter-category-title {
+	display: block;
+	margin: 0 0 8px;
+	padding: 4px 10px;
+	border-radius: 4px;
+	background: #e9f1fc;
+	color: #1b1f2a;
+	font-size: 0.95rem;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	text-transform: none;
+}
+
+.scatter-select .scatter-subsection {
+	display: block;
+	margin: 0 0 4px;
+	padding: 0;
+	background: none;
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #5a6478;
+}
+
+.scatter-select .scatter-name-row,
+.scatter-select .scatter-combo-columns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.scatter-select .scatter-name-row {
+	align-items: flex-end;
+}
+
+.scatter-select .scatter-combo-columns {
+	align-items: flex-start;
+}
+
+.scatter-select .scatter-combo-column {
+	min-width: 180px;
+	flex: 1 1 180px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.scatter-select .scatter-name-row .name {
+	min-width: 160px;
+	flex: 1 1 160px;
 }
 
 .preprocessing-plots .top-plots {

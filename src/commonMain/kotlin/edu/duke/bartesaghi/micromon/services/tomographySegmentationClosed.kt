@@ -27,7 +27,8 @@ interface ITomographySegmentationClosedService {
 @Serializable
 data class TomographySegmentationClosedArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 ) {
 
 	fun particlesList(jobId: String): ParticlesList =

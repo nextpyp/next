@@ -40,6 +40,7 @@ class TomographyPickingJob(
 		private fun TomographyPickingArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 			doc["particlesName"] = particlesName
 		}
 
@@ -47,7 +48,8 @@ class TomographyPickingJob(
 			TomographyPickingArgs(
 				doc.getString("values"),
 				doc.getString("filter"),
-				doc.getString("particlesName")
+				doc.getString("particlesName"),
+				doc.getString("filterCombo")
 			)
 
 		val eventListeners = TiltSeriesEventListeners(this)
@@ -93,7 +95,7 @@ class TomographyPickingJob(
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		// write out manually-picked particles from the upstream job, if needed
@@ -135,6 +137,8 @@ class TomographyPickingJob(
 		Database.instance.parameters.delete(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PLOT.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.COMBO.name}")
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
 
 		// also reset the finished args

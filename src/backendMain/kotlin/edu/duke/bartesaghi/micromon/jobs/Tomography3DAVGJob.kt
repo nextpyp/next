@@ -37,12 +37,14 @@ class Tomography3DAVGJob(
 		private fun Tomography3DAVGArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun Tomography3DAVGArgs.Companion.fromDoc(doc: Document) =
 			Tomography3DAVGArgs(
 				values = doc.getString("values"),
-				filter = doc.getString("filter")
+				filter = doc.getString("filter"),
+				filterCombo = doc.getString("filterCombo")
 			)
 	}
 
@@ -83,7 +85,7 @@ class Tomography3DAVGJob(
 		// clear caches
 		wwwDir.recreate()
 
-		writeSelectedTiltSeriesFilter(newestArgs.filter)
+		writeSelectedTiltSeriesFilter(newestArgs.filter, newestArgs.filterCombo)
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()

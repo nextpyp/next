@@ -76,12 +76,16 @@ class TomographySubvolExtractNode(
 
 			val form = host.formPanel<TomographySubvolExtractArgs>().apply {
 				add(TomographySubvolExtractArgs::filter, tiltSeriesFilterSelect(upstreamNode))
+				add(TomographySubvolExtractArgs::filterCombo, tiltSeriesCombinationFilterSelect(upstreamNode))
 				add(TomographySubvolExtractArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
-			val mapper = noneFilterMapper(TomographySubvolExtractArgs::filter) { pending, filter ->
-				pending.copy(filter = filter)
-			}
+			val mapper = noneFilterPairMapper(
+				getFilter = TomographySubvolExtractArgs::filter,
+				copyFilter = { pending, filter -> pending.copy(filter = filter) },
+				getCombo = TomographySubvolExtractArgs::filterCombo,
+				copyCombo = { pending, filter -> pending.copy(filterCombo = filter) },
+			)
 			form.init(args, mapper)
 			if (enabled) {
 				host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)

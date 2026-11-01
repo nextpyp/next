@@ -43,12 +43,14 @@ class TomographyMcoreRefineJob(
 		private fun TomographyMcoreRefineArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyMcoreRefineArgs.Companion.fromDoc(doc: Document) =
 			TomographyMcoreRefineArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 	}
 
@@ -87,7 +89,7 @@ class TomographyMcoreRefineJob(
 			?: throw IllegalStateException("no movie refinement input configured")
 
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		ParticlesJobs.clear(project.osUsername, dir)

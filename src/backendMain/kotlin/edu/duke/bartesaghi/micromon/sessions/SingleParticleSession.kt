@@ -199,12 +199,14 @@ class SingleParticleSession(
 		update()
 	}
 
-	override fun resolveFilter(filter: PreprocessingFilter): List<String> =
-		Database.instance.micrographs.getAll(idOrThrow) { cursor ->
+	override fun resolveFilter(filter: PreprocessingFilter): List<String> {
+		val gate = FilterIdGate(filter)
+		return Database.instance.micrographs.getAll(idOrThrow) { cursor ->
 			cursor
 				.map { Micrograph(it) }
-				.filter { it.isInRanges(filter) && it.micrographId !in filter.excludedIds }
+				.filter { gate.accepts(it.micrographId, it.isInRanges(filter)) }
 				.map { it.micrographId }
 				.toList()
 		}
+	}
 }

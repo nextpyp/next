@@ -31,7 +31,8 @@ interface ITomographyPickingService {
 data class TomographyPickingArgs(
 	val values: ArgValuesToml,
 	val filter: String?,
-	val particlesName: String?
+	val particlesName: String?,
+	val filterCombo: String? = null
 ) {
 
 	fun particlesList(args: Args, jobId: String): ParticlesList? =

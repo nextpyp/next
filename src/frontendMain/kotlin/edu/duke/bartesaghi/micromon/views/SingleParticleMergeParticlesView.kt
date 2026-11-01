@@ -61,6 +61,7 @@ class SingleParticleMergeParticlesView(override val project: ProjectData, val jo
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<MicrographMetadata>? = null
 	private var filterTable: FilterTable<MicrographMetadata>? = null
+	private var scatter: ScatterSelect<MicrographMetadata>? = null
 	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<MicrographMetadata>? = null
 	private var liveTab: LiveTab? = null
@@ -173,6 +174,29 @@ class SingleParticleMergeParticlesView(override val project: ProjectData, val jo
 				}
 			}
 
+			addTab("Scatter", "fas fa-braille") { lazyTab ->
+				scatter = jobScatterSelect(
+					micrographs,
+					MicrographProp.tableColumns,
+					writable = project.canWrite(),
+					jobId = job.jobId,
+					inclusion = inclusion,
+				
+				showDetail = { elem, index, micrograph ->
+						elem.add(MicrographImage(project, job, micrograph, particleControls, null).apply {
+							loadParticles()
+						})
+						elem.add(Micrograph1DPlot(job, micrograph).apply {
+							loadData()
+						})
+						elem.add(Micrograph2DPlot(job, micrograph))
+					},).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
 					html = { micrograph ->
@@ -262,6 +286,7 @@ class SingleParticleMergeParticlesView(override val project: ProjectData, val jo
 		// update tabs
 		plots?.update(micrograph)
 		filterTable?.update(micrograph)
+		scatter?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}

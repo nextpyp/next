@@ -8,11 +8,13 @@ import io.kvision.remote.RemoteOption
 import kotlinx.serialization.Serializable
 
 
-/** Filter set: Table (micrograph-based) and PrismPyp (class-based) are stored and loaded separately. */
+/** Filter set: Table, lasso, named combinations, and PrismPyp are stored and loaded separately. */
 @Serializable
 enum class PreprocessingFilterType {
 	TABLE,
-	PRISMPYP
+	PRISMPYP,
+	PLOT,
+	COMBO
 }
 
 @KVService
@@ -86,7 +88,17 @@ data class PreprocessingFilter(
 	/** Class-based filter: selected class numbers for real space. */
 	val selectedClassesReal: List<Int>? = null,
 	/** Class-based filter: selected class numbers for Fourier space. */
-	val selectedClassesFourier: List<Int>? = null
+	val selectedClassesFourier: List<Int>? = null,
+	/** Lasso filter: datum ids inside the selection. Null means no inclusion list. */
+	val includedIds: List<String>? = null,
+	/** Lasso filter: X axis property id, restored when the filter is loaded. */
+	val xPropId: String? = null,
+	/** Lasso filter: Y axis property id, restored when the filter is loaded. */
+	val yPropId: String? = null,
+	/** Combination: saved table filter names. Resolved live and intersected. */
+	val tableFilterNames: List<String>? = null,
+	/** Combination: saved lasso filter names. Resolved live and intersected. */
+	val plotFilterNames: List<String>? = null
 )
 
 

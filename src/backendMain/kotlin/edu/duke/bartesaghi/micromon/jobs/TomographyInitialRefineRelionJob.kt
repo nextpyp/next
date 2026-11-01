@@ -43,12 +43,14 @@ class TomographyInitialRefineRelionJob(
 		private fun TomographyInitialRefineRelionArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyInitialRefineRelionArgs.Companion.fromDoc(doc: Document) =
 			TomographyInitialRefineRelionArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 	}
 
@@ -87,7 +89,7 @@ class TomographyInitialRefineRelionJob(
 			?: throw IllegalStateException("no calculate reconstruction input configured")
 
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		ParticlesJobs.clear(project.osUsername, dir)

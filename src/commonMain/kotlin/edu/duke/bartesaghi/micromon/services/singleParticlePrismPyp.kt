@@ -27,7 +27,8 @@ interface ISingleParticlePrismPypService {
 @Serializable
 data class SingleParticlePrismPypArgs(
 	val values: ArgValuesToml,
-	val filterTable: String? = null
+	val filterTable: String? = null,
+	val filterCombo: String? = null
 )
 
 @Serializable

@@ -197,12 +197,14 @@ class TomographySession(
 		update()
 	}
 
-	override fun resolveFilter(filter: PreprocessingFilter): List<String> =
-		Database.instance.tiltSeries.getAll(idOrThrow) { cursor ->
+	override fun resolveFilter(filter: PreprocessingFilter): List<String> {
+		val gate = FilterIdGate(filter)
+		return Database.instance.tiltSeries.getAll(idOrThrow) { cursor ->
 			cursor
 				.map { TiltSeries(it) }
-				.filter { it.isInRanges(filter) && it.tiltSeriesId !in filter.excludedIds }
+				.filter { gate.accepts(it.tiltSeriesId, it.isInRanges(filter)) }
 				.map { it.tiltSeriesId }
 				.toList()
 		}
+	}
 }

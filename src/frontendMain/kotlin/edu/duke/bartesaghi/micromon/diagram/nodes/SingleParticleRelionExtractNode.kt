@@ -80,20 +80,27 @@ class SingleParticleRelionExtractNode(
 				add(
 					SingleParticleRelionExtractArgs::filterTable,
 					if (filterSource != null) {
-						micrographFilterSelect(filterSource, PreprocessingFilterType.TABLE, "Filter micrographs")
+						idFilterSelect(filterSource, "Filter micrographs")
 					} else {
 						HiddenString()
 					}
 				)
+				add(SingleParticleRelionExtractArgs::filterCombo, HiddenString())
 				add(SingleParticleRelionExtractArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
 
 			val mapper = ArgsMapper<SingleParticleRelionExtractArgs>(
 				toForm = { pending ->
-					if (pending.filterTable == null) pending.copy(filterTable = NoneFilterOption) else pending
+					var out = pending
+					if (out.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
+					if (out.filterCombo == null) out = out.copy(filterCombo = NoneFilterOption)
+					out
 				},
 				fromForm = { pending ->
-					if (pending.filterTable == NoneFilterOption) pending.copy(filterTable = null) else pending
+					var out = pending
+					if (out.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
+					if (out.filterCombo == NoneFilterOption) out = out.copy(filterCombo = null)
+					out
 				}
 			)
 

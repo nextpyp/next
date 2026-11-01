@@ -28,7 +28,8 @@ interface ITomographyStackExtractService {
 data class TomographyStackExtractArgs(
 	val values: ArgValuesToml,
 	/** Saved table filter from particle picking or preprocessing. Null processes every tilt series. */
-	val filter: String? = null
+	val filter: String? = null,
+	val filterCombo: String? = null
 )
 
 

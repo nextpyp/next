@@ -27,7 +27,8 @@ interface ITomographyParticlesEvalService {
 @Serializable
 data class TomographyParticlesEvalArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 ) {
 
 	fun particlesList(jobId: String): ParticlesList =

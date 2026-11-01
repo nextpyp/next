@@ -36,7 +36,8 @@ interface ISingleParticleDenoisingTrainingService {
 data class SingleParticleDenoisingTrainingArgs(
 	val values: ArgValuesToml,
 	val filterTable: String? = null,
-	val filterPrismpyp: String? = null
+	val filterPrismpyp: String? = null,
+	val filterCombo: String? = null
 )
 
 @Serializable

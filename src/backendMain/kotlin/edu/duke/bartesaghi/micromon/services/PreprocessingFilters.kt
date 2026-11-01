@@ -28,8 +28,15 @@ open class PreprocessingFilters private constructor(
 				legacyTableOwnerId = if (filterType == PreprocessingFilterType.TABLE) jobId else null
 			)
 
-		fun ofSession(sessionId: String) =
-			PreprocessingFilters(sessionId, Database.instance.sessionPreprocessingFilters)
+		fun ofSession(sessionId: String, filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE) =
+			PreprocessingFilters(
+				ownerId = if (filterType == PreprocessingFilterType.TABLE) {
+					sessionId
+				} else {
+					"$sessionId/${filterType.name}"
+				},
+				db = Database.instance.sessionPreprocessingFilters
+			)
 	}
 
 	fun getAll(): List<PreprocessingFilter> {
@@ -93,6 +100,11 @@ private fun PreprocessingFilter.toDoc(doc: Document) {
 	selectedClasses?.let { doc.set("selectedClasses", it) }
 	selectedClassesReal?.let { doc.set("selectedClassesReal", it) }
 	selectedClassesFourier?.let { doc.set("selectedClassesFourier", it) }
+	includedIds?.let { doc.set("included", it) }
+	xPropId?.let { doc.set("xProp", it) }
+	yPropId?.let { doc.set("yProp", it) }
+	tableFilterNames?.let { doc.set("tableFilters", it) }
+	plotFilterNames?.let { doc.set("plotFilters", it) }
 }
 
 private fun Document.getListOfInts(key: String): List<Int>? {
@@ -120,6 +132,11 @@ private fun PreprocessingFilter.Companion.fromDoc(doc: Document): PreprocessingF
 			?: emptyList(),
 		selectedClasses = legacyClasses,
 		selectedClassesReal = real,
-		selectedClassesFourier = fourier
+		selectedClassesFourier = fourier,
+		includedIds = doc.getListOfStrings("included"),
+		xPropId = doc.getString("xProp"),
+		yPropId = doc.getString("yProp"),
+		tableFilterNames = doc.getListOfStrings("tableFilters"),
+		plotFilterNames = doc.getListOfStrings("plotFilters")
 	)
 }

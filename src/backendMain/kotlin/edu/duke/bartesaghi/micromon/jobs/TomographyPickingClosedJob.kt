@@ -123,6 +123,8 @@ class TomographyPickingClosedJob(
 		Database.instance.particles.deleteAllParticles(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PLOT.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.COMBO.name}")
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
 
 		// also reset the finished args

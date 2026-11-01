@@ -39,12 +39,14 @@ class TomographyStackExtractJob(
 		private fun TomographyStackExtractArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyStackExtractArgs.Companion.fromDoc(doc: Document) =
 			TomographyStackExtractArgs(
 				values = doc.getString("values"),
-				filter = doc.getString("filter")
+				filter = doc.getString("filter"),
+				filterCombo = doc.getString("filterCombo")
 			)
 	}
 
@@ -123,7 +125,7 @@ class TomographyStackExtractJob(
 			?: directParentJob()
 			?: throw IllegalStateException("no extraction input configured")
 
-		writeSelectedTiltSeriesFilter(newestArgs.filter)
+		writeSelectedTiltSeriesFilter(newestArgs.filter, newestArgs.filterCombo)
 
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"

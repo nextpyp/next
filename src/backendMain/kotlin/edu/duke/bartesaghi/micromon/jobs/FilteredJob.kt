@@ -6,9 +6,15 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.Micrograph
 import edu.duke.bartesaghi.micromon.pyp.TiltSeries
+import edu.duke.bartesaghi.micromon.services.FilterChoiceSeparator
+import edu.duke.bartesaghi.micromon.services.FilterIdGate
+import edu.duke.bartesaghi.micromon.services.NoneFilterOption
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilter
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilters
+import edu.duke.bartesaghi.micromon.services.intersectIdLists
+import edu.duke.bartesaghi.micromon.services.parseFilterChoice
+import edu.duke.bartesaghi.micromon.services.resolveCombinationIds
 import io.kvision.remote.ServiceException
 import java.nio.file.Path
 import kotlin.io.path.div
@@ -39,18 +45,30 @@ interface FilteredJob {
 			val fourierFile = dir / "${dir.fileName}.fft.classes"
 			fourierFile.writeStringAs(osUsername, (fourierClasses ?: emptyList()).joinToString("\n"))
 		} else {
-			// micrograph-based filter: write list of micrograph IDs
+			val ids = if (filterType == PreprocessingFilterType.COMBO) {
+				resolveCombination(filter)
+			} else {
+				resolveFilter(filter)
+			}
 			val file = dir / "${dir.fileName}.micrographs"
-			file.writeStringAs(osUsername, resolveFilter(filter).joinToString("\n"))
+			file.writeStringAs(osUsername, ids.joinToString("\n"))
 		}
 	}
 
+	fun resolveCombination(filter: PreprocessingFilter): List<String> {
+		val tables = PreprocessingFilters.ofJob(filterableJobId, PreprocessingFilterType.TABLE)
+		val plots = PreprocessingFilters.ofJob(filterableJobId, PreprocessingFilterType.PLOT)
+		return resolveCombinationIds(
+			filter,
+			availableTables = tables.getAll().map { it.name }.toSet(),
+			availablePlots = plots.getAll().map { it.name }.toSet(),
+			resolveTable = { name -> resolveFilter(tables[name]!!) },
+			resolvePlot = { name -> resolveFilter(plots[name]!!) },
+		)
+	}
+
 	suspend fun writeFilterOrClear(name: String?, dir: Path, osUsername: String?, filterType: PreprocessingFilterType) {
-		if (name.isNullOrBlank()) {
-			clearFilterList(dir, osUsername)
-		} else {
-			writeFilter(name, dir, osUsername, filterType)
-		}
+		writeFiltersOrClear(dir, osUsername, listOf(name to filterType))
 	}
 
 	suspend fun writeFiltersOrClear(
@@ -58,35 +76,56 @@ interface FilteredJob {
 		osUsername: String?,
 		filters: List<Pair<String?, PreprocessingFilterType>>,
 	) {
-		val chosen = filters.filter { !it.first.isNullOrBlank() }
+		val chosen = filters.mapNotNull { (raw, type) -> normalizeFilterChoice(raw, type) }
 		if (chosen.isEmpty()) {
 			clearFilterList(dir, osUsername)
 			return
 		}
-		for ((name, filterType) in chosen) {
-			writeFilter(name!!, dir, osUsername, filterType)
+		val idChosen = chosen.filter { it.second != PreprocessingFilterType.PRISMPYP }
+		val classChosen = chosen.filter { it.second == PreprocessingFilterType.PRISMPYP }
+		if (idChosen.isNotEmpty()) {
+			dir.createDirsIfNeededAs(osUsername)
+			val lists = idChosen.map { (name, filterType) ->
+				val stored = PreprocessingFilters.ofJob(filterableJobId, filterType)[name]
+					?: throw ServiceException("unrecognized filter: $name")
+				val ids = if (filterType == PreprocessingFilterType.COMBO) {
+					resolveCombination(stored)
+				} else {
+					resolveFilter(stored)
+				}
+				ids.toSet()
+			}
+			val file = dir / "${dir.fileName}.micrographs"
+			file.writeStringAs(osUsername, intersectIdLists(lists).joinToString("\n"))
+		}
+		for ((name, filterType) in classChosen) {
+			writeFilter(name, dir, osUsername, filterType)
 		}
 	}
 
 	companion object {
 
-		fun resolveFilterMicrographs(jobId: String, filter: PreprocessingFilter): List<String> =
-			Database.instance.micrographs.getAll(jobId) { cursor ->
+		fun resolveFilterMicrographs(jobId: String, filter: PreprocessingFilter): List<String> {
+			val gate = FilterIdGate(filter)
+			return Database.instance.micrographs.getAll(jobId) { cursor ->
 				cursor
 					.map { Micrograph(it) }
-					.filter { it.isInRanges(filter) && it.micrographId !in filter.excludedIds }
+					.filter { gate.accepts(it.micrographId, it.isInRanges(filter)) }
 					.map { it.micrographId }
 					.toList()
 			}
+		}
 
-		fun resolveFilterTiltSeries(jobId: String, filter: PreprocessingFilter): List<String> =
-			Database.instance.tiltSeries.getAll(jobId) { cursor ->
+		fun resolveFilterTiltSeries(jobId: String, filter: PreprocessingFilter): List<String> {
+			val gate = FilterIdGate(filter)
+			return Database.instance.tiltSeries.getAll(jobId) { cursor ->
 				cursor
 					.map { TiltSeries(it) }
-					.filter { it.isInRanges(filter) && it.tiltSeriesId !in filter.excludedIds }
+					.filter { gate.accepts(it.tiltSeriesId, it.isInRanges(filter)) }
 					.map { it.tiltSeriesId }
 					.toList()
 			}
+		}
 	}
 }
 
@@ -110,13 +149,47 @@ suspend fun clearFilterList(dir: Path, osUsername: String?) {
 fun Job.findMicrographFilterSource(): FilteredJob? =
 	ancestry().filterIsInstance<FilteredJob>().firstOrNull()
 
-/** Write the named table filter from the block this job is wired to directly. */
-suspend fun Job.writeSelectedTiltSeriesFilter(name: String?) {
-	if (name.isNullOrBlank()) {
+/**
+ * One saved filter, plus an optional prismPYP class filter.
+ * [idFilter] may be a plain table name or a lasso/combination value from the Filter dropdown.
+ * [legacyCombo] applies only when [idFilter] is empty, so an older combination-only choice still runs.
+ * A table filter and a combination are not intersected.
+ */
+fun chosenIdFilters(
+	idFilter: String?,
+	legacyCombo: String? = null,
+	classFilter: String? = null,
+): List<Pair<String?, PreprocessingFilterType>> {
+	val id = when {
+		parseFilterChoice(idFilter) != null -> idFilter to PreprocessingFilterType.TABLE
+		parseFilterChoice(legacyCombo) != null -> legacyCombo to PreprocessingFilterType.COMBO
+		else -> null
+	}
+	val classes = if (parseFilterChoice(classFilter) != null) {
+		classFilter to PreprocessingFilterType.PRISMPYP
+	} else {
+		null
+	}
+	return listOfNotNull(id, classes)
+}
+
+private fun normalizeFilterChoice(raw: String?, type: PreprocessingFilterType): Pair<String, PreprocessingFilterType>? {
+	if (raw.isNullOrBlank() || raw == NoneFilterOption) return null
+	if (type == PreprocessingFilterType.PRISMPYP || !raw.contains(FilterChoiceSeparator)) {
+		return raw to type
+	}
+	val parsed = parseFilterChoice(raw) ?: return null
+	return parsed.name to parsed.type
+}
+
+/** Write the one chosen filter from the block this job is wired to directly. */
+suspend fun Job.writeSelectedTiltSeriesFilter(name: String?, comboName: String? = null) {
+	val chosen = chosenIdFilters(name, comboName)
+	if (chosen.isEmpty()) {
 		clearFilterList(dir, projectOrThrow().osUsername)
 		return
 	}
 	val source = inputs.singleOrNull()?.resolveJob<Job>() as? FilteredJob
 		?: throw ServiceException("no upstream block owns saved tilt-series filters")
-	source.writeFilter(name, dir, projectOrThrow().osUsername, PreprocessingFilterType.TABLE)
+	source.writeFiltersOrClear(dir, projectOrThrow().osUsername, chosen)
 }

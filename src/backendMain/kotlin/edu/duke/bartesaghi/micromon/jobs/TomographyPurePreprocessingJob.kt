@@ -148,6 +148,8 @@ class TomographyPurePreprocessingJob(
 		Database.instance.tiltSeriesDriftMetadata.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PLOT.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.COMBO.name}")
 		Database.instance.tiltExclusions.delete(idOrThrow)
 
 		// also reset the finished args

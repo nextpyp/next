@@ -28,7 +28,8 @@ interface ISingleParticleRelionExtractService {
 data class SingleParticleRelionExtractArgs(
 	val values: ArgValuesToml,
 	/** Saved table filter from the upstream particle-picking block. Null processes every micrograph. */
-	val filterTable: String? = null
+	val filterTable: String? = null,
+	val filterCombo: String? = null
 )
 
 

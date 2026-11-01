@@ -42,13 +42,15 @@ class SingleParticleDenoisingTrainingJob(
 			doc["values"] = values
 			doc["filterTable"] = filterTable
 			doc["filterPrismpyp"] = filterPrismpyp
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun SingleParticleDenoisingTrainingArgs.Companion.fromDoc(doc: Document) =
 			SingleParticleDenoisingTrainingArgs(
 				values = doc.getString("values"),
 				filterTable = doc.getString("filterTable"),
-				filterPrismpyp = doc.getString("filterPrismpyp")
+				filterPrismpyp = doc.getString("filterPrismpyp"),
+				filterCombo = doc.getString("filterCombo")
 			)
 
 		val eventListeners = MicrographEventListeners(this)
@@ -92,10 +94,7 @@ class SingleParticleDenoisingTrainingJob(
 			upstreamJob.writeFiltersOrClear(
 				dir,
 				project.osUsername,
-				listOf(
-					newestArgs.filterTable to PreprocessingFilterType.TABLE,
-					newestArgs.filterPrismpyp to PreprocessingFilterType.PRISMPYP,
-				),
+				chosenIdFilters(newestArgs.filterTable, newestArgs.filterCombo, newestArgs.filterPrismpyp),
 			)
 		}
 

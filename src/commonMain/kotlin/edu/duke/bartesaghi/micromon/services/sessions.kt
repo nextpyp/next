@@ -285,7 +285,9 @@ sealed interface SessionExportRequest {
 	@Serializable
 	@ExportClass(polymorphicSerialization=true)
 	data class Filter(
-		val name: String
+		val name: String,
+		/** Table export by default. A combination export writes the intersected id list. */
+		val filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE
 		// TODO: do we need to add args here? eg:
 		//var args: Args? = null
 	) : SessionExportRequest
@@ -454,19 +456,19 @@ interface ISessionsService {
 
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/listFilters")
-	suspend fun listFilters(sessionId: String): List<String>
+	suspend fun listFilters(sessionId: String, filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE): List<String>
 
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/getFilter")
-	suspend fun getFilter(sessionId: String, name: String): PreprocessingFilter
+	suspend fun getFilter(sessionId: String, name: String, filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE): PreprocessingFilter
 
 	@ExportServiceFunction(AppPermission.SessionWrite)
 	@KVBindingRoute("sessions/saveFilter")
-	suspend fun saveFilter(sessionId: String, filter: PreprocessingFilter)
+	suspend fun saveFilter(sessionId: String, filter: PreprocessingFilter, filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE)
 
 	@ExportServiceFunction(AppPermission.SessionWrite)
 	@KVBindingRoute("sessions/deleteFilter")
-	suspend fun deleteFilter(sessionId: String, name: String)
+	suspend fun deleteFilter(sessionId: String, name: String, filterType: PreprocessingFilterType = PreprocessingFilterType.TABLE)
 
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/filterOptions")

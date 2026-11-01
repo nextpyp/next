@@ -67,6 +67,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 	/** Tilt series backing the picking UI (plots/table/gallery); used to refresh plots after live particle counts update. */
 	private var pickingData: TiltSeriesesData? = null
 	private var filterTable: FilterTable<TiltSeriesData>? = null
+	private var scatter: ScatterSelect<TiltSeriesData>? = null
 	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<TiltSeriesData>? = null
 	private var liveTab: LiveTab? = null
@@ -144,6 +145,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 				gallery?.update()
 				refreshPlotsAfterParticleCounts()
 				filterTable?.update()
+				scatter?.update()
 			}
 		}
 
@@ -246,6 +248,32 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 				}
 			}
 
+			addTab("Scatter", "fas fa-braille") { lazyTab ->
+				scatter = jobScatterSelect(
+					data.tiltSerieses,
+					TiltSeriesProp.tableColumns,
+					writable = project.canWrite(),
+					jobId = job.jobId,
+					inclusion = inclusion,
+						valueOverride = { prop, ts ->
+						if (prop == TiltSeriesProp.NumParticles) {
+							(galleryParticleCountByTiltSeriesId[ts.id] ?: ts.numAutoParticles.toLong()).toDouble()
+						} else {
+							null
+						}
+					},
+				
+				showDetail = { elem, index, tiltSeries ->
+						elem.add(TiltSeriesImage(project, job, tiltSeries, galleryDenoisedSourceJobId).apply {
+							loadParticles()
+						})
+					},).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				gallery = HyperGallery(data.tiltSerieses, ImageSizes.from(ImageSize.Small)).apply {
 					html = { tiltSeries ->
@@ -276,6 +304,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 			gallery?.update()
 			refreshPlotsAfterParticleCounts()
 			filterTable?.update()
+			scatter?.update()
 		}
 
 		// open the websocket connection to listen for server-side updates
@@ -300,11 +329,13 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 						// update tabs
 						plots?.update(msg.tiltSeries)
 						filterTable?.update(msg.tiltSeries)
+						scatter?.update(msg.tiltSeries)
 						AppScope.launch {
 							refreshGalleryOverlayCount(msg.tiltSeries.id)
 							gallery?.update()
 							refreshPlotsAfterParticleCounts(msg.tiltSeries.id)
 							filterTable?.update(msg.tiltSeries)
+							scatter?.update(msg.tiltSeries)
 						}
 						liveTab?.listNav?.newItem()
 					}
@@ -400,6 +431,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 						gallery?.update()
 						refreshPlotsAfterParticleCounts(tiltSeries.id)
 						filterTable?.update()
+						scatter?.update()
 					}
 					Unit
 				}
@@ -418,6 +450,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 							gallery?.update()
 							refreshPlotsAfterParticleCounts(tiltSeries.id)
 							filterTable?.update()
+							scatter?.update()
 						}
 					}
 				} catch (_: Throwable) { }

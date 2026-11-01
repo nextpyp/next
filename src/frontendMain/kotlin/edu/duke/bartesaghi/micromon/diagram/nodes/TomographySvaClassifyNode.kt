@@ -66,11 +66,15 @@ class TomographySvaClassifyNode(
 			showBlockArgsForm(caption) { host ->
 				val form = host.formPanel<TomographySvaArgs>().apply {
 					add(TomographySvaArgs::filter, tiltSeriesFilterSelect(upstreamNode))
+				add(TomographySvaArgs::filterCombo, tiltSeriesCombinationFilterSelect(upstreamNode))
 					add(TomographySvaArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 				}
-				val mapper = noneFilterMapper(TomographySvaArgs::filter) { pending, filter ->
-					pending.copy(filter = filter)
-				}
+				val mapper = noneFilterPairMapper(
+				getFilter = TomographySvaArgs::filter,
+				copyFilter = { pending, filter -> pending.copy(filter = filter) },
+				getCombo = TomographySvaArgs::filterCombo,
+				copyCombo = { pending, filter -> pending.copy(filterCombo = filter) },
+			)
 				form.init(args, mapper)
 				if (enabled) {
 					host.addSaveResetButtons(form, args, mapper, saveAndRun = saveAndRun, onDone = onDone)

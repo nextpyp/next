@@ -27,7 +27,8 @@ interface ITomographyDenoisingEvalService {
 @Serializable
 data class TomographyDenoisingEvalArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

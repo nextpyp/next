@@ -80,6 +80,7 @@ class SingleParticleDenoisingTrainingNode(
 
 			val form = host.formPanel<SingleParticleDenoisingTrainingArgs>().apply {
 				add(SingleParticleDenoisingTrainingArgs::filterTable, tableMicrographFilterSelect(upstreamNode))
+				add(SingleParticleDenoisingTrainingArgs::filterCombo, tableMicrographCombinationSelect(upstreamNode))
 				add(SingleParticleDenoisingTrainingArgs::filterPrismpyp, prismPypMicrographFilterSelect(upstreamNode))
 				add(SingleParticleDenoisingTrainingArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId))
 			}
@@ -89,12 +90,14 @@ class SingleParticleDenoisingTrainingNode(
 					var out = args
 					if (out.filterTable == null) out = out.copy(filterTable = NoneFilterOption)
 					if (out.filterPrismpyp == null) out = out.copy(filterPrismpyp = NoneFilterOption)
+					if (out.filterCombo == null) out = out.copy(filterCombo = NoneFilterOption)
 					out
 				},
 				fromForm = { args ->
 					var out = args
 					if (out.filterTable == NoneFilterOption) out = out.copy(filterTable = null)
 					if (out.filterPrismpyp == NoneFilterOption) out = out.copy(filterPrismpyp = null)
+					if (out.filterCombo == NoneFilterOption) out = out.copy(filterCombo = null)
 					out
 				}
 			)

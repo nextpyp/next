@@ -40,12 +40,14 @@ class TomographySegmentationClosedJob(
 		private fun TomographySegmentationClosedArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographySegmentationClosedArgs.Companion.fromDoc(doc: Document) =
 			TomographySegmentationClosedArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 
 		val eventListeners = TiltSeriesEventListeners(this)
@@ -95,7 +97,7 @@ class TomographySegmentationClosedJob(
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		// build the args for PYP

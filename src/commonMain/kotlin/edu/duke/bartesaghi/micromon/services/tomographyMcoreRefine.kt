@@ -27,7 +27,8 @@ interface ITomographyMcoreRefineService {
 @Serializable
 data class TomographyMcoreRefineArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 

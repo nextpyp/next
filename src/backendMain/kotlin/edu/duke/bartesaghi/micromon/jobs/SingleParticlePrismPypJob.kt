@@ -41,12 +41,14 @@ class SingleParticlePrismPypJob(
 		private fun SingleParticlePrismPypArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filterTable"] = filterTable
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun SingleParticlePrismPypArgs.Companion.fromDoc(doc: Document) =
 			SingleParticlePrismPypArgs(
 				values = doc.getString("values"),
-				filterTable = doc.getString("filterTable")
+				filterTable = doc.getString("filterTable"),
+				filterCombo = doc.getString("filterCombo")
 			)
 
 		val eventListeners = MicrographEventListeners(this)
@@ -96,7 +98,11 @@ class SingleParticlePrismPypJob(
 			?: throw IllegalStateException("no micrographs input configured")
 
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filterTable, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(
+				dir,
+				project.osUsername,
+				chosenIdFilters(newestArgs.filterTable, newestArgs.filterCombo),
+			)
 		}
 
 		val pypArgs = launchArgValues()
@@ -120,6 +126,8 @@ class SingleParticlePrismPypJob(
 		Database.instance.micrographsAvgRot.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll(idOrThrow)
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.TABLE.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PLOT.name}")
+		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.COMBO.name}")
 		Database.instance.jobPreprocessingFilters.deleteAll("$idOrThrow/${PreprocessingFilterType.PRISMPYP.name}")
 
 		args.unrun()

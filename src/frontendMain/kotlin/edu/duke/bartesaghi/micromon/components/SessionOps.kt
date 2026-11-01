@@ -2172,7 +2172,11 @@ private val exportRequestDisplays = mapOf<KClass<out SessionExportRequest>,(Sess
 		request as SessionExportRequest.Filter
 		ExportRequestDisplay(
 			name = "Filter",
-			detail = request.name,
+			detail = if (request.filterType == PreprocessingFilterType.COMBO) {
+				"${request.name} (Combination)"
+			} else {
+				request.name
+			},
 			elem = Div(), // TODO: do we need to show UI to collect args here?
 			validate = {
 				true

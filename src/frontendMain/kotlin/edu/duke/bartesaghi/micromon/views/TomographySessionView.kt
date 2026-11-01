@@ -96,6 +96,7 @@ class TomographySessionView(
 	private var tiltSeriesTab: TiltSeriesTab? = null
 	private var tiltSeriesTabId: Int? = null
 	private var tableTab: TableTab? = null
+	private var scatterTab: ScatterTab? = null
 	private var galleryTab: GalleryTab? = null
 	private var connector: WebsocketConnector? = null
 	private val tiltSeriesesData = TiltSeriesesData()
@@ -182,6 +183,11 @@ class TomographySessionView(
 			tableTab = TableTab(session)
 			addTab("Table", "fas fa-table") {
 				tableTab?.show(it)
+			}
+
+			scatterTab = ScatterTab(session)
+			addTab("Scatter", "fas fa-braille") {
+				scatterTab?.show(it)
 			}
 
 			galleryTab = GalleryTab(session)
@@ -282,6 +288,7 @@ class TomographySessionView(
 								tiltSeriesTab?.listNav?.newItem()
 								plotsTab?.onTiltSeries(msg)
 								tableTab?.onTiltSeries(msg.tiltSeries)
+								scatterTab?.onTiltSeries(msg.tiltSeries)
 								galleryTab?.onTiltSeries()
 							}
 							is RealTimeS2C.SessionTwoDClasses -> {
@@ -334,6 +341,7 @@ class TomographySessionView(
 		updateStatistics()
 		plotsTab?.reloadPlotsIfLoaded()
 		tableTab?.onTiltSeries()
+		scatterTab?.onTiltSeries()
 		galleryTab?.onTiltSeries()
 		tiltSeriesTab?.onPreprocessingDataCleared()
 	}
@@ -708,6 +716,50 @@ class TomographySessionView(
 				return
 			}
 			table.update(changed)
+		}
+	}
+
+	private inner class ScatterTab(val session: SessionData?) : Div() {
+
+		private val scatter = session?.let { session ->
+			sessionScatterSelect(
+				tiltSeriesesData.tiltSerieses,
+				TiltSeriesProp.tableColumns,
+				writable = SessionPermission.Write in session.permissions,
+				sessionId = session.sessionId,
+				inclusion = inclusion,
+				exportCombination = { name ->
+					opsTab?.export(SessionExportRequest.Filter(name, PreprocessingFilterType.COMBO))
+				},
+			
+			showDetail = { elem, index, tiltSeries ->
+					elem.add(SessionTiltSeriesImage(session, tiltSeries).apply {
+						loadParticles()
+					})
+					elem.add(SessionTiltSeries1DPlot(session, tiltSeries).apply {
+						loadData()
+					})
+					elem.add(SessionTiltSeries2DPlot(session, tiltSeries))
+				},)
+		}
+
+		init {
+			if (session == null) {
+				div(newSessionViewEmptyMessage(), classes = setOf("empty", "spaced"))
+			}
+		}
+
+		fun show(lazyTab: LazyTabPanel.LazyTab) {
+			lazyTab.elem.add(this)
+			val scatter = scatter ?: return
+			if (scatter !in getChildren()) {
+				add(scatter)
+				scatter.load()
+			}
+		}
+
+		fun onTiltSeries(changed: TiltSeriesData? = null) {
+			scatter?.update(changed)
 		}
 	}
 

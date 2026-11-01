@@ -244,14 +244,15 @@ class TomographyPickingNode(
 						SelectRemote(
 							serviceManager = BlocksServiceManager,
 							function = IBlocksService::filterOptions,
-							stateFunction = { upstreamNode.jobId },
+							stateFunction = { "${upstreamNode.jobId},ALL" },
 							label = "Filter tomograms",
 							preload = true
-						)
+						).openMenuOnBody()
 					} else {
 						HiddenString()
 					}
 				)
+				add(TomographyPickingArgs::filterCombo, HiddenString())
 
 				val upstreamIsCombinedPreprocessing =
 					upstreamNode is TomographyPreprocessingNode
@@ -283,6 +284,9 @@ class TomographyPickingNode(
 					if (a.filter == null) {
 						a = a.copy(filter = NoneFilterOption)
 					}
+					if (a.filterCombo == null) {
+						a = a.copy(filterCombo = NoneFilterOption)
+					}
 					if (a.particlesName == null) {
 						a = a.copy(particlesName = NoneFilterOption)
 					}
@@ -292,6 +296,9 @@ class TomographyPickingNode(
 					var a = args
 					if (a.filter == NoneFilterOption) {
 						a = a.copy(filter = null)
+					}
+					if (a.filterCombo == NoneFilterOption) {
+						a = a.copy(filterCombo = null)
 					}
 					if (a.particlesName == NoneFilterOption) {
 						a = a.copy(particlesName = null)

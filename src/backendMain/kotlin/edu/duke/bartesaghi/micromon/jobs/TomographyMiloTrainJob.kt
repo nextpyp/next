@@ -39,12 +39,14 @@ class TomographyMiloTrainJob(
 		private fun TomographyMiloTrainArgs.toDoc() = Document().also { doc ->
 			doc["values"] = values
 			doc["filter"] = filter
+			doc["filterCombo"] = filterCombo
 		}
 
 		private fun TomographyMiloTrainArgs.Companion.fromDoc(doc: Document) =
 			TomographyMiloTrainArgs(
 				doc.getString("values"),
-				doc.getString("filter")
+				doc.getString("filter"),
+				doc.getString("filterCombo")
 			)
 
 		val eventListeners = TiltSeriesEventListeners(this)
@@ -91,7 +93,7 @@ class TomographyMiloTrainJob(
 
 		// write out the filter from the upstream job, if needed
 		if (upstreamJob is FilteredJob) {
-			upstreamJob.writeFilterOrClear(newestArgs.filter, dir, project.osUsername, PreprocessingFilterType.TABLE)
+			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
 		// build the args for PYP

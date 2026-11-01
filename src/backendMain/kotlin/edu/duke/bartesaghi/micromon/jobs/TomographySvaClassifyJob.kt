@@ -146,7 +146,7 @@ class TomographySvaClassifyJob(
 	override suspend fun launch(runId: Int) {
 		val project = projectOrThrow()
 		wwwDir.recreate()
-		writeSelectedTiltSeriesFilter(args.newestOrThrow().args.filter)
+		writeSelectedTiltSeriesFilter(args.newestOrThrow().args.filter, args.newestOrThrow().args.filterCombo)
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "tomo"
 		applySvaModeAndIteration(pypArgs, "1")

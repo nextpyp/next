@@ -27,7 +27,8 @@ interface ITomographyInitialRefinementService {
 @Serializable
 data class TomographyInitialRefinementArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

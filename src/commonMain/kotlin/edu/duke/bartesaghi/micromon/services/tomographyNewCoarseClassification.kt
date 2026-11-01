@@ -27,7 +27,8 @@ interface ITomographyNewCoarseClassificationService {
 @Serializable
 data class TomographyNewCoarseClassificationArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

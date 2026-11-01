@@ -63,6 +63,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 	private var tabs: LazyTabPanel? = null
 	private var plots: PreprocessingPlots<MicrographMetadata>? = null
 	private var filterTable: FilterTable<MicrographMetadata>? = null
+	private var scatter: ScatterSelect<MicrographMetadata>? = null
 	private val inclusion = InclusionPropagation(job.jobId)
 	private var gallery: HyperGallery<MicrographMetadata>? = null
 	private var liveTab: LiveTab? = null
@@ -174,6 +175,27 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 				}
 			}
 
+			addTab("Scatter", "fas fa-braille") { lazyTab ->
+				scatter = jobScatterSelect(
+					micrographs,
+					MicrographProp.tableColumns
+						.filter { it != MicrographProp.NumParticles },
+					writable = project.canWrite(),
+					jobId = job.jobId,
+					inclusion = inclusion,
+				
+				showDetail = { elem, index, micrograph ->
+						originalMicrographsJobId?.let { jobId ->
+							elem.add(OriginalMicrographImage(jobId, micrograph))
+						}
+						elem.add(DenoisedMicrographImage(project, job, micrograph))
+					},).apply {
+					lazyTab.elem.add(this)
+					load()
+				}
+			}
+
+
 			addTab("Gallery", "fas fa-image") { lazyTab ->
 				gallery = HyperGallery(micrographs, ImageSizes.from(ImageSize.Small)).apply {
 					html = { micrograph ->
@@ -256,6 +278,7 @@ class SingleParticleDenoisingView(override val project: ProjectData, val job: Si
 		// update tabs
 		plots?.update(micrograph)
 		filterTable?.update(micrograph)
+		scatter?.update(micrograph)
 		gallery?.update()
 		liveTab?.listNav?.newItem()
 	}

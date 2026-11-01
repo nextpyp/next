@@ -90,14 +90,15 @@ class TomographyInitialRefineRelionNode(
 						SelectRemote(
 							serviceManager = BlocksServiceManager,
 							function = IBlocksService::filterOptions,
-							stateFunction = { upstreamNode.jobId },
+							stateFunction = { "${upstreamNode.jobId},ALL" },
 							label = "Filter tilt-series",
 							preload = true
-						)
+						).openMenuOnBody()
 					} else {
 						HiddenString()
 					}
 				)
+				add(TomographyInitialRefineRelionArgs::filterCombo, HiddenString())
 
 				add(TomographyInitialRefineRelionArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
 			}
@@ -108,12 +109,18 @@ class TomographyInitialRefineRelionNode(
 					if (a.filter == null) {
 						a = a.copy(filter = NoneFilterOption)
 					}
+					if (a.filterCombo == null) {
+						a = a.copy(filterCombo = NoneFilterOption)
+					}
 					a
 				},
 				fromForm = { args ->
 					var a = args
 					if (a.filter == NoneFilterOption) {
 						a = a.copy(filter = null)
+					}
+					if (a.filterCombo == NoneFilterOption) {
+						a = a.copy(filterCombo = null)
 					}
 					a
 				}

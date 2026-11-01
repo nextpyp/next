@@ -318,6 +318,11 @@ actual class SessionsService : ISessionsService, Service {
 				Database.instance.tiltExclusions.delete(id)
 				Database.instance.jobPreprocessingFilters.deleteAll(id)
 				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.TABLE.name}")
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PLOT.name}")
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.COMBO.name}")
+				Database.instance.sessionPreprocessingFilters.deleteAll(id)
+				Database.instance.sessionPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PLOT.name}")
+				Database.instance.sessionPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.COMBO.name}")
 				Database.instance.particleLists.deleteAll(id)
 				Database.instance.particles.deleteAllParticles(id)
 				Database.instance.sessions.setListStats(id, SessionListStats.empty())
@@ -328,7 +333,12 @@ actual class SessionsService : ISessionsService, Service {
 				Database.instance.micrographsAvgRot.deleteAll(id)
 				Database.instance.jobPreprocessingFilters.deleteAll(id)
 				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.TABLE.name}")
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PLOT.name}")
+				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.COMBO.name}")
 				Database.instance.jobPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PRISMPYP.name}")
+				Database.instance.sessionPreprocessingFilters.deleteAll(id)
+				Database.instance.sessionPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.PLOT.name}")
+				Database.instance.sessionPreprocessingFilters.deleteAll("$id/${PreprocessingFilterType.COMBO.name}")
 				Database.instance.particleLists.deleteAll(id)
 				Database.instance.particles.deleteAllParticles(id)
 				Database.instance.sessions.setListStats(id, SessionListStats.empty())
@@ -469,34 +479,34 @@ actual class SessionsService : ISessionsService, Service {
 			?: "(no log for ${session.type} data $dataId)"
 	}
 
-	override suspend fun listFilters(sessionId: String): List<String> = sanitizeExceptions {
+	override suspend fun listFilters(sessionId: String, filterType: PreprocessingFilterType): List<String> = sanitizeExceptions {
 
 		auth(sessionId, SessionPermission.Read)
 
-		return PreprocessingFilters.ofSession(sessionId).getAll()
+		return PreprocessingFilters.ofSession(sessionId, filterType).getAll()
 			.map { it.name }
 	}
 
-	override suspend fun getFilter(sessionId: String, name: String): PreprocessingFilter = sanitizeExceptions {
+	override suspend fun getFilter(sessionId: String, name: String, filterType: PreprocessingFilterType): PreprocessingFilter = sanitizeExceptions {
 
 		auth(sessionId, SessionPermission.Read)
 
-		return PreprocessingFilters.ofSession(sessionId)[name]
+		return PreprocessingFilters.ofSession(sessionId, filterType)[name]
 			?: throw ServiceException("no filter named $name")
 	}
 
-	override suspend fun saveFilter(sessionId: String, filter: PreprocessingFilter) = sanitizeExceptions {
+	override suspend fun saveFilter(sessionId: String, filter: PreprocessingFilter, filterType: PreprocessingFilterType) = sanitizeExceptions {
 
 		auth(sessionId, SessionPermission.Write)
 
-		PreprocessingFilters.ofSession(sessionId).save(filter)
+		PreprocessingFilters.ofSession(sessionId, filterType).save(filter)
 	}
 
-	override suspend fun deleteFilter(sessionId: String, name: String) = sanitizeExceptions {
+	override suspend fun deleteFilter(sessionId: String, name: String, filterType: PreprocessingFilterType) = sanitizeExceptions {
 
 		auth(sessionId, SessionPermission.Write)
 
-		PreprocessingFilters.ofSession(sessionId).delete(name)
+		PreprocessingFilters.ofSession(sessionId, filterType).delete(name)
 	}
 
 	override suspend fun filterOptions(search: String?, initial: String?, state: String?): List<RemoteOption> = sanitizeExceptions {

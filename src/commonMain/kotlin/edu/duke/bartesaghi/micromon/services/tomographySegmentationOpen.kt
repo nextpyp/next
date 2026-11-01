@@ -27,7 +27,8 @@ interface ITomographySegmentationOpenService {
 @Serializable
 data class TomographySegmentationOpenArgs(
 	val values: ArgValuesToml,
-	val filter: String?
+	val filter: String?,
+	val filterCombo: String? = null
 )
 
 @Serializable

@@ -24,12 +24,14 @@ import kotlin.io.path.listDirectoryEntries
 fun TomographySvaArgs.toDoc() = Document().also {
 	it["values"] = values
 	it["filter"] = filter
+	it["filterCombo"] = filterCombo
 }
 
 fun TomographySvaArgs.Companion.fromDoc(doc: Document) =
 	TomographySvaArgs(
 		values = doc.getString("values"),
-		filter = doc.getString("filter")
+		filter = doc.getString("filter"),
+		filterCombo = doc.getString("filterCombo")
 	)
 
 /**
