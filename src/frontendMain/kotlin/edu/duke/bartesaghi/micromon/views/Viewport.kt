@@ -61,8 +61,11 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 		navbarElem.updateLastBreadcrumb(name)
 	}
 
+	private var userChromeGeneration = 0
+
 	fun updateUserChrome() {
 
+		val generation = ++userChromeGeneration
 		userElem.removeAll()
 
 		// show a help link
@@ -71,10 +74,25 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 		// show a user link, or a login button, if needed
 		val session = Session.get()
 		if (session != null) {
+			val signedInId = session.id
 			userElem.link(session.name, icon = "fas fa-user").onGoToYourAccount()
+			AppScope.launch {
+				val info = Admin.info.get()
+				if (generation != userChromeGeneration || info.authType != AuthType.Login || Session.get()?.id != signedInId) {
+					return@launch
+				}
+				userElem.link("Logout", icon = "fas fa-sign-out-alt").onClick {
+					logout {
+						DashboardView.go()
+					}
+				}
+			}
 		} else {
 			AppScope.launch {
 				val info = Admin.info.get()
+				if (generation != userChromeGeneration) {
+					return@launch
+				}
 				when (info.authType) {
 
 					AuthType.Login -> {

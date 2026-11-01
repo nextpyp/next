@@ -23,6 +23,27 @@ fun Widget.onGoToLogin() {
 	onGo(LoginView.path())
 }
 
+fun logout(onSuccess: () -> Unit) {
+
+	// clear any caches containing any login info
+	Admin.info.clear()
+
+	jQuery.ajax(jsObject<JQueryAjaxSettings> {
+		url = "/auth/logout"
+		method = "GET"
+	}).then(
+		doneCallback = { _, _, _ ->
+			onSuccess()
+		},
+		failCallback = { _, _, error ->
+			Alert.show(
+				caption = "Logout Failed",
+				text = "$error"
+			)
+		}
+	)
+}
+
 class LoginView : View {
 
 	companion object : Routed {
@@ -154,25 +175,9 @@ class LoginView : View {
 			p("Hi, ${session.name}. You are currently signed in.", classes = setOf("auth-lead"))
 
 			button("Logout", "fas fa-sign-out-alt").onClick {
-
-				// clear any caches containing any login info
-				Admin.info.clear()
-
-				jQuery.ajax(jsObject<JQueryAjaxSettings> {
-					url = "/auth/logout"
-					method = "GET"
-				}).then(
-					doneCallback = { response, status, xhr ->
-						// reset the form
-						update(viewport)
-					},
-					failCallback = { xhr, status, error ->
-						Alert.show(
-							caption = "Logout Failed",
-							text = "$error"
-						)
-					}
-				)
+				logout {
+					update(viewport)
+				}
 			}
 		}
 	}
