@@ -267,9 +267,11 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
 	}
 
-	test("SPA 2D Classification only feeds another 2D Classification or Class Selection") {
+	test("SPA 2D Classification only feeds another 2D Classification, Class Selection, or Map operations") {
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe true
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
@@ -287,6 +289,8 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe false

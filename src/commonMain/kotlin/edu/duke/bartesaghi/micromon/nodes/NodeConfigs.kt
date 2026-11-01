@@ -129,7 +129,8 @@ object NodeConfigs {
 	 *   and Relion 3D classification. Its output port is MovieRefinement; those Relion inputs
 	 *   are MovieRefinements, so that pair is a cross-type bridge.
 	 * - Masking follows Relion 3D initial reference, Relion refinement, Relion 3D classification,
-	 *   and M-core. Map operations follows those and Relion helical reconstruction.
+	 *   and M-core. Map operations follows those, Relion helical reconstruction,
+	 *   SPA Class Selection, and 2D Classification.
 	 *   Post-processing follows Relion refinement and M-core, not Relion 3D
 	 *   classification or Relion 3D initial reference.
 	 *   Those outputs are RelionRefinements / RelionMovieRefinements.
@@ -138,10 +139,11 @@ object NodeConfigs {
 	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
 	 * - Forbidden: SPA 2D Classification / Class Selection / Relion 3D initial reference
 	 *   after native Particle refinement, Particle filtering, or Movie refinement
-	 * - SPA 2D Classification only feeds another 2D Classification or Class Selection
+	 * - SPA 2D Classification only feeds another 2D Classification, Class Selection,
+	 *   or Map operations
 	 * - SPA Class Selection only feeds 2D Classification, Particle Extraction,
-	 *   Relion 3D classification, Relion refinement, or Relion helical reconstruction
-	 *   (no nested Class Selection)
+	 *   Relion 3D classification, Relion refinement, Relion helical reconstruction,
+	 *   or Map operations (no nested Class Selection)
 	 * - SPA Particle Extraction after Particle Picking (first extract) or Class Selection
 	 *   (re-extract of the selected particles)
 	 * - Tomography Class Selection does not feed Particle Stack Extraction or
@@ -281,17 +283,19 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// SPA 2D Classification only feeds another 2D Classification or Class Selection
+		// SPA 2D Classification only feeds another 2D Classification, Class Selection,
+		// or Map operations
 		if (outNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID) {
 			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
 				&& inNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+				&& inNodeConfig.id != SingleParticleImageHandlerNodeConfig.ID
 			) {
 				return false
 			}
 		}
 		// SPA Class Selection only feeds 2D Classification, Particle Extraction,
-		// Relion 3D initial reference / classification / refinement, or Relion
-		// helical reconstruction; Class Selection cannot nest
+		// Relion 3D initial reference / classification / refinement, Relion
+		// helical reconstruction, or Map operations; Class Selection cannot nest
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
@@ -299,6 +303,7 @@ object NodeConfigs {
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
 			if (!allowedConsumer) {
 				return false
 			}
