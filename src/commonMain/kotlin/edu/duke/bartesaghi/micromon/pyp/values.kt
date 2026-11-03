@@ -878,6 +878,7 @@ object MicromonArgs {
 		sectionPrefix: String,
 		jobKind: String,
 		condition: ArgCondition? = null,
+		hidden: ArgHidden = ArgHidden.none(),
 	) = Arg(
 		groupId = "slurm",
 		argId = argId,
@@ -888,7 +889,8 @@ object MicromonArgs {
 		advanced = true,
 		input = ArgInput.ClusterTemplate(),
 		target = ArgTarget.Micromon,
-		condition = condition
+		condition = condition,
+		hidden = hidden,
 	)
 
 	/**
@@ -913,9 +915,22 @@ object MicromonArgs {
 		target = ArgTarget.Micromon
 	)
 
-	val slurmSplitTemplate = slurmSectionTemplateArg("split_template", "Split", "Split")
+	/** Particle Stack Extraction has no Split or Merge resource section. */
+	private val hiddenOnStackExtract = ArgHidden.some(listOf("tomo_stack_extract"))
 
-	val slurmMergeTemplate = slurmSectionTemplateArg("merge_template", "Merge", "Merge")
+	val slurmSplitTemplate = slurmSectionTemplateArg(
+		"split_template",
+		"Split",
+		"Split",
+		hidden = hiddenOnStackExtract,
+	)
+
+	val slurmMergeTemplate = slurmSectionTemplateArg(
+		"merge_template",
+		"Merge",
+		"Merge",
+		hidden = hiddenOnStackExtract,
+	)
 
 	val slurmRelionTemplate = slurmSectionTemplateArg("relion_template", "Relion", "Relion")
 

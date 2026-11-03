@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ReconstructionData
+import edu.duke.bartesaghi.micromon.services.RelionClass3dIterationPoint
 import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.views.*
 import io.kvision.html.*
@@ -18,7 +19,9 @@ class ClassesTab(
 	val view: IntegratedRefinementView,
 	val job: JobData,
 	val state: IntegratedRefinementView.State,
-	urlParams: UrlParams?
+	urlParams: UrlParams?,
+	/** Relion 3D classification has no half-map FSC or CSP occupancy histogram. */
+	val showClass3dMetrics: Boolean = false
 ) : Div(classes = setOf("classes-tab")), PathableTab {
 
 	data class UrlParams(
@@ -78,8 +81,30 @@ class ClassesTab(
 
 
 	private val selectedReconstructions = ArrayList<ReconstructionData>()
-	private val fscPlot = ClassFSCPlot()
-	private val occupancyPlot = ClassOccupancyPlot()
+	private val fscPlot = if (showClass3dMetrics) null else ClassFSCPlot()
+	private val occupancyPlot = if (showClass3dMetrics) null else ClassOccupancyPlot()
+	private val class3dResolution = if (showClass3dMetrics) {
+		RelionClass3dMetricPlot(RelionClass3dPlotKind.Resolution, Storage.ClassFSCPlotSize)
+	} else {
+		null
+	}
+	private val class3dParticles = if (showClass3dMetrics) {
+		RelionClass3dMetricPlot(RelionClass3dPlotKind.Particles, Storage.ClassOccPlotSize)
+	} else {
+		null
+	}
+	private val class3dConfidence = if (showClass3dMetrics) {
+		RelionClass3dMetricPlot(RelionClass3dPlotKind.Confidence, Storage.Class3dPmaxPlotSize)
+	} else {
+		null
+	}
+	private val class3dAccuracy = if (showClass3dMetrics) {
+		RelionClass3dMetricPlot(RelionClass3dPlotKind.AngularAccuracy, Storage.Class3dAccuracyPlotSize)
+	} else {
+		null
+	}
+	private var class3dHistory: List<RelionClass3dIterationPoint>? = null
+	private var class3dHistoryRequested = false
 
 
 	init {
@@ -114,13 +139,25 @@ class ClassesTab(
 			}
 
 			div {
-				addRearrangeablePanels(
-					RearrangeablePanels.REFINEMENT_CLASSES,
-					listOf(
-						"resolution" to me.fscPlot,
-						"occupancy" to me.occupancyPlot
+				if (me.showClass3dMetrics) {
+					addRearrangeablePanels(
+						RearrangeablePanels.REFINEMENT_CLASSES,
+						listOf(
+							"resolution" to me.class3dResolution!!,
+							"occupancy" to me.class3dParticles!!,
+							"accuracy" to me.class3dAccuracy!!,
+							"confidence" to me.class3dConfidence!!
+						)
 					)
-				)
+				} else {
+					addRearrangeablePanels(
+						RearrangeablePanels.REFINEMENT_CLASSES,
+						listOf(
+							"resolution" to me.fscPlot!!,
+							"occupancy" to me.occupancyPlot!!
+						)
+					)
+				}
 			}
 		}
 
@@ -179,12 +216,19 @@ class ClassesTab(
 
 		// clear any previous UI
 		thumbsElem.removeAll()
-		fscPlot.data = emptyList()
-		fscPlot.selectedClasses = emptyList()
-		fscPlot.update()
-		occupancyPlot.data = emptyList()
-		occupancyPlot.selectedClasses = emptyList()
-		occupancyPlot.update()
+		fscPlot?.let {
+			it.data = emptyList()
+			it.selectedClasses = emptyList()
+			it.update()
+		}
+		occupancyPlot?.let {
+			it.data = emptyList()
+			it.selectedClasses = emptyList()
+			it.update()
+		}
+		if (showClass3dMetrics) {
+			loadClass3dHistory()
+		}
 
 		val iteration = state.currentIteration
 			?: run {
@@ -219,6 +263,10 @@ class ClassesTab(
 		}
 		updateThumbnails()
 
+		if (showClass3dMetrics) {
+			return
+		}
+
 		AppScope.launch {
 
 			// load the plots data
@@ -233,26 +281,57 @@ class ClassesTab(
 			}
 
 			// update the plots
-			fscPlot.data = plotsData
-			fscPlot.selectedClasses = classes
-			fscPlot.update()
-			occupancyPlot.data = plotsData
-			occupancyPlot.selectedClasses = classes
-			occupancyPlot.update()
-
-			// wire up events
-			fun onClassClick(classNum: Int) {
-				classRadio.toggleClass(classNum)
+			fscPlot?.let {
+				it.data = plotsData
+				it.selectedClasses = classes
+				it.update()
+				it.onClick = { classNum -> classRadio.toggleClass(classNum) }
+				it.onDoubleClick = { classNum -> classRadio.toggleFocusClass(classNum) }
 			}
-
-			fun onClassDoubleClick(classNum: Int) {
-				classRadio.toggleFocusClass(classNum)
+			occupancyPlot?.let {
+				it.data = plotsData
+				it.selectedClasses = classes
+				it.update()
+				it.onClick = { classNum -> classRadio.toggleClass(classNum) }
+				it.onDoubleClick = { classNum -> classRadio.toggleFocusClass(classNum) }
 			}
+		}
+	}
 
-			fscPlot.onClick = ::onClassClick
-			fscPlot.onDoubleClick = ::onClassDoubleClick
-			occupancyPlot.onClick = ::onClassClick
-			occupancyPlot.onDoubleClick = ::onClassDoubleClick
+	private fun loadClass3dHistory() {
+		class3dResolution?.onClassClick = { classRadio.toggleClass(it) }
+		class3dResolution?.onClassDoubleClick = { classRadio.toggleFocusClass(it) }
+		class3dParticles?.onClassClick = { classRadio.toggleClass(it) }
+		class3dParticles?.onClassDoubleClick = { classRadio.toggleFocusClass(it) }
+		class3dAccuracy?.onClassClick = { classRadio.toggleClass(it) }
+		class3dAccuracy?.onClassDoubleClick = { classRadio.toggleFocusClass(it) }
+		if (class3dHistory != null) {
+			applyClass3dPlots()
+			return
+		}
+		if (class3dHistoryRequested) {
+			return
+		}
+		class3dHistoryRequested = true
+		AppScope.launch {
+			class3dHistory = try {
+				Services.integratedRefinement.getRelionClass3dHistory(job.jobId)
+			} catch (t: Throwable) {
+				errorMessage(t)
+				emptyList()
+			}
+			applyClass3dPlots()
+		}
+	}
+
+	private fun applyClass3dPlots() {
+		val history = class3dHistory ?: return
+		val selected = classRadio.checkedClasses
+		for (plot in listOfNotNull(class3dResolution, class3dParticles, class3dAccuracy, class3dConfidence)) {
+			plot.history = history
+			plot.selectedClasses = selected
+			plot.currentIteration = state.currentIteration
+			plot.update()
 		}
 	}
 

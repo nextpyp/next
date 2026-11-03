@@ -18,7 +18,9 @@ class MapsTab(
 	urlParams: UrlParams?,
 	val showPerParticleScores: Boolean,
 	val showRelionResolutionPlot: Boolean = false,
-	val isMcoreRefine: Boolean = false
+	val isMcoreRefine: Boolean = false,
+	/** Per-class SSNR resolution and assignment confidence, instead of an FSC. */
+	val showClass3dMetrics: Boolean = false
 ) : Div(classes = setOf("maps-tab")), PathableTab {
 
 	data class UrlParams(
@@ -54,6 +56,8 @@ class MapsTab(
 
 	override var onPathChange = {}
 	override var isActiveTab = false
+
+	private var class3dHistory: List<RelionClass3dIterationPoint>? = null
 
 	private val iterationNav = state.iterationNav.clone()
 	private val classRadio = ClassesRadio("Classes", false).apply {
@@ -222,9 +226,21 @@ class MapsTab(
 		container.add(MapDownloads(job, reconstruction, downloadTypes(reconstruction, lastIteration)))
 
 		val mapImage = MapImage(job.jobId, reconstruction)
-		val fsc = if (!showRelionResolutionPlot) FSCPlot() else null
+		val fsc = if (!showRelionResolutionPlot && !showClass3dMetrics) FSCPlot() else null
 		val relionResolutionPlot = if (showRelionResolutionPlot) RelionCurrentResolutionPlot() else null
+		val class3dAccuracy = if (showClass3dMetrics) {
+			RelionClass3dMetricPlot(RelionClass3dPlotKind.AngularAccuracy, Storage.Class3dAccuracyPlotSize)
+		} else {
+			null
+		}
 		val hist = OrientationDefocusPlots()
+		val distribution = OrientationDistributionPlot()
+		distribution.data = OrientationDistributionPlot.Data(
+			job.jobId,
+			reconstruction.id,
+			reconstruction.classNum,
+			reconstruction.iteration
+		)
 		val plot = RefinementStatistics()
 
 		// show the per-particle scores, if needed
@@ -269,11 +285,17 @@ class MapsTab(
 			buildList {
 				add("map" to mapImage)
 				(fsc ?: relionResolutionPlot)?.let { add("resolution" to it) }
+				class3dAccuracy?.let { add("accuracy" to it) }
+				add("distribution" to distribution)
 				add("orientation" to hist)
 				add("statistics" to plot)
 				scoresPanel?.let { add("scores" to it) }
 			}
 		)
+
+		if (showClass3dMetrics) {
+			applyClass3dPlots(class3dAccuracy, reconstruction)
+		}
 
 		AppScope.launch {
 
@@ -323,8 +345,37 @@ class MapsTab(
 				reconstructionPlotData
 			)
 			hist.update()
+			distribution.update()
 			plot.data = reconstructionPlotData
 			plot.update()
+		}
+	}
+
+	private fun applyClass3dPlots(
+		accuracy: RelionClass3dMetricPlot?,
+		reconstruction: ReconstructionData
+	) {
+		fun paint(history: List<RelionClass3dIterationPoint>) {
+			for (plot in listOfNotNull(accuracy)) {
+				plot.history = history
+				plot.selectedClasses = listOf(reconstruction.classNum)
+				plot.currentIteration = reconstruction.iteration
+				plot.update()
+			}
+		}
+		class3dHistory?.let {
+			paint(it)
+			return
+		}
+		AppScope.launch {
+			val history = try {
+				Services.integratedRefinement.getRelionClass3dHistory(job.jobId)
+			} catch (t: Throwable) {
+				Toast.errorMessage(t, "Failed to load Class3D metrics")
+				emptyList()
+			}
+			class3dHistory = history
+			paint(history)
 		}
 	}
 

@@ -403,13 +403,13 @@ class IntegratedRefinementView(
 					TomographyAfterFlexibleRefinementNode,
 					TomographyMovieCleaningNode
 				)
+				val showClass3dMetrics = nodeInfo == SingleParticleRelionClass3dNode
+					|| nodeInfo == TomographyRelionClass3dNode
 				val showRelionResolutionPlot = nodeInfo in listOf(
 					SingleParticleHelixInimodel2dNode,
 					SingleParticleInitialRefineRelionNode,
-					SingleParticleRelionClass3dNode,
 					SingleParticleRelionRefinementNode,
 					TomographyInitialRefineRelionNode,
-					TomographyRelionClass3dNode,
 					TomographyRelionRefinementNode
 				)
 				val isMcoreRefine = nodeInfo == TomographyMcoreRefineNode
@@ -419,7 +419,8 @@ class IntegratedRefinementView(
 					urlParams as? MapsTab.UrlParams?,
 					showPerParticleScores,
 					showRelionResolutionPlot,
-					isMcoreRefine
+					isMcoreRefine,
+					showClass3dMetrics
 				)
 					.addAndTrack(lazyTab)
 			}
@@ -444,7 +445,14 @@ class IntegratedRefinementView(
 				TomographyMovieCleaningNode
 			) && state.reconstructions.maxNumClasses() > 1) {
 			tabsPanel.addTab("Class View", "fas fa-image") { lazyTab ->
-				classesTab = ClassesTab(this@IntegratedRefinementView, job, state, urlParams as? ClassesTab.UrlParams?)
+				classesTab = ClassesTab(
+					this@IntegratedRefinementView,
+					job,
+					state,
+					urlParams as? ClassesTab.UrlParams?,
+					showClass3dMetrics = nodeInfo == SingleParticleRelionClass3dNode
+						|| nodeInfo == TomographyRelionClass3dNode
+				)
 					.addAndTrack(lazyTab)
 			}
 		} else {

@@ -3289,6 +3289,53 @@ div.radio-selection-nav > button:disabled {
 	max-width: 100% !important;
 }
 
+div.sized-panel div.buttons div.header-extras .reconstruction-bild-reset {
+	height: var(--sized-panel-control-size);
+	width: var(--sized-panel-control-size);
+	min-width: var(--sized-panel-control-size);
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+	flex: 0 0 var(--sized-panel-control-size);
+}
+
+.reconstruction-bild-view,
+.reconstruction-bild-view canvas {
+	cursor: grab;
+	touch-action: none;
+}
+
+.reconstruction-bild-view {
+	width: 100%;
+	margin-top: 8px;
+	background: #ffffff;
+	border-radius: var(--radius-md);
+	overflow: hidden;
+}
+
+.reconstruction-bild-view:active,
+.reconstruction-bild-view canvas:active {
+	cursor: grabbing;
+}
+
+.reconstruction-bild-view canvas {
+	display: block;
+	width: 100% !important;
+	height: 100% !important;
+}
+
+.reconstruction-bild-caption {
+	margin: 6px 0 2px;
+	font-size: 12px;
+	color: var(--text-secondary);
+}
+
+.reconstruction-bild-status {
+	margin-top: 8px;
+}
+
 .refinements-view .reconstruction-class-resize {
     text-align: right;
     margin-right: 10px;
@@ -19444,26 +19491,31 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	background: #fff;
 }
 
-/* 3DAVG class webps are 3×2 orthogonal-slice montages, not square 2D classes. */
-.tomo-class-selection-view .two-d-class-gallery .class-tile .frame img {
+/* Class volumes are 3×2 slice montages, not square 2D classes. */
+.tomo-class-selection-view .two-d-class-gallery .class-tile .frame img,
+.class3d-selection-view .two-d-class-gallery .class-tile .frame img {
 	aspect-ratio: unset;
 	object-fit: contain;
 	height: auto;
 }
 
-.tomo-class-selection-view .two-d-class-gallery .tiles.size-xs .class-tile {
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-xs .class-tile,
+.class3d-selection-view .two-d-class-gallery .tiles.size-xs .class-tile {
 	width: 180px;
 }
 
-.tomo-class-selection-view .two-d-class-gallery .tiles.size-small .class-tile {
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-small .class-tile,
+.class3d-selection-view .two-d-class-gallery .tiles.size-small .class-tile {
 	width: 264px;
 }
 
-.tomo-class-selection-view .two-d-class-gallery .tiles.size-medium .class-tile {
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-medium .class-tile,
+.class3d-selection-view .two-d-class-gallery .tiles.size-medium .class-tile {
 	width: 384px;
 }
 
-.tomo-class-selection-view .two-d-class-gallery .tiles.size-large .class-tile {
+.tomo-class-selection-view .two-d-class-gallery .tiles.size-large .class-tile,
+.class3d-selection-view .two-d-class-gallery .tiles.size-large .class-tile {
 	width: 576px;
 }
 

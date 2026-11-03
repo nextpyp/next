@@ -148,7 +148,7 @@ class TwoDClassGallery(
 	var onExcludeAll: (() -> Unit)? = null
 	var onInvertSelection: (() -> Unit)? = null
 	var onRestoreAuto: (() -> Unit)? = null
-	/** Opens the class map. A "3D" badge is shown on each tile when this is set. */
+	/** Opens the class map. Class View wires this to a double-click so the selection marker stays visible. */
 	var onInspect: ((TwoDClassData) -> Unit)? = null
 	var emptyMessage: String = "No 2D classes available yet"
 	var onSelectRange: ((List<Int>) -> Unit)? = null
@@ -713,6 +713,13 @@ class TwoDClassGallery(
 						event.stopPropagation()
 						frame.getHTMLElement()?.let { openRangeMenu(it, cls) }
 					}
+					if (inspect != null) {
+						dblclick = { event ->
+							event.preventDefault()
+							event.stopPropagation()
+							inspect.invoke(cls)
+						}
+					}
 				}
 			}
 			val image = frame.image(urlOf(cls.classNum, size))
@@ -726,15 +733,6 @@ class TwoDClassGallery(
 			}
 			if (status != null) {
 				frame.add(status)
-			}
-			if (inspect != null) {
-				val mapBadge = Span("3D", classes = setOf("ref-badge"))
-				mapBadge.title = "Open this class map"
-				mapBadge.onClick { event ->
-					event.stopPropagation()
-					inspect.invoke(cls)
-				}
-				frame.add(mapBadge)
 			}
 			val refBadge = if (showReference) {
 				Span("Ref", classes = setOf("ref-badge")).also { badge ->

@@ -1,7 +1,6 @@
 package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
-import edu.duke.bartesaghi.micromon.components.FileDownloadBadge
 import edu.duke.bartesaghi.micromon.components.SizedPanel
 import edu.duke.bartesaghi.micromon.components.purgeAll
 import edu.duke.bartesaghi.micromon.services.*
@@ -27,7 +26,6 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 
 	private val container = div(classes = setOf("reconstruction-pr-hist"))
 	private val plotCaption = Span()
-	private val bildLink = FileDownloadBadge(".bild")
 	private val plots = mutableListOf<Plot>()
 	private var resizeObserver: ResizeObserver? = null
 	/** True when the last update skipped plotting because the host had no width. */
@@ -36,21 +34,15 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 
 	init {
 
-		// layout the UI
 		div {
 			div(classes = setOf("reconstruction-odplots-detail")) {
 				add(this@OrientationDefocusPlots.plotCaption)
-				div(classes = setOf("spacer"))
-				add(this@OrientationDefocusPlots.bildLink)
 			}
 			add(this@OrientationDefocusPlots.container)
 		}
 
 		onResize = { newSize: ImageSize ->
-
-			// save the selection in storage
 			Storage.PRHistogramSize = newSize
-
 			update()
 		}
 
@@ -60,6 +52,11 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 			if (awaitingVisibleLayout || (data != null && plots.isEmpty())) {
 				scheduleUpdate()
 			}
+		}
+
+		addAfterDestroyHook {
+			resizeObserver?.disconnect()
+			resizeObserver = null
 		}
 
 		update()
@@ -99,7 +96,6 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 	fun update() {
 
 		plotCaption.content = ""
-		bildLink.showEmpty()
 		plots.purgeAll()
 		container.removeAll()
 
@@ -112,12 +108,6 @@ open class OrientationDefocusPlots : SizedPanel("Orientation/Defocus Distributio
 		val particlesUsed = data.plotData.metadata.particlesUsed.toInt().formatWithDigitGroupsSeparator()
 		val particlesTotal = data.plotData.metadata.particlesTotal.toInt().formatWithDigitGroupsSeparator()
 		plotCaption.content = "$particlesUsed from $particlesTotal projections"
-
-		// set the bild link
-		bildLink.url = "kv/reconstructions/${data.job.jobId}/${data.reconstruction.classNum}/${data.reconstruction.iteration}/bild"
-		bildLink.filename = "${data.job.jobId}_${data.reconstruction.classNum}_${data.reconstruction.iteration}.bild"
-		bildLink.loader = { Services.integratedRefinement.getBildData(data.job.jobId, data.reconstruction.id) }
-		bildLink.load()
 
 		val hostWidth = getHTMLElement()?.clientWidth ?: 0
 		if (hostWidth <= 0) {

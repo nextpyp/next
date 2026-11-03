@@ -141,6 +141,29 @@ class TestArgVisibility : FunSpec({
 		args.arg("detect_milo", "labels")!!.hidden.isVisibleInBlock("tomo_milo_eval") shouldBe false
 	}
 
+	test("particle stack extraction hides Split and Merge resources") {
+		val config = listOf(
+			java.io.File("../pyp/config/pyp_config.toml"),
+			java.io.File("/nfs/bartesaghilab/micromon/research-bartesaghilab-03/pyp/config/pyp_config.toml")
+		).firstOrNull { it.exists() } ?: return@test
+		val args = Args.fromToml(config.readText())
+			.appendAll(listOf(MicromonArgs.slurmSplitTemplate, MicromonArgs.slurmMergeTemplate))
+		val blockId = "tomo_stack_extract"
+		val splitMerge = args.args.filter { arg ->
+			arg.groupId == "slurm" && (
+				arg.name.startsWith("Split, ") || arg.name.startsWith("Merge, ")
+			)
+		}
+		splitMerge.isNotEmpty() shouldBe true
+		for (arg in splitMerge) {
+			arg.hidden.isVisibleInBlock(blockId) shouldBe false
+		}
+		// Warp/M resources stay available on this block.
+		args.arg("slurm", "warp_tasks")!!.hidden.isVisibleInBlock(blockId) shouldBe true
+		// Other blocks still show Split.
+		args.arg("slurm", "tasks")!!.hidden.isVisibleInBlock("tomo_subvol_extract") shouldBe true
+	}
+
 	test("fulltilt eval hides pre-processing and 2D classification resources") {
 		val config = listOf(
 			java.io.File("../pyp/config/pyp_config.toml"),

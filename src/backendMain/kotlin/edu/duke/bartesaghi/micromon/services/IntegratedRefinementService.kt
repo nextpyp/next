@@ -14,6 +14,7 @@ import edu.duke.bartesaghi.micromon.jobs.TomographyRelionClass3dJob
 import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
+import edu.duke.bartesaghi.micromon.pyp.Class3dModelCatalog
 import edu.duke.bartesaghi.micromon.pyp.RelionRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
@@ -396,6 +397,15 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
         return getReconstructionOrThrow(jobId, reconstructionId)
 			.toPlotsData()
     }
+
+	override suspend fun getRelionClass3dHistory(jobId: String): List<RelionClass3dIterationPoint> = sanitizeExceptions {
+		val auth = jobId.authJob(ProjectPermission.Read)
+		return when (auth.job) {
+			is SingleParticleRelionClass3dJob,
+			is TomographyRelionClass3dJob -> Class3dModelCatalog.history(auth.job)
+			else -> emptyList()
+		}
+	}
 
     override suspend fun getLog(jobId: String, reconstructionId: String): String = sanitizeExceptions {
 		val job = jobId.authJob(ProjectPermission.Read).job

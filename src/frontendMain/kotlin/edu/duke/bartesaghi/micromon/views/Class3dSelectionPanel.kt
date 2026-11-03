@@ -46,6 +46,7 @@ class Class3dSelectionPanel(
 
 	suspend fun mount(content: Div) {
 		content.addCssClass("class-selection-view")
+		content.addCssClass("class3d-selection-view")
 		val loadingElem = content.loading("Fetching 3D classes ...")
 		val (catalog, selection) = try {
 			delayAtLeast(200) {

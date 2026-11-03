@@ -14,8 +14,12 @@ interface IIntegratedRefinementService {
     @KVBindingRoute("refinements/getReconstructions")
     suspend fun getReconstructions(jobId: String): List<ReconstructionData>
 
-    @KVBindingRoute("refinements/getReconstructionPlotsData")
+	@KVBindingRoute("refinements/getReconstructionPlotsData")
     suspend fun getReconstructionPlotsData(jobId: String, reconstructionId: String): ReconstructionPlotsData
+
+	/** Per-iteration Class3D metrics from `run_it*_model.star`. Empty for other blocks. */
+	@KVBindingRoute("refinements/getRelionClass3dHistory")
+	suspend fun getRelionClass3dHistory(jobId: String): List<RelionClass3dIterationPoint>
 
 	@KVBindingRoute("refinements/getLog")
 	suspend fun getLog(jobId: String, reconstructionId: String): String
@@ -60,6 +64,27 @@ data class ReconstructionMetaData(
 data class RelionResolutionHistory(
 	val iterations: List<Int>,
 	val resolutions: List<Double>
+)
+
+/** One class in one Class3D iteration. Resolution is Relion's SSNR estimate, not an FSC. */
+@Serializable
+data class RelionClass3dClassPoint(
+	val classNum: Int,
+	val particleCount: Int,
+	/** Soft occupancy from `_rlnClassDistribution`, in \[0, 1\]. */
+	val particleFraction: Double,
+	val resolutionAngstrom: Double? = null,
+	/** `_rlnAccuracyRotations`, degrees. Null when the model does not record it. */
+	val accuracyRotations: Double? = null
+)
+
+/** Class3D metrics for one iteration, including classes that have not separated yet. */
+@Serializable
+data class RelionClass3dIterationPoint(
+	val iteration: Int,
+	/** Average maximum class probability. Null when the model header does not record it. */
+	val averagePmax: Double? = null,
+	val classes: List<RelionClass3dClassPoint>
 )
 
 @Serializable
