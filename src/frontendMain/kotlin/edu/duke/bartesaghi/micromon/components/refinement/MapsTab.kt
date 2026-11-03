@@ -234,13 +234,18 @@ class MapsTab(
 			null
 		}
 		val hist = OrientationDefocusPlots()
-		val distribution = OrientationDistributionPlot()
-		distribution.data = OrientationDistributionPlot.Data(
-			job.jobId,
-			reconstruction.id,
-			reconstruction.classNum,
-			reconstruction.iteration
-		)
+		val distribution = if (showClass3dMetrics) {
+			null
+		} else {
+			OrientationDistributionPlot().apply {
+				data = OrientationDistributionPlot.Data(
+					this@MapsTab.job.jobId,
+					reconstruction.id,
+					reconstruction.classNum,
+					reconstruction.iteration
+				)
+			}
+		}
 		val plot = RefinementStatistics()
 
 		// show the per-particle scores, if needed
@@ -286,7 +291,7 @@ class MapsTab(
 				add("map" to mapImage)
 				(fsc ?: relionResolutionPlot)?.let { add("resolution" to it) }
 				class3dAccuracy?.let { add("accuracy" to it) }
-				add("distribution" to distribution)
+				distribution?.let { add("distribution" to it) }
 				add("orientation" to hist)
 				add("statistics" to plot)
 				scoresPanel?.let { add("scores" to it) }
@@ -345,7 +350,7 @@ class MapsTab(
 				reconstructionPlotData
 			)
 			hist.update()
-			distribution.update()
+			distribution?.update()
 			plot.data = reconstructionPlotData
 			plot.update()
 		}
