@@ -3,9 +3,11 @@ package edu.duke.bartesaghi.micromon.services
 import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.AuthInfo
+import edu.duke.bartesaghi.micromon.jobs.ExtractArtifactKind
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.SingleParticleRelionExtractJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
+import edu.duke.bartesaghi.micromon.jobs.measureAndRememberArtifactBytes
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionExtractNodeConfig
@@ -30,6 +32,7 @@ actual class SingleParticleRelionExtractService : ISingleParticleRelionExtractSe
 			.outputs.find { it.id == inRefinement.dataId }?.type
 		when {
 			upstreamOutputType == NodeConfig.Data.Type.Refinements
+				|| upstreamOutputType == NodeConfig.Data.Type.RelionRefinements
 				|| inRefinement.dataId == SingleParticleRelionExtractNodeConfig.refinementsIn.id ->
 				job.inRefinements = inRefinement
 			else ->
@@ -57,5 +60,10 @@ actual class SingleParticleRelionExtractService : ISingleParticleRelionExtractSe
 
 	override suspend fun getArgs(): String = sanitizeExceptions {
 		return SingleParticleRelionExtractJob.args().toJson()
+	}
+
+	override suspend fun artifactSize(jobId: String): Long = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job
+		job.measureAndRememberArtifactBytes(ExtractArtifactKind.SpaParticles)
 	}
 }

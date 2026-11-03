@@ -75,6 +75,9 @@ object BlockViewContents {
 		register(SingleParticleClassSelectionNodeConfig) { job ->
 			SingleParticleClassSelectionView.mountBlockContent(this, project, job)
 		}
+		register(SingleParticleClass3dSelectionNodeConfig) { job ->
+			SingleParticleClass3dSelectionView.mountBlockContent(this, project, job)
+		}
 		register(SingleParticleRelionCtfRefineNodeConfig) { job ->
 			SingleParticleRelionCtfRefineView.mountBlockContent(this, job as SingleParticleRelionCtfRefineData)
 		}
@@ -178,6 +181,9 @@ object BlockViewContents {
 		register(TomographySvaMraNodeConfig) { job ->
 			TomographySvaMraView.mountBlockContent(this, project, job as TomographySvaMraData)
 		}
+		register(TomographyClass3dSelectionNodeConfig) { job ->
+			TomographyClass3dSelectionView.mountBlockContent(this, project, job)
+		}
 		register(TomographyClassSelectionNodeConfig) { job ->
 			TomographyClassSelectionView.mountBlockContent(this, project, job)
 		}
@@ -221,7 +227,9 @@ object BlockViewContents {
 
 	suspend fun mount(ctx: BlockContentContext): Boolean {
 		SingleParticleClassSelectionView.flushActive()
+		SingleParticleClass3dSelectionView.flushActive()
 		TomographyClassSelectionView.flushActive()
+		TomographyClass3dSelectionView.flushActive()
 		TomographySvaClassifyView.flushActive()
 		TomographySvaRefineView.flushActive()
 		val loader = loaders[ctx.job.clientInfo.config.id] ?: return false

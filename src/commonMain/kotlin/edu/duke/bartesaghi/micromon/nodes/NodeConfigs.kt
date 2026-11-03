@@ -25,6 +25,7 @@ object NodeConfigs {
 		SingleParticleClass2dRefinementNodeConfig,
 		SingleParticleRelionExtractNodeConfig,
 		SingleParticleClassSelectionNodeConfig,
+		SingleParticleClass3dSelectionNodeConfig,
 		SingleParticleHelixInimodel2dNodeConfig,
 		SingleParticleInitialRefineRelionNodeConfig,
 		SingleParticleRelionClass3dNodeConfig,
@@ -42,6 +43,7 @@ object NodeConfigs {
 		TomographySvaRefineNodeConfig,
 		TomographySvaMraNodeConfig,
 		TomographyClassSelectionNodeConfig,
+		TomographyClass3dSelectionNodeConfig,
 		TomographyRawDataNodeConfig,
 		TomographyMergeDataNodeConfig,
 		TomographyMergeParticlesNodeConfig,
@@ -144,8 +146,15 @@ object NodeConfigs {
 	 * - SPA Class Selection only feeds 2D Classification, Particle Extraction,
 	 *   Relion 3D classification, Relion refinement, Relion helical reconstruction,
 	 *   or Map operations (no nested Class Selection)
-	 * - SPA Particle Extraction after Particle Picking (first extract) or Class Selection
-	 *   (re-extract of the selected particles)
+	 * - SPA 3D Class Selection only after Relion 3D classification, and only feeds
+	 *   Relion refinement, Relion 3D classification, or Particle Extraction
+	 * - Tomography 3D Class Selection only after Relion 3D classification, and only feeds
+	 *   Relion refinement, Relion 3D classification, or Particle Stack Extraction
+	 * - SPA Particle Extraction after Particle Picking, Class Selection, Relion refinement,
+	 *   Relion 3D classification, 3D Class Selection, or Relion CTF refinement.
+	 *   It feeds 2D Classification and Relion 3D initial reference / classification / refinement.
+	 * - Particle Stack Extraction also accepts Relion refinement, Relion 3D classification,
+	 *   and 3D Class Selection (RelionMovieRefinements → MovieRefinements)
 	 * - Tomography Class Selection does not feed Particle Stack Extraction or
 	 *   Sub-volume Extraction
 	 * - Tomography Class Selection after legacy Sub-tomogram averaging (needed so that
@@ -184,9 +193,21 @@ object NodeConfigs {
 				&& outNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
 				&& outNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
 				&& outNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
+				&& outNodeConfig.id != TomographyClass3dSelectionNodeConfig.ID
 			) {
 				return false
 			}
+		}
+		// 3D Class Selection only after Relion 3D classification
+		if (inNodeConfig.id == SingleParticleClass3dSelectionNodeConfig.ID
+			&& outNodeConfig.id != SingleParticleRelionClass3dNodeConfig.ID
+		) {
+			return false
+		}
+		if (inNodeConfig.id == TomographyClass3dSelectionNodeConfig.ID
+			&& outNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
+		) {
+			return false
 		}
 		// Forbidden: Relion initial refinement / Class3D → M-core
 		if ((outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
@@ -225,10 +246,15 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction after picking (first extract) or Class Selection (re-extract)
+		// Particle Extraction after picking, 2D Class Selection, or a Relion 3D parent
+		// (refinement, classification, 3D class selection, CTF refinement).
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
 			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleRelionClass3dNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleClass3dSelectionNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleRelionCtfRefineNodeConfig.ID
 			) {
 				return false
 			}
@@ -244,11 +270,21 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction only feeds 2D Classification
+		// Particle Extraction feeds 2D Classification and Relion 3D initial reference,
+		// classification, and refinement. Relion inputs are RelionRefinements.
 		if (outNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
-			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID) {
+			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+			if (!allowedConsumer) {
 				return false
 			}
+			if (inData.type == outData.type) {
+				return true
+			}
+			return outData.type == NodeConfig.Data.Type.Refinements
+				&& inData.type == NodeConfig.Data.Type.RelionRefinements
 		}
 		// SPA 2D Classification / Class Selection / Relion 3D initial reference
 		// cannot follow native nextPYP refinements
@@ -312,6 +348,36 @@ object NodeConfigs {
 			}
 			return outData.type == NodeConfig.Data.Type.Refinements
 				&& inData.type == NodeConfig.Data.Type.RelionRefinements
+		}
+		// SPA 3D Class Selection only feeds Relion refinement, Relion 3D classification,
+		// or Particle Extraction. Particle Extraction consumes Refinements.
+		if (outNodeConfig.id == SingleParticleClass3dSelectionNodeConfig.ID) {
+			val allowedConsumer = inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
+			if (!allowedConsumer) {
+				return false
+			}
+			if (inData.type == outData.type) {
+				return true
+			}
+			return outData.type == NodeConfig.Data.Type.RelionRefinements
+				&& inData.type == NodeConfig.Data.Type.Refinements
+		}
+		// Tomography 3D Class Selection only feeds Relion refinement, Relion 3D
+		// classification, or Particle Stack Extraction.
+		if (outNodeConfig.id == TomographyClass3dSelectionNodeConfig.ID) {
+			val allowedConsumer = inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == TomographyStackExtractNodeConfig.ID
+			if (!allowedConsumer) {
+				return false
+			}
+			if (inData.type == outData.type) {
+				return true
+			}
+			return outData.type == NodeConfig.Data.Type.RelionMovieRefinements
+				&& inData.type == NodeConfig.Data.Type.MovieRefinements
 		}
 		// Legacy combined SVA: only the five reconstruction / class-select off-ramps (and itself).
 		if (outNodeConfig.id == Tomography3DAVGNodeConfig.ID) {
@@ -436,6 +502,25 @@ object NodeConfigs {
 			&& (inNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == TomographyRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == TomographyRelionRefinementNodeConfig.ID)
+		) {
+			return true
+		}
+		// Relion refinement, Relion 3D classification, and 3D Class Selection write
+		// RelionMovieRefinements. Particle Stack Extraction re-extracts from those
+		// on its MovieRefinements input. 3D Class Selection returns above.
+		if ((outNodeConfig.id == TomographyRelionRefinementNodeConfig.ID
+				|| outNodeConfig.id == TomographyRelionClass3dNodeConfig.ID)
+			&& inNodeConfig.id == TomographyStackExtractNodeConfig.ID
+			&& outData.type == NodeConfig.Data.Type.RelionMovieRefinements
+			&& inData.type == NodeConfig.Data.Type.MovieRefinements
+		) {
+			return true
+		}
+		// Relion refinement / Class3D / 3D class selection / CTF refine write
+		// RelionRefinements. Particle Extraction re-extracts from those.
+		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
+			&& inData.type == NodeConfig.Data.Type.Refinements
+			&& outData.type == NodeConfig.Data.Type.RelionRefinements
 		) {
 			return true
 		}

@@ -7,14 +7,18 @@ import edu.duke.bartesaghi.micromon.components.forms.syncInlineFinishedBaselineF
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaMraNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.BlockViewContents
 import edu.duke.bartesaghi.micromon.views.ProjectView
 import edu.duke.bartesaghi.micromon.views.SingleParticleClassSelectionView
+import edu.duke.bartesaghi.micromon.views.SingleParticleClass3dSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView
+import edu.duke.bartesaghi.micromon.views.TomographyClass3dSelectionView
 import edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView
 import edu.duke.bartesaghi.micromon.views.TomographySvaMraView
 import edu.duke.bartesaghi.micromon.views.TomographySvaRefineView
@@ -256,7 +260,9 @@ class ProjectJobsPanelHost(
 	fun prepareForProjectView() {
 		AppScope.launch {
 			SingleParticleClassSelectionView.flushActive()
+			SingleParticleClass3dSelectionView.flushActive()
 			TomographyClassSelectionView.flushActive()
+			TomographyClass3dSelectionView.flushActive()
 			TomographySvaClassifyView.flushActive()
 			TomographySvaRefineView.flushActive()
 		}
@@ -458,7 +464,9 @@ class ProjectJobsPanelHost(
 		val token = ++blockViewReloadToken
 		blockViewReloadJob?.cancel()
 		SingleParticleClassSelectionView.discardActive()
+		SingleParticleClass3dSelectionView.discardActive()
 		TomographyClassSelectionView.discardActive()
+		TomographyClass3dSelectionView.discardActive()
 		TomographySvaClassifyView.discardActive()
 		TomographySvaRefineView.discardActive()
 		TomographySvaMraView.discardActive()
@@ -674,7 +682,9 @@ class ProjectJobsPanelHost(
 						}
 						if (realtimeMsg.jobId == focusId
 							&& (focusNode?.config?.id == SingleParticleClassSelectionNodeConfig.ID
+								|| focusNode?.config?.id == SingleParticleClass3dSelectionNodeConfig.ID
 								|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID
+								|| focusNode?.config?.id == TomographyClass3dSelectionNodeConfig.ID
 								|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID)
 						) {
 							refreshFocusBlockView(focusNode)

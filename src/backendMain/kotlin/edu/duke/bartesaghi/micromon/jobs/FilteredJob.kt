@@ -145,9 +145,35 @@ suspend fun clearFilterList(dir: Path, osUsername: String?) {
 	}
 }
 
-/** Nearest ancestor (including this job) that owns saved micrograph filters. */
-fun Job.findMicrographFilterSource(): FilteredJob? =
-	ancestry().filterIsInstance<FilteredJob>().firstOrNull()
+/**
+ * Nearest ancestor (including this job) that owns saved micrograph filters.
+ * Walks every parent, so a Relion block with more than one input port does not
+ * stop the search before particle picking.
+ */
+fun Job.findMicrographFilterSource(): FilteredJob? {
+	val seen = HashSet<String>()
+	val queue = ArrayDeque<Job>()
+	queue.add(this)
+	while (queue.isNotEmpty()) {
+		val job = queue.removeFirst()
+		val id = job.id
+		if (id != null && !seen.add(id)) {
+			continue
+		}
+		if (job is FilteredJob) {
+			return job
+		}
+		for (input in job.inputs.toList()) {
+			val parent = try {
+				input.resolveJob<Job>()
+			} catch (_: Exception) {
+				null
+			} ?: continue
+			queue.add(parent)
+		}
+	}
+	return null
+}
 
 /**
  * One saved filter, plus an optional prismPYP class filter.

@@ -148,6 +148,9 @@ class TwoDClassGallery(
 	var onExcludeAll: (() -> Unit)? = null
 	var onInvertSelection: (() -> Unit)? = null
 	var onRestoreAuto: (() -> Unit)? = null
+	/** Opens the class map. A "3D" badge is shown on each tile when this is set. */
+	var onInspect: ((TwoDClassData) -> Unit)? = null
+	var emptyMessage: String = "No 2D classes available yet"
 	var onSelectRange: ((List<Int>) -> Unit)? = null
 	var onDeselectRange: ((List<Int>) -> Unit)? = null
 	var onSelectOnly: ((TwoDClassData) -> Unit)? = null
@@ -678,7 +681,7 @@ class TwoDClassGallery(
 		tilesElem.removeAll()
 		tilesElem.setSizeClass()
 		if (classes.isEmpty()) {
-			tilesElem.div("No 2D classes available yet", classes = setOf("empty"))
+			tilesElem.div(emptyMessage, classes = setOf("empty"))
 			syncIncludedOnly()
 			return
 		}
@@ -686,6 +689,7 @@ class TwoDClassGallery(
 		val size = tileSize.imageSize
 		val pills = showPills
 		val toggle = onToggle
+		val inspect = onInspect
 		val showClass = isOverlayVisible(OVERLAY_CLASS)
 		val showParticles = isOverlayVisible(OVERLAY_PARTICLES)
 		val showMetadata = isOverlayVisible(OVERLAY_METADATA)
@@ -722,6 +726,15 @@ class TwoDClassGallery(
 			}
 			if (status != null) {
 				frame.add(status)
+			}
+			if (inspect != null) {
+				val mapBadge = Span("3D", classes = setOf("ref-badge"))
+				mapBadge.title = "Open this class map"
+				mapBadge.onClick { event ->
+					event.stopPropagation()
+					inspect.invoke(cls)
+				}
+				frame.add(mapBadge)
 			}
 			val refBadge = if (showReference) {
 				Span("Ref", classes = setOf("ref-badge")).also { badge ->

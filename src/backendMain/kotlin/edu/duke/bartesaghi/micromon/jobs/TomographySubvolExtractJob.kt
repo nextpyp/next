@@ -77,7 +77,8 @@ class TomographySubvolExtractJob(
 			diagramImageURL(),
 			particleCountForDisplay(),
 			seriesCountForDisplay(),
-			ExtractGallery.imageUrls(idOrThrow, summary?.galleryNames.orEmpty())
+			ExtractGallery.imageUrls(idOrThrow, summary?.galleryNames.orEmpty()),
+			artifactBytesForDisplay()
 		)
 
 	fun extractedCount(): Long? =
@@ -121,6 +122,7 @@ class TomographySubvolExtractJob(
 	override suspend fun launch(runId: Int) {
 
 		clearDisplayedParticleCount()
+		clearArtifactBytes()
 
 		val project = projectOrThrow()
 

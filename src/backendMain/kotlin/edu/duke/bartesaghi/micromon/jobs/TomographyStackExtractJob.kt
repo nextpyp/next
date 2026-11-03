@@ -81,7 +81,8 @@ class TomographyStackExtractJob(
 			particleCountForDisplay(),
 			seriesCountForDisplay(),
 			ExtractGallery.imageUrls(idOrThrow, names),
-			summary?.galleryParticleCounts.orEmpty()
+			summary?.galleryParticleCounts.orEmpty(),
+			artifactBytesForDisplay()
 		)
 	}
 
@@ -114,6 +115,8 @@ class TomographyStackExtractJob(
 		}
 
 	override suspend fun launch(runId: Int) {
+
+		clearArtifactBytes()
 
 		val project = projectOrThrow()
 

@@ -201,12 +201,17 @@ data class TwoDClassesData(
 object Class2dSplitIds {
 	private val prefix = Regex("""^split(\d+)_""")
 	private val splitDir = Regex("""(?:^|/)split(\d+)(?:/|$)""")
+	private val iteration = Regex("""run_it(\d+)""")
 
 	fun parseSplitIndex(twoDClassesId: String): Int? =
 		prefix.find(twoDClassesId)?.groupValues?.get(1)?.toIntOrNull()
 
 	fun fileStem(twoDClassesId: String): String =
 		twoDClassesId.replace(prefix, "")
+
+	/** Relion iteration in `run_itNNN`, ignoring file mtime. Null when the id is not an iteration. */
+	fun iterationNumber(twoDClassesId: String): Int? =
+		iteration.find(fileStem(twoDClassesId))?.groupValues?.get(1)?.toIntOrNull()
 
 	/** Split folder in a Class2D image path, e.g. `.../Class2D/split2/run_it200_classes.webp`. */
 	fun splitIndexFromPath(path: String?): Int? {

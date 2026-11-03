@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.BlockContentContext
 import edu.duke.bartesaghi.micromon.components.ExtractPreviewGallery
+import edu.duke.bartesaghi.micromon.components.showArtifactSize
 import edu.duke.bartesaghi.micromon.diagram.nodes.TomographySubvolExtractNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
@@ -97,6 +98,9 @@ class TomographySubvolExtractView(
 			"Total: ${extractJob.numSeries.displayCount()} tilt-series",
 			classes = setOf("micrograph-stats")
 		)
+		bar.showArtifactSize(extractJob.artifactBytes) {
+			Services.tomographySubvolExtract.artifactSize(extractJob.jobId)
+		}
 		bar.div(
 			"Extracted: ${extractJob.numParticles.displayCount()} sub-volume(s)",
 			classes = setOf("micrograph-stats")

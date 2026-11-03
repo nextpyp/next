@@ -155,9 +155,19 @@ class SingleParticleClassSelectionJob(
 
 	fun latestUpstreamClasses(): TwoDClasses? {
 		val upstream = findUpstreamClass2dJob() ?: return null
-		val raw = TwoDClasses.getAll(upstream.idOrThrow).maxByOrNull { it.created } ?: return null
-		return TwoDClasses.withMetadata(upstream, raw)
+		val raw = upstreamIterations(upstream)
+			.filter { (it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId)) == null }
+			.let { TwoDClasses.finalByIteration(it) }
+			?: return null
+		return TwoDClasses.withMetadata(upstream, raw, forceParticleCounts = true)
 	}
+
+	private fun upstreamIterations(upstream: SingleParticleClass2dRefinementJob): List<TwoDClasses> =
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			TwoDClasses.getAll(upstream.idOrThrow)
+		} else {
+			TwoDClasses.forJob(upstream)
+		}
 
 	fun allClassNums(): List<Int> {
 		val fromParams = findUpstreamClass2dJob()?.allClassNums().orEmpty()
@@ -229,12 +239,12 @@ class SingleParticleClassSelectionJob(
 
 	fun latestUpstreamClassesBySplit(): Map<Int, TwoDClasses> {
 		val upstream = findUpstreamClass2dJob() ?: return emptyMap()
-		return TwoDClasses.getAll(upstream.idOrThrow)
+		return upstreamIterations(upstream)
 			.groupBy { it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId) }
 			.mapNotNull { (split, items) ->
 				val key = split ?: return@mapNotNull null
-				val latest = items.maxByOrNull { it.created } ?: return@mapNotNull null
-				key to TwoDClasses.withMetadata(upstream, latest)
+				val latest = TwoDClasses.finalByIteration(items) ?: return@mapNotNull null
+				key to TwoDClasses.withMetadata(upstream, latest, forceParticleCounts = true)
 			}
 			.toMap()
 	}

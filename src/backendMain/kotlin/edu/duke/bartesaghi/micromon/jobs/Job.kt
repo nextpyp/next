@@ -75,6 +75,13 @@ abstract class Job(
 	var displayedSeriesCount: Long? = null
 
 	/**
+	 * Bytes in the image products of an extraction block.
+	 * Saved after a background scan while the block is up to date.
+	 * Cleared when the block is launched again.
+	 */
+	var artifactBytes: Long? = null
+
+	/**
 	 * Relion block facts pushed by PYP at the end of a run.
 	 * Project load and per-block load read this instead of the job directory.
 	 */
@@ -153,6 +160,7 @@ abstract class Job(
 		transferId?.let { doc["transferId"] = it }
 		displayedParticleCount?.let { doc["displayedParticleCount"] = it }
 		displayedSeriesCount?.let { doc["displayedSeriesCount"] = it }
+		artifactBytes?.let { doc["artifactBytes"] = it }
 		summary?.let { doc["summary"] = it.toDoc() }
 		doc["inputs"] = inputs.toDoc()
 	}
@@ -165,6 +173,7 @@ abstract class Job(
 		updates.add(set("transferId", transferId))
 		updates.add(set("displayedParticleCount", displayedParticleCount))
 		updates.add(set("displayedSeriesCount", displayedSeriesCount))
+		updates.add(set("artifactBytes", artifactBytes))
 		updates.add(set("summary", summary?.toDoc()))
 		updates.add(set("inputs", inputs.toDoc()))
 	}
@@ -178,6 +187,7 @@ abstract class Job(
 		stale = doc.getBoolean("stale") ?: false
 		transferId = doc.getString("transferId")
 		displayedParticleCount = doc.getNumberAsLong("displayedParticleCount")
+		artifactBytes = doc.getNumberAsLong("artifactBytes")
 		displayedSeriesCount = doc.getNumberAsLong("displayedSeriesCount")
 		summary = BlockSummary.fromDoc(doc.getDocument("summary"))
 		inputs.fromDoc(doc.getDocument("inputs"))
@@ -313,11 +323,13 @@ abstract class Job(
 	open fun wipeData() {
 		displayedParticleCount = null
 		displayedSeriesCount = null
+		artifactBytes = null
 		summary = null
 		val jobId = id ?: return
 		Database.instance.jobs.update(jobId, combine(
 			set("displayedParticleCount", null),
 			set("displayedSeriesCount", null),
+			set("artifactBytes", null),
 			set("summary", null)
 		))
 	}

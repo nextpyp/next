@@ -78,7 +78,8 @@ class SingleParticleRelionExtractJob(
 			summaryGalleryDiagramUrl(),
 			spaDisplayedParticleCountForDisplay(),
 			ExtractGallery.imageUrls(idOrThrow, names),
-			summary?.galleryParticleCounts.orEmpty()
+			summary?.galleryParticleCounts.orEmpty(),
+			artifactBytesForDisplay()
 		)
 	}
 
@@ -89,6 +90,8 @@ class SingleParticleRelionExtractJob(
 		storedDisplayedParticleCount() ?: 0L
 
 	override suspend fun launch(runId: Int) {
+
+		clearArtifactBytes()
 
 		val project = projectOrThrow()
 		val newestArgs = args.newestOrThrow().args

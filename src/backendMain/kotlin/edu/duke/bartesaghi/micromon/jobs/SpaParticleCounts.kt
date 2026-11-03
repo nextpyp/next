@@ -32,6 +32,36 @@ fun Job.storedDisplayedParticleCount(): Long? {
 	return JobDataLoadContext.displayedParticleCount(jobId)
 }
 
+/** Saved extract size while the block is up to date. Null when it must be measured again. */
+fun Job.artifactBytesForDisplay(): Long? =
+	if (stale) null else artifactBytes
+
+fun Job.rememberArtifactBytes(count: Long) {
+	artifactBytes = count
+	val jobId = id ?: return
+	try {
+		Database.instance.jobs.update(jobId, Updates.set("artifactBytes", count))
+	} catch (_: Throwable) {
+	}
+}
+
+fun Job.measureAndRememberArtifactBytes(kind: ExtractArtifactKind): Long {
+	val measured = ExtractGallery.measureArtifactBytes(dir, kind)
+	if (!stale) {
+		rememberArtifactBytes(measured)
+	}
+	return measured
+}
+
+fun Job.clearArtifactBytes() {
+	artifactBytes = null
+	val jobId = id ?: return
+	try {
+		Database.instance.jobs.update(jobId, Updates.set("artifactBytes", null))
+	} catch (_: Throwable) {
+	}
+}
+
 fun Job.rememberDisplayedParticleCount(count: Long) {
 	if (count <= 0L) {
 		return
@@ -114,6 +144,7 @@ fun Job.directParentJob(): Job? {
 fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
 		is SingleParticleClassSelectionJob -> storedDisplayedParticleCount() ?: 0L
+		is SingleParticleClass3dSelectionJob -> storedDisplayedParticleCount() ?: selectedParticleCount()
 		is SingleParticleRelionExtractJob -> storedDisplayedParticleCount() ?: 0L
 		is SingleParticleClass2dRefinementJob ->
 			class2dDisplayedParticleCount() ?: spaSourceCounts().numParticles
@@ -136,6 +167,8 @@ fun Job.spaDisplayedParticleCountForDisplay(): Long? {
 	return when (this) {
 		is SingleParticleClassSelectionJob ->
 			if (stale) null else storedDisplayedParticleCount()
+		is SingleParticleClass3dSelectionJob ->
+			if (stale) null else storedDisplayedParticleCount() ?: selectedParticleCount()
 		is SingleParticleRelionExtractJob ->
 			storedDisplayedParticleCount()
 		is SingleParticleClass2dRefinementJob ->

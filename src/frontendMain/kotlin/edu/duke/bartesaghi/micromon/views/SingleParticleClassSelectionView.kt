@@ -10,7 +10,11 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.html.*
 import io.kvision.navbar.navLink
-import kotlin.js.Date
+
+
+private val class2dIterationOrder =
+	compareBy<TwoDClassesData> { Class2dSplitIds.iterationNumber(it.twoDClassesId) ?: Int.MIN_VALUE }
+		.thenBy { it.created }
 
 
 class SingleParticleClassSelectionView(
@@ -134,7 +138,7 @@ class SingleParticleClassSelectionView(
 			delayAtLeast(200) {
 				Pair(
 					Services.singleParticleClassSelection.getTwoDClasses(job.jobId)
-						.sortedBy { it.created },
+						.sortedWith(class2dIterationOrder),
 					Services.singleParticleClassSelection.getSelection(job.jobId)
 				)
 			}
@@ -152,7 +156,7 @@ class SingleParticleClassSelectionView(
 		if (splitIndexes.size > 1) {
 			content.lazyTabPanel {
 				for (split in splitIndexes) {
-					val splitList = twoDClasses.filter { it.resolvedSplitIndex() == split }.sortedBy { it.created }
+					val splitList = twoDClasses.filter { it.resolvedSplitIndex() == split }.sortedWith(class2dIterationOrder)
 					val splitGallery = TwoDClassGallery(showPills = true)
 					bindGallery(splitGallery, split, { splitList.lastOrNull()?.classes.orEmpty() })
 					splitGalleries[split] = splitGallery
@@ -254,7 +258,7 @@ class SingleParticleClassSelectionView(
 	private fun currentTwoDClasses(): TwoDClassesData? {
 		val split = activeSplit
 		if (split != null) {
-			return list.filter { it.resolvedSplitIndex() == split }.maxByOrNull { it.created }
+			return list.filter { it.resolvedSplitIndex() == split }.maxWithOrNull(class2dIterationOrder)
 		}
 		if (list.isEmpty()) return null
 		val index = nav?.currentIndex ?: list.indices.last
@@ -333,8 +337,19 @@ class SingleParticleClassSelectionView(
 		return excluded != finished
 	}
 
+	/** Occupancy of the iteration the selection job writes, not the one on screen. */
+	private fun finalClasses(): List<TwoDClassData> {
+		val split = activeSplit
+		val items = if (split != null) {
+			list.filter { it.resolvedSplitIndex() == split }
+		} else {
+			list
+		}
+		return items.maxWithOrNull(class2dIterationOrder)?.classes ?: currentClasses()
+	}
+
 	private fun localParticles(excluded: Set<Int>, stale: Boolean, serverParticles: Long?): Long {
-		val fromClasses = currentClasses()
+		val fromClasses = finalClasses()
 			.filter { it.classNum !in excluded }
 			.fold(0L) { acc, cls -> acc + cls.numParticles }
 		if (fromClasses > 0L) {
@@ -403,7 +418,12 @@ class SingleParticleClassSelectionView(
 		gallery.visible = true
 		val index = nav?.currentIndex ?: list.indices.last
 		descriptionElem.content = if (list.size > 1) {
-			"Iteration ${index + 1} at ${Date(twoDClasses.created).toLocaleString()}"
+			val shown = "Iteration ${index + 1} of ${list.size}"
+			if (index == list.lastIndex) {
+				shown
+			} else {
+				"$shown. Selected particle count is from the final iteration."
+			}
 		} else {
 			""
 		}

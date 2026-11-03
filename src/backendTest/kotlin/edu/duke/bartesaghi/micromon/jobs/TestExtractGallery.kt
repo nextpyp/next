@@ -8,6 +8,7 @@ import io.kotest.matchers.shouldBe
 import java.awt.image.BufferedImage
 import kotlin.io.path.createDirectories
 import kotlin.io.path.div
+import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 
 
@@ -181,6 +182,37 @@ class TestExtractGallery : FunSpec({
 			"number\tlwedge\tfilename\n1\t-60\ta.rec\n2\t-60\tb.rec\n"
 		)
 		ExtractGallery.countVolumeRows(dir) shouldBe 2
+	}
+
+	test("artifactBytes sums image products and skips symlinks and metadata") {
+		val dir = java.nio.file.Files.createTempDirectory("extract-bytes")
+		val mics = dir / "relion" / "Extract" / "Micrographs"
+		mics.createDirectories()
+		(mics / "a.mrcs").writeBytes(ByteArray(100))
+		(mics / "b.mrc").writeBytes(ByteArray(40))
+		(mics / "a_extract.star").writeText("not an image")
+		val link = mics / "linked.mrcs"
+		java.nio.file.Files.createSymbolicLink(link, (mics / "a.mrcs"))
+		ExtractGallery.artifactBytes(dir, ExtractArtifactKind.SpaParticles) shouldBe 140L
+
+		val stacks = dir / "relion" / "stacks"
+		stacks.createDirectories()
+		(stacks / "tilt_stack.mrcs").writeBytes(ByteArray(25))
+		(stacks / "particles.star").writeText("star")
+		val warp = dir / "warp" / "warp_tiltseries" / "particleseries" / "tilt"
+		warp.createDirectories()
+		(warp / "tilt_0001.mrcs").writeBytes(ByteArray(10))
+		ExtractGallery.artifactBytes(dir, ExtractArtifactKind.TomoStacks) shouldBe 35L
+
+		val sva = dir / "sva"
+		sva.createDirectories()
+		(sva / "tilt_spk0001.rec").writeBytes(ByteArray(8))
+		(sva / "tilt_vir0000.txt").writeText("list")
+		ExtractGallery.artifactBytes(dir, ExtractArtifactKind.TomoSubvols) shouldBe 8L
+
+		JobDataLoadContext.use(skipFilesystemCounts = true) {
+			ExtractGallery.artifactBytes(dir, ExtractArtifactKind.SpaParticles) shouldBe null
+		}
 	}
 
 	test("countFilms includes a final name with no newline") {

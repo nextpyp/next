@@ -21,6 +21,9 @@ interface ITomographyStackExtractService {
 
 	@KVBindingRoute("node/${TomographyStackExtractNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String /* Args but serialized */
+
+	@KVBindingRoute("node/${TomographyStackExtractNodeConfig.ID}/artifactSize")
+	suspend fun artifactSize(jobId: String): Long
 }
 
 
@@ -44,7 +47,9 @@ data class TomographyStackExtractData(
 	val numSeries: Long? = null,
 	val galleryImageURLs: List<String>,
 	/** Particles averaged into each [galleryImageURLs] tile, same order. Empty during bulk project load. */
-	val galleryParticleCounts: List<Long> = emptyList()
+	val galleryParticleCounts: List<Long> = emptyList(),
+	/** Bytes in the extracted projection stacks. Null during bulk project load. */
+	val artifactBytes: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

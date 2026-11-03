@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClass2dRefinementData
+import edu.duke.bartesaghi.micromon.services.SingleParticleClass3dSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
@@ -12,6 +13,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleRelionCtfRefineData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionExtractData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionPolishData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionRefinementData
+import edu.duke.bartesaghi.micromon.services.TomographyClass3dSelectionData
 import edu.duke.bartesaghi.micromon.services.TomographyClassSelectionData
 import edu.duke.bartesaghi.micromon.services.Tomography3DAVGData
 import edu.duke.bartesaghi.micromon.services.TomographySvaCenterData
@@ -129,10 +131,12 @@ internal fun JobData.metaInfoLines(): List<String> {
 		}
 	}
 
-	if (this is SingleParticleClassSelectionData || this is TomographyClassSelectionData || this is TomographySvaClassifyData) {
+	if (this is SingleParticleClassSelectionData || this is SingleParticleClass3dSelectionData || this is TomographyClassSelectionData || this is TomographyClass3dSelectionData || this is TomographySvaClassifyData) {
 		val selected = when (this) {
 			is SingleParticleClassSelectionData -> selectedClassNums
+			is SingleParticleClass3dSelectionData -> selectedClassNums
 			is TomographyClassSelectionData -> selectedClassNums
+			is TomographyClass3dSelectionData -> selectedClassNums
 			is TomographySvaClassifyData -> selectedClassNums
 			else -> emptyList()
 		}

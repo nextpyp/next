@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.BlockContentContext
 import edu.duke.bartesaghi.micromon.components.ExtractPreviewGallery
+import edu.duke.bartesaghi.micromon.components.showArtifactSize
 import edu.duke.bartesaghi.micromon.diagram.nodes.TomographyStackExtractNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
@@ -106,10 +107,12 @@ class TomographyStackExtractView(
 			"Total: ${extractJob.numSeries.displayCount()} tilt-series",
 			classes = setOf("micrograph-stats")
 		)
-		bar.div(
-			"Extracted: ${extractJob.numParticles.displayCount()} particle(s)",
-			classes = setOf("micrograph-stats")
-		)
+		bar.showArtifactSize(
+			extractJob.artifactBytes,
+			lead = "Extracted: ${extractJob.numParticles.displayCount()} particle(s)",
+		) {
+			Services.tomographyStackExtract.artifactSize(extractJob.jobId)
+		}
 		content.add(ExtractPreviewGallery(
 			"Projection Averages",
 			extractJob.galleryImageURLs,

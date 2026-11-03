@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.views
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.BlockContentContext
 import edu.duke.bartesaghi.micromon.components.ExtractPreviewGallery
+import edu.duke.bartesaghi.micromon.components.showArtifactSize
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleRelionExtractNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
@@ -106,6 +107,9 @@ class SingleParticleRelionExtractView(
 			"Total: ${extractJob.numParticles.displayCount()} extracted particle(s)",
 			classes = setOf("micrograph-stats")
 		)
+		bar.showArtifactSize(extractJob.artifactBytes) {
+			Services.singleParticleRelionExtract.artifactSize(extractJob.jobId)
+		}
 		content.add(ExtractPreviewGallery(
 			"Particle averages",
 			extractJob.galleryImageURLs,

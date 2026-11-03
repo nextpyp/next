@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.pyp
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
@@ -20,6 +21,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionPolishNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.nodes.Tomography3DAVGNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyCoarseRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyInitialRefinementNodeConfig
@@ -262,9 +264,39 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticlePickingNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
-		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe false
-		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe true
+		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
+	}
+
+	test("3D Class Selection follows Relion 3D classification and feeds refinement, classification, or extraction") {
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleClass3dSelectionNodeConfig) shouldBe true
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleClass3dSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleInitialRefineRelionNodeConfig, SingleParticleClass3dSelectionNodeConfig) shouldBe false
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionClass3dNodeConfig) shouldBe true
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionCtfRefineNodeConfig) shouldBe false
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe false
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleInitialRefineRelionNodeConfig) shouldBe false
+		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleClass3dSelectionNodeConfig) shouldBe false
+		feeds(TomographyRelionClass3dNodeConfig, TomographyClass3dSelectionNodeConfig) shouldBe true
+		feeds(TomographyRelionRefinementNodeConfig, TomographyClass3dSelectionNodeConfig) shouldBe false
+		feeds(TomographyClass3dSelectionNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe true
+		feeds(TomographyClass3dSelectionNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe true
+		feeds(TomographyClass3dSelectionNodeConfig, TomographyStackExtractNodeConfig) shouldBe true
+		feeds(TomographyClass3dSelectionNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+		feeds(TomographyRelionRefinementNodeConfig, TomographyStackExtractNodeConfig) shouldBe true
+		feeds(TomographyRelionClass3dNodeConfig, TomographyStackExtractNodeConfig) shouldBe true
+		feeds(TomographyInitialRefineRelionNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
 	}
 
 	test("SPA 2D Classification only feeds another 2D Classification, Class Selection, or Map operations") {

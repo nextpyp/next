@@ -1,7 +1,9 @@
 package edu.duke.bartesaghi.micromon.components
 
+import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.toBytesString
 import edu.duke.bartesaghi.micromon.extractGalleryNameFromUrl
 import edu.duke.bartesaghi.micromon.extractGalleryUrlWithSize
 import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
@@ -120,6 +122,34 @@ class ExtractPreviewGallery(
 					img.src = "/img/placeholder/${imageSize.id}"
 				}
 			}
+		}
+	}
+}
+
+/**
+ * Paint a saved size immediately. Measure in the background when it is not saved yet.
+ * [lead] shares the size's row so a status bar can stay within two lines.
+ */
+fun Div.showArtifactSize(known: Long?, lead: String? = null, load: suspend () -> Long) {
+	val line = div(classes = setOf("micrograph-stats"))
+	fun paint(bytes: Long?) {
+		val size = bytes?.let { "Size: ${it.toBytesString()}" }
+		val text = listOfNotNull(lead?.takeIf { it.isNotBlank() }, size).joinToString(", ")
+		if (text.isEmpty()) {
+			line.hide()
+		} else {
+			line.content = text
+			line.show()
+		}
+	}
+	paint(known)
+	if (known != null) {
+		return
+	}
+	AppScope.launch {
+		try {
+			paint(load())
+		} catch (_: Throwable) {
 		}
 	}
 }

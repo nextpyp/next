@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.slowIOs
 import edu.duke.bartesaghi.micromon.write
 import java.awt.Color
 import java.awt.image.BufferedImage
+import java.nio.file.Files
 import java.nio.file.Path
 import javax.imageio.ImageIO
 import javax.imageio.stream.FileImageInputStream
@@ -21,6 +22,12 @@ import kotlin.io.path.readLines
 enum class ExtractGalleryKind(val suffix: String) {
 	StackAvg("_stack_avg.webp"),
 	ZProj("_zproj.webp")
+}
+
+enum class ExtractArtifactKind {
+	SpaParticles,
+	TomoStacks,
+	TomoSubvols
 }
 
 
@@ -335,6 +342,63 @@ object ExtractGallery {
 			?.count { it.name.endsWith("_stack.mrcs") }
 			?.toLong()
 			?: 0
+	}
+
+	/**
+	 * Bytes in the image products this block wrote.
+	 * Null on a project-wide load, which does not walk the filesystem.
+	 * Symlinks are skipped so linked micrographs are not counted as extracts.
+	 */
+	fun artifactBytes(jobDir: Path, kind: ExtractArtifactKind): Long? {
+		if (JobDataLoadContext.skipFilesystemCounts) {
+			return null
+		}
+		return measureArtifactBytes(jobDir, kind)
+	}
+
+	/** Directory listing of image products. Does not read file contents. */
+	fun measureArtifactBytes(jobDir: Path, kind: ExtractArtifactKind): Long =
+		when (kind) {
+			ExtractArtifactKind.SpaParticles -> sumMatching(
+				jobDir / "relion" / "Extract" / "Micrographs"
+			) { name -> name.endsWith(".mrcs") || name.endsWith(".mrc") }
+			ExtractArtifactKind.TomoStacks ->
+				sumMatching(jobDir / "relion" / "stacks") { name ->
+					name.endsWith("_stack.mrcs") || name.endsWith("_stack.mrc")
+				} + sumNestedMatching(
+					jobDir / "warp" / "warp_tiltseries" / "particleseries"
+				) { name -> name.endsWith(".mrcs") }
+			ExtractArtifactKind.TomoSubvols -> sumMatching(jobDir / "sva") { name ->
+				"_spk" in name && name.endsWith(".rec")
+			}
+		}
+
+	private fun sumMatching(dir: Path, include: (String) -> Boolean): Long {
+		val folder = dir.toFile()
+		if (!folder.isDirectory) {
+			return 0
+		}
+		var total = 0L
+		folder.listFiles()?.forEach { file ->
+			if (file.isFile && !Files.isSymbolicLink(file.toPath()) && include(file.name)) {
+				total += file.length()
+			}
+		}
+		return total
+	}
+
+	private fun sumNestedMatching(dir: Path, include: (String) -> Boolean): Long {
+		val folder = dir.toFile()
+		if (!folder.isDirectory) {
+			return 0
+		}
+		var total = 0L
+		folder.listFiles()?.forEach { child ->
+			if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
+				total += sumMatching(child.toPath(), include)
+			}
+		}
+		return total
 	}
 
 	/** Tilt-series represented by a `.films` list, including a final line with no newline. */

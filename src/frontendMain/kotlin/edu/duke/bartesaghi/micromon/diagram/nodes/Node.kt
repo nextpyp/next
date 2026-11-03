@@ -916,7 +916,9 @@ fun ReactBuilder.renderSvaJobInfo(info: String) {
 
 suspend fun runProjectJobs(project: ProjectData, jobIds: List<String>) {
 	edu.duke.bartesaghi.micromon.views.SingleParticleClassSelectionView.commitPendingFor(jobIds)
+	edu.duke.bartesaghi.micromon.views.SingleParticleClass3dSelectionView.commitPendingFor(jobIds)
 	edu.duke.bartesaghi.micromon.views.TomographyClassSelectionView.commitPendingFor(jobIds)
+	edu.duke.bartesaghi.micromon.views.TomographyClass3dSelectionView.commitPendingFor(jobIds)
 	edu.duke.bartesaghi.micromon.views.TomographySvaClassifyView.commitPendingFor(jobIds)
 	edu.duke.bartesaghi.micromon.views.TomographySvaRefineView.commitPendingFor(jobIds)
 	Services.projects.run(project.owner.id, project.projectId, jobIds)

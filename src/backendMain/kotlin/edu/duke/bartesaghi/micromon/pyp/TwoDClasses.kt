@@ -112,12 +112,21 @@ class TwoDClasses(
 		 * Particle rows are counted for the newest iteration only. Older iterations
 		 * keep the class list from their model star.
 		 */
+		/**
+		 * Highest `run_itNNN`. File mtime is not iteration order: a later write of an
+		 * earlier iteration must not hide the final data star the selection job filters.
+		 */
+		fun finalByIteration(classes: List<TwoDClasses>): TwoDClasses? =
+			classes.maxWithOrNull(compareBy<TwoDClasses> {
+				Class2dSplitIds.iterationNumber(it.twoDClassesId) ?: Int.MIN_VALUE
+			}.thenBy { it.created })
+
 		fun withLatestParticleCounts(job: Job, classes: List<TwoDClasses>): List<TwoDClasses> {
-			val latestId = classes.maxByOrNull { it.created }?.twoDClassesId
+			val latestId = finalByIteration(classes)?.twoDClassesId
 			return classes.map { item ->
-				val countLatest = item.twoDClassesId == latestId && item.classes.all { it.numParticles == 0 }
-				if (item.classes.isEmpty() || countLatest) {
-					withMetadata(job, item)
+				val isFinal = item.twoDClassesId == latestId
+				if (item.classes.isEmpty() || isFinal) {
+					withMetadata(job, item, forceParticleCounts = isFinal)
 				} else {
 					item
 				}
@@ -261,8 +270,9 @@ class TwoDClasses(
 			return maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
 		}
 
-		fun withMetadata(job: Job, twoDClasses: TwoDClasses): TwoDClasses {
-			val needsEnrichment = twoDClasses.classes.isEmpty()
+		fun withMetadata(job: Job, twoDClasses: TwoDClasses, forceParticleCounts: Boolean = false): TwoDClasses {
+			val needsEnrichment = forceParticleCounts
+				|| twoDClasses.classes.isEmpty()
 				|| twoDClasses.classes.all { it.numParticles == 0 }
 			if (!needsEnrichment || JobDataLoadContext.skipFilesystemCounts) {
 				return twoDClasses

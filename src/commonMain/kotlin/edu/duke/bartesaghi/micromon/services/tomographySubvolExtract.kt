@@ -21,6 +21,9 @@ interface ITomographySubvolExtractService {
 
 	@KVBindingRoute("node/${TomographySubvolExtractNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String /* Args but serialized */
+
+	@KVBindingRoute("node/${TomographySubvolExtractNodeConfig.ID}/artifactSize")
+	suspend fun artifactSize(jobId: String): Long
 }
 
 
@@ -42,7 +45,9 @@ data class TomographySubvolExtractData(
 	val numParticles: Long? = null,
 	/** Null while the project-wide load skips the filesystem count. */
 	val numSeries: Long? = null,
-	val galleryImageURLs: List<String>
+	val galleryImageURLs: List<String>,
+	/** Bytes in the extracted sub-volumes. Null during bulk project load. */
+	val artifactBytes: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values

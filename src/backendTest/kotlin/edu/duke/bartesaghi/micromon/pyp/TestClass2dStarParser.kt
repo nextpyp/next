@@ -144,6 +144,9 @@ class TestClass2dStarParser : FunSpec({
 		Class2dSplitIds.fileStem("split3_run_it200_classes") shouldBe "run_it200_classes"
 		Class2dSplitIds.parseSplitIndex("run_it200_classes") shouldBe null
 		Class2dSplitIds.fileStem("run_it200_classes") shouldBe "run_it200_classes"
+		Class2dSplitIds.iterationNumber("run_it190") shouldBe 190
+		Class2dSplitIds.iterationNumber("split1_run_it200_classes") shouldBe 200
+		Class2dSplitIds.iterationNumber("classes") shouldBe null
 	}
 
 	test("gives each Class2D split its own classes id") {

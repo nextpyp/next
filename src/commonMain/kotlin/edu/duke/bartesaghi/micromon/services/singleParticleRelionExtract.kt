@@ -21,6 +21,9 @@ interface ISingleParticleRelionExtractService {
 
 	@KVBindingRoute("node/${SingleParticleRelionExtractNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String /* Args but serialized */
+
+	@KVBindingRoute("node/${SingleParticleRelionExtractNodeConfig.ID}/artifactSize")
+	suspend fun artifactSize(jobId: String): Long
 }
 
 
@@ -42,7 +45,9 @@ data class SingleParticleRelionExtractData(
 	val numParticles: Long? = null,
 	val galleryImageURLs: List<String> = emptyList(),
 	/** Particles averaged into each [galleryImageURLs] tile, same order. Empty during bulk project load. */
-	val galleryParticleCounts: List<Long> = emptyList()
+	val galleryParticleCounts: List<Long> = emptyList(),
+	/** Bytes in the extracted particle stacks. Null during bulk project load. */
+	val artifactBytes: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
