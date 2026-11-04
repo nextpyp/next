@@ -47,7 +47,7 @@ private fun printSharedExecDir() {
 private fun printBinds() {
 	val paths = ArrayList<Path>().apply {
 		addAll(Config.instance.pyp.binds)
-		Config.instance.slurm?.key?.let { add(it) }
+		Config.instance.slurm?.logins?.map { it.key }?.distinct()?.forEach { add(it) }
 		addAll(Config.instance.web.workflowDirs)
 		Config.instance.slurm?.templatesDir?.let { add(it) }
 	}

@@ -46,8 +46,16 @@ object SlurmQueue {
 			} else {
 				filterReadable(enriched) { user.canRead(it.owner) }
 			}
-			val live = liveJobs(readable.mapNotNull { it.pending.slurmId })
-			pairWithListed(readable, { it.pending.slurmId }, live).mapNotNull { (item, listed) ->
+			val live = liveJobs(readable)
+			pairWithListed(readable, { item ->
+				val slurmId = item.pending.slurmId
+				val loginId = item.pending.loginId
+				if (slurmId == null || loginId == null) {
+					null
+				} else {
+					SBatch.QueueKey(loginId, slurmId)
+				}
+			}, live).mapNotNull { (item, listed) ->
 				try {
 					toRow(item, listed)
 				} catch (t: Throwable) {
@@ -69,15 +77,15 @@ object SlurmQueue {
 		items.filter(canRead)
 
 	/** Pairs candidates with their `squeue` row, dropping the ones Slurm has no record of. */
-	internal fun <T> pairWithListed(
+	internal fun <T, K> pairWithListed(
 		items: List<T>,
-		slurmIdOf: (T) -> Long?,
-		listed: Map<Long,SQueue.ListedJob>
+		keyOf: (T) -> K?,
+		listed: Map<K,SQueue.ListedJob>
 	): List<Pair<T,SQueue.ListedJob>> =
 		items.mapNotNull { item ->
-			val slurmId = slurmIdOf(item)
+			val key = keyOf(item)
 				?: return@mapNotNull null
-			val job = listed[slurmId]
+			val job = listed[key]
 				?: return@mapNotNull null
 			item to job
 		}
@@ -85,6 +93,9 @@ object SlurmQueue {
 	private data class Pending(
 		val clusterJobId: String,
 		val slurmId: Long?,
+		/** Login the live squeue call should use. Null when that login is no longer configured. */
+		val loginId: String?,
+		val loginName: String?,
 		val webName: String?,
 		val clusterName: String?,
 		val osUsername: String?,
@@ -142,7 +153,7 @@ object SlurmQueue {
 		val launches = try {
 			Database.instance.cluster.launches.getMany(
 				logs.map { it.first },
-				Projections.include("_id", "name", "clusterName", "osUsername", "owner", "commands.arraySize")
+				Projections.include("_id", "name", "clusterName", "osUsername", "owner", "commands.arraySize", "loginId")
 			)
 		} catch (t: Throwable) {
 			Backend.log.error("Failed to load cluster launches for queue listing", t.cleanupStackTrace())
@@ -151,9 +162,13 @@ object SlurmQueue {
 		return logs.mapNotNull { (clusterJobId, log) ->
 			val launch = launches[clusterJobId] ?: return@mapNotNull null
 			try {
+				val storedLogin = launch.getString("loginId") ?: log.launchResult?.loginId
+				val (loginId, loginName) = resolveLogin(storedLogin)
 				Pending(
 					clusterJobId = clusterJobId,
 					slurmId = log.launchResult?.jobId,
+					loginId = loginId,
+					loginName = loginName,
 					webName = launch.getString("name"),
 					clusterName = launch.getString("clusterName"),
 					osUsername = launch.getString("osUsername"),
@@ -285,14 +300,30 @@ object SlurmQueue {
 		}
 	}
 
-	private suspend fun liveJobs(slurmIds: List<Long>): Map<Long, SQueue.ListedJob> {
-		if (slurmIds.isEmpty()) {
-			return emptyMap()
+	private fun resolveLogin(stored: String?): Pair<String?,String?> {
+		val sbatch = Cluster.instance as? SBatch
+			?: return stored to null
+		val login = sbatch.config.loginForJob(stored)
+		if (login == null) {
+			Backend.log.warn("SLURM login \"{}\" is not configured; skipping its live queue lookup", stored)
+			return null to stored
 		}
+		return login.id to login.name
+	}
+
+	private suspend fun liveJobs(items: List<Enriched>): Map<SBatch.QueueKey,SQueue.ListedJob> {
 		val sbatch = Cluster.instance as? SBatch
 			?: return emptyMap()
+		val keys = items.mapNotNull { item ->
+			val slurmId = item.pending.slurmId ?: return@mapNotNull null
+			val loginId = item.pending.loginId ?: return@mapNotNull null
+			SBatch.QueueKey(loginId, slurmId)
+		}
+		if (keys.isEmpty()) {
+			return emptyMap()
+		}
 		return try {
-			sbatch.listQueue(slurmIds)
+			sbatch.listQueue(keys)
 		} catch (t: Throwable) {
 			Backend.log.warn("Failed to list Slurm queue", t.cleanupStackTrace())
 			emptyMap()
@@ -352,6 +383,8 @@ object SlurmQueue {
 		return SlurmQueueRow(
 			clusterJobId = pending.clusterJobId,
 			slurmId = pending.slurmId ?: live.slurmId,
+			loginId = pending.loginId,
+			loginName = pending.loginName,
 			webName = pending.webName,
 			clusterName = pending.clusterName,
 			osUsername = pending.osUsername,

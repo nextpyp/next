@@ -8,7 +8,7 @@ import edu.duke.bartesaghi.micromon.linux.CommandExecutor
 
 class SQueue(
 	val commandExecutor: CommandExecutor,
-	val config: Config.Slurm,
+	val login: Config.Slurm.Login,
 	val osUsername: String? = null
 ) {
 
@@ -21,8 +21,6 @@ class SQueue(
 		 * https://slurm.schedmd.com/squeue.html#OPT_format
 		 */
 		const val LIST_FORMAT = "%A|%i|%j|%u|%T|%P|%r|%N|%M|%l"
-
-		const val LIST_CHUNK_SIZE = 200
 
 		private val invalidJobLine = "slurm_load_jobs error: Invalid job id specified"
 
@@ -58,8 +56,14 @@ class SQueue(
 			)
 		}
 
+		/**
+		 * Console readers deliver stdout in chunks, not necessarily one line each.
+		 * A chunk that contains [invalidJobLine] still has to yield the real job lines in it.
+		 */
 		fun parseLines(lines: List<String>): List<RawLine> =
-			lines.mapNotNull { parseLine(it) }
+			lines.flatMap { chunk ->
+				chunk.lineSequence().mapNotNull { parseLine(it) }
+			}
 
 		fun aggregate(lines: List<RawLine>): Map<Long, ListedJob> {
 			if (lines.isEmpty()) {
@@ -145,7 +149,7 @@ class SQueue(
 	 */
 	private suspend fun call(jobId: Long, format: String): String? {
 
-		var cmd = Command(config.cmdSqueue,
+		var cmd = Command(login.cmdSqueue,
 			"-j", jobId.toString(),
 			"-h", "--format=$format"
 		)
@@ -166,27 +170,26 @@ class SQueue(
 	}
 
 	/**
-	 * One squeue call (chunked) for many parent job ids. Array tasks fold onto the parent id.
+	 * Live queue for this login, restricted to [jobIds]. Array tasks fold onto the parent id.
 	 * Does not wrap as a per-job OS user; runs as the configured Slurm login identity.
+	 *
+	 * The listing is the whole queue, not `squeue -j`. NextPYP keeps unfinished logs for jobs
+	 * Slurm has already forgotten, and a `-j` list that contains one of those ids fails the
+	 * entire request on some controllers.
 	 */
 	suspend fun list(jobIds: Collection<Long>): Map<Long, ListedJob> {
-		val unique = jobIds.filter { it > 0 }.distinct()
-		if (unique.isEmpty()) {
+		val wanted = jobIds.filter { it > 0 }.toSet()
+		if (wanted.isEmpty()) {
 			return emptyMap()
 		}
-		val out = LinkedHashMap<Long, ListedJob>()
-		for (chunk in unique.chunked(LIST_CHUNK_SIZE)) {
-			val cmd = Command(config.cmdSqueue,
-				"-j", chunk.joinToString(","),
-				"-h", "--format=$LIST_FORMAT"
-			)
-			val lines = commandExecutor.connection {
-				exec(cmd)
-					.console
-			}
-			out.putAll(aggregate(parseLines(lines)))
+		val cmd = Command(login.cmdSqueue,
+			"-a", "-h", "--format=$LIST_FORMAT"
+		)
+		val lines = commandExecutor.connection {
+			exec(cmd)
+				.console
 		}
-		return out
+		return aggregate(parseLines(lines)).filterKeys { it in wanted }
 	}
 
 	suspend fun isActive(jobId: Long): Boolean {

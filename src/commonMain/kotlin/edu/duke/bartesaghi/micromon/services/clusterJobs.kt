@@ -53,9 +53,22 @@ interface IClusterJobsService {
  * One unfinished nextPYP cluster job joined with live `squeue` fields when available.
  */
 @Serializable
+data class SlurmLoginOption(
+	val id: String,
+	val name: String,
+	/** Logins that share an instance talk to the same SLURM controller. */
+	val instance: String,
+	val host: String?,
+	val default: Boolean,
+)
+
+@Serializable
 data class SlurmQueueRow(
 	val clusterJobId: String,
 	val slurmId: Long?,
+	/** Login node the job was submitted through, when this server has more than one. */
+	val loginId: String? = null,
+	val loginName: String? = null,
 	val webName: String?,
 	val clusterName: String?,
 	val osUsername: String?,

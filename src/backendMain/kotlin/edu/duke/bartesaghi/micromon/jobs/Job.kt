@@ -556,7 +556,8 @@ abstract class Job(
 			args = listOf("-params_file=$paramsPath"),
 			params = argValuesToml,
 			launchArgs = argValues.toSbatchArgs(),
-			template = argValues.slurmTemplateFor(SlurmResourceSection.Launch)
+			template = argValues.slurmTemplateFor(SlurmResourceSection.Launch),
+			loginId = project.slurmLogin
 		)
 	}
 

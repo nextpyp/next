@@ -449,6 +449,8 @@ class DashboardView : View {
 		)
 
 		val nameText = win.text(label = "Name")
+		val loginHolder = win.div()
+		var loginSelect: SelectInput? = null
 		val folderChooser = CreateFolderChooser().control("Folder")
 		val advancedCheck = LabeledToggle(
 			value = false,
@@ -485,6 +487,27 @@ class DashboardView : View {
 			folderChooser.value = Services.projects.pickFolder()
 			folderChooser.input.setFolderName("")
 		}
+		AppScope.launch {
+			val logins = try {
+				Services.projects.slurmLogins()
+			} catch (_: Throwable) {
+				return@launch
+			}
+			if (logins.size < 2) {
+				return@launch
+			}
+			loginHolder.div("SLURM login node")
+			val select = SelectInput(
+				logins.map { login ->
+					val suffix = if (login.default) " (default)" else ""
+					login.id to "${login.name}$suffix"
+				}
+			).apply {
+				value = logins.firstOrNull { it.default }?.id ?: logins.first().id
+			}
+			loginHolder.add(select)
+			loginSelect = select
+		}
 
 		fun submit() {
 
@@ -498,7 +521,7 @@ class DashboardView : View {
 			AppScope.launch {
 
 				val project = try {
-					Services.projects.create(name, path)
+					Services.projects.create(name, path, loginSelect?.value)
 				} catch (t: Throwable) {
 					errorsElem.removeAll()
 					errorsElem.errorMessage(t)
@@ -694,6 +717,7 @@ class DashboardView : View {
 				project,
 				includeStar = false,
 				onRenamed = { updated -> replaceProject(updated) },
+				onSlurmLoginChanged = { updated -> replaceProject(updated) },
 				onDeleted = { afterProjectDeleted(project) },
 				onDeleteFailed = { restoreDeletedProject(project) },
 				onTransferStarted = { runningJobsPanel.showTransfer(it) },

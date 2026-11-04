@@ -47,6 +47,21 @@ class TestSQueue : FunSpec({
 		SQueue.parseLine("not-a-job") shouldBe null
 	}
 
+	test("keeps job lines that share a chunk with an invalid-id error") {
+		val chunk = """
+			10|10|pyp_launch|ab690|RUNNING|cpu|None|n1|00:01:00|01:00:00
+			slurm_load_jobs error: Invalid job id specified
+			9294611|9294611|pyp_relion_refine|ab690|PENDING|bartesaghilab-a6000|Resources||0:00|1-00:00:00
+		""".trimIndent()
+		val jobs = SQueue.aggregate(SQueue.parseLines(listOf(chunk)))
+		jobs.size shouldBe 2
+		jobs shouldContainKey 10L
+		jobs shouldContainKey 9294611L
+		jobs.getValue(9294611L).state shouldBe "PENDING"
+		jobs.getValue(9294611L).reason shouldBe "Resources"
+		jobs.getValue(9294611L).nodes.shouldBeNull()
+	}
+
 	test("aggregates array tasks onto one parent row and prefers RUNNING") {
 		val lines = SQueue.parseLines(listOf(
 			"10|10_1|pyp_cspswarm|ab690|PENDING|gpu|Resources|(null)|0:00|02:00:00",

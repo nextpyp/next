@@ -4,15 +4,18 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.Commands
+import com.mongodb.client.model.Projections
 import edu.duke.bartesaghi.micromon.linux.Command
 import edu.duke.bartesaghi.micromon.linux.CommandExecutor
 import edu.duke.bartesaghi.micromon.linux.LocalCommandExecutor
 import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
+import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 
 
 class SBatch(val config: Config.Slurm) : Cluster {
@@ -42,23 +45,41 @@ class SBatch(val config: Config.Slurm) : Cluster {
 	override val commandsConfig: Commands.Config get() =
 		config.commandsConfig
 
-	// submit jobs over SSH if a SLURM host is configured,
-	// otherwise submit locally using the host processor
-	private val commandExecutor: CommandExecutor =
-		config.host
-			?.let {
-				SSHPool(SshPoolConfig(
-					config.user,
-					it,
-					config.key,
-					config.port,
-					config.maxConnections,
-					config.timeoutSeconds
-				))
-			}
-			?: LocalCommandExecutor()
+	/** One pool per remote login. A login with no host runs commands on this machine. */
+	private val localExecutor = LocalCommandExecutor()
+	private val sshPools = ConcurrentHashMap<String,SSHPool>()
+
+	private fun executor(login: Config.Slurm.Login): CommandExecutor {
+		val host = login.host
+			?: return localExecutor
+		return sshPools.getOrPut(login.id) {
+			SSHPool(SshPoolConfig(
+				login.user,
+				host,
+				login.key,
+				login.port,
+				login.maxConnections,
+				login.timeoutSeconds
+			))
+		}
+	}
+
+	/**
+	 * Login that should receive sbatch, squeue, and scancel for this job.
+	 * Null when the job names a login that is no longer in the config.
+	 */
+	fun loginFor(clusterJob: ClusterJob): Config.Slurm.Login? =
+		config.loginForJob(clusterJob.loginId)
 
 	override fun validate(job: ClusterJob) {
+
+		val login = SlurmTargets.choose(
+			requestedId = job.loginId,
+			dependencyLoginIds = dependencyLoginIds(job),
+			logins = config.logins,
+			defaultLoginId = config.defaultLoginId,
+		)
+		job.assignLogin(login.id)
 
 		val args = job.argsParsed
 
@@ -90,6 +111,18 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			throw ClusterJob.ValidationFailedException(t)
 		}
 	}
+
+	private fun dependencyLoginIds(job: ClusterJob): List<String?> =
+		job.deps.map { dep ->
+			val depJobId = dep.substringBefore('_')
+			val doc = Database.instance.cluster.launches.get(
+				depJobId,
+				Projections.include("loginId"),
+			) ?: throw ClusterJob.ValidationFailedException(
+				"Dependency $depJobId was not found, so its SLURM login node is unknown"
+			)
+			doc.getString("loginId")
+		}
 
 	override suspend fun buildScript(clusterJob: ClusterJob, commands: String): String {
 
@@ -136,6 +169,13 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			template.args.job["type"] = it
 		}
 
+		// which login node, and which SLURM controller, this script is being submitted through
+		loginFor(clusterJob)?.let { login ->
+			template.args.job["login"] = login.id
+			template.args.job["login_name"] = login.name
+			template.args.job["slurm_instance"] = login.instance
+		}
+
 		template.args.job["commands"] = commands
 
 		return templates.eval(template)
@@ -143,9 +183,16 @@ class SBatch(val config: Config.Slurm) : Cluster {
 
 	override suspend fun launch(clusterJob: ClusterJob, scriptPath: Path): ClusterJob.LaunchResult? {
 
+		val login = loginFor(clusterJob)
+			?: throw ClusterJob.LaunchFailedException(
+				"SLURM login node \"${clusterJob.loginId}\" is not configured",
+				emptyList(),
+				null
+			)
+
 		// build the sbatch command and add any args
 		// NOTE: argument sanitization is handled by Command.toSafeShellString(), so we don't need to double-sanitize each argument here
-		var sbatch = Command(config.cmdSbatch)
+		var sbatch = Command(login.cmdSbatch)
 		sbatch.args.add("--output=${clusterJob.outPathMask()}")
 		sbatch.args.add("$scriptPath")
 
@@ -157,8 +204,8 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		// add environment vars from the job submission
 		sbatch.envvars.addAll(clusterJob.env)
 
-		// call sbatch on the SLURM host and wait for the job to submit
-		val result = commandExecutor
+		// call sbatch on the chosen login node and wait for the job to submit
+		val result = executor(login)
 			.connection {
 
 				// last chance to abort submission before SLURM gets the job
@@ -187,23 +234,58 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		return ClusterJob.LaunchResult(
 			sbatchId,
 			result.console.joinToString("\n"),
-			sbatch.toShellSafeString()
+			sbatch.toShellSafeString(),
+			login.id
 		)
 	}
 
-	override suspend fun waitingReason(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): String? =
-		launchResult.jobId
-			?.let { SQueue(commandExecutor, config, clusterJob.osUsername).reason(it) }
-			?.let { "Job has been submitted to SLURM. The SLURM status is: ${it.name}: ${it.description}" }
+	override suspend fun waitingReason(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): String? {
+		val login = loginFor(clusterJob)
+			?: return "Unknown SLURM login node \"${clusterJob.loginId}\""
+		return launchResult.jobId
+			?.let { SQueue(executor(login), login, clusterJob.osUsername).reason(it) }
+			?.let { "Job has been submitted through ${login.name}. The SLURM status is: ${it.name}: ${it.description}" }
+	}
 
 	override suspend fun isKnownToCluster(clusterJob: ClusterJob, launchResult: ClusterJob.LaunchResult): Boolean? {
 		val jobId = launchResult.jobId
 			?: return false
-		return SQueue(commandExecutor, config, clusterJob.osUsername).isActive(jobId)
+		val login = loginFor(clusterJob)
+			?: return null
+		return SQueue(executor(login), login, clusterJob.osUsername).isActive(jobId)
 	}
 
-	suspend fun listQueue(jobIds: Collection<Long>): Map<Long, SQueue.ListedJob> =
-		SQueue(commandExecutor, config).list(jobIds)
+	/**
+	 * Asks each login node only about the jobs that were submitted through it.
+	 * Job ids from different SLURM instances are not interchangeable.
+	 */
+	suspend fun listQueue(keys: Collection<QueueKey>): Map<QueueKey,SQueue.ListedJob> {
+		if (keys.isEmpty()) {
+			return emptyMap()
+		}
+		val out = LinkedHashMap<QueueKey,SQueue.ListedJob>()
+		for ((loginId, group) in keys.groupBy { it.loginId }) {
+			val login = config.loginById[loginId]
+			if (login == null) {
+				Backend.log.warn("Skipping queue lookup for unknown SLURM login {}", loginId)
+				continue
+			}
+			// One login's squeue or SSH failure used to discard every other login too,
+			// which is how the admin tab came back empty while a single-login lookup still worked.
+			val listed = try {
+				SQueue(executor(login), login).list(group.map { it.slurmId })
+			} catch (t: Throwable) {
+				Backend.log.warn("Failed to list Slurm queue on login {}", loginId, t.cleanupStackTrace())
+				continue
+			}
+			for ((slurmId, job) in listed) {
+				out[QueueKey(loginId, slurmId)] = job
+			}
+		}
+		return out
+	}
+
+	data class QueueKey(val loginId: String, val slurmId: Long)
 
 	override suspend fun cancel(clusterJobs: List<ClusterJob>) {
 
@@ -221,36 +303,50 @@ class SBatch(val config: Config.Slurm) : Cluster {
 				clusterJob to slurmId
 			}
 
-		val commands = launchedClusterJobs.map { (clusterJob, slurmId) ->
-
-			// build the scancel command
-			var scancel = Command(config.cmdScancel, slurmId.toString())
-
-			// run the job as the specified OS user, if needed
-			if (clusterJob.osUsername != null) {
-				scancel = Backend.instance.userProcessors.get(clusterJob.osUsername).wrap(scancel)
-			}
-
-			scancel
+		val byLogin = launchedClusterJobs.groupBy { (clusterJob, _) ->
+			loginFor(clusterJob)?.id
 		}
-
-		for ((clusterJob, slurmId) in launchedClusterJobs) {
-			Backend.log.debug("calling scancel clusterJob={}  SLURMid={} ...", clusterJob.id, slurmId)
-		}
-
-		// run the commands on the SLURM login node
-		val results = commandExecutor.connection {
-			commands.map { cmd ->
-				exec(cmd)
+		val unknown = byLogin[null]
+		if (unknown != null) {
+			for ((clusterJob, slurmId) in unknown) {
+				Backend.log.warn(
+					"Not cancelling cluster job {} (SLURM id {}): login node \"{}\" is not configured",
+					clusterJob.id, slurmId, clusterJob.loginId
+				)
 			}
 		}
 
-		// record the result of the scancel
-		for ((launchedClusterJob, result) in launchedClusterJobs.zip(results)) {
-			val (clusterJob, slurmId) = launchedClusterJob
-			Backend.log.debug("scancel result (clusterJob={}, SLURMid={})  exit={}  console:\n\t{}",
-				clusterJob.id, slurmId, result.exitCode, result.console.joinToString("\n\t")
-			)
+		for ((loginId, jobs) in byLogin) {
+			if (loginId == null) {
+				continue
+			}
+			val login = config.loginById[loginId]
+				?: continue
+			val commands = jobs.map { (clusterJob, slurmId) ->
+				var scancel = Command(login.cmdScancel, slurmId.toString())
+				if (clusterJob.osUsername != null) {
+					scancel = Backend.instance.userProcessors.get(clusterJob.osUsername).wrap(scancel)
+				}
+				scancel
+			}
+			for ((clusterJob, slurmId) in jobs) {
+				Backend.log.debug(
+					"calling scancel clusterJob={}  SLURMid={}  login={} ...",
+					clusterJob.id, slurmId, loginId
+				)
+			}
+			val results = executor(login).connection {
+				commands.map { cmd ->
+					exec(cmd)
+				}
+			}
+			for ((launchedClusterJob, result) in jobs.zip(results)) {
+				val (clusterJob, slurmId) = launchedClusterJob
+				Backend.log.debug(
+					"scancel result (clusterJob={}, SLURMid={}, login={})  exit={}  console:\n\t{}",
+					clusterJob.id, slurmId, loginId, result.exitCode, result.console.joinToString("\n\t")
+				)
+			}
 		}
 	}
 

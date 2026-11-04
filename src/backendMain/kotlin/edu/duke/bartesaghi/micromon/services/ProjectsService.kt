@@ -84,7 +84,7 @@ actual class ProjectsService : IProjectsService {
 		return projects.sortedByDescending { it.created }
 	}
 
-	override suspend fun create(name: String, path: String?): ProjectData = sanitizeExceptions {
+	override suspend fun create(name: String, path: String?, slurmLogin: String?): ProjectData = sanitizeExceptions {
 
 		// authenticate the user
 		val user = call.authOrThrow()
@@ -133,7 +133,8 @@ actual class ProjectsService : IProjectsService {
 				projectNumber = projectNumber,
 				name = name,
 				created = Instant.now(),
-				path = path
+				path = path,
+				slurmLogin = checkedSlurmLogin(slurmLogin)
 			)
 		}
 
@@ -165,6 +166,40 @@ actual class ProjectsService : IProjectsService {
 		}
 
 		throw ServiceException("Failed to find a unique folder for the project after $numTries attempts")
+	}
+
+	override suspend fun slurmLogins(): List<SlurmLoginOption> = sanitizeExceptions {
+		call.authOrThrow()
+		val slurm = Config.instance.slurm
+			?: return emptyList()
+		slurm.logins.map { login ->
+			SlurmLoginOption(
+				id = login.id,
+				name = login.name,
+				instance = login.instance,
+				host = login.host,
+				default = login.id == slurm.defaultLoginId,
+			)
+		}
+	}
+
+	override suspend fun setSlurmLogin(userId: String, projectId: String, slurmLogin: String?): ProjectData = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val project = user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+		project.saveSlurmLogin(checkedSlurmLogin(slurmLogin))
+		project.toData(user)
+	}
+
+	private fun checkedSlurmLogin(id: String?): String? {
+		if (id.isNullOrBlank()) {
+			return null
+		}
+		val slurm = Config.instance.slurm
+			?: throw ServiceException("SLURM is not configured on this server")
+		if (slurm.loginById[id] == null) {
+			throw ServiceException("Unknown SLURM login node \"$id\"")
+		}
+		return id
 	}
 
 	override suspend fun suggestFolderName(name: String): String = sanitizeExceptions {

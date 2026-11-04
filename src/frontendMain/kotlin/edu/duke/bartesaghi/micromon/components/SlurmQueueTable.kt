@@ -174,6 +174,13 @@ class SlurmQueueTable(
 				sorterFunction = proxy.sorter { it.slurmId ?: Long.MAX_VALUE }
 			),
 			ColumnDefinition(
+				title = "Cluster",
+				formatterComponentFunction = proxy.formatter { row ->
+					Span(row.loginName ?: row.loginId ?: "—")
+				},
+				sorterFunction = proxy.sorter { it.loginName ?: it.loginId ?: "" }
+			),
+			ColumnDefinition(
 				title = "Name",
 				formatterComponentFunction = proxy.formatter { row ->
 					Span(row.displayName())
@@ -228,7 +235,7 @@ class SlurmQueueTable(
 			)
 		)
 		if (admin) {
-			columns.add(2, ColumnDefinition(
+			columns.add(3, ColumnDefinition(
 				title = "User",
 				formatterComponentFunction = proxy.formatter { row ->
 					Span(row.projectOwnerName ?: row.osUsername ?: row.slurmUser ?: "—")
@@ -308,6 +315,8 @@ class SlurmQueueTable(
 				|| (row.sessionName?.lowercase()?.contains(query) == true)
 				|| (row.jobName?.lowercase()?.contains(query) == true)
 				|| (row.slurmId?.toString()?.contains(query) == true)
+				|| (row.loginName?.lowercase()?.contains(query) == true)
+				|| (row.loginId?.lowercase()?.contains(query) == true)
 			val matchesState = stateVal.isEmpty() || (row.state ?: row.runStatus.name) == stateVal
 			val matchesPart = partVal.isEmpty() || row.partition == partVal
 			val matchesUser = userVal.isEmpty()

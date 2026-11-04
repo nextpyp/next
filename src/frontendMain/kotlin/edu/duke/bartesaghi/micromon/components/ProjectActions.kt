@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
 import io.kvision.core.onEvent
+import io.kvision.form.select.SelectInput
 import io.kvision.form.select.SelectRemoteInput
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
@@ -52,6 +53,7 @@ object ProjectActions {
 		includeStar: Boolean = true,
 		onStarredChanged: (Boolean) -> Unit = {},
 		onRenamed: (ProjectData) -> Unit = {},
+		onSlurmLoginChanged: (ProjectData) -> Unit = {},
 		onDeleted: () -> Unit = {},
 		onDeleteFailed: () -> Unit = {},
 		onTransferStarted: (ProjectTransferData) -> Unit = {},
@@ -70,6 +72,9 @@ object ProjectActions {
 		if (project.canWrite()) {
 			add(RowActionsMenu.Item("Rename", "fas fa-i-cursor") {
 				showRename(project, onRenamed)
+			})
+			add(RowActionsMenu.Item("SLURM cluster", "fas fa-server") {
+				showSlurmLogin(project, onSlurmLoginChanged)
 			})
 			add(RowActionsMenu.Item("Sharing", "fas fa-share-alt") {
 				showSharing(project)
@@ -144,6 +149,74 @@ object ProjectActions {
 		renameButton.onClick { submit() }
 		nameText.onEnter { submit() }
 		win.show()
+	}
+
+	fun showSlurmLogin(project: ProjectData, onChanged: (ProjectData) -> Unit) {
+		val win = Modal(
+			caption = "SLURM cluster",
+			escape = true,
+			closeButton = true,
+			classes = setOf("dashboard-popup")
+		)
+		val body = win.div()
+		val errorsElem = win.div()
+		val saveButton = Button("Save").also { win.addButton(it) }
+		saveButton.disabled = true
+		win.show()
+		AppScope.launch {
+			val logins = try {
+				Services.projects.slurmLogins()
+			} catch (t: Throwable) {
+				errorsElem.errorMessage(t)
+				return@launch
+			}
+			body.removeAll()
+			if (logins.isEmpty()) {
+				body.p("This server is not submitting jobs through SLURM.")
+				return@launch
+			}
+			val current = project.slurmLogin ?: logins.firstOrNull { it.default }?.id ?: logins.first().id
+			if (logins.size == 1) {
+				val only = logins.first()
+				body.p("Jobs in this project are submitted through ${only.name}.")
+				only.host?.let { body.p("Login node: $it") }
+				return@launch
+			}
+			body.p(
+				"New jobs in this project are submitted through this login node. " +
+					"The project folder must be visible on that cluster. " +
+					"Jobs that are already submitted stay on the login node that accepted them."
+			)
+			val select = SelectInput(
+				logins.map { login ->
+					val suffix = if (login.default) " (default)" else ""
+					login.id to "${login.name}$suffix"
+				}
+			).apply {
+				value = current
+			}
+			body.add(select)
+			saveButton.disabled = false
+			saveButton.onClick {
+				saveButton.disabled = true
+				AppScope.launch {
+					try {
+						val updated = Services.projects.setSlurmLogin(
+							project.owner.id,
+							project.projectId,
+							select.value
+						)
+						win.hide()
+						onChanged(updated)
+						Toast.success("SLURM cluster updated")
+					} catch (t: Throwable) {
+						errorsElem.removeAll()
+						errorsElem.errorMessage(t)
+						saveButton.disabled = false
+					}
+				}
+			}
+		}
 	}
 
 	fun confirmDelete(project: ProjectData, onDeleted: () -> Unit, onDeleteFailed: () -> Unit = {}) {

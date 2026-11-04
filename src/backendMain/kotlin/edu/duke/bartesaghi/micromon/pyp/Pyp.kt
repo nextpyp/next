@@ -66,7 +66,9 @@ enum class Pyp(private val cmdName: String) {
 		/** arguments for when submitting the initial job to cluster, eg sbatch */
 		launchArgs: List<String> = emptyList(),
 		/** the template to use for this job, if any */
-		template: String? = null
+		template: String? = null,
+		/** SLURM login node id, or null to use the configured default */
+		loginId: String? = null
 	) : ClusterJob {
 
 		// launch a PYP script inside of the container via SLURM
@@ -95,7 +97,8 @@ enum class Pyp(private val cmdName: String) {
 			webName = webName,
 			clusterName = clusterName,
 			type = "launch",
-			template = template
+			template = template,
+			loginId = loginId
 		)
 
 		clusterJob.submit()

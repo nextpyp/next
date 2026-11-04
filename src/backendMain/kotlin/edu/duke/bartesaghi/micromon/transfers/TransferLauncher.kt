@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.pyp.MicromonArgs
 import edu.duke.bartesaghi.micromon.pyp.SlurmResourceSection
 import edu.duke.bartesaghi.micromon.pyp.slurmTemplateFor
@@ -75,7 +76,8 @@ object TransferLauncher {
 			webName = transfer.label,
 			clusterName = "nextpyp_transfer",
 			type = "transfer",
-			template = slurm.template
+			template = slurm.template,
+			loginId = Project[transfer.userId, transfer.projectId]?.slurmLogin
 		)
 		clusterJob.submit()
 		transfer.clusterJobId = clusterJob.id

@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.cluster.Commands
 import edu.duke.bartesaghi.micromon.linux.countCudaGpus
 import edu.duke.bartesaghi.micromon.services.AuthType
 import org.tomlj.Toml
+import org.tomlj.TomlTable
 import java.lang.management.ManagementFactory
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -103,24 +104,57 @@ class Config(toml: String) {
 	val pyp: Pyp
 
 	data class Slurm(
-		val user: String,
-		val host: String?,
-		val key: Path,
-		val port: Int,
-		val maxConnections: Int,
-		val timeoutSeconds: Int,
-		val path: Path,
-		val templatesDir: Path
+		val templatesDir: Path,
+		/** Login id used when a project or job does not name one. */
+		val defaultLoginId: String,
+		val logins: List<Login>,
 	) {
 
 		val commandsConfig = Commands.Config()
 
-		fun cmd(name: String): String =
-			(path / name).toString()
+		val loginById: Map<String,Login> = logins.associateBy { it.id }
 
-		val cmdSbatch: String get() = cmd("sbatch")
-		val cmdScancel: String get() = cmd("scancel")
-		val cmdSqueue: String get() = cmd("squeue")
+		val defaultLogin: Login get() =
+			loginById.getValue(defaultLoginId)
+
+		/**
+		 * Blank means the configured default login.
+		 * An id that is not configured returns null.
+		 */
+		fun loginForJob(id: String?): Login? =
+			when {
+				id.isNullOrBlank() -> defaultLogin
+				loginById[id] != null -> loginById[id]
+				// Jobs submitted through the old single-host config are stored as "default".
+				id == "default" -> defaultLogin
+				else -> null
+			}
+
+		/**
+		 * One SSH (or local) endpoint that can run sbatch, squeue, and scancel.
+		 * Logins that share [instance] talk to the same SLURM controller, so job ids
+		 * and dependencies are only meaningful inside that instance.
+		 */
+		data class Login(
+			val id: String,
+			val name: String,
+			val instance: String,
+			val user: String,
+			val host: String?,
+			val key: Path,
+			val port: Int,
+			val maxConnections: Int,
+			val timeoutSeconds: Int,
+			val path: Path,
+		) {
+
+			fun cmd(name: String): String =
+				(path / name).toString()
+
+			val cmdSbatch: String get() = cmd("sbatch")
+			val cmdScancel: String get() = cmd("scancel")
+			val cmdSqueue: String get() = cmd("squeue")
+		}
 	}
 	val slurm: Slurm?
 
@@ -260,20 +294,7 @@ class Config(toml: String) {
 			)
 		}
 
-		slurm = doc.getTable("slurm")?.run {
-			Slurm(
-				user = getString("user") ?: System.getProperty("user.name"),
-				host = getString("host"),
-				key = getString("key")?.toPath() ?: SshPoolConfig.defaultKeyPath,
-				port = getInt("port") ?: SshPoolConfig.defaultPort,
-				maxConnections = getInt("maxConnections") ?: SshPoolConfig.defaultPoolSize,
-				timeoutSeconds = getInt("timeoutSeconds") ?: SshPoolConfig.defaultTimeoutSeconds,
-				path = getString("path")?.toPath()
-					?: Paths.get("/usr/bin"),
-				templatesDir = getStringOrThrow("templatesDir")
-					.toPath(),
-			)
-		}
+		slurm = doc.getTable("slurm")?.let { parseSlurm(it) }
 
 		standalone = doc.getTable("standalone")?.run {
 			Standalone(
@@ -296,18 +317,14 @@ class Config(toml: String) {
 			|
 		""".trimMargin())
 		if (slurm != null) {
-			append("""
-				|[slurm]
-				|             user:  ${slurm.user}
-				|             host:  ${slurm.host}
-				|              key:  ${slurm.key}
-				|             port:  ${slurm.port}
-				|  max connections:  ${slurm.maxConnections}
-				|     conn timeout:  ${slurm.timeoutSeconds} s
-				|             path:  ${slurm.path}
-				|    templates dir:  ${slurm.templatesDir}
-				|
-			""".trimMargin())
+			append("[slurm]\n")
+			append("    default login:  ${slurm.defaultLoginId}\n")
+			append("    templates dir:  ${slurm.templatesDir}\n")
+			for (login in slurm.logins) {
+				val where = login.host?.let { "$it:${login.port}" } ?: "(local)"
+				append("    login ${login.id}:  ${login.name}, instance ${login.instance}, $where, user ${login.user}\n")
+			}
+			append("\n")
 		} else {
 			val standalone = standalone ?: Standalone()
 			append("""
@@ -338,4 +355,92 @@ class Config(toml: String) {
 			|    parallel jobs:  ${web.allowParallelJobRuns}
 		""".trimMargin())
 	}.toString()
+
+	private fun parseSlurm(table: TomlTable): Slurm {
+		val templatesDir = table.getStringOrThrow("templatesDir").toPath()
+		val userDefault = table.getString("user") ?: System.getProperty("user.name")
+		val keyDefault = table.getString("key")?.toPath() ?: SshPoolConfig.defaultKeyPath
+		val portDefault = table.getInt("port") ?: SshPoolConfig.defaultPort
+		val maxDefault = table.getInt("maxConnections") ?: SshPoolConfig.defaultPoolSize
+		val timeoutDefault = table.getInt("timeoutSeconds") ?: SshPoolConfig.defaultTimeoutSeconds
+		val pathDefault = table.getString("path")?.toPath() ?: Paths.get("/usr/bin")
+
+		val parsedLogins = table.mapTables("login") { loginTable, pos ->
+			val id = loginTable.getStringOrThrow("id", pos).trim()
+			if (!SLURM_LOGIN_ID.matches(id)) {
+				throw TomlParseException("invalid slurm login id \"$id\"", pos)
+			}
+			val host = loginTable.getString("host")?.takeIf { it.isNotBlank() }
+			val instance = loginTable.getString("instance")?.trim()?.takeIf { it.isNotEmpty() } ?: id
+			if (!SLURM_LOGIN_ID.matches(instance)) {
+				throw TomlParseException("invalid slurm instance id \"$instance\"", pos)
+			}
+			val name = loginTable.getString("name")?.trim()?.takeIf { it.isNotEmpty() }
+				?: host
+				?: id
+			Slurm.Login(
+				id = id,
+				name = name,
+				instance = instance,
+				user = loginTable.getString("user") ?: userDefault,
+				host = host,
+				key = loginTable.getString("key")?.toPath() ?: keyDefault,
+				port = loginTable.getInt("port") ?: portDefault,
+				maxConnections = loginTable.getInt("maxConnections") ?: maxDefault,
+				timeoutSeconds = loginTable.getInt("timeoutSeconds") ?: timeoutDefault,
+				path = loginTable.getString("path")?.toPath() ?: pathDefault,
+			)
+		}
+		if (parsedLogins.isNotEmpty() && !table.getString("host").isNullOrBlank()) {
+			throw TomlParseException(
+				"[slurm] host cannot be combined with [[slurm.login]]. " +
+					"Put each login node in [[slurm.login]] and set defaultLogin."
+			)
+		}
+
+		val logins = if (parsedLogins.isEmpty()) {
+			val host = table.getString("host")?.takeIf { it.isNotBlank() }
+			listOf(Slurm.Login(
+				id = "default",
+				name = host ?: "Local",
+				instance = "default",
+				user = userDefault,
+				host = host,
+				key = keyDefault,
+				port = portDefault,
+				maxConnections = maxDefault,
+				timeoutSeconds = timeoutDefault,
+				path = pathDefault,
+			))
+		} else {
+			parsedLogins
+		}
+
+		val duplicateIds = logins.groupBy { it.id }.filterValues { it.size > 1 }.keys
+		if (duplicateIds.isNotEmpty()) {
+			throw TomlParseException("duplicate slurm login id(s): ${duplicateIds.joinToString()}")
+		}
+		val local = logins.filter { it.host == null }
+		if (local.size > 1) {
+			throw TomlParseException(
+				"only one slurm login can omit host (local submission): ${local.joinToString { it.id }}"
+			)
+		}
+
+		val requestedDefault = table.getString("defaultLogin") ?: table.getString("default")
+		val defaultLoginId = when {
+			requestedDefault != null -> requestedDefault.trim()
+			logins.size == 1 -> logins[0].id
+			else -> throw TomlParseException(
+				"[slurm] has ${logins.size} login nodes; set defaultLogin to one of: ${logins.joinToString { it.id }}"
+			)
+		}
+		if (logins.none { it.id == defaultLoginId }) {
+			throw TomlParseException("slurm defaultLogin \"$defaultLoginId\" is not a configured login id")
+		}
+
+		return Slurm(templatesDir, defaultLoginId, logins)
+	}
 }
+
+private val SLURM_LOGIN_ID = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")

@@ -32,7 +32,13 @@ interface IProjectsService {
 	suspend fun list(userId: String): List<ProjectData>
 
 	@KVBindingRoute("projects/create")
-	suspend fun create(name: String, path: String? = null): ProjectData
+	suspend fun create(name: String, path: String? = null, slurmLogin: String? = null): ProjectData
+
+	@KVBindingRoute("projects/slurmLogins")
+	suspend fun slurmLogins(): List<SlurmLoginOption>
+
+	@KVBindingRoute("projects/setSlurmLogin")
+	suspend fun setSlurmLogin(userId: String, projectId: String, slurmLogin: String?): ProjectData
 
 	@KVBindingRoute("projects/pickFolder")
 	suspend fun pickFolder(): String
@@ -224,7 +230,11 @@ data class ProjectData(
 	val images: List<String>,
 	val path: String,
 	/** True while a bundle is being imported into this project. */
-	val importing: Boolean = false
+	val importing: Boolean = false,
+	/** Stored login id. Null means new jobs follow the server default. */
+	val slurmLogin: String? = null,
+	/** Display name of the login new jobs will use. */
+	val slurmLoginName: String? = null
 ) {
 
 	@ExportServiceProperty(skip=true)

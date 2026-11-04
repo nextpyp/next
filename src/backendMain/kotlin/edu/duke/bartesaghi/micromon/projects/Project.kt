@@ -37,7 +37,9 @@ class Project(
 	val readerUserIds: Set<String> = emptySet(),
 	/** When set, project data is stored at this path; otherwise at default User.dir/projects/projectId */
 	val path: String? = null,
-	val importing: Boolean = false
+	val importing: Boolean = false,
+	/** SLURM login node for new jobs. Null follows the server default. */
+	var slurmLogin: String? = null
 ) {
 
 	constructor (doc: Document) : this(
@@ -51,7 +53,8 @@ class Project(
 			.map { it.fromMongoSafeKey() }
 			.toSet(),
 		path = doc.getString("path"),
-		importing = doc.getBoolean("importing", false)
+		importing = doc.getBoolean("importing", false),
+		slurmLogin = doc.getString("slurmLogin")
 	)
 
 	companion object {
@@ -170,11 +173,32 @@ class Project(
 			set("projectNumber", projectNumber)
 			set("created", created.toEpochMilli())
 			path?.let { set("path", it) }
+			slurmLogin?.let { set("slurmLogin", it) }
 		}
 
 		// create the folder
 		dir.createDirsIfNeededAs(osUsername)
 		LinkTree.projectCreated(this)
+	}
+
+	fun saveSlurmLogin(loginId: String?) {
+		slurmLogin = loginId
+		Database.instance.projects.update(userId, projectId,
+			if (loginId == null) {
+				unset("slurmLogin")
+			} else {
+				set("slurmLogin", loginId)
+			}
+		)
+	}
+
+	private fun slurmLoginName(): String? {
+		val slurm = Config.instance.slurm ?: return null
+		val id = slurmLogin
+		if (id.isNullOrBlank()) {
+			return slurm.defaultLogin.name
+		}
+		return slurm.loginById[id]?.name ?: id
 	}
 
 	suspend fun rename(newName: String) {
@@ -293,7 +317,9 @@ class Project(
 			created.toEpochMilli(),
 			representativeImages[userId, projectId],
 			dir.toString(),
-			importing
+			importing,
+			slurmLogin,
+			slurmLoginName()
 		)
 	}
 

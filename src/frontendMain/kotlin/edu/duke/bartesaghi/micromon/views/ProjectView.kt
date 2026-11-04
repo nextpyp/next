@@ -211,6 +211,9 @@ class ProjectView(val project: ProjectData) : View {
 					currentProject = updated
 					viewport.updateFocusJobName(updated.numberedName)
 				},
+				onSlurmLoginChanged = { updated ->
+					currentProject = updated
+				},
 				onDeleted = {
 					DashboardView.goNow(viewport)
 				},

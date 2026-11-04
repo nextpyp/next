@@ -47,7 +47,13 @@ class ClusterJob(
 	/** the type of the job, if any */
 	val type: String? = null,
 	/** the path of the template to use for this job */
-	val template: String? = null
+	val template: String? = null,
+	/**
+	 * Login node id this job is submitted through.
+	 * Null until submission resolves it, and null on jobs from before login nodes were recorded
+	 * (those follow the configured default login).
+	 */
+	var loginId: String? = null
 ) {
 
 	/**
@@ -294,13 +300,16 @@ class ClusterJob(
 		/** the console output from the cluster launcher, eg sbatch */
 		val out: String,
 		/** the submission command, if any */
-		val command: String?
+		val command: String?,
+		/** login node the job was submitted through, when recorded */
+		val loginId: String? = null
 	) {
 
 		fun toDoc() = Document().apply {
 			set("id", jobId)
 			set("out", out)
 			set("command", command)
+			loginId?.let { set("loginId", it) }
 		}
 
 		companion object {
@@ -313,6 +322,7 @@ class ClusterJob(
 				},
 				out = doc.getString("out") ?: "",
 				command = doc.getString("command"),
+				loginId = doc.getString("loginId"),
 			)
 		}
 
@@ -341,9 +351,17 @@ class ClusterJob(
 			set("type", type)
 			set("template", template)
 			set("listener", ownerListener?.id)
+			loginId?.let { set("loginId", it) }
 		}
 		this.id = dbid
 		return dbid
+	}
+
+	/** Records the login node that will own this job, including on the launch document once it exists. */
+	fun assignLogin(loginId: String) {
+		this.loginId = loginId
+		val dbid = id ?: return
+		Database.instance.cluster.launches.update(dbid, set("loginId", loginId))
 	}
 
 	fun getLog(arrayId: Int? = null): Log? =
@@ -777,7 +795,8 @@ class ClusterJob(
 				webName = doc.getString("name"),
 				clusterName = doc.getString("clusterName"),
 				type = doc.getString("type"),
-				template = doc.getString("template")
+				template = doc.getString("template"),
+				loginId = doc.getString("loginId")
 			).apply {
 				id = doc.getObjectId("_id").toStringId()
 			}
