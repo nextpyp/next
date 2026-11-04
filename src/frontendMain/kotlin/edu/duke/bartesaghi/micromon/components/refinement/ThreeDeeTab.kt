@@ -1,6 +1,6 @@
 package edu.duke.bartesaghi.micromon.components.refinement
 
-import edu.duke.bartesaghi.micromon.components.ThreeDeeViewer
+import edu.duke.bartesaghi.micromon.components.IsoViewer
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.PathableTab
 import edu.duke.bartesaghi.micromon.views.RegisterableTab
@@ -27,7 +27,7 @@ class ThreeDeeTab(
 	override var onPathChange = {}
 	override var isActiveTab = false
 
-	private val viewer = ThreeDeeViewer()
+	private val viewer = IsoViewer()
 
     init {
 		// layout the tab
@@ -35,8 +35,8 @@ class ThreeDeeTab(
 
 		// set the volumes
 		viewer.volumes = reconstructions
-			.mapIndexed { i, rec ->
-				ThreeDeeViewer.VolumeData(
+			.mapIndexed { _, rec ->
+				IsoViewer.VolumeData(
 					name = "Class ${rec.classNum}, Iter ${rec.iteration}",
 					url = "/kv/reconstructions/${job.jobId}/${rec.classNum}/${rec.iteration}/map/${MRCType.CROP.id}"
 				)

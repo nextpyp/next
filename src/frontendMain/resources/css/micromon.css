@@ -2419,7 +2419,198 @@ div.threeD-status .cancel {
 div.threeD span.model {
     margin-left: -30px;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     margin-top: 20px;
+}
+
+div.iso-picker-bin {
+    display: none;
+}
+
+div.iso-map-picker {
+    width: 100%;
+}
+
+div.iso-map-picker .iso-slot {
+    position: relative;
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+div.iso-map-picker .form-group {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+div.iso-map-picker .form-group > label {
+    display: none;
+}
+
+div.iso-map-picker .form-group > select,
+div.iso-map-picker .form-group > .form-control {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 28px;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+div.iso-map-picker .threeD-status:empty {
+    display: none;
+}
+
+div.iso-map-picker .threeD-status:not(:empty):not(.is-loading) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+div.iso-map-picker .threeD-status.is-loading {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: 28px;
+    margin: 0;
+    padding: 0 4px 0 6px;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-edge);
+    border-radius: var(--radius-sm);
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 14px;
+    margin: 0;
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress-label {
+    flex: 0 0 3.2em;
+    width: 3.2em;
+    margin: 0;
+    font-size: 11px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+div.iso-map-picker .threeD-status.is-loading .size-label {
+    flex: 0 0 4.8em;
+    width: 4.8em;
+    margin: 0;
+    font-size: 11px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+}
+
+div.iso-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+div.iso-map-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+div.iso-map-title .iso-map-picker {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+div.iso-map-title .iso-map-name {
+    display: none;
+}
+
+span.iso-move {
+    display: inline-flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+}
+
+div.threeD-controls button.iso-move-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    line-height: 1;
+    font-size: 14px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+div.threeD-controls button.iso-move-btn:hover {
+    background: var(--accent-soft-hover);
+    color: var(--accent);
+}
+
+div.threeD-controls button.iso-move-btn:disabled,
+div.threeD-controls button.iso-move-btn:disabled:hover {
+    background: var(--surface-inside);
+    color: var(--text-muted);
+    cursor: default;
+    opacity: 0.55;
+}
+
+div.threeD-controls button.iso-close,
+div.threeD-controls button.iso-add {
+    height: 28px;
+    margin: 0;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 13px;
+    line-height: 26px;
+    cursor: pointer;
+}
+
+div.threeD-controls button.iso-add {
+    align-self: flex-start;
+    margin-top: 4px;
+}
+
+div.threeD-controls button.iso-close {
+    margin-left: 0;
+}
+
+div.threeD-controls button.iso-close:hover,
+div.threeD-controls button.iso-add:hover {
+    background: var(--accent-soft-hover);
+    color: var(--accent);
 }
 
 div.threeD span.model div.form-group {
@@ -2437,9 +2628,389 @@ div.threeD-controls {
     margin-top: 12px;
 }
 
+div.iso-viewer {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+div.iso-viewer > div.sized-panel {
+    flex: 0 0 auto;
+}
+
+div.threeD-controls:has(> div.iso-controls) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 360px;
+    margin-top: 10px;
+    box-sizing: border-box;
+}
+
 div.threeD-controls button {
     margin-bottom: 20px;
     margin-top: 2px;
+}
+
+div.iso-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    margin: 4px 0 12px;
+    padding: 10px 12px;
+    background: var(--surface-chrome);
+    border: 1px solid var(--border-edge);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+div.iso-global-row,
+div.iso-map-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+div.iso-map-head {
+    flex-wrap: nowrap;
+}
+
+div.iso-global-row {
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+
+div.iso-global-row > label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+div.iso-global-row label[hidden],
+div.threeD-controls button.iso-reset[hidden] {
+    display: none;
+}
+
+div.iso-global-row select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+div.iso-global-row label,
+div.iso-light-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+div.iso-controls select,
+div.iso-controls input[type="number"] {
+    height: 28px;
+    margin: 0;
+    padding: 0 8px;
+    border: 1px solid var(--border-edge-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-panel);
+    color: var(--text-primary);
+    font-size: 13px;
+    line-height: 26px;
+    box-sizing: border-box;
+}
+
+div.iso-controls select:focus,
+div.iso-controls input[type="number"]:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+div.iso-map-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+div.iso-map-row[hidden] {
+    display: none;
+}
+
+div.iso-map-row .iso-map-name,
+div.iso-map-row .iso-level-label {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-map-row .iso-map-name {
+    width: auto;
+}
+
+div.iso-map-row input[type="number"] {
+    width: 5.2em;
+    flex: 0 0 auto;
+}
+
+div.iso-map-head input[type="color"] {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--border-edge-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-panel);
+    box-sizing: border-box;
+    flex: 0 0 28px;
+}
+
+div.iso-map-row input:disabled,
+canvas.iso-hist.is-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+div.iso-map-row .iso-extent,
+div.iso-map-row .iso-sigma {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+div.iso-map-row .iso-status {
+    width: auto;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+div.iso-hist-wrap {
+    position: relative;
+    width: 100%;
+    height: 64px;
+    touch-action: none;
+}
+
+canvas.iso-hist {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: ew-resize;
+    touch-action: none;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-edge);
+    border-radius: var(--radius-sm);
+    box-sizing: border-box;
+}
+
+div.iso-hist-marker {
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: rgba(80, 80, 80, 0.85);
+    pointer-events: none;
+}
+
+div.iso-planes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+div.iso-planes[hidden] {
+    display: none;
+}
+
+div.iso-planes .iso-plane-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+div.iso-planes .iso-plane-filter select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+}
+
+div.iso-plane-row {
+    display: grid;
+    grid-template-columns: auto 1.2em minmax(0, 1fr) 3.2em;
+    align-items: center;
+    gap: 6px;
+}
+
+div.iso-plane-row input[type="checkbox"] {
+    margin: 0;
+}
+
+div.iso-plane-row span {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-plane-row input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+div.iso-plane-row .iso-plane-index {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+div.iso-plane-row.is-off span,
+div.iso-plane-row.is-off input[type="range"] {
+    opacity: 0.45;
+}
+
+details.iso-shade {
+    border-top: 1px solid var(--border-edge);
+    padding-top: 4px;
+}
+
+details.iso-shade[hidden] {
+    display: none;
+}
+
+details.iso-shade summary {
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    user-select: none;
+}
+
+div.iso-light-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+div.iso-light-row[hidden] {
+    display: none;
+}
+
+details.iso-shade .iso-colormap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+details.iso-shade .iso-colormap[hidden] {
+    display: none;
+}
+
+details.iso-shade .iso-colormap select {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+}
+
+div.iso-light-row label {
+    display: grid;
+    grid-template-columns: 4.8em minmax(0, 1fr);
+    width: 100%;
+}
+
+div.iso-light-row input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+div.threeD-controls button.iso-reset {
+    flex: 0 0 auto;
+    align-self: flex-end;
+    height: 28px;
+    margin: 2px 0 0 auto;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 13px;
+    line-height: 26px;
+    cursor: pointer;
+}
+
+div.threeD-controls button.iso-reset:hover {
+    background: var(--accent-soft-hover);
+    color: var(--accent);
+}
+
+div.threeD-controls button.iso-eye {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    line-height: 1;
+    font-size: 13px;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+div.threeD-controls button.iso-eye i {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    line-height: 1;
+    font-size: 13px;
+}
+
+div.threeD-controls button.iso-eye i::before {
+    display: block;
+    line-height: 1;
+}
+
+div.threeD-controls button.iso-eye:hover {
+    background: var(--accent-soft-hover);
+    color: var(--accent);
+}
+
+div.threeD-controls button.iso-eye.is-off {
+    background: var(--surface-inside);
+    color: var(--text-muted);
 }
 
 /* Override dat.gui styles for 3D VIEW */
@@ -3148,6 +3719,12 @@ div.radio-selection-nav > button:disabled {
 	overflow: hidden;
 }
 
+/* The 3D grid grows with the number of maps. Scroll that tab instead of clipping it. */
+.refinements-view .block-page-view > .tabs > div:has(> ul.nav-tabs) > ul.nav-tabs + div > div:has(.iso-viewer) {
+	overflow-x: hidden;
+	overflow-y: auto;
+}
+
 /* Refinement top-level tab panes are flex columns so the lazy-tab wrapper can fill height.
    KVision's TabPanel + LazyTab wrap each tab's content in an extra (class-less) div, so tab
    roots like .maps-tab are grandchildren of the tab-content pane, not direct children. */
@@ -3289,16 +3866,45 @@ div.radio-selection-nav > button:disabled {
 	max-width: 100% !important;
 }
 
-div.sized-panel div.buttons div.header-extras .reconstruction-bild-reset {
-	height: var(--sized-panel-control-size);
-	width: var(--sized-panel-control-size);
-	min-width: var(--sized-panel-control-size);
-	padding: 0;
+.reconstruction-bild-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0 2px;
+}
+
+.reconstruction-bild-controls .btn.btn-primary-chip {
+	height: 28px;
+	padding: 0 10px;
+	font-size: 12px;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	gap: 6px;
 	line-height: 1;
-	flex: 0 0 var(--sized-panel-control-size);
+	white-space: nowrap;
+	box-sizing: border-box;
+	flex: 0 0 auto;
+}
+
+/* Fixed to the longer "Show …" label, with little extra space, so the swap does not resize the button. */
+.reconstruction-bild-controls .btn.reconstruction-bild-axes,
+.reconstruction-bild-controls .btn.reconstruction-bild-colorbar-toggle {
+	padding-left: 8px;
+	padding-right: 8px;
+}
+
+.reconstruction-bild-controls .btn.reconstruction-bild-axes {
+	width: 7.2em;
+}
+
+.reconstruction-bild-controls .btn.reconstruction-bild-colorbar-toggle {
+	width: 9em;
+}
+
+.reconstruction-bild-controls .btn i {
+	margin: 0;
 }
 
 .reconstruction-bild-view,
@@ -3308,11 +3914,44 @@ div.sized-panel div.buttons div.header-extras .reconstruction-bild-reset {
 }
 
 .reconstruction-bild-view {
+	position: relative;
 	width: 100%;
 	margin-top: 8px;
 	background: #ffffff;
 	border-radius: var(--radius-md);
 	overflow: hidden;
+}
+
+.reconstruction-bild-colorbar {
+	position: absolute;
+	z-index: 1;
+	top: 10px;
+	right: 10px;
+	bottom: 10px;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	width: max-content;
+	gap: 4px;
+	pointer-events: none;
+	color: var(--text-secondary);
+	font-size: 11px;
+	line-height: 1.1;
+	text-align: right;
+}
+
+.reconstruction-bild-colorbar-caption,
+.reconstruction-bild-colorbar-tick {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
+.reconstruction-bild-colorbar-ramp {
+	flex: 1 1 auto;
+	width: 12px;
+	border-radius: 3px;
+	background: linear-gradient(to bottom, #ff0000, #0000ff);
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
 
 .reconstruction-bild-view:active,
@@ -3324,12 +3963,6 @@ div.sized-panel div.buttons div.header-extras .reconstruction-bild-reset {
 	display: block;
 	width: 100% !important;
 	height: 100% !important;
-}
-
-.reconstruction-bild-caption {
-	margin: 6px 0 2px;
-	font-size: 12px;
-	color: var(--text-secondary);
 }
 
 .reconstruction-bild-status {
