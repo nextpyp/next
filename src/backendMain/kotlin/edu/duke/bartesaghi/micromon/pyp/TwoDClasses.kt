@@ -2,7 +2,9 @@ package edu.duke.bartesaghi.micromon.pyp
 
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
+import edu.duke.bartesaghi.micromon.jobs.storedDisplayedParticleCount
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.mtime
 import edu.duke.bartesaghi.micromon.mongo.getListOfDocuments
 import edu.duke.bartesaghi.micromon.mongo.getListOfStrings
 import edu.duke.bartesaghi.micromon.mongo.getNumberAsInt
@@ -33,10 +35,45 @@ class TwoDClasses(
 	val metadataLabels: List<String> = emptyList(),
 	val splitIndex: Int? = Class2dSplitIds.parseSplitIndex(twoDClassesId),
 	/** Webp path PYP sent with write_classes. Avoids probing candidate filenames. */
-	val imageFile: String? = null
+	val imageFile: String? = null,
+	/**
+	 * mtime, in epoch millis, of the data star these per-class counts were read from.
+	 * [NO_PARTICLE_STAR] means that star was absent. Null means the counts have not
+	 * been taken from a data star yet.
+	 */
+	val particleStarMillis: Long? = null
 ) {
 
 	companion object {
+
+		/** Stored when the iteration has no `run_it*_data.star`. */
+		const val NO_PARTICLE_STAR = -1L
+
+		/**
+		 * True when [recordedMillis] is the data star we already counted and the
+		 * class list is non-empty. A newer star, or counts that never came from
+		 * one, need another read.
+		 */
+		fun particleCountsCurrent(recordedMillis: Long?, starMillis: Long, classCount: Int): Boolean =
+			classCount > 0 && recordedMillis != null && recordedMillis == starMillis
+
+		/**
+		 * Per-class occupancy from Relion's class distribution and the particle
+		 * total already stored on the block. Null when a class has no distribution,
+		 * so the caller can fall back to reading the data star.
+		 */
+		fun countsFromClassDistribution(classes: List<TwoDClassData>, total: Long): List<TwoDClassData>? {
+			if (total <= 0L || classes.isEmpty()) {
+				return null
+			}
+			if (classes.any { it.metadata["rlnClassDistribution"] == null }) {
+				return null
+			}
+			return classes.map { cls ->
+				val fraction = cls.metadata["rlnClassDistribution"] ?: 0.0
+				cls.copy(numParticles = kotlin.math.round(fraction * total).toInt())
+			}
+		}
 
 		fun fromDoc(doc: Document): TwoDClasses {
 			val twoDClassesId = doc.getString("twoDClassesId") ?: throw NoSuchElementException("2D classes document has no classes id")
@@ -47,7 +84,8 @@ class TwoDClasses(
 				classes = doc.getListOfDocuments("classes")?.map { classFromDoc(it) } ?: emptyList(),
 				metadataLabels = doc.getListOfStrings("metadataLabels") ?: emptyList(),
 				splitIndex = doc.getNumberAsInt("splitIndex") ?: Class2dSplitIds.parseSplitIndex(twoDClassesId),
-				imageFile = doc.getString("imageFile")
+				imageFile = doc.getString("imageFile"),
+				particleStarMillis = (doc.get("particleStarMillis") as? Number)?.toLong()
 			)
 		}
 
@@ -85,27 +123,14 @@ class TwoDClasses(
 		 */
 		fun forJob(job: Job): List<TwoDClasses> {
 			val stored = getAll(job.idOrThrow).map { it.withSplitFromImage() }
-			val onDisk = iterationsOnDisk(job.idOrThrow, class2dDir(job))
+			val storedById = stored.associateBy { it.twoDClassesId }
+			val onDisk = iterationsOnDisk(job.idOrThrow, class2dDir(job), storedById)
 			if (onDisk.isEmpty()) {
 				return stored
 			}
-			val storedById = stored.associateBy { it.twoDClassesId }
-			val fromDisk = onDisk.map { disk ->
-				val existing = storedById[disk.twoDClassesId]
-				val existingImage = existing?.imageFile?.let { java.nio.file.Paths.get(it) }
-				val existingImageOk = existingImage != null && existingImage.exists() && existingImage.isRegularFile()
-				if (existing != null && existing.classes.isNotEmpty()) {
-					existing.copy(
-						imageFile = if (existingImageOk) existing.imageFile else disk.imageFile,
-						splitIndex = existing.splitIndex ?: disk.splitIndex
-					)
-				} else {
-					disk
-				}
-			}
-			val diskIds = fromDisk.map { it.twoDClassesId }.toSet()
+			val diskIds = onDisk.map { it.twoDClassesId }.toSet()
 			val extras = stored.filter { it.twoDClassesId !in diskIds && it.splitIndex != null }
-			return extras + fromDisk
+			return extras + onDisk
 		}
 
 		/**
@@ -133,29 +158,84 @@ class TwoDClasses(
 			}
 		}
 
-		fun iterationsOnDisk(ownerId: String, class2dDir: Path): List<TwoDClasses> {
+		fun iterationsOnDisk(
+			ownerId: String,
+			class2dDir: Path,
+			known: Map<String, TwoDClasses> = emptyMap()
+		): List<TwoDClasses> {
 			if (!class2dDir.exists() || !class2dDir.isDirectory()) {
 				return emptyList()
 			}
 			val found = ArrayList<TwoDClasses>()
-			found.addAll(iterationsInDir(ownerId, class2dDir, splitIndex = null))
+			found.addAll(iterationsInDir(ownerId, class2dDir, splitIndex = null, known))
 			val splitDirs = class2dDir.listDirectoryEntries()
 				.filter { it.isDirectory() && it.name.matches(Regex("""split\d+""")) }
 				.sortedBy { it.name.removePrefix("split").toIntOrNull() ?: 0 }
 			for (dir in splitDirs) {
 				val split = dir.name.removePrefix("split").toIntOrNull() ?: continue
-				found.addAll(iterationsInDir(ownerId, dir, split))
+				found.addAll(iterationsInDir(ownerId, dir, split, known))
 			}
 			return found
 		}
 
-		private fun iterationsInDir(ownerId: String, dir: Path, splitIndex: Int?): List<TwoDClasses> {
+		/**
+		 * Newest iteration already counted for this data star. One directory
+		 * listing, then the database. Misses fall through to [forJob].
+		 */
+		fun cachedFinal(job: Job, splitIndex: Int?): TwoDClasses? {
+			if (JobDataLoadContext.skipFilesystemCounts) {
+				return null
+			}
+			val dir = if (splitIndex != null) class2dDir(job) / "split$splitIndex" else class2dDir(job)
+			if (!dir.exists() || !dir.isDirectory()) {
+				return null
+			}
+			val webp = dir.listDirectoryEntries("run_it*_classes.webp")
+				.filter { it.isRegularFile() }
+				.maxWithOrNull(compareBy { Class2dSplitIds.iterationNumber(it.name) ?: Int.MIN_VALUE })
+				?: return null
+			val stem = webp.name.removeSuffix("_classes.webp")
+			val id = if (splitIndex != null) "split${splitIndex}_$stem" else stem
+			val stored = get(job.idOrThrow, id) ?: return null
+			if (!particleCountsFresh(job, stored)) {
+				return null
+			}
+			return stored
+		}
+
+		fun particleCountsFresh(job: Job, twoDClasses: TwoDClasses): Boolean =
+			particleCountsCurrent(twoDClasses.particleStarMillis, dataStarMillis(job, twoDClasses), twoDClasses.classes.size)
+
+		fun dataStarMillis(job: Job, twoDClasses: TwoDClasses): Long {
+			val star = Class2dStarParser.locateStar(
+				class2dDir(job, twoDClasses.twoDClassesId),
+				Class2dSplitIds.fileStem(twoDClasses.twoDClassesId),
+				listOf("_data.star")
+			) ?: return NO_PARTICLE_STAR
+			return star.mtime()?.toMillis() ?: NO_PARTICLE_STAR
+		}
+
+		private fun iterationsInDir(
+			ownerId: String,
+			dir: Path,
+			splitIndex: Int?,
+			known: Map<String, TwoDClasses>
+		): List<TwoDClasses> {
 			val webps = dir.listDirectoryEntries("run_it*_classes.webp")
 				.filter { it.isRegularFile() }
 				.sortedBy { it.name }
 			return webps.map { webp ->
 				val stem = webp.name.removeSuffix("_classes.webp")
 				val id = if (splitIndex != null) "split${splitIndex}_$stem" else stem
+				val existing = known[id]
+				if (existing != null && existing.classes.isNotEmpty()) {
+					val existingImage = existing.imageFile?.let { java.nio.file.Paths.get(it) }
+					val existingImageOk = existingImage != null && existingImage.exists() && existingImage.isRegularFile()
+					return@map existing.copy(
+						imageFile = if (existingImageOk) existing.imageFile else webp.toAbsolutePath().toString(),
+						splitIndex = existing.splitIndex ?: splitIndex
+					)
+				}
 				// Model star only. Counting particles reads each data.star, which is the
 				// NFS scan project load already refuses to do.
 				val table = Class2dStarParser.parseClassTable(dir, stem, countParticles = false)
@@ -271,11 +351,30 @@ class TwoDClasses(
 		}
 
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses, forceParticleCounts: Boolean = false): TwoDClasses {
+			if (JobDataLoadContext.skipFilesystemCounts) {
+				return twoDClasses
+			}
+			// A previous open already counted this exact data star. Do not read it again.
+			if (particleCountsFresh(job, twoDClasses)) {
+				return twoDClasses
+			}
 			val needsEnrichment = forceParticleCounts
 				|| twoDClasses.classes.isEmpty()
 				|| twoDClasses.classes.all { it.numParticles == 0 }
-			if (!needsEnrichment || JobDataLoadContext.skipFilesystemCounts) {
+			if (!needsEnrichment) {
 				return twoDClasses
+			}
+			val distributed = job.storedDisplayedParticleCount()
+				?.let { countsFromClassDistribution(twoDClasses.classes, it) }
+			if (distributed != null) {
+				val enriched = twoDClasses.copy(
+					classes = distributed,
+					particleStarMillis = dataStarMillis(job, twoDClasses)
+				)
+				if (enriched.particleStarMillis != twoDClasses.particleStarMillis || distributed != twoDClasses.classes) {
+					enriched.write()
+				}
+				return enriched
 			}
 			val table = Class2dStarParser.parseClassTable(
 				class2dDir(job, twoDClasses.twoDClassesId),
@@ -295,7 +394,8 @@ class TwoDClasses(
 						classScore = existing?.classScore
 					)
 				},
-				metadataLabels = table.labels.ifEmpty { twoDClasses.metadataLabels }
+				metadataLabels = table.labels.ifEmpty { twoDClasses.metadataLabels },
+				particleStarMillis = dataStarMillis(job, twoDClasses)
 			)
 			enriched.write()
 			return enriched
@@ -309,8 +409,9 @@ class TwoDClasses(
 		classes: List<TwoDClassData> = this.classes,
 		metadataLabels: List<String> = this.metadataLabels,
 		splitIndex: Int? = this.splitIndex,
-		imageFile: String? = this.imageFile
-	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex, imageFile)
+		imageFile: String? = this.imageFile,
+		particleStarMillis: Long? = this.particleStarMillis
+	) = TwoDClasses(ownerId, twoDClassesId, created, classes, metadataLabels, splitIndex, imageFile, particleStarMillis)
 
 	/**
 	 * Iterations that only saved a montage still need one row per tile or the
@@ -357,6 +458,7 @@ class TwoDClasses(
 		this["metadataLabels"] = metadataLabels
 		splitIndex?.let { this["splitIndex"] = it }
 		imageFile?.let { this["imageFile"] = it }
+		particleStarMillis?.let { this["particleStarMillis"] = it }
 		this["classes"] = classes.map { cls ->
 			Document().apply {
 				this["classNum"] = cls.classNum

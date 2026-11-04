@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.pyp
 
 import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.ClassSelectionSplits
+import edu.duke.bartesaghi.micromon.services.TwoDClassData
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import java.nio.file.Files
@@ -225,5 +226,74 @@ class TestClass2dStarParser : FunSpec({
 		val (map, flat) = ClassSelectionSplits.withSplit(emptyMap(), emptyList(), 1, listOf(3, 1))
 		map shouldBe mapOf(1 to listOf(1, 3))
 		flat shouldBe listOf(1, 3)
+	}
+
+	test("occupancy comes from class distribution when every class has one") {
+		val classes = listOf(
+			TwoDClassData(1, 0, mapOf("rlnClassDistribution" to 0.25)),
+			TwoDClassData(2, 0, mapOf("rlnClassDistribution" to 0.75))
+		)
+		TwoDClasses.countsFromClassDistribution(classes, 200)!!.map { it.numParticles } shouldBe listOf(50, 150)
+		TwoDClasses.countsFromClassDistribution(classes, 0) shouldBe null
+		TwoDClasses.countsFromClassDistribution(listOf(TwoDClassData(1, 0)), 10) shouldBe null
+	}
+
+	test("reuses particle counts only when the data star mtime matches") {
+		TwoDClasses.particleCountsCurrent(10L, 10L, 200) shouldBe true
+		TwoDClasses.particleCountsCurrent(10L, 11L, 200) shouldBe false
+		TwoDClasses.particleCountsCurrent(null, 10L, 200) shouldBe false
+		TwoDClasses.particleCountsCurrent(10L, 10L, 0) shouldBe false
+		TwoDClasses.particleCountsCurrent(TwoDClasses.NO_PARTICLE_STAR, TwoDClasses.NO_PARTICLE_STAR, 4) shouldBe true
+	}
+
+	test("streams a filament class subset and ignores an upstream Class2D star") {
+		val dir = Files.createTempDirectory("class-select-star")
+		try {
+			val class2d = dir.resolve("run_it200_data.star")
+			class2d.toFile().writeText("data_particles\n")
+			val particles = dir.resolve("particles.star")
+			particles.toFile().writeText("already filtered\n")
+			Class2dStarParser.filamentRunData(dir) shouldBe null
+
+			val source = dir.resolve("run_data.star")
+			source.toFile().writeText(
+				"""
+				data_optics
+
+				loop_
+				_rlnOpticsGroupName #1
+				opticsGroup1
+
+				data_particles
+
+				loop_
+				_rlnClassNumber #1
+				_rlnCoordinateX #2
+				1 10.0
+				2 20.0
+				3 30.0
+				1 40.0
+				""".trimIndent() + "\n"
+			)
+			// A regular particles.star is the selection output. Do not rebuild it from Class2D.
+			Class2dStarParser.filamentRunData(dir) shouldBe null
+			Files.delete(particles)
+			Files.createSymbolicLink(particles, source.fileName)
+
+			Class2dStarParser.filamentRunData(dir) shouldBe source
+			val out = StringBuilder()
+			val kept = Class2dStarParser.filterParticlesByClass(source, setOf(1, 3)) { line ->
+				out.append(line)
+			}
+			kept shouldBe 3
+			val text = out.toString()
+			text.contains("opticsGroup1") shouldBe true
+			text.contains("1 10.0") shouldBe true
+			text.contains("3 30.0") shouldBe true
+			text.contains("1 40.0") shouldBe true
+			text.contains("2 20.0") shouldBe false
+		} finally {
+			dir.toFile().deleteRecursively()
+		}
 	}
 })

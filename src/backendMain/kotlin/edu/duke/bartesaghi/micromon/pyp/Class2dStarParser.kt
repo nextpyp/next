@@ -4,6 +4,7 @@ import java.nio.file.Path
 import kotlin.io.path.div
 import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.isSymbolicLink
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 
@@ -273,6 +274,93 @@ object Class2dStarParser {
 			}
 		}
 		return counts
+	}
+
+	/**
+	 * Filament selection writes `Select/run_data.star` and symlinks `particles.star`
+	 * at it. A normal class selection has neither, and must not fall back to the
+	 * upstream Class2D data star.
+	 */
+	fun filamentRunData(selectDir: Path): Path? {
+		val particles = selectDir / "particles.star"
+		if (!particles.isSymbolicLink()) {
+			return null
+		}
+		val runData = selectDir / "run_data.star"
+		if (runData.isRegularFile() && !runData.isSymbolicLink()) {
+			return runData
+		}
+		return null
+	}
+
+	/**
+	 * Copy [source] to the caller, keeping particle rows whose class is in [included].
+	 * Optics and other tables are copied whole. Does not load the file into one string.
+	 * Returns the number of particle rows written.
+	 */
+	suspend fun filterParticlesByClass(
+		source: Path,
+		included: Set<Int>,
+		writeLine: suspend (String) -> Unit
+	): Int {
+		if (!source.exists() || !source.isRegularFile()) {
+			return 0
+		}
+		var kept = 0
+		var inParticles = false
+		var inLoop = false
+		var headersDone = false
+		var classIndex = -1
+		var headerCount = 0
+		source.toFile().bufferedReader().use { reader ->
+			while (true) {
+				val line = reader.readLine() ?: break
+				val trimmed = line.trim()
+				when {
+					trimmed.startsWith("data_") -> {
+						val name = trimmed.removePrefix("data_")
+						inParticles = name == "particles" || name == "images" || name.endsWith("_particles")
+						inLoop = false
+						headersDone = false
+						classIndex = -1
+						headerCount = 0
+						writeLine(line + "\n")
+					}
+					trimmed == "loop_" -> {
+						inLoop = true
+						headersDone = false
+						classIndex = -1
+						headerCount = 0
+						writeLine(line + "\n")
+					}
+					inParticles && inLoop && trimmed.startsWith("_") -> {
+						writeLine(line + "\n")
+						val label = trimmed.split(Regex("\\s+"))[0]
+						if (label == "_rlnClassNumber") {
+							classIndex = headerCount
+						}
+						headerCount++
+						headersDone = true
+					}
+					inParticles && inLoop && headersDone && trimmed.isNotEmpty() && !trimmed.startsWith("#") -> {
+						if (classIndex < 0) {
+							writeLine(line + "\n")
+							kept++
+						} else {
+							val parts = trimmed.split(Regex("\\s+"))
+							val raw = parts.getOrNull(classIndex)
+							val classNum = raw?.toDoubleOrNull()?.toInt()
+							if (classNum != null && classNum in included) {
+								writeLine(line + "\n")
+								kept++
+							}
+						}
+					}
+					else -> writeLine(line + "\n")
+				}
+			}
+		}
+		return kept
 	}
 
 	private fun applyParticleCounts(

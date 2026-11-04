@@ -1,7 +1,10 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.Backend
+import edu.duke.bartesaghi.micromon.use
 import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.getListOfNullables
 import edu.duke.bartesaghi.micromon.mongo.getDocument
@@ -14,14 +17,9 @@ import edu.duke.bartesaghi.micromon.services.Class2dSplitIds
 import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
-import java.nio.file.Path
-import kotlin.io.path.deleteIfExists
 import kotlin.io.path.div
-import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
+import kotlin.io.path.exists
 import kotlin.io.path.isSymbolicLink
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.readText
 
 
 class SingleParticleClassSelectionJob(
@@ -155,6 +153,7 @@ class SingleParticleClassSelectionJob(
 
 	fun latestUpstreamClasses(): TwoDClasses? {
 		val upstream = findUpstreamClass2dJob() ?: return null
+		TwoDClasses.cachedFinal(upstream, splitIndex = null)?.let { return it }
 		val raw = upstreamIterations(upstream)
 			.filter { (it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId)) == null }
 			.let { TwoDClasses.finalByIteration(it) }
@@ -239,6 +238,15 @@ class SingleParticleClassSelectionJob(
 
 	fun latestUpstreamClassesBySplit(): Map<Int, TwoDClasses> {
 		val upstream = findUpstreamClass2dJob() ?: return emptyMap()
+		val splits = splitIndexes()
+		if (splits.isNotEmpty()) {
+			val cached = splits.mapNotNull { split ->
+				TwoDClasses.cachedFinal(upstream, split)?.let { split to it }
+			}.toMap()
+			if (cached.size == splits.size) {
+				return cached
+			}
+		}
 		return upstreamIterations(upstream)
 			.groupBy { it.splitIndex ?: Class2dSplitIds.parseSplitIndex(it.twoDClassesId) }
 			.mapNotNull { (split, items) ->
@@ -304,20 +312,15 @@ class SingleParticleClassSelectionJob(
 		}
 		val file = outDir / "selected_classes.txt"
 		file.writeStringAs(project.osUsername, included.joinToString("\n"))
-		writeSelectedParticlesStar(included.toSet())
 	}
 
 	/**
 	 * Filament selection leaves every class in run_data.star and points
-	 * particles.star at that file. Downstream blocks and the particle count
-	 * read particles.star, so rewrite it to the classes kept in the UI.
+	 * particles.star at that file. Replace the symlink once, streaming the
+	 * rows, so a later page load does not read the star into memory.
+	 * Manual selection does not do this: the run filters Class2D itself.
 	 */
-	/** Replace a filament symlink with a star that contains only the kept classes. */
 	suspend fun ensureSelectedParticlesStar() {
-		val dest = selectDir() / "particles.star"
-		if (!dest.isSymbolicLink()) {
-			return
-		}
 		writeSelectedParticlesStar(selectedClassNums().toSet())
 	}
 
@@ -325,33 +328,38 @@ class SingleParticleClassSelectionJob(
 		if (included.isEmpty()) {
 			return
 		}
-		val source = particleStarSource() ?: return
-		val parsed = SvaParticleClassFilter.parse(source.readText())
-		if (parsed.rows.none { it.classNum != null }) {
-			return
-		}
+		val source = Class2dStarParser.filamentRunData(selectDir()) ?: return
 		val project = projectOrThrow()
 		val dest = selectDir() / "particles.star"
 		if (dest.isSymbolicLink()) {
-			dest.deleteIfExists()
+			dest.deleteAs(project.osUsername)
 		}
-		dest.writeStringAs(project.osUsername, parsed.filter(included))
-	}
-
-	/** Unfiltered particle STAR: filament run_data.star, else the latest Class2D data star. */
-	private fun particleStarSource(): Path? {
-		val runData = selectDir() / "run_data.star"
-		if (runData.isRegularFile() && !runData.isSymbolicLink()) {
-			return runData
+		val username = project.osUsername
+		var kept = 0
+		if (username != null) {
+			Backend.instance.userProcessors.get(username).writeFile(dest).use { writer ->
+				val buf = StringBuilder()
+				kept = Class2dStarParser.filterParticlesByClass(source, included) { line ->
+					buf.append(line)
+					if (buf.length >= 32 * 1024) {
+						writer.write(buf.toString())
+						buf.setLength(0)
+					}
+				}
+				if (buf.isNotEmpty()) {
+					writer.write(buf.toString())
+				}
+			}
+		} else {
+			dest.toFile().bufferedWriter().use { writer ->
+				kept = Class2dStarParser.filterParticlesByClass(source, included) { line ->
+					writer.write(line)
+				}
+			}
 		}
-		val class2d = findUpstreamClass2dJob() ?: return null
-		val dir = class2d.dir / "relion" / "Class2D"
-		if (!dir.isDirectory()) {
-			return null
+		if (kept <= 0 && dest.exists()) {
+			dest.deleteAs(username)
 		}
-		return dir.listDirectoryEntries("run_it*_data.star")
-			.filter { it.isRegularFile() }
-			.maxByOrNull { it.fileName.toString() }
 	}
 
 	fun hasFinishedOutput(): Boolean =
@@ -508,6 +516,7 @@ class SingleParticleClassSelectionJob(
 			loadAutomaticSelectionIfNeeded()
 		}
 		writeSelectedClassesFile()
+		ensureSelectedParticlesStar()
 		finishedExcludedClassNums = excludedClassNums
 		finishedExcludedBySplit = excludedBySplit.takeIf { it.isNotEmpty() }
 		stale = false
