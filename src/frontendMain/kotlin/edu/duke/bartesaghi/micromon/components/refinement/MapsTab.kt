@@ -350,6 +350,7 @@ class MapsTab(
 				reconstructionPlotData
 			)
 			hist.update()
+			distribution?.particleCount = reconstructionPlotData.metadata.particlesUsed
 			distribution?.update()
 			plot.data = reconstructionPlotData
 			plot.update()
