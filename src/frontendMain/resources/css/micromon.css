@@ -2701,6 +2701,18 @@ div.threeD-controls button.iso-reset[hidden] {
     display: none;
 }
 
+div.iso-global-row > label.iso-lock {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+div.iso-global-row > label.iso-lock input {
+    margin: 0;
+}
+
 div.iso-global-row select {
     width: 100%;
     min-width: 0;

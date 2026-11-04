@@ -34,6 +34,7 @@ export class IsoViewer {
 	#needsRender = false;
 	#separate = true;
 	#mode = 'iso';
+	#levelsLocked = false;
 	#colormapName = 'viridis';
 	#floatLinear = false;
 	#worker = null;
@@ -83,6 +84,7 @@ export class IsoViewer {
 	#onCloseMap = null;
 	#onReorder = null;
 	#modeSelect = null;
+	#lockLevels = null;
 	#colormapSelect = null;
 	#resetButton = null;
 	#shadePanel = null;
@@ -919,6 +921,23 @@ export class IsoViewer {
 		modeLabel.appendChild(mode);
 		this.#modeSelect = mode;
 
+		const lock = document.createElement('label');
+		lock.className = 'iso-lock';
+		const lockBox = document.createElement('input');
+		lockBox.type = 'checkbox';
+		lockBox.title = 'Use one density level for every map';
+		lockBox.addEventListener('change', () => {
+			this.#levelsLocked = lockBox.checked;
+			if (!lockBox.checked) return;
+			const slots = this.#levelSlots(null);
+			if (!slots.length) return;
+			const level = this.#level[slots[0]];
+			this.#setLevels(slots[0], level, false);
+		});
+		lock.appendChild(lockBox);
+		lock.appendChild(document.createTextNode('Lock levels'));
+		this.#lockLevels = lock;
+
 		const colorLabel = document.createElement('label');
 		colorLabel.className = 'iso-colormap';
 		colorLabel.textContent = 'Colormap';
@@ -942,6 +961,7 @@ export class IsoViewer {
 		this.#resetButton = reset;
 
 		globalRow.appendChild(modeLabel);
+		globalRow.appendChild(lock);
 		panel.appendChild(globalRow);
 
 		const shade = document.createElement('details');
@@ -1128,6 +1148,7 @@ export class IsoViewer {
 		if (this.#resetButton) this.#resetButton.hidden = !iso;
 		if (this.#lightRow) this.#lightRow.hidden = !iso;
 		if (this.#planePanel) this.#planePanel.hidden = !planes;
+		if (this.#lockLevels) this.#lockLevels.hidden = !iso;
 		if (this.#shadeSummary) {
 			this.#shadeSummary.textContent = iso ? 'Shading' : mip ? 'Colormap' : 'Planes';
 		}
@@ -1293,9 +1314,7 @@ export class IsoViewer {
 			const volume = this.#volumes[slot];
 			if (!volume) return;
 			const level = clampLevel(volume, Number(number.value));
-			this.#setLevelUi(slot, level);
-			this.#armLive(slot);
-			this.#schedule(slot, level);
+			this.#setLevels(slot, level, false);
 		});
 
 		const extent = document.createElement('span');
@@ -1324,12 +1343,16 @@ export class IsoViewer {
 		wrap.appendChild(marker);
 		wrap.addEventListener('pointerdown', (event) => {
 			if (this.#mode !== 'iso' || !this.#volumes[slot]) return;
-			clearTimeout(this.#refineTimer[slot]);
-			this.#dragging[slot] = true;
-			// Drop any mesh the worker is about to deliver. The drag is drawn
-			// by moving the volume-shader threshold, the same way the old viewer did.
-			this.#pending[slot] = ++this.#requestSerial;
-			this.#live[slot] = true;
+			const slots = this.#levelSlots(slot);
+			for (let i = 0; i < slots.length; i++) {
+				const id = slots[i];
+				clearTimeout(this.#refineTimer[id]);
+				this.#dragging[id] = true;
+				// Drop any mesh the worker is about to deliver. The drag is drawn
+				// by moving the volume-shader threshold, the same way the old viewer did.
+				this.#pending[id] = ++this.#requestSerial;
+				this.#live[id] = true;
+			}
 			wrap.setPointerCapture(event.pointerId);
 			this.#levelFromPointer(slot, event, true);
 		});
@@ -1339,7 +1362,8 @@ export class IsoViewer {
 		});
 		const endDrag = (event) => {
 			if (!this.#dragging[slot]) return;
-			this.#dragging[slot] = false;
+			const slots = this.#levelSlots(slot);
+			for (let i = 0; i < slots.length; i++) this.#dragging[slots[i]] = false;
 			this.#levelFromPointer(slot, event, false);
 		};
 		wrap.addEventListener('pointerup', endDrag);
@@ -1370,15 +1394,35 @@ export class IsoViewer {
 		else if (t > 1) t = 1;
 		const span = volume.max - volume.min;
 		const level = span > 0 ? volume.min + t * span : volume.min;
-		this.#setLevelUi(slot, level);
-		if (preview) {
-			this.#live[slot] = true;
-			this.#syncVolumeStyle(slot);
-			this.#needsRender = true;
-		} else {
-			this.#armLive(slot);
-			this.#schedule(slot, level);
+		this.#setLevels(slot, level, preview);
+	}
+
+	#levelSlots(slot) {
+		if (!this.#levelsLocked) return [slot];
+		const ids = [];
+		this.#each((id) => {
+			if (this.#volumes[id]) ids.push(id);
+		});
+		return ids.length ? ids : [slot];
+	}
+
+	#setLevels(slot, level, preview) {
+		const slots = this.#levelSlots(slot);
+		for (let i = 0; i < slots.length; i++) {
+			const id = slots[i];
+			const volume = this.#volumes[id];
+			if (!volume) continue;
+			const clamped = clampLevel(volume, level);
+			this.#setLevelUi(id, clamped);
+			if (preview) {
+				this.#live[id] = true;
+				this.#syncVolumeStyle(id);
+			} else {
+				this.#armLive(id);
+				this.#schedule(id, clamped);
+			}
 		}
+		if (preview) this.#needsRender = true;
 	}
 
 	/**
