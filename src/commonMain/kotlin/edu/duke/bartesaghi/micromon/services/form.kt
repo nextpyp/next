@@ -56,6 +56,19 @@ interface IFormService {
 
 	@KVBindingRoute("form/users")
 	suspend fun users(search: String?, initial: String?, state: String?): List<RemoteOption>
+
+	@KVBindingRoute("form/emdb/lookup")
+	suspend fun lookupEmdb(code: String): EmdbLookup
+
+	@KVBindingRoute("form/emdb/search")
+	suspend fun searchEmdb(author: String, description: String): List<EmdbSearchHit>
+
+	@KVBindingRoute("form/emdb/download")
+	suspend fun downloadEmdbMap(code: String, folder: String, filename: String, replace: Boolean): MapFileWrite
+
+	/** Whether a map upload would overwrite a file already in [folder]. */
+	@KVBindingRoute("form/map/destination")
+	suspend fun mapDestination(folder: String, filename: String): MapDestination
 }
 
 
@@ -142,4 +155,79 @@ data class TemplateData(
 	val path: String,
 	val title: String,
 	val description: String?
+)
+
+@Serializable
+data class EmdbMapInfo(
+	val file: String,
+	/** `256 × 256 × 256` when the entry deposited all three axis sizes. */
+	val dimensions: String? = null,
+	/** Pixel spacing, for example `1.05 Å`. */
+	val pixelSize: String? = null,
+	/** Author-reported resolution, for example `1.22 Å`. */
+	val resolution: String? = null,
+	/** Applied point group or helical symmetry. */
+	val symmetry: String? = null,
+	/** Deposited minimum and maximum density, when both or either is present. */
+	val intensity: String? = null
+)
+
+@Serializable
+data class EmdbLookup(
+	val id: String,
+	val title: String,
+	/** Remote primary-map filename, for example `emd_12345.map.gz`. */
+	val primaryMap: String,
+	/** Remote mask filenames deposited with the entry. */
+	val masks: List<String>,
+	/** Primary map, then each deposited mask, in that order. */
+	val maps: List<EmdbMapInfo> = emptyList(),
+	/** Entry image, when EMDB published one. */
+	val thumbnail: String? = null
+)
+
+@Serializable
+data class EmdbSearchHit(
+	val id: String,
+	val title: String,
+	val description: String,
+	val authors: String
+)
+
+@Serializable
+data class MapFileWrite(
+	val path: String,
+	/** False when the destination already existed and replace was not requested. */
+	val written: Boolean
+)
+
+@Serializable
+data class MapDestination(
+	val path: String,
+	val exists: Boolean
+)
+
+@Serializable
+data class EmdbDownloadStart(
+	val id: String
+)
+
+@Serializable
+data class EmdbDownloadRequest(
+	val code: String,
+	val folder: String,
+	val filename: String,
+	val replace: Boolean
+)
+
+/** One line of an EMDB download. [done] is the final line. Sizes are doubles so the browser can read them. */
+@Serializable
+data class MapTransferEvent(
+	val loaded: Double = 0.0,
+	val total: Double? = null,
+	val done: Boolean = false,
+	val path: String? = null,
+	val written: Boolean? = null,
+	val error: String? = null,
+	val cancelled: Boolean = false
 )

@@ -935,7 +935,8 @@ class ArgsInputs(
 					is ArgInput.InitialModel -> ArgInputFile(
 						arg,
 						if (arg.fullId == "image_handler_input") "*.mrc|*.mrcs|*.star" else "*.mrc",
-						outNodes
+						outNodes,
+						MapSourceFields.of(arg.fullId)
 					) {
 						val folder = if (arg.fullId == "image_handler_input") "relion" else "frealign/maps"
 						Paths.join(it.jobDir, folder)

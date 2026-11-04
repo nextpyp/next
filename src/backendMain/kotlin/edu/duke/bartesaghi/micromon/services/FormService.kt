@@ -14,7 +14,13 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.globListAsOrNull
 import edu.duke.bartesaghi.micromon.linux.userprocessor.listFolderFastAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringHeadAs
+import edu.duke.bartesaghi.micromon.emdb.CountingInputStream
+import edu.duke.bartesaghi.micromon.emdb.EmdbException
+import edu.duke.bartesaghi.micromon.emdb.EmdbMaps
+import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.writerAs
+import edu.duke.bartesaghi.micromon.use
 import edu.duke.bartesaghi.micromon.pyp.MdocPreview
 import edu.duke.bartesaghi.micromon.pyp.MoviePatternPreview
 import edu.duke.bartesaghi.micromon.pyp.MoviePatternSuggestion
@@ -28,15 +34,20 @@ import edu.duke.bartesaghi.micromon.pyp.suggestMoviePatterns as suggestMoviePatt
 import edu.duke.bartesaghi.micromon.mongo.Database
 import io.ktor.application.*
 import io.ktor.http.*
+import io.ktor.http.content.*
 import io.ktor.request.*
 import io.ktor.response.*
 import io.ktor.routing.*
 import io.ktor.util.pipeline.*
+import io.ktor.utils.io.core.*
 import io.kvision.remote.RemoteOption
 import io.kvision.remote.ServiceException
+import io.ktor.features.NotFoundException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.FileSystems
@@ -75,6 +86,69 @@ actual class FormService : IFormService, Service {
 							.let { Json.encodeToString(it) }
 
 						call.respondText(json, ContentType.Application.Json)
+					}
+				}
+
+				post("mapUpload") {
+					call.respondExceptions {
+						val json = Json.encodeToString(service.receiveMapUpload())
+						call.respondText(json, ContentType.Application.Json)
+					}
+				}
+
+				post("emdbDownload") {
+					call.respondExceptions {
+						val svc = service
+						val user = svc.call.authOrThrow()
+						val request = Json.decodeFromString(EmdbDownloadRequest.serializer(), call.receiveText())
+						val job = EmdbDownloadJobs.create(user.id)
+						Backend.instance.scope.launch(Dispatchers.IO) {
+							try {
+								val result = svc.writeEmdbMap(
+									user,
+									request.code,
+									request.folder,
+									request.filename,
+									request.replace,
+									onProgress = { bytes, size ->
+										job.loaded = bytes.toDouble()
+										job.total = size?.toDouble()
+									},
+									isCancelled = { job.cancelRequested }
+								)
+								job.path = result.path
+								job.written = result.written
+							} catch (ex: DownloadCancelled) {
+								job.cancelled = true
+							} catch (ex: Throwable) {
+								job.error = when (ex) {
+									is ServiceException -> ex.message
+									is EmdbException -> ex.message
+									else -> ex.message?.takeIf { it.isNotBlank() } ?: ex.javaClass.simpleName
+								} ?: "Download failed"
+							} finally {
+								job.done = true
+							}
+						}
+						call.respondText(Json.encodeToString(EmdbDownloadStart(job.id)), ContentType.Application.Json)
+					}
+				}
+
+				get("emdbDownload/{id}") {
+					call.respondExceptions {
+						val user = service.call.authOrThrow()
+						val id = call.parameters["id"] ?: throw NotFoundException()
+						val event = EmdbDownloadJobs.status(user.id, id) ?: throw NotFoundException()
+						call.respondText(Json.encodeToString(event), ContentType.Application.Json)
+					}
+				}
+
+				post("emdbDownload/{id}/cancel") {
+					call.respondExceptions {
+						val user = service.call.authOrThrow()
+						val id = call.parameters["id"] ?: throw NotFoundException()
+						EmdbDownloadJobs.cancel(user.id, id)
+						call.respondOk()
 					}
 				}
 			}
@@ -437,6 +511,248 @@ actual class FormService : IFormService, Service {
 				}
 			}
 	}
+
+	override suspend fun lookupEmdb(code: String): EmdbLookup = sanitizeExceptions {
+		call.authOrThrow()
+		val entry = try {
+			EmdbMaps.lookup(code)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB request failed")
+		}
+		return EmdbLookup(
+			id = entry.id.emdb,
+			title = entry.title,
+			primaryMap = entry.primaryMap,
+			masks = entry.masks,
+			maps = entry.maps.map {
+				EmdbMapInfo(it.file, it.dimensions, it.pixelSize, it.resolution, it.symmetry, it.intensity)
+			},
+			thumbnail = entry.thumbnail
+		)
+	}
+
+	override suspend fun searchEmdb(author: String, description: String): List<EmdbSearchHit> = sanitizeExceptions {
+		call.authOrThrow()
+		val hits = try {
+			EmdbMaps.search(author, description)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB search failed")
+		}
+		return hits.map {
+			EmdbSearchHit(it.id, it.title, it.description, it.authors)
+		}
+	}
+
+	override suspend fun downloadEmdbMap(code: String, folder: String, filename: String, replace: Boolean): MapFileWrite = sanitizeExceptions {
+		writeEmdbMap(call.authOrThrow(), code, folder, filename, replace, onProgress = null)
+	}
+
+	override suspend fun mapDestination(folder: String, filename: String): MapDestination = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val name = try {
+			EmdbMaps.sanitizeUploadName(filename)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "Choose a .mrc or .map file")
+		}
+		val folderPath = requireFolder(folder, user)
+		val dest = folderPath.resolve(name)
+		dest.toString().allowedPathOrThrow(user)
+		MapDestination(dest.toString(), exists = fileBlocksWrite(dest, user))
+	}
+
+	suspend fun writeEmdbMap(
+		user: User,
+		code: String,
+		folder: String,
+		filename: String,
+		replace: Boolean,
+		onProgress: (suspend (loaded: Long, total: Long?) -> Unit)?,
+		isCancelled: () -> Boolean = { false }
+	): MapFileWrite {
+		val folderPath = requireFolder(folder, user)
+		val entry = try {
+			EmdbMaps.lookup(code)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB request failed")
+		}
+		val relative = try {
+			EmdbMaps.relativePath(entry, filename)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB request failed")
+		}
+		val localName = try {
+			EmdbMaps.localMrcName(entry.id, filename)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB request failed")
+		}
+		val dest = folderPath.resolve(localName)
+		dest.toString().allowedPathOrThrow(user)
+		if (fileBlocksWrite(dest, user)) {
+			if (!replace) {
+				return MapFileWrite(dest.toString(), written = false)
+			}
+			dest.deleteAs(user.osUsername)
+		}
+		val remote = try {
+			EmdbMaps.openDownload(entry, filename)
+		} catch (ex: EmdbException) {
+			throw ServiceException(ex.message ?: "EMDB request failed")
+		}
+		val raw = remote.body
+		check(relative.isNotBlank())
+		val counted = CountingInputStream(raw)
+		var finished = false
+		try {
+			val decoded = try {
+				EmdbMaps.openDecoded(counted)
+			} catch (ex: EmdbException) {
+				throw ServiceException(ex.message ?: "EMDB file is not a map")
+			}
+			try {
+				dest.writerAs(user.osUsername).use { writer ->
+					val buf = ByteArray(32 * 1024)
+					var reported = 0L
+					onProgress?.invoke(0, remote.size)
+					while (true) {
+						if (isCancelled()) {
+							throw DownloadCancelled()
+						}
+						val n = decoded.read(buf)
+						if (n < 0) {
+							break
+						}
+						if (n == 0) {
+							continue
+						}
+						writer.write(if (n == buf.size) buf else buf.copyOf(n))
+						val loaded = counted.readBytes
+						if (onProgress != null && loaded - reported >= 64 * 1024) {
+							reported = loaded
+							onProgress(loaded, remote.size)
+						}
+					}
+				}
+			} finally {
+				decoded.close()
+			}
+			onProgress?.invoke(counted.readBytes, remote.size)
+			finished = true
+		} finally {
+			raw.close()
+			if (!finished) {
+				try {
+					dest.deleteAs(user.osUsername)
+				} catch (t: Throwable) {
+					// The failed download should not hide the original error.
+				}
+			}
+		}
+		return MapFileWrite(dest.toString(), written = true)
+	}
+
+	private class DownloadCancelled : RuntimeException()
+
+	suspend fun receiveMapUpload(): MapFileWrite {
+		val user = call.authOrThrow()
+		val multipart = call.receiveMultipart()
+		var folder: String? = null
+		var replace = false
+		var expectedBytes: Long? = null
+		var filePart: PartData.FileItem? = null
+		while (true) {
+			val part = multipart.readPart() ?: break
+			when (part) {
+				is PartData.FormItem -> {
+					when (part.name) {
+						"folder" -> folder = part.value
+						"replace" -> replace = part.value.equals("true", ignoreCase = true)
+						"size" -> expectedBytes = part.value.toLongOrNull()?.takeIf { it >= 0 }
+					}
+					part.dispose()
+				}
+				is PartData.FileItem -> {
+					filePart = part
+					break
+				}
+				else -> part.dispose()
+			}
+		}
+		val upload = filePart ?: throw ServiceException("Choose a .mrc or .map file")
+		try {
+			val name = try {
+				EmdbMaps.sanitizeUploadName(upload.originalFileName ?: "")
+			} catch (ex: EmdbException) {
+				throw ServiceException(ex.message ?: "Choose a .mrc or .map file")
+			}
+			val folderPath = requireFolder(folder ?: throw ServiceException("Choose a destination folder"), user)
+			val dest = folderPath.resolve(name)
+			dest.toString().allowedPathOrThrow(user)
+			val input = upload.provider()
+			if (fileBlocksWrite(dest, user)) {
+				if (!replace) {
+					input.discard(Long.MAX_VALUE)
+					input.close()
+					return MapFileWrite(dest.toString(), written = false)
+				}
+				dest.deleteAs(user.osUsername)
+			}
+			var finished = false
+			try {
+				dest.writerAs(user.osUsername).use { writer ->
+					var received = 0L
+					while (true) {
+						var buf = ByteArray(32 * 1024)
+						val n = input.readAvailable(buf)
+						if (n <= 0) {
+							break
+						} else if (n < buf.size) {
+							buf = buf.copyOf(n)
+						}
+						writer.write(buf)
+						received += buf.size
+					}
+					val expected = expectedBytes
+					finished = expected == null || received == expected
+				}
+			} finally {
+				input.close()
+				if (!finished) {
+					try {
+						dest.deleteAs(user.osUsername)
+					} catch (t: Throwable) {
+						// Keep the upload error.
+					}
+				}
+			}
+			return MapFileWrite(dest.toString(), written = true)
+		} finally {
+			upload.dispose()
+		}
+	}
+
+	private suspend fun requireFolder(folder: String, user: User): Path {
+		val path = folder.allowedPathOrThrow(user)
+		when (val stat = path.statAs(user.osUsername)) {
+			Stat.Dir -> Unit
+			is Stat.Symlink -> if (stat.response != Stat.Symlink.Dir) {
+				throw ServiceException("Choose a folder")
+			}
+			else -> throw ServiceException("Choose a folder that exists")
+		}
+		return path
+	}
+
+	private suspend fun fileBlocksWrite(path: Path, user: User): Boolean =
+		when (val stat = path.statAs(user.osUsername)) {
+			Stat.NotFound -> false
+			Stat.Dir -> throw ServiceException("A folder already exists at ${path.fileName}")
+			is Stat.Symlink -> when (stat.response) {
+				Stat.Symlink.Dir -> throw ServiceException("A folder already exists at ${path.fileName}")
+				Stat.Symlink.NotFound -> false
+				else -> true
+			}
+			else -> true
+		}
 
 	override suspend fun users(search: String?, initial: String?, state: String?): List<RemoteOption> = sanitizeExceptions {
 

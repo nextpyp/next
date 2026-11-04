@@ -54,6 +54,18 @@ class ArgInputPath(
 	override var onChange: (() -> Unit)? = null
 
 	init {
+		MapSourceFields.of(arg.fullId)?.let { kind ->
+			input.customChoose = {
+				MapSourceDialog(
+					kind = kind,
+					filenameGlob = null,
+					initialFolder = null,
+					currentPath = getValue().firstOrNull()
+				).open { path ->
+					setValue(listOf(path))
+				}
+			}
+		}
 		onEvent {
 			change = {
 				onChange?.invoke()

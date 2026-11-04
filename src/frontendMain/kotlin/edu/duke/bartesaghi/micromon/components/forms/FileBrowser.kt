@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.core.Component
+import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.form.text.TextInput
 import io.kvision.html.*
@@ -53,7 +55,7 @@ open class FileBrowser(
 	}
 
 	private abstract inner class UI(
-		val win: Modal,
+		val win: Container,
 		val init: FileBrowserInit,
 		val callback: () -> Unit
 	) {
@@ -113,6 +115,16 @@ open class FileBrowser(
 
 		init {
 
+			// The file list is appended directly to content. KVision drops that node when a
+			// tab is hidden and later renders the div empty, so put the list back on insert.
+			content.addAfterInsertHook { vnode ->
+				val folder = currentFolder ?: return@addAfterInsertHook
+				val parent = vnode.elm as? HTMLDivElement ?: return@addAfterInsertHook
+				if (folder.elem.parentElement !== parent) {
+					parent.appendChild(folder.elem)
+				}
+			}
+
 			// build the layout
 			win.div(classes = setOf("file-browser")) {
 				div(classes = setOf("file-browser-location")) {
@@ -129,7 +141,13 @@ open class FileBrowser(
 					add(this@UI.controls)
 				}
 			}
-			win.addButton(okButton)
+			val modal = win as? Modal
+			if (modal != null) {
+				modal.addButton(okButton)
+			} else {
+				okButton.addCssClass("file-browser-ok")
+				controls.add(okButton)
+			}
 
 			// init state
 			upButton.enabled = false
@@ -147,7 +165,7 @@ open class FileBrowser(
 			}
 			okButton.onClick {
 				commitSelection()
-				win.hide()
+				(win as? Modal)?.hide()
 				callback()
 			}
 			content.onClick {
@@ -403,7 +421,7 @@ open class FileBrowser(
 
 	private inner class FileUI(
 		val task: PickFile,
-		win: Modal,
+		win: Container,
 		init: FileBrowserInit,
 		callback: () -> Unit
 	) : UI(win, init, callback) {
@@ -442,7 +460,7 @@ open class FileBrowser(
 		override fun onEmptyClick(folder: Folder?) {
 
 			// select nothing
-			win.batch {
+			(win as Component).batch {
 				folder?.entries?.forEach { it.selected = false }
 			}
 
@@ -464,7 +482,7 @@ open class FileBrowser(
 			}
 
 			// update the selection
-			win.batch {
+			(win as Component).batch {
 				elem.selected = !elem.selected
 				for (e in elem.folder.entries) {
 					if (e !== elem) {
@@ -500,7 +518,7 @@ open class FileBrowser(
 
 	private inner class FolderUI(
 		val task: PickFolder,
-		win: Modal,
+		win: Container,
 		init: FileBrowserInit,
 		callback: () -> Unit
 	) : UI(win, init, callback) {
@@ -526,7 +544,7 @@ open class FileBrowser(
 			task.folder = null
 
 			// update the state
-			win.batch {
+			(win as Component).batch {
 				folder?.entries?.forEach { it.selected = false }
 			}
 			okButton.enabled = false
@@ -540,7 +558,7 @@ open class FileBrowser(
 			}
 
 			// update the selection
-			win.batch {
+			(win as Component).batch {
 				elem.selected = !elem.selected
 				for (e in elem.folder.entries) {
 					if (e !== elem) {
@@ -575,7 +593,7 @@ open class FileBrowser(
 
 	private inner class FileGlobUI(
 		val task: PickFileGlob,
-		win: Modal,
+		win: Container,
 		init: FileBrowserInit,
 		callback: () -> Unit
 	) : UI(win, init, callback) {
@@ -700,7 +718,7 @@ open class FileBrowser(
 
 	private inner class FolderGlobUI(
 		val task: PickFolderGlob,
-		win: Modal,
+		win: Container,
 		init: FileBrowserInit,
 		callback: () -> Unit
 	) : UI(win, init, callback) {
@@ -773,6 +791,32 @@ open class FileBrowser(
 				is PickFolder -> FolderUI(task, win, init, callback)
 				is PickFileGlob -> FileGlobUI(task, win, init, callback)
 				is PickFolderGlob -> FolderGlobUI(task, win, init, callback)
+			}
+			ui.launch(initialFolder)
+		}
+	}
+
+	/**
+	 * Draw the browser into an existing container. Choosing a file calls [onChosen]
+	 * and does not hide [host]; the caller closes its own dialog.
+	 */
+	fun mount(host: Container, initialFolder: String? = null, onChosen: () -> Unit) {
+		AppScope.launch l@{
+			val loading = host.loading("Querying filesystems ...")
+			val init = try {
+				Services.forms.fileBrowserInit()
+			} catch (ex: Throwable) {
+				host.errorMessage(ex)
+				return@l
+			} finally {
+				host.remove(loading)
+			}
+
+			val ui = when (task) {
+				is PickFile -> FileUI(task, host, init, onChosen)
+				is PickFolder -> FolderUI(task, host, init, onChosen)
+				is PickFileGlob -> FileGlobUI(task, host, init, onChosen)
+				is PickFolderGlob -> FolderGlobUI(task, host, init, onChosen)
 			}
 			ui.launch(initialFolder)
 		}

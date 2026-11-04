@@ -41,6 +41,9 @@ open class FilesystemPicker(
 			sendChangeEvent(value)
 		}
 
+	/** When set, the search button opens this instead of the plain file browser. */
+	var customChoose: (() -> Unit)? = null
+
 	private val chooseButton =
 		Button(
 			text = "",
@@ -49,6 +52,10 @@ open class FilesystemPicker(
 			title = "Choose a new value"
 		}
 		.onClick {
+			customChoose?.let {
+				it()
+				return@onClick
+			}
 
 			// map the picker target to a file browser task
 			when (target) {
@@ -264,6 +271,10 @@ open class FilesystemPicker(
 
 		override fun blur() = picker.blur()
 		override fun focus() = picker.focus()
+
+		fun installChooser(block: () -> Unit) {
+			picker.customChoose = block
+		}
 
 
 		open class Control(override val input: Single, label: String? = null) : BaseFormControl<Single>(label), StringFormControl {

@@ -10,7 +10,8 @@ import io.kvision.core.onEvent
 open class ArgInputFile(
 	override val arg: Arg,
 	filenameGlob: String? = null,
-	initialFolder: String? = null
+	initialFolder: String? = null,
+	private val mapKind: MapSourceKind? = null
 ) : ArgInputControl, FilesystemPicker.Single.Control(
 	FilesystemPicker.Single(
 		target = FilesystemPicker.Target.Files,
@@ -21,10 +22,17 @@ open class ArgInputFile(
 	)
 ) {
 
-	constructor(arg: Arg, filenameGlob: String, nodes: List<Node>, folderer: (Node) -> String?) : this(
+	constructor(
+		arg: Arg,
+		filenameGlob: String,
+		nodes: List<Node>,
+		mapKind: MapSourceKind? = null,
+		folderer: (Node) -> String?
+	) : this(
 		arg,
 		filenameGlob,
-		folderFromFirstNode(nodes, folderer)
+		folderFromFirstNode(nodes, folderer),
+		mapKind
 	)
 
 
@@ -54,6 +62,18 @@ open class ArgInputFile(
 	override var onChange: (() -> Unit)? = null
 
 	init {
+		mapKind?.let { kind ->
+			input.installChooser {
+				MapSourceDialog(
+					kind = kind,
+					filenameGlob = filenameGlob,
+					initialFolder = initialFolder,
+					currentPath = value
+				).open { path ->
+					value = path
+				}
+			}
+		}
 		onEvent {
 			change = {
 				onChange?.invoke()
