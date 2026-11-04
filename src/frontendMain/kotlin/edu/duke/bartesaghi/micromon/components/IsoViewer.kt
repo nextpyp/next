@@ -115,7 +115,7 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 		private fun volumeOptions(): List<StringPair> {
 			fun Int.volKey(): String = "vol_$this"
 			return ArrayList<StringPair>().apply {
-				add(StringPair("none", "Choose"))
+				add(StringPair("none", "Choose map"))
 				for ((voli, vol) in volumes.withIndex()) {
 					add(StringPair(voli.volKey(), vol.name))
 				}
