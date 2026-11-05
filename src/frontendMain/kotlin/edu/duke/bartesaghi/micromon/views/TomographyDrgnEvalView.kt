@@ -365,7 +365,7 @@ class TomographyDrgnEvalView(override val project: ProjectData, val job: Tomogra
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = ThreeDeeViewer()
+		private val viewer = IsoViewer()
 
 		init {
 
@@ -375,7 +375,7 @@ class TomographyDrgnEvalView(override val project: ProjectData, val job: Tomogra
 			// init the volumes
 			viewer.volumes =
 				(1 .. numClasses).map { classNum ->
-					ThreeDeeViewer.VolumeData(
+					IsoViewer.VolumeData(
 						name = "Class $classNum",
 						url = ITomographyDrgnEvalService.classMrcPathUmap(job.jobId, classNum)
 					)
@@ -573,7 +573,7 @@ class TomographyDrgnEvalView(override val project: ProjectData, val job: Tomogra
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = ThreeDeeViewer()
+		private val viewer = IsoViewer()
 
 		init {
 			// layout
@@ -583,7 +583,7 @@ class TomographyDrgnEvalView(override val project: ProjectData, val job: Tomogra
 			viewer.volumes =
 				(1 .. dimensions.size).flatMap { dim ->
 					(1 .. numClasses).map { classNum ->
-						ThreeDeeViewer.VolumeData(
+						IsoViewer.VolumeData(
 							name = "Dimension $dim, Class $classNum",
 							url = ITomographyDrgnEvalService.classMrcPathPca(job.jobId, dim, classNum)
 						)

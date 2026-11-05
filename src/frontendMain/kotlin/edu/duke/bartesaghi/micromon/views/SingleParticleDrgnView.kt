@@ -361,7 +361,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = ThreeDeeViewer()
+		private val viewer = IsoViewer()
 
 		init {
 
@@ -371,7 +371,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 			// init the volumes
 			viewer.volumes =
 				(1 .. numClasses).map { classNum ->
-					ThreeDeeViewer.VolumeData(
+					IsoViewer.VolumeData(
 						name = "Class $classNum",
 						url = ISingleParticleDrgnService.classMrcPathUmap(job.jobId, classNum)
 					)
@@ -566,7 +566,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = ThreeDeeViewer()
+		private val viewer = IsoViewer()
 
 		init {
 			// layout
@@ -576,7 +576,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 			viewer.volumes =
 				(1 .. dimensions.size).flatMap { dim ->
 					(1 .. numClasses).map { classNum ->
-						ThreeDeeViewer.VolumeData(
+						IsoViewer.VolumeData(
 							name = "Dimension $dim, Class $classNum",
 							url = ISingleParticleDrgnService.classMrcPathPca(job.jobId, dim, classNum)
 						)

@@ -532,14 +532,14 @@ class SvaMrcThreeDeeTab(
 	classNums: List<Int>? = null
 ) : Div() {
 
-	private val viewer = ThreeDeeViewer()
+	private val viewer = IsoViewer()
 
 	init {
 		add(viewer)
 		val nums = classNums?.ifEmpty { null } ?: (1..numClasses).toList()
 		viewer.volumes = src.iterations.flatMap { iter ->
 			nums.map { classNum ->
-				ThreeDeeViewer.VolumeData(
+				IsoViewer.VolumeData(
 					name = "Iteration $iter, Class $classNum",
 					url = if (refined) {
 						ITomography3DAVGService.refinedClassMrcPath(src.job.jobId, iter, classNum)
@@ -562,12 +562,12 @@ class SvaAveragesThreeDeeTab(
 	numIterations: Int
 ) : Div() {
 
-	private val viewer = ThreeDeeViewer()
+	private val viewer = IsoViewer()
 
 	init {
 		add(viewer)
 		viewer.volumes = (0..numIterations).map { iter ->
-			ThreeDeeViewer.VolumeData(
+			IsoViewer.VolumeData(
 				name = "Unsymmetrized, Iteration $iter",
 				url = ITomography3DAVGService.averageMrcPath(job.jobId, iter)
 			)
@@ -585,12 +585,12 @@ class SvaReferencesMrcThreeDeeTab(
 	numIterations: Int
 ) : Div() {
 
-	private val viewer = ThreeDeeViewer()
+	private val viewer = IsoViewer()
 
 	init {
 		add(viewer)
 		viewer.volumes = (1..numIterations).map { iter ->
-			ThreeDeeViewer.VolumeData(
+			IsoViewer.VolumeData(
 				name = "Iteration $iter",
 				url = ITomography3DAVGService.referencesMrcPath(job.jobId, iter)
 			)
@@ -607,12 +607,12 @@ class SvaTestMetricFilterMrcThreeDeeTab(
 	job: JobData
 ) : Div() {
 
-	private val viewer = ThreeDeeViewer()
+	private val viewer = IsoViewer()
 
 	init {
 		add(viewer)
 		viewer.volumes = listOf(
-			ThreeDeeViewer.VolumeData(
+			IsoViewer.VolumeData(
 				name = "Filtered map",
 				url = ITomography3DAVGService.testMetricFilterMrcPath(job.jobId)
 			)

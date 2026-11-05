@@ -511,15 +511,15 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 
 	private inner class ThreeDeeTab : Div() {
 
-		private val viewer = ThreeDeeViewer()
+		private val viewer = IsoViewer()
 
 		init {
 			// layout
 			add(viewer)
 		}
 
-		private fun volumeData(iter: TomoDrgnConvergence.Iteration, classNum: Int): ThreeDeeViewer.VolumeData =
-			ThreeDeeViewer.VolumeData(
+		private fun volumeData(iter: TomoDrgnConvergence.Iteration, classNum: Int): IsoViewer.VolumeData =
+			IsoViewer.VolumeData(
 				name = "Epoch ${iter.epoch}, Class $classNum",
 				url = ITomographyDrgnTrainService.classMrcPath(job.jobId, iter.epoch, classNum)
 			)
