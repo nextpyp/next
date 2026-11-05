@@ -25,6 +25,10 @@ struct Args {
 	#[options(default_expr = "false")]
 	quiet: bool,
 
+	/// Exit unless the effective uid is this value. A setuid helper that did not switch users fails here.
+	#[options(meta = "UID")]
+	expect_uid: Option<u32>,
+
 	#[options(command)]
 	cmd: Option<Command>
 }
@@ -42,6 +46,19 @@ enum Command {
 	Dirlist(commands::dirlist::Args)
 }
 
+
+/// A caller passes the uid it believes this setuid helper switched to.
+/// Mismatch means the kernel ignored the setuid bit, so the command must not run.
+fn require_expected_uid(expected: Option<u32>, effective: u32) -> Result<()> {
+	if let Some(expected) = expected {
+		if effective != expected {
+			bail!(
+				"expected uid {expected}, but the effective uid is {effective}. The setuid bit did not change the user, so this command was not run."
+			);
+		}
+	}
+	Ok(())
+}
 
 fn main() -> ExitCode {
 
@@ -61,6 +78,26 @@ fn main() -> ExitCode {
 	ExitCode::SUCCESS
 }
 
+#[cfg(test)]
+mod expect_uid_tests {
+	use super::require_expected_uid;
+
+	#[test]
+	fn matching_uid_is_allowed() {
+		require_expected_uid(Some(1000), 1000).unwrap();
+		require_expected_uid(None, 0).unwrap();
+	}
+
+	#[test]
+	fn mismatched_uid_is_refused() {
+		let err = require_expected_uid(Some(1000), 42).unwrap_err();
+		let text = format!("{err:#}");
+		assert!(text.contains("expected uid 1000"));
+		assert!(text.contains("effective uid is 42"));
+		assert!(text.contains("setuid bit did not change the user"));
+	}
+}
+
 
 #[tracing::instrument(skip_all, level = 5, name = "UserProcessor", fields(u))]
 fn run(args: Args) -> Result<()> {
@@ -68,6 +105,7 @@ fn run(args: Args) -> Result<()> {
 	// get the effective username, for the log
 	let uid_current = users::get_current_uid();
 	let uid_effective = users::get_effective_uid();
+	require_expected_uid(args.expect_uid, uid_effective)?;
 	let username_effective = users::get_user_by_uid(uid_effective)
 		.map(|user| user.name().to_string_lossy().to_string())
 		.unwrap_or("(unknown)".to_string());
