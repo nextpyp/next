@@ -332,6 +332,21 @@ form,
 	position: relative;
 }
 
+.dashboard-main .database-snapshot {
+	flex: 0 0 auto;
+	padding: 0.4rem 0.8rem;
+	color: var(--text-muted, #5c6b7a);
+	border-top: 1px solid var(--border-edge, #d5dde6);
+}
+
+.viewport .maintenance-banner {
+	background: #f4e4b3;
+	color: #3a2f00;
+	padding: 0.6rem 1rem;
+	white-space: pre-wrap;
+	border-top: 1px solid #c4a85a;
+}
+
 .viewport .navbar {
 	flex-grow: 1;
 	padding: 2px;

@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
 import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
 import edu.duke.bartesaghi.micromon.services.AuthType
 import edu.duke.bartesaghi.micromon.services.ProjectData
+import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import org.w3c.dom.get
 import io.kvision.html.*
@@ -45,6 +46,9 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	val sharedProjectJobsPanelRight = projectJobsRow.div(classes = setOf("panel-project-right")).also {
 		makeJobsPanelResizable(it)
 	}
+	val maintenanceElem = div(classes = setOf("maintenance-banner")).apply {
+		visible = false
+	}
 
 	private var currentView: View? = null
 	private var projectJobsHost: ProjectJobsPanelHost? = null
@@ -62,6 +66,29 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	}
 
 	private var userChromeGeneration = 0
+	private var maintenanceGeneration = 0
+
+	/** Ask the server on each page, so a pause started after login still appears. */
+	fun updateMaintenanceBanner() {
+		val generation = ++maintenanceGeneration
+		AppScope.launch {
+			val text = try {
+				Services.admin.getInfo().maintenance
+			} catch (t: Throwable) {
+				null
+			}
+			if (generation != maintenanceGeneration) {
+				return@launch
+			}
+			maintenanceElem.removeAll()
+			if (text.isNullOrBlank()) {
+				maintenanceElem.visible = false
+			} else {
+				maintenanceElem.span(text)
+				maintenanceElem.visible = true
+			}
+		}
+	}
 
 	fun updateUserChrome() {
 
@@ -122,6 +149,8 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	}
 
 	fun setView(view: View) {
+
+		updateMaintenanceBanner()
 
 		// safety: check that this view is registered in the app
 		App.checkView(view)

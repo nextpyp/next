@@ -42,8 +42,8 @@ object AuthService {
 							throw BadRequestException("can't bootstrap")
 						}
 
-						// make the user from the header
-						val userId = call.request.header("X-userid")
+						// make the user from the header, and only when the peer is a trusted proxy
+						val userId = call.reverseProxyUserId()
 							?: throw BadRequestException("No user information from reverse proxy")
 
 						// read the username from the form post

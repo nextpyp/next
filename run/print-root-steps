@@ -1,0 +1,9 @@
+#!/bin/bash
+# Print the privileged commands for this install. Changes nothing.
+set -euo pipefail
+here=${1:-$(pwd)}
+cd "$here"
+# shellcheck source=lib/nextpyp-ops.sh
+source "$(cd "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh"
+NP_HERE=$here
+np_install_root_steps

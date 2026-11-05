@@ -25,6 +25,20 @@ sealed interface Container {
 					?: throw IllegalArgumentException("unrecognized container id: $id")
 			}
 
+		/**
+		 * Absolute path a new job should keep using, symlink resolved.
+		 * Follow-up jobs copy the path stored on their parent instead of calling this again,
+		 * so a chain stays on the container it started with after an upgrade retargets the symlink.
+		 */
+		fun pinnedPath(id: String?): String? {
+			val container = fromId(id) ?: return null
+			return try {
+				container.sifPath.toRealPath().toString()
+			} catch (t: Throwable) {
+				container.sifPath.toString()
+			}
+		}
+
 		const val canonicalConfigPath = "/var/pyp/config.toml"
 
 		val all: List<Container> = when (Config.instance.pyp.mock) {
@@ -132,6 +146,7 @@ sealed interface Container {
 				|		--sif)
 				|			if [ -n "${d}2" ]; then
 				|				sif_path=$2
+				|				shift
 				|			else
 				|				echo "ERROR: missing <sif_path>"
 				|				exit 1
@@ -176,7 +191,7 @@ sealed interface Container {
 				|
 				|# build apptainer arguments
 				|extra_apptainer_args=
-				|if [ "${d}use_nv" ]; then
+				|if [ "${d}use_nv" = 1 ]; then
 				|	extra_apptainer_args="${d}extra_apptainer_args --nv"
 				|fi
 				|

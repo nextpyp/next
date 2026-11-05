@@ -53,7 +53,13 @@ class ClusterJob(
 	 * Null until submission resolves it, and null on jobs from before login nodes were recorded
 	 * (those follow the configured default login).
 	 */
-	var loginId: String? = null
+	var loginId: String? = null,
+	/**
+	 * Absolute container path this job, and every follow-up it asks the website to submit, must use.
+	 * Resolved once from the live symlink at launch. Null on jobs from before pinning existed;
+	 * those follow the live symlink, which is why the first upgrade after this change still recommends a drain.
+	 */
+	val containerPath: String? = Container.pinnedPath(containerId)
 ) {
 
 	/**
@@ -352,6 +358,7 @@ class ClusterJob(
 			set("template", template)
 			set("listener", ownerListener?.id)
 			loginId?.let { set("loginId", it) }
+			containerPath?.let { set("containerPath", it) }
 		}
 		this.id = dbid
 		return dbid
@@ -796,7 +803,8 @@ class ClusterJob(
 				clusterName = doc.getString("clusterName"),
 				type = doc.getString("type"),
 				template = doc.getString("template"),
-				loginId = doc.getString("loginId")
+				loginId = doc.getString("loginId"),
+				containerPath = doc.getString("containerPath")
 			).apply {
 				id = doc.getObjectId("_id").toStringId()
 			}

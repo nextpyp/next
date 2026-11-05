@@ -158,7 +158,8 @@ object PypService {
 			deps = params.getStrings("deps") ?: emptyList(),
 			type = jobType,
 			template = clusterTemplateForChildJob(parent, jobType, clusterName),
-			loginId = parent.loginId
+			loginId = parent.loginId,
+			containerPath = parent.containerPath
 		)
 		val clusterJobId = try {
 			clusterJob.submit()

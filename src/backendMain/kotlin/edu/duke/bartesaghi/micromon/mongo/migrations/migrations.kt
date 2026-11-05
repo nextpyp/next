@@ -83,6 +83,16 @@ object Migrations {
 
 		// get the migrations we need to run
 		val appliedIds = applied.get()
+		// A rolled-back binary must not open a database a newer version already migrated.
+		val knownIds = migrations.map { it.first }.toSet()
+		val newer = appliedIds.filter { it !in knownIds }
+		if (newer.isNotEmpty()) {
+			log.error(
+				"database was migrated by a newer nextPYP (${newer.joinToString()}); " +
+					"restore db.previous-* or upgrade"
+			)
+			exitProcess(1)
+		}
 		val migrationsToRun = migrations
 			.filter { (id, _) -> id !in appliedIds }
 		if (migrationsToRun.isEmpty()) {

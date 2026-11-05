@@ -112,7 +112,33 @@ data class AdminInfo(
 	val authType: AuthType,
 	val debug: Boolean,
 	val clusterMode: ClusterMode,
-	val groups: Set<Group> = emptySet()
+	val groups: Set<Group> = emptySet(),
+	/** Set while new jobs are paused. Includes the recorded reason and how to clear it. */
+	val maintenance: String? = null,
+	/** Versioned containers and how many running or queued jobs are pinned to each. */
+	val retainedContainers: List<RetainedContainer> = emptyList(),
+	/** Size of the website database and whether a snapshot copy would be instant. */
+	val databaseSnapshot: DatabaseSnapshotReport? = null
+)
+
+@Serializable
+data class DatabaseSnapshotReport(
+	val gib: String,
+	val instant: Boolean
+) {
+	fun sentence(): String =
+		if (instant) {
+			"Database: $gib GiB. A snapshot would be instant."
+		} else {
+			"Database: $gib GiB. A snapshot would be a full copy."
+		}
+}
+
+@Serializable
+data class RetainedContainer(
+	val name: String,
+	val jobs: Int,
+	val current: Boolean
 )
 
 @Serializable

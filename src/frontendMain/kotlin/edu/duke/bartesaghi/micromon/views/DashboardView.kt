@@ -294,6 +294,19 @@ class DashboardView : View {
 		val mainHost = Div(classes = setOf("dashboard-main"))
 		mainHost.add(projectsElem)
 		mainHost.add(logArea)
+		val snapshotElem = Div(classes = setOf("database-snapshot")).apply {
+			visible = false
+		}
+		mainHost.add(snapshotElem)
+		AppScope.launch {
+			val info = Admin.info.get()
+			val report = info.databaseSnapshot
+			if (!info.adminLoggedIn || report == null) {
+				return@launch
+			}
+			snapshotElem.span(report.sentence())
+			snapshotElem.visible = true
+		}
 		mainHost.onClick { event ->
 			val target = event.target as? org.w3c.dom.Element
 			// A card handles its own click, including clicking it again to clear.

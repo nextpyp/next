@@ -241,6 +241,21 @@ interface Cluster {
 
 		private suspend fun submitFragile(clusterJob: ClusterJob): String? {
 
+			// nextpyp maintenance writes this file. The service account cannot, and the
+			// directory is already visible inside the container.
+			val maintenance = Config.instance.web.sharedExecDir.resolve("maintenance")
+			if (java.nio.file.Files.isRegularFile(maintenance)) {
+				val detail = try {
+					java.nio.file.Files.readString(maintenance).trim()
+				} catch (t: Throwable) {
+					""
+				}
+				throw ClusterJob.ValidationFailedException(
+					"upgrade pending; new jobs are paused. Clear it with: nextpyp maintenance off" +
+						if (detail.isEmpty()) "" else "\n$detail"
+				)
+			}
+
 			// create the cluster job id
 			if (clusterJob.id != null) {
 				throw IllegalStateException("job already submitted")
@@ -531,6 +546,8 @@ interface Cluster {
 					for (file in clusterJob.commands.filesToDelete(clusterJob)) {
 						file.deleteAs(clusterJob.osUsername)
 					}
+					// The shell command deletes the previous container only when no job still holds it.
+					PreviousContainerPrune.afterJobEnded(clusterJobId)
 				}
 
 				// does this have an owner that's listening?

@@ -260,6 +260,11 @@ create_upexec() # depends on: usdo, installdir, updir, upexec, username
     # If regular users (like the user we're installing) are members of that group, then any
     # regular user could use the user-processor executables. That's a gaping security hole.
     if user_in_group "$username" "$srvgid" ; then
+      if ! command -v getent >/dev/null 2>&1; then
+        echo "ERROR: getent is not installed." >&2
+        echo "       Group lookup needs it so directory groups are found, not only local files." >&2
+        exit 3
+      fi
       groupname=$(getent group "$srvgid" | cut -d: -f1)
       echo "ERROR: Regular users (eg $username) should not be members of the"
       echo "       group $groupname, which should be only for the service account."
@@ -290,26 +295,75 @@ create_upexec() # depends on: usdo, installdir, updir, upexec, username
 }
 
 
-# the shared folder needs to have other-exec permissions all the way up to /
+# Ask the kernel whether the account can open the folder. A private parent
+# directory (mode 700) is fine when the account is allowed through it.
 check_shared_perms() { #(path)
-  local otherperms groupperms
-  pushd "$1" > /dev/null
-  while true; do
-    otherperms=$(stat --format=%A . | cut -c 10)
-    groupperms=$(stat --format=%A . | cut -c 7)
-    #echo "Check shared perms: $(pwd) => $perms"
-    if [ "$otherperms" == '-' ] || [ "$groupperms" == '-' ]; then
-      echo "Folder $(pwd) (and all parents of the shared folder) must have group and other execute permissions"
-      popd > /dev/null
-      namei -l "$1"
-      exit 1
-    fi
-    cd ..
-    if [ "$(pwd)" == "/" ]; then
-      break
-    fi
-  done
-  popd > /dev/null
+  np_load_ops
+  np_check_shared "$1" "$srvname" "${shareddatadir:-}"
+}
+
+
+# Operations library (upgrade, rollback, version record). Lives in the install
+# tree; /usr/bin/nextpyp finds it through the /opt/nextpyp symlink.
+np_load_ops() {
+	if [ -n "${NP_OPS_LOADED:-}" ]; then
+		return 0
+	fi
+	local f
+	if [ -n "${NP_OPS_FILE:-}" ] && [ -f "$NP_OPS_FILE" ]; then
+		# shellcheck disable=SC1090
+		. "$NP_OPS_FILE"
+		NP_OPS_LOADED=1
+		return 0
+	fi
+	for f in "$(dirname "$(realpath "$0")")/lib/nextpyp-ops.sh" /opt/nextpyp/lib/nextpyp-ops.sh; do
+		if [ -f "$f" ]; then
+			# shellcheck disable=SC1090
+			. "$f"
+			NP_OPS_LOADED=1
+			export NP_OPS_FILE="$f"
+			return 0
+		fi
+	done
+	echo "ERROR: nextpyp operations library not found." >&2
+	echo "       Looked for lib/nextpyp-ops.sh next to this script and at /opt/nextpyp/lib/nextpyp-ops.sh." >&2
+	echo "       https://nextpyp.app/docs/start/upgrade.html" >&2
+	exit 1
+}
+
+# Stop, snapshot, and start only when the recorded version is actually changing.
+np_upgrade_go() {
+	NP_SCRIPT="$(realpath "$0")"
+	if [ "$(np_installed_get version)" = "$1" ]; then
+		np_activate "$1"
+		return
+	fi
+	np_show_release_notes "$1"
+	np_confirm_upgrade "$1"
+	NP_CHECK_SERVICE=1
+	NP_MANAGE_SERVICE=1
+	NP_SMOKE=1
+	np_activate "$1"
+}
+
+np_prepare_here() {
+	if [ -n "${NP_HERE:-}" ]; then
+		return 0
+	fi
+	local canondir="/opt/nextpyp"
+	local scriptdir
+	scriptdir="$(dirname "$(realpath "$0")")"
+	if [ -L "$canondir" ]; then
+		NP_HERE="$(readlink "$canondir")"
+	elif [ -d "$canondir" ]; then
+		NP_HERE="$canondir"
+	elif [ -d "$scriptdir" ] && [ "$scriptdir" != "/usr/bin" ]; then
+		NP_HERE="$scriptdir"
+	else
+		echo "ERROR: Failed to find the installation folder." >&2
+		echo "       https://nextpyp.app/docs/start/upgrade.html" >&2
+		exit 1
+	fi
 }
 
 
@@ -334,6 +388,13 @@ case "$1" in
 
   start)
 
+    # An interrupted swap must be undone before start, or the service comes up half-replaced.
+    np_load_ops
+    np_prepare_here
+    np_require_service_caller
+    np_recover_journal
+    np_maintenance_age || true
+
     # handle dev arguments, if any
     setupdev "$2" "$3" "$4"
 
@@ -346,6 +407,10 @@ case "$1" in
     declare -a configbinds="(${configbinds})"
     binds+=("${configbinds[@]}")
 
+
+    # A socket whose process is gone would make the next start look already running.
+    np_load_ops
+    np_clean_stale_sockets "$sockdir"
 
     # start the host processor unless explicitly asked not to
     if [ -z "$PYP_HOSTPROCESSOR_OFF" ]; then
@@ -370,6 +435,21 @@ case "$1" in
     #	on socket paths in Linux are *FAR* less than limits on general paths (108 vs 255 bytes)
     # see: https://man7.org/linux/man-pages/man7/unix.7.html
     addbind "$sockdir" "/run/nextpyp/sock"
+
+    # The maintenance flag is written by the administrator. Bind it read-only
+    # over the copy the website already reads, so the service account cannot change it.
+    maintbind=$(np_maintenance_bind "$sharedexecdir")
+    if [ -n "$maintbind" ]; then
+      binds+=(--bind "$maintbind")
+      echo "Binding the maintenance flag read-only."
+    fi
+
+    # The download status is written on the host. Bind that file read-only.
+    fetchbind=$(np_fetch_status_bind "$sharedexecdir/containers")
+    if [ -n "$fetchbind" ]; then
+      binds+=(--bind "$fetchbind")
+      echo "Binding the container download status read-only."
+    fi
 
 
     echo "Configuring environment ..."
@@ -398,14 +478,10 @@ case "$1" in
     #printf "\t%s\n" "${binds[@]}" # DEBUG
     apptainerargs=("${binds[@]}" --writable-tmpfs --no-home)
 
-    # The website tries to query the number of available GPUs in standalone mode
-    # so we need to get apptainer to bind in the GPU libraries.
-    # We can just always ask apptainer to do it whether or not Cuda is even available on this host,
-    # but apptainer will show scary warnings in the console if it's not.
-    # Ideally, we'd only turn on --nv if we knew Cuda was available, but detecting that in a shell script
-    # is likely to be imperfect, so just always turn it on and hope no one complains about the apptainer warnings.
-    apptainerargs+=(--nv)
-    echo "NOTE:    If you see warnings immediately below that nv files or libraries can't be found, and you're not using any GPUs, those warnings are safe to ignore."
+    # Bind the GPU libraries only when this machine has one, or when asked.
+    if np_want_nv; then
+      apptainerargs+=(--nv)
+    fi
 
     # set the container path
     apptainerargs+=("$container")
@@ -451,6 +527,10 @@ case "$1" in
 
 
   stop)
+
+    np_load_ops
+    np_prepare_here
+    np_require_service_caller
 
     # handle dev arguments, if any
     setupdev "$2" "$3" "$4"
@@ -499,9 +579,41 @@ case "$1" in
       exit 1
     fi
 
+    np_load_ops
+    np_prepare_here
+    np_require_sudo_admin
+
     setup
     usersetup "$2"
+    np_load_ops
+    np_can_reach "$username" "$shareddatadir"
+    reach_rc=$?
+    if [ "$reach_rc" = 1 ]; then
+      echo "ERROR: $username cannot open $shareddatadir, so a user-processor was not created." >&2
+      exit 1
+    fi
+    if np_path_is_nosuid "$shareddatadir"; then
+      echo "ERROR: $shareddatadir is mounted nosuid (${NP_NOSUID_OPTS:-unknown})." >&2
+      echo "       A setuid user-processor there would not switch users." >&2
+      echo "       Put the shared folder on a filesystem mounted suid, or see the sudo user-switching plan." >&2
+      exit 1
+    fi
     create_upexec
+
+    uid=$(id -u "$username")
+    if ! np_prove_user_processor "$upexec" "$uid" "$srvname"; then
+      $usdo rm -f "$upexec"
+      echo "ERROR: $upexec did not switch to uid $uid." >&2
+      if [ -n "${NP_PROVE_ERR:-}" ]; then
+        echo "       $NP_PROVE_ERR" >&2
+      fi
+      if np_path_is_nosuid "$shareddatadir"; then
+        echo "       $shareddatadir is mounted nosuid (${NP_NOSUID_OPTS:-unknown})." >&2
+      else
+        echo "       Mount options: $(findmnt -T "$shareddatadir" -no OPTIONS 2>/dev/null || echo unknown)." >&2
+      fi
+      exit 1
+    fi
 
     echo "Added user: $2"
 
@@ -533,45 +645,357 @@ case "$1" in
 
   upgrade-users)
 
-    if [ "$(whoami)" != "root" ]; then
+    if [ "$(id -u)" != 0 ]; then
       echo "This utility should be run as root!"
       exit 1
     fi
 
-    setup
-
-    updir="$shareddatadir/user-processors"
-
-    upgraded=0
-    for f in "$updir"/user-processor-* ; do
-      # NOTE: if the glob matches nothing, the filename `user-processor-*` will be iterated
-      #       sigh ... shells are so annoying to program
-      if [ -f "$f" ] ; then
-        IFS='-' read -r -a parts <<< "$(basename "$f")"
-        username=${parts[2]}
-        echo "Found user processor $username, upgrading"
-
-        usersetup "$username"
-        create_upexec
-
-        upgraded=1
-      fi
-    done
-
-    if [ $upgraded -le 0 ]; then
-      echo "No users found to upgrade"
-    fi
+    np_load_ops
+    np_prepare_here
+    # One account that cannot be refreshed is reported and does not fail the rest.
+    np_refresh_user_processors
 
     ;;
 
 
+  version)
+    np_load_ops
+    np_prepare_here
+    np_version_cmd
+    ;;
+
+
+  doctor)
+    np_load_ops
+    np_prepare_here
+    NP_DOCTOR_CLI=1
+    doctor_extra=""
+    doctor_path=""
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -v|--verbose) NP_DOCTOR_VERBOSE=1 ;;
+        --smoke) doctor_extra=smoke ;;
+        --path)
+          doctor_extra=path
+          doctor_path=${2:-}
+          if [ -z "$doctor_path" ]; then
+            echo "Usage: nextpyp doctor [-v] [--smoke | --path <dir>]" >&2
+            echo "       nextpyp doctor --path <dir>" >&2
+            exit 2
+          fi
+          shift
+          ;;
+        *)
+          echo "Usage: nextpyp doctor [-v] [--smoke | --path <dir>]" >&2
+          echo "       nextpyp doctor --path <dir>" >&2
+          exit 2
+          ;;
+      esac
+      shift
+    done
+    np_doctor || exit 3
+    case "$doctor_extra" in
+      smoke) np_smoke || exit 3 ;;
+      path) np_doctor_bind_path "$doctor_path" || exit 3 ;;
+    esac
+    ;;
+
+
+  activejobs)
+    setup
+    "${cli[@]}" activejobs
+    ;;
+
+
+  logs)
+    np_load_ops
+    np_prepare_here
+    shift
+    np_logs "$@"
+    ;;
+
+
+  support-bundle)
+    np_load_ops
+    np_prepare_here
+    np_support_bundle
+    ;;
+
+
+  restart)
+    np_load_ops
+    np_prepare_here
+    np_require_service_caller
+    if ! "$0" check; then
+      echo "ERROR: nextpyp check failed. The running instance was not restarted." >&2
+      echo "       Fix the problem, then run: nextpyp restart" >&2
+      exit 7
+    fi
+    "$0" stop
+    "$0" start
+    ;;
+
+
+  upgrade)
+    # bash reads this script as it runs. Activation replaces nextpyp, so continue
+    # from a copy made before any file moves. NP_OPS_FILE keeps the library findable.
+    if [ -z "${NP_EXEC_COPY:-}" ]; then
+      _np_ops=""
+      for _np_f in "$(dirname "$(realpath "$0")")/lib/nextpyp-ops.sh" /opt/nextpyp/lib/nextpyp-ops.sh; do
+        if [ -f "$_np_f" ]; then
+          _np_ops="$_np_f"
+          break
+        fi
+      done
+      # The running copy stays in the install directory (mode 0600), never in /tmp.
+      # Activation replaces nextpyp, so bash must keep reading this private file.
+      if [ -n "${NP_HERE:-}" ]; then
+        _np_here=$NP_HERE
+      elif [ -L /opt/nextpyp ]; then
+        _np_here=$(readlink /opt/nextpyp)
+      elif [ -d /opt/nextpyp ]; then
+        _np_here=/opt/nextpyp
+      else
+        _np_here=$(dirname "$(realpath "$0")")
+      fi
+      if [ ! -d "$_np_here" ] || [ ! -w "$_np_here" ]; then
+        echo "ERROR: Cannot keep a private copy of nextpyp in $_np_here." >&2
+        echo "       The running copy must stay in the install directory, not in /tmp." >&2
+        echo "       Run this command as the install owner, or with sudo." >&2
+        exit 8
+      fi
+      _np_copy=$(mktemp "$_np_here/.nextpyp-running.XXXXXX")
+      chmod 0600 "$_np_copy"
+      cp "$(realpath "$0")" "$_np_copy" || { rm -f "$_np_copy"; exit 1; }
+      export NP_EXEC_COPY=1 NP_EXEC_COPY_PATH="$_np_copy" NP_OPS_FILE="$_np_ops"
+      exec bash "$_np_copy" "$@"
+      rm -f "$_np_copy"
+      exit 1
+    fi
+    trap 'rm -f "${NP_EXEC_COPY_PATH:-}"' EXIT
+    np_load_ops
+    np_prepare_here
+    np_apply_install_env
+    upgrade_dry=0
+    for _np_arg in "$@"; do
+      if [ "$_np_arg" = "--dry-run" ]; then
+        upgrade_dry=1
+      fi
+    done
+    if [ "$upgrade_dry" != 1 ]; then
+      np_reexec_as_owner "$@"
+    fi
+    shift
+    upgrade_version=""
+    upgrade_mode="all"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --prefetch) upgrade_mode="prefetch" ;;
+        --activate) upgrade_mode="activate" ;;
+        --check) upgrade_mode="check" ;;
+        --dry-run) upgrade_mode="dry-run" ;;
+        --json) NP_JSON=1; NP_JSON_CMD=upgrade ;;
+        --quiet) NP_QUIET=1 ;;
+        --drain) NP_UPGRADE_JOBS="drain" ;;
+        --wait-for-jobs) NP_UPGRADE_JOBS="wait" ;;
+        --no-wait) NP_UPGRADE_JOBS="no-wait" ;;
+        --timeout)
+          shift
+          NP_UPGRADE_TIMEOUT="${1:-}"
+          if [ -z "$NP_UPGRADE_TIMEOUT" ]; then
+            echo "ERROR: --timeout needs a value, for example 30m." >&2
+            exit 2
+          fi
+          ;;
+        --yes) PYP_YES=1 ;;
+        --help|-h)
+          echo "Usage: nextpyp upgrade <version> [--prefetch | --activate | --check | --dry-run] [--json] [--quiet]"
+          echo "       [--drain | --wait-for-jobs | --no-wait] [--timeout 30m]"
+          echo "       Prefetch downloads into staging while the current version keeps running."
+          echo "       Activate stops the service, snapshots the database, swaps, checks, and starts."
+          echo "       The default does both. --prefetch on its own does not stop anything."
+          exit 0
+          ;;
+        --*)
+          echo "ERROR: Unknown option: $1" >&2
+          exit 2
+          ;;
+        *)
+          upgrade_version="$1"
+          ;;
+      esac
+      shift
+    done
+    if [ -z "$upgrade_version" ]; then
+      echo "ERROR: No version given." >&2
+      echo "       nextpyp upgrade needs the release version." >&2
+      echo "       Run: nextpyp upgrade <version>" >&2
+      echo "       https://nextpyp.app/docs/start/upgrade.html" >&2
+      exit 2
+    fi
+    if [ "$upgrade_mode" != "dry-run" ]; then
+      np_recover_journal
+    fi
+    if [ "$upgrade_mode" != "dry-run" ]; then
+      np_begin_transcript upgrade
+    fi
+    NP_PHASE_I=0
+    case "$upgrade_mode" in
+      prefetch) NP_PHASE_N=1 ;;
+      activate) NP_PHASE_N=2 ;;
+      all) NP_PHASE_N=3 ;;
+    esac
+    case "$upgrade_mode" in
+      dry-run)
+        np_load_paths
+        np_upgrade_dry_run "$upgrade_version"
+        ;;
+      check)
+        np_load_paths
+        echo "installed: $(np_installed_get version)"
+        echo "previous: $(np_installed_get previousVersion)"
+        echo "staging: $(np_staging_dir "$upgrade_version")"
+        ;;
+      prefetch)
+        np_load_paths
+        np_run_early_root_steps
+        np_sudo_keepalive_start
+        np_prefetch "$upgrade_version"
+        np_sudo_keepalive_stop
+        ;;
+      activate)
+        np_load_paths
+        np_run_early_root_steps
+        np_sudo_keepalive_start
+        np_upgrade_go "$upgrade_version"
+        np_sudo_keepalive_stop
+        ;;
+      all)
+        np_load_paths
+        np_run_early_root_steps
+        np_sudo_keepalive_start
+        np_prefetch "$upgrade_version"
+        np_upgrade_go "$upgrade_version"
+        np_sudo_keepalive_stop
+        ;;
+    esac
+    if [ "${NP_JSON:-}" = 1 ]; then
+      if [ "$upgrade_mode" = "dry-run" ]; then
+        np_write_run_json upgrade dry-run 0
+      else
+        np_write_run_json upgrade ok 0
+      fi
+    fi
+    rm -f "${NP_EXEC_COPY_PATH:-}"
+    ;;
+
+
+  rollback)
+    np_load_ops
+    np_prepare_here
+    if [ "${2:-}" = "--print-root-steps" ]; then
+      np_print_rollback_root_steps
+      exit 0
+    fi
+    np_begin_transcript rollback
+    case "${2:-}" in
+      ""|--with-db|--accept-migrated-db) np_rollback "${2:-}" ;;
+      --help|-h)
+        echo "Usage: nextpyp rollback [--with-db | --accept-migrated-db | --print-root-steps]"
+        exit 0
+        ;;
+      *)
+        echo "ERROR: Unknown option: $2" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+
+  maintenance)
+    np_load_ops
+    np_prepare_here
+    case "${2:-}" in
+      on) np_maintenance_on "${3:-manual}" ;;
+      off) np_maintenance_off ;;
+      ""|status) np_maintenance_show ;;
+      *)
+        echo "Usage: nextpyp maintenance [on [reason] | off | status]" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+
+  prune)
+    np_load_ops
+    np_prepare_here
+    NP_SCRIPT="$(realpath "$0")"
+    case "${2:-}" in
+      --print-root-steps)
+        np_print_prune_root_steps
+        exit 0
+        ;;
+      ""|--force|--when-idle) np_prune "${2:-}" ;;
+      *)
+        echo "Usage: nextpyp prune [--force | --when-idle | --print-root-steps]" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+
+  config)
+    np_load_ops
+    np_prepare_here
+    case "${2:-}" in
+      diff) np_config_diff "${3:-}" "${4:-}" ;;
+      *)
+        echo "Usage: nextpyp config diff [current.toml] [pending.toml]" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+
+  fetch-status)
+    np_load_ops
+    np_prepare_here
+    np_fetch_status_show
+    ;;
+
+
+  backup-db)
+    np_load_ops
+    np_prepare_here
+    np_backup_db "${2:-}"
+    ;;
+
+
   *)
+    if [ -n "${1:-}" ]; then
+      np_load_ops
+      suggestion=$(np_suggest_command "$1" || true)
+      echo "Unknown command: $1" >&2
+      if [ -n "$suggestion" ]; then
+        echo "Did you mean: nextpyp $suggestion" >&2
+      fi
+    fi
     echo "Usage:"
-    echo "   nextpyp <start | stop>"
-    echo "   or"
+    echo "   nextpyp <start | stop | restart | version | doctor [--smoke | --path <dir>] | logs [init | superd | micromon | hostprocessor | slurm] [-f] | activejobs | support-bundle>"
+    echo "   nextpyp upgrade <version> [--prefetch | --activate | --check] [--drain | --no-wait] [--timeout 30m]"
+    echo "   nextpyp rollback [--with-db | --accept-migrated-db | --print-root-steps]"
+    echo "   nextpyp maintenance [on [reason] | off]"
+    echo "   nextpyp prune [--force | --when-idle | --print-root-steps]"
+    echo "   nextpyp config diff [current.toml] [pending.toml]"
+    echo "   nextpyp fetch-status"
+    echo "   nextpyp backup-db [destination]"
     echo "   sudo nextpyp <user-add | user-remove> <username>"
-    echo "   or"
     echo "   sudo nextpyp upgrade-users"
+    echo "   https://nextpyp.app/docs/start/operate.html"
+    echo "While someone else is covering: 'nextpyp upgrade <version> --prefetch' is safe,"
+    echo "roll back with 'nextpyp rollback', and do not download pyp.sif by hand."
     exit 1
     ;;
 

@@ -259,10 +259,9 @@ fun ApplicationCall.authPerson(): User? {
 
 		AuthType.ReverseProxy -> {
 
-			// scan the request headers for the authentication credentials
-			// The reverse proxy server should send us the "X-userid" header with the user id
-			// NOTE: the reverse proxy should be configured to NOT forward this header from the client!
-			val userId = request.header("X-userid")
+			// The header is accepted only from web.trustedProxies.
+			// A proxy must also be configured not to forward the header from the client.
+			val userId = reverseProxyUserId()
 				?: return null
 
 			// get the user account, if any was configured

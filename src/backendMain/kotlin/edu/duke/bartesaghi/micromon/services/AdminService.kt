@@ -64,7 +64,10 @@ actual class AdminService : IAdminService {
 			authType = Config.instance.web.auth,
 			debug = Config.instance.web.debug,
 			clusterMode = Cluster.instance.clusterMode,
-			groups = user?.groups ?: emptySet()
+			groups = user?.groups ?: emptySet(),
+			maintenance = MaintenanceNotice.read(),
+			retainedContainers = SetupContainerCounts.read(),
+			databaseSnapshot = if (user?.isAdmin == true) DatabaseSnapshot.read() else null
 		)
 	}
 

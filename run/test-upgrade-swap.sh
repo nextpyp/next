@@ -1,0 +1,3447 @@
+#!/bin/bash
+# Exercises staged upgrade, crash undo, and rollback without Apptainer.
+# Scratch lives under ${TMPDIR:-/tmp}, never in the repository.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")" && pwd)
+# shellcheck disable=SC1091
+. "$ROOT/lib/nextpyp-ops.sh"
+
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-upgrade.XXXXXX")
+trap 'rm -rf "$SCRATCH"' EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+
+assert_file() {
+	[ -f "$1" ] || fail "missing file $1"
+}
+
+assert_eq() {
+	[ "$1" = "$2" ] || fail "expected [$2] but got [$1]"
+}
+
+stage_release() {
+	local dist=$1
+	mkdir -p "$dist"
+	printf 'web-%s' "$2" > "$dist/nextPYP.sif"
+	printf 'host-%s' "$2" > "$dist/host-processor"
+	printf 'user-%s' "$2" > "$dist/user-processor"
+	printf '#!/bin/bash\necho nextpyp-%s\n' "$2" > "$dist/nextpyp"
+	printf 'container-%s\n' "$2" > "$dist/pyp.sif"
+	{
+		sha256sum "$dist/nextPYP.sif" | awk '{print $1"  nextPYP.sif"}'
+		sha256sum "$dist/pyp.sif" | awk '{print $1"  pyp.sif"}'
+	} > "$dist/SHA256SUMS"
+}
+
+setup_tree() {
+	NP_HERE=$SCRATCH/install
+	NP_LOCAL=$SCRATCH/local
+	NP_SHARED=$SCRATCH/shared
+	NP_SHARED_EXEC=$SCRATCH/exec
+	NP_CONTAINERS=$NP_SHARED_EXEC/containers
+	mkdir -p "$NP_HERE" "$NP_LOCAL/db" "$NP_CONTAINERS"
+	echo 'rows' > "$NP_LOCAL/db/mongod.lock"
+	# Legacy layout: a regular file, the thing running jobs would have open.
+	printf 'container-legacy\n' > "$NP_CONTAINERS/pyp.sif"
+	printf 'web-old\n' > "$NP_HERE/nextPYP.sif"
+	printf 'host-old\n' > "$NP_HERE/host-processor"
+	printf 'user-old\n' > "$NP_HERE/user-processor"
+	printf '#!/bin/bash\necho nextpyp-old\n' > "$NP_HERE/nextpyp"
+}
+
+echo "1. version ordering"
+assert_eq "$(np_version_cmp "unknown-20200101T000000Z" "0.7.0")" "-1"
+assert_eq "$(np_version_cmp "0.7.6" "0.7.5")" "1"
+assert_eq "$(np_version_cmp "0.7.5" "0.7.5")" "0"
+np_version_ge "0.7.6" "0.7.5"
+np_version_ge "0.7.0" "unknown-20200101T000000Z"
+
+echo "2. legacy file becomes a symlink, old bytes kept"
+setup_tree
+DIST=$SCRATCH/dist-new
+stage_release "$DIST" new
+PYP_DIST=$DIST
+np_prefetch "1.2.0"
+PYP_DIST=$DIST np_activate "1.2.0"
+assert_eq "$(readlink "$NP_CONTAINERS/pyp.sif")" "pyp-1.2.0.sif"
+assert_file "$NP_CONTAINERS/pyp-1.2.0.sif"
+assert_eq "$(cat "$NP_CONTAINERS/pyp-1.2.0.sif")" "container-new"
+# The legacy regular file was renamed, not truncated.
+legacy=$(ls "$NP_CONTAINERS"/pyp-unknown-*.sif)
+assert_eq "$(cat "$legacy")" "container-legacy"
+assert_eq "$(cat "$NP_HERE/nextPYP.sif")" "web-new"
+assert_eq "$(np_installed_get version)" "1.2.0"
+snap=$(echo "$NP_LOCAL"/db.previous-*)
+[ -d "$snap" ] || fail "missing database snapshot $snap"
+
+echo "3. a second run of the same version does nothing"
+np_activate "1.2.0" | grep -q "nothing to do"
+
+echo "4. downgrade is refused"
+DISTOLD=$SCRATCH/dist-old
+stage_release "$DISTOLD" old
+set +e
+( PYP_DIST=$DISTOLD np_prefetch "0.9.0" && PYP_DIST=$DISTOLD np_activate "0.9.0" )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "downgrade exit $rc, expected 8"
+assert_eq "$(np_installed_get version)" "1.2.0"
+
+echo "5. an interrupted swap is undone from the journal"
+printf 'live\n' > "$NP_HERE/nextPYP.sif"
+NP_JOURNAL=$NP_HERE/.swap-in-progress
+: > "$NP_JOURNAL"
+mkdir -p "$NP_HERE/previous/crash"
+np_mv "$NP_HERE/nextPYP.sif" "$NP_HERE/previous/crash/nextPYP.sif"
+[ ! -f "$NP_HERE/nextPYP.sif" ]
+np_undo
+assert_eq "$(cat "$NP_HERE/nextPYP.sif")" "live"
+[ ! -f "$NP_HERE/.swap-in-progress" ]
+
+echo "6. rollback restores the previous small files and the symlink"
+# Re-activate so there is a recorded previous version with files.
+printf 'web-new\n' > "$NP_HERE/nextPYP.sif"
+# The crash test moved the old nextPYP aside; put a coherent previous/ back via a fresh tree.
+rm -rf "$SCRATCH/install" "$SCRATCH/exec" "$SCRATCH/local"
+setup_tree
+PYP_DIST=$DIST np_prefetch "1.2.0"
+PYP_DIST=$DIST np_activate "1.2.0"
+old_link_target=$(readlink "$NP_CONTAINERS/pyp.sif")
+np_rollback --with-db
+assert_eq "$(cat "$NP_HERE/nextPYP.sif")" "web-old"
+assert_eq "$(cat "$NP_LOCAL/db/mongod.lock")" "rows"
+[ -d "$NP_LOCAL"/db.failed-1.2.0-* ]
+# Symlink points at the renamed legacy container.
+assert_eq "$(cat "$NP_CONTAINERS/pyp.sif")" "container-legacy"
+# The new container file is still on disk for any job that was pinned to it.
+assert_file "$NP_CONTAINERS/$old_link_target"
+
+echo "7. checksum mismatch refuses the download and removes the staged file"
+BAD=$SCRATCH/dist-bad
+stage_release "$BAD" bad
+echo "0000000000000000000000000000000000000000000000000000000000000000  nextPYP.sif" > "$BAD/SHA256SUMS"
+rm -rf "$NP_HERE/.staging"
+set +e
+( PYP_DIST=$BAD np_prefetch "9.9.9" >"$SCRATCH/bad-sum.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "checksum exit $rc, expected 5"
+[ ! -e "$NP_HERE/.staging/9.9.9/nextPYP.sif" ] || fail "a mismatched staged file was kept"
+grep -q 'staged copy was removed' "$SCRATCH/bad-sum.out" || fail "the mismatch did not say the file was removed"
+BADC=$SCRATCH/bad-container
+mkdir -p "$BADC"
+printf 'not-a-container\n' > "$BADC/pyp-9.9.9.sif"
+ln -s "pyp-9.9.9.sif" "$BADC/pyp.sif"
+echo "0000000000000000000000000000000000000000000000000000000000000000  pyp.sif" > "$BADC/SHA256SUMS"
+set +e
+( np_verify_tree "$BADC" "$BADC/SHA256SUMS" >"$SCRATCH/bad-link.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "container checksum exit $rc, expected 5"
+[ ! -e "$BADC/pyp.sif" ] || fail "a mismatched container link was kept"
+[ ! -e "$BADC/pyp-9.9.9.sif" ] || fail "a mismatched versioned container was kept"
+
+echo "8. a second install on a managed tree does nothing"
+MANAGED=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-managed.XXXXXX")
+mkdir -p "$MANAGED/dist"
+printf 'x' > "$MANAGED/installed.toml"
+set +e
+(cd "$MANAGED" && PYP_DIST="$MANAGED/dist" sh "$ROOT/install")
+rc=$?
+set -e
+rm -rf "$MANAGED"
+[ "$rc" = 0 ] || fail "install exit $rc, expected 0"
+
+echo "9. a non-interactive upgrade refuses to stop the website when jobs cannot be seen"
+NOBIN=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-nobin.XXXXXX")
+set +e
+( PATH="$NOBIN" np_confirm_upgrade "1.2.0" )
+rc=$?
+set -e
+rm -rf "$NOBIN"
+[ "$rc" = 8 ] || fail "confirm exit $rc, expected 8"
+
+echo "10. activation stops the service before copying the database, then starts it"
+rm -rf "$SCRATCH/install" "$SCRATCH/exec" "$SCRATCH/local"
+setup_tree
+FAKE=$SCRATCH/fakebin
+mkdir -p "$FAKE"
+LOG=$SCRATCH/systemctl.log
+: > "$LOG"
+cat > "$FAKE/systemctl" <<'EOF'
+#!/bin/sh
+echo "$@" >> "$NP_SYSTEMCTL_LOG"
+exit 0
+EOF
+chmod +x "$FAKE/systemctl"
+PYP_DIST=$DIST np_prefetch "1.2.0"
+NP_SYSTEMCTL="$FAKE/systemctl" \
+	NP_SYSTEMCTL_LOG="$LOG" \
+	NP_MANAGE_SERVICE=1 \
+	NP_SKIP_CHECK=1 \
+	NP_HEALTH_CMD=true \
+	NP_SCRIPT=/bin/true \
+	np_activate "1.2.0"
+stop_line=$(grep -n '^stop ' "$LOG" | head -n 1 | cut -d: -f1)
+start_line=$(grep -n '^start ' "$LOG" | head -n 1 | cut -d: -f1)
+[ -n "$stop_line" ] || fail "service was not stopped"
+[ -n "$start_line" ] || fail "service was not started"
+[ "$stop_line" -lt "$start_line" ] || fail "start ran before stop"
+snap=$(echo "$NP_LOCAL"/db.previous-*)
+[ -d "$snap" ] || fail "snapshot missing after the stop"
+
+echo "11. drain waits until squeue reports no jobs"
+QUEUE=$SCRATCH/squeue-count
+echo 0 > "$QUEUE"
+cat > "$FAKE/squeue" <<'EOF'
+#!/bin/sh
+n=$(cat "$NP_SQUEUE_COUNT")
+echo $((n + 1)) > "$NP_SQUEUE_COUNT"
+if [ "$n" -lt 2 ]; then
+	echo "1 R nextpyp"
+fi
+exit 0
+EOF
+chmod +x "$FAKE/squeue"
+PATH="$FAKE:/usr/bin:/bin" \
+	NP_SQUEUE_COUNT="$QUEUE" \
+	NP_UPGRADE_JOBS=drain \
+	NP_UPGRADE_TIMEOUT=30s \
+	NP_POLL_SECONDS=1 \
+	np_confirm_upgrade "2.0.0"
+[ -f "$NP_HERE/maintenance" ] || fail "drain did not set maintenance"
+grep -q 'upgrade by' "$NP_HERE/maintenance"
+calls=$(cat "$QUEUE")
+[ "$calls" -ge 3 ] || fail "squeue was called $calls times, expected at least 3"
+
+echo "12. an unattended upgrade skips a database larger than the limit"
+rm -rf "$SCRATCH/install" "$SCRATCH/exec" "$SCRATCH/local"
+setup_tree
+printf 'x' > "$NP_LOCAL/db/big"
+PYP_DIST=$DIST np_prefetch "1.2.0"
+PYP_BACKUP_DB_MAX_GB=0 np_activate "1.2.0"
+snap=$(echo "$NP_LOCAL"/db.previous-* )
+[ -d "$snap" ] && fail "snapshot was taken despite PYP_BACKUP_DB_MAX_GB=0"
+
+echo "13. uninstall removes upgrade artifacts and lists database backups"
+TREE=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-uninstall.XXXXXX")
+mkdir -p "$TREE/local/db" "$TREE/local/db.previous-1" "$TREE/shared" "$TREE/sharedExec" "$TREE/previous/1" "$TREE/.staging/1" "$TREE/lib"
+printf 'cfg' > "$TREE/sharedExec/config.toml"
+printf 'live' > "$TREE/local/db/mongod.lock"
+printf 'old' > "$TREE/local/db.previous-1/mongod.lock"
+printf 'ver' > "$TREE/installed.toml"
+printf 'ops' > "$TREE/lib/nextpyp-ops.sh"
+NP_UNINSTALL_HERE="$TREE" sh "$ROOT/uninstall" > "$TREE/out"
+[ ! -f "$TREE/installed.toml" ] || fail "installed.toml was kept"
+[ ! -d "$TREE/previous" ] || fail "previous/ was kept"
+[ ! -d "$TREE/.staging" ] || fail "staging was kept"
+[ -e "$TREE/local/db.previous-1" ] || fail "database backup was removed"
+[ -f "$TREE/local/db/mongod.lock" ] || fail "live database was removed"
+grep -q 'database backup' "$TREE/out" || fail "database backup was not listed"
+rm -rf "$TREE"
+
+echo "14. doctor reports a healthy tree, and a second process cannot take the lock"
+np_doctor
+exec 8>&-
+NP_LOCK_HELD=0
+flock "$NP_HERE/.install.lock" sleep 5 &
+holder=$!
+sleep 0.2
+set +e
+( unset NP_LOCK_FD; np_lock )
+rc=$?
+set -e
+kill -9 "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+[ "$rc" = 8 ] || fail "locked np_lock exit $rc, expected 8"
+
+echo "15. the website job list is preferred, and an idle prune deletes the previous container"
+JOBS=$SCRATCH/jobs.sh
+cat > "$JOBS" << 'EOF'
+#!/bin/sh
+printf 'JOB\tstarted\t/data/pyp-1.0.sif\trefine\n'
+printf 'JOB\tlaunched\t/data/pyp-1.0.sif\timport\n'
+EOF
+chmod +x "$JOBS"
+NP_SCRIPT=$JOBS
+np_slurm_job_count
+count=$NP_JOB_COUNT
+[ "$count" = "2" ] || fail "job count $count, expected 2"
+[ "$NP_JOB_SOURCE" = "nextpyp" ] || fail "source $NP_JOB_SOURCE"
+prev=$(echo "$NP_CONTAINERS"/pyp-unknown-*.sif)
+[ -f "$prev" ] || fail "no previous container to prune"
+cat > "$JOBS" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+NP_SCRIPT=$JOBS np_prune --when-idle
+[ ! -f "$prev" ] || fail "idle prune left $prev"
+unset NP_SCRIPT
+
+echo "16. release notes between the installed version and the target are shown, and a breaking note stops a non-interactive upgrade"
+NOTES=$SCRATCH/releases.toml
+cat > "$NOTES" << 'EOF'
+[[release]]
+version = "1.0.0"
+summary = "Already installed"
+breaking = false
+
+[[release]]
+version = "1.1.0"
+summary = "Needs a manual step"
+breaking = true
+before_upgrade = "Read the upgrade page"
+
+[[release]]
+version = "1.2.0"
+summary = "The target"
+breaking = false
+
+[[release]]
+version = "9.0.0"
+summary = "Too new"
+breaking = true
+EOF
+printf 'version = "1.0.0"\n' > "$(np_installed_file)"
+out=$(PYP_DIST=$SCRATCH PYP_YES=1 np_show_release_notes "1.2.0")
+printf '%s\n' "$out" | grep -q "Needs a manual step" || fail "missing 1.1.0 note: $out"
+printf '%s\n' "$out" | grep -q "The target" || fail "missing 1.2.0 note: $out"
+printf '%s\n' "$out" | grep -q "Already installed" && fail "showed the installed version"
+printf '%s\n' "$out" | grep -q "Too new" && fail "showed a version above the target"
+printf '%s\n' "$out" | grep -q "Breaking change" || fail "breaking flag not shown"
+set +e
+( PYP_DIST=$SCRATCH np_show_release_notes "1.2.0" )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "breaking note exit $rc, expected 8"
+rm -f "$SCRATCH/releases.toml"
+out=$(np_show_release_notes "1.2.0")
+printf '%s\n' "$out" | grep -q "No release notes" || fail "missing-file case: $out"
+
+echo "17. support-bundle redacts secrets and does not pack database backups"
+CFG=$NP_SHARED_EXEC/config.toml
+mkdir -p "$NP_SHARED_EXEC" "$NP_LOCAL/logs" "$NP_LOCAL/db.previous-keep"
+printf 'sendmail = "lab@example.edu"\npassword = "hunter2"\nbinds = []\n' > "$CFG"
+ln -sfn "$CFG" "$NP_HERE/config.toml"
+printf 'hello log\n' > "$NP_LOCAL/logs/micromon"
+printf 'rows\n' > "$NP_LOCAL/db.previous-keep/mongod.lock"
+np_support_bundle > "$SCRATCH/bundle-out"
+archive=$(echo "$NP_HERE"/support-*.tar.gz)
+[ -f "$archive" ] || fail "no support archive"
+tar -tzf "$archive" > "$SCRATCH/bundle-list"
+grep -q 'bundle/config.toml' "$SCRATCH/bundle-list" || fail "config missing from bundle"
+grep -q 'bundle/backups.txt' "$SCRATCH/bundle-list" || fail "backup list missing"
+grep -q 'db.previous' "$SCRATCH/bundle-list" && fail "a database backup was packed"
+tar -xOf "$archive" bundle/config.toml > "$SCRATCH/bundle-config"
+grep -q 'hunter2' "$SCRATCH/bundle-config" && fail "password leaked"
+grep -q 'lab@example.edu' "$SCRATCH/bundle-config" && fail "sendmail leaked"
+grep -q '(redacted)' "$SCRATCH/bundle-config" || fail "redaction marker missing"
+grep -q 'db.previous-keep' "$archive-list" 2>/dev/null || tar -xOf "$archive" bundle/backups.txt | grep -q 'db.previous-keep' || fail "backup was not listed"
+grep -q 'not uploaded' "$SCRATCH/bundle-out" || fail "upload reminder missing"
+
+echo "18. doctor --smoke runs both containers, and a GPU command when asked"
+SMOKE_LOG=$SCRATCH/smoke.log
+: > "$SMOKE_LOG"
+SMOKE_BIN=$SCRATCH/smoke-bin
+mkdir -p "$SMOKE_BIN"
+cat > "$SMOKE_BIN/apptainer" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_APPTAINER_LOG"
+if [ "$NP_SMOKE_FAIL" = 1 ]; then
+	exit 1
+fi
+exit 0
+EOF
+chmod +x "$SMOKE_BIN/apptainer"
+NP_APPTAINER="$SMOKE_BIN/apptainer" \
+	NP_APPTAINER_LOG="$SMOKE_LOG" \
+	NP_SMOKE_GPU=1 \
+	np_smoke
+grep -q "exec --no-home $NP_HERE/nextPYP.sif java -version" "$SMOKE_LOG" || fail "website smoke was not run: $(cat "$SMOKE_LOG")"
+grep -q "exec --no-home $NP_CONTAINERS/pyp.sif pyp --version" "$SMOKE_LOG" || fail "compute smoke was not run: $(cat "$SMOKE_LOG")"
+grep -q -- "--nv" "$SMOKE_LOG" || fail "GPU smoke was not run"
+: > "$SMOKE_LOG"
+set +e
+NP_APPTAINER="$SMOKE_BIN/apptainer" \
+	NP_APPTAINER_LOG="$SMOKE_LOG" \
+	NP_SMOKE_FAIL=1 \
+	np_smoke
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "failed smoke exit $rc, expected 1"
+
+echo "19. a private parent directory is allowed when the account can open the folder"
+PRIV=$SCRATCH/private-parent
+mkdir -p "$PRIV/shared"
+chmod 700 "$PRIV"
+np_can_reach "$(id -un)" "$PRIV/shared"
+rc=$?
+[ "$rc" = 0 ] || fail "owner could not open a folder under a mode 700 parent (rc $rc)"
+set +e
+np_can_reach "$(id -un)" "$PRIV/missing"
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "missing folder rc $rc, expected 1"
+set +e
+np_can_reach "not-a-real-account" "$PRIV/shared"
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "unchecked account rc $rc, expected 2"
+
+echo "20. nosuid options, a dead socket, and a second install directory"
+np_opts_have_nosuid "rw,nosuid,nodev"
+np_opts_have_nosuid "rw,relatime" && fail "relatime was treated as nosuid"
+SOCKS=$SCRATCH/sock
+mkdir -p "$SOCKS"
+python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.bind("'"$SOCKS"'/host-processor-999999")'
+np_clean_stale_sockets "$SOCKS"
+[ ! -S "$SOCKS/host-processor-999999" ] || fail "stale socket was kept"
+OTHER=$SCRATCH/second-install
+mkdir -p "$OTHER" "$SCRATCH/dist"
+ln -sfn /opt/not-this-install "$SCRATCH/canon-link"
+set +e
+( cd "$OTHER" && NP_CANON_LINK="$SCRATCH/canon-link" PYP_DIST="$SCRATCH/dist" sh "$ROOT/install" )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "second install dir exit $rc, expected 8"
+
+echo "21. install.env is parsed, and PYP_CREATE makes a missing storage folder"
+cat > "$SCRATCH/install.env" << 'EOF'
+PYP_WWW=https://example.test/pyp
+PYP_BACKUP_DB_MAX_GB=7
+# comment
+EOF
+saved_www=${PYP_WWW:-}
+unset PYP_WWW PYP_BACKUP_DB_MAX_GB
+NP_HERE_SAVE=$NP_HERE
+NP_HERE=$SCRATCH
+np_apply_install_env
+[ "$PYP_WWW" = "https://example.test/pyp" ] || fail "install.env was not applied: $PYP_WWW"
+[ "$PYP_BACKUP_DB_MAX_GB" = "7" ] || fail "max gb was not applied"
+printf 'touch /tmp/pwned\n' >> "$SCRATCH/install.env"
+PYP_WWW=already
+np_apply_install_env
+[ "$PYP_WWW" = "already" ] || fail "a set variable was overwritten"
+printf 'PYP_WWW=$(echo bad)\n' > "$SCRATCH/install.env"
+unset PYP_WWW
+np_apply_install_env
+[ -z "${PYP_WWW:-}" ] || fail "shell syntax in install.env was applied: $PYP_WWW"
+NP_HERE=$NP_HERE_SAVE
+if [ -n "$saved_www" ]; then
+	PYP_WWW=$saved_www
+else
+	unset PYP_WWW
+fi
+unset PYP_BACKUP_DB_MAX_GB
+STORE=$SCRATCH/created-storage
+INST=$SCRATCH/create-install
+mkdir -p "$INST/local" "$SCRATCH/dist"
+set +e
+( cd "$INST" && PYP_CREATE=true PYP_STORAGE="$STORE" PYP_STORAGE_OK=true PYP_HERE_OK=true PYP_DIST="$SCRATCH/dist" sh "$ROOT/install" )
+set -e
+[ -d "$STORE" ] || fail "PYP_CREATE did not create $STORE"
+[ -d "$STORE/local" ] || fail "PYP_CREATE did not create $STORE/local"
+
+echo "22. the checksum file is the download list, and a bad signature is refused when required"
+exec 8>&-
+NP_LOCK_HELD=0
+kill -9 "${holder:-}" 2>/dev/null || true
+MAN=$SCRATCH/manifest-dist
+mkdir -p "$MAN/workflows"
+printf 'web-man\n' > "$MAN/nextPYP.sif"
+printf 'host-man\n' > "$MAN/host-processor"
+printf 'user-man\n' > "$MAN/user-processor"
+printf '#!/bin/sh\n' > "$MAN/nextpyp"
+printf 'container-man\n' > "$MAN/pyp.sif"
+printf 'extra workflow\n' > "$MAN/workflows/extra.toml"
+sh "$ROOT/../scripts/release-checksums.sh" "$MAN"
+grep -q 'workflows/extra.toml' "$MAN/SHA256SUMS" || fail "checksum script omitted the extra file"
+NP_LOCK_HELD=1 PYP_DIST=$MAN np_prefetch "3.0.0"
+[ -f "$(np_staging_dir "3.0.0")/workflows/extra.toml" ] || fail "manifest file was not staged"
+printf 'not a signature\n' > "$MAN/SHA256SUMS.asc"
+GPG=$SCRATCH/gpg-fail
+cat > "$GPG" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$GPG"
+rm -rf "$(np_staging_dir "3.1.0")"
+set +e
+( NP_LOCK_HELD=1 PYP_DIST=$MAN NP_GPG=$GPG PYP_REQUIRE_SIGNATURE=true np_prefetch "3.1.0" )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "bad signature exit $rc, expected 5"
+
+echo "23. doctor names the default trusted proxies for reverse-proxy login"
+AUTH=$SCRATCH/auth-install
+mkdir -p "$AUTH"
+printf 'auth = "reverse-proxy"\n' > "$AUTH/config.toml"
+NP_HERE=$AUTH np_doctor_auth | grep -q '127.0.0.1' || fail "doctor did not name the default trusted proxies"
+
+echo "24. root steps are printed as arguments, and root drops to the recorded owner"
+STEPS=$SCRATCH/root-steps.out
+PYP_ADMIN=alice PYP_ADMIN_GROUP=nextpypadm PYP_STORAGE="/tmp/nextpyp storage" \
+	NP_HERE=$SCRATCH np_install_root_steps > "$STEPS"
+grep -q 'useradd --system --user-group nextpyp' "$STEPS" || fail "root steps omitted useradd"
+grep -q 'nextpyp\\ storage' "$STEPS" || fail "a path with a space was not kept as one argument"
+grep -q 'chmod 2775' "$STEPS" || fail "admin group did not get a 2775 step"
+set +e
+( PYP_STORAGE="$(printf '/tmp/bad\npath')" NP_HERE=$SCRATCH np_install_root_steps >/dev/null )
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "control character in PYP_STORAGE exit $rc, expected 2"
+MARK=$SCRATCH/root-ran
+rm -f "$MARK"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Record that the step ran." touch "$MARK"
+NP_EUID=0 np_root_run >/dev/null
+[ -f "$MARK" ] || fail "a root step did not run"
+printf 'owner = "alice"\n' > "$NP_HERE/installed.toml"
+SUDOLOG=$SCRATCH/sudo-args
+cat > "$SCRATCH/sudo-fake" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$SUDOLOG"
+exit 0
+EOF
+chmod +x "$SCRATCH/sudo-fake"
+set +e
+( NP_EUID=0 NP_SUDO=$SCRATCH/sudo-fake np_reexec_as_owner upgrade 1.2.0 )
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "drop to owner exit $rc"
+grep -q '^-u$' "$SUDOLOG" || fail "drop did not pass -u"
+grep -qx 'alice' "$SUDOLOG" || fail "drop did not use the recorded owner"
+set +e
+( NP_EUID=0 PYP_ALLOW_ROOT_OWNER=true NP_SUDO=$SCRATCH/sudo-fake np_reexec_as_owner upgrade 1.2.0 )
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "allow root owner returned $rc"
+rm -f "$NP_HERE/installed.toml"
+: > "$SUDOLOG"
+set +e
+( NP_EUID=0 NP_SUDO=$SCRATCH/sudo-fake np_reexec_as_owner upgrade 1.2.0 )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "root without an owner exit $rc, expected 8"
+[ ! -s "$SUDOLOG" ] || fail "root without an owner still called sudo"
+INST=$(mktemp -d)
+( cd "$INST" && PYP_STORAGE="/tmp/nextpyp storage" "$ROOT/install" --print-root-steps > "$INST/steps" )
+[ ! -f "$INST/installed.toml" ] || fail "print-root-steps wrote installed.toml"
+grep -q 'useradd --system --user-group nextpyp' "$INST/steps" || fail "install --print-root-steps omitted useradd"
+rm -rf "$INST"
+
+echo "25. a root step that is already done is skipped"
+SKIP=$SCRATCH/root-skip.out
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Create an account that already exists." false
+np_root_when_missing true
+NP_EUID=0 np_root_run > "$SKIP"
+grep -q 'already done' "$SKIP" || fail "a satisfied step was not skipped"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+MARK=$SCRATCH/root-needed
+rm -f "$MARK"
+np_root_add "Create what is missing." touch "$MARK"
+np_root_when_missing false
+NP_EUID=0 np_root_run >/dev/null
+[ -f "$MARK" ] || fail "an unsatisfied step did not run"
+OWN=$SCRATCH/owned-dir
+mkdir -p "$OWN"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Do not chown a folder that already matches." false
+np_root_when_owned "$(id -un)" "$(id -gn)" "$OWN"
+NP_EUID=0 np_root_run > "$SKIP"
+grep -q 'already done' "$SKIP" || fail "an owned folder was not skipped"
+PYP_ADMIN=alice PYP_STORAGE="$OWN" NP_HERE=$SCRATCH np_install_root_steps > "$SKIP"
+grep -q 'if ! getent passwd nextpyp' "$SKIP" || fail "the printed script does not skip an existing account"
+
+echo "26. sudo is refreshed during a long upgrade, and a missing ticket stops it first"
+SUDOL=$SCRATCH/sudo-keep.log
+: > "$SUDOL"
+cat > "$SCRATCH/sudo-keep" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$SUDOL"
+exit 0
+EOF
+chmod +x "$SCRATCH/sudo-keep"
+NP_SUDO=$SCRATCH/sudo-keep NP_SUDO_KEEPALIVE_SEC=1 np_sudo_keepalive_start
+sleep 2
+np_sudo_keepalive_stop
+ticks=$(grep -c -- '-n -v' "$SUDOL" || true)
+[ "$ticks" -ge 2 ] || fail "sudo was refreshed $ticks times, expected at least 2"
+cat > "$SCRATCH/sudo-deny" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$SCRATCH/sudo-deny"
+set +e
+( NP_SUDO=$SCRATCH/sudo-deny np_sudo_keepalive_start )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "missing sudo ticket exit $rc, expected 3"
+
+echo "27. a root_squash export is reported before mkdir"
+SQUASH=$SCRATCH/squash-out
+set +e
+(
+	NP_EUID=0
+	NP_STAT_OWNER=nobody
+	NP_HERE=$SCRATCH
+	np_root_reset
+	np_root_add "Create storage." mkdir -p -- "$SCRATCH/squashed"
+	np_root_run
+) > "$SQUASH" 2>&1
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "root_squash exit $rc, expected 3"
+[ ! -d "$SCRATCH/squashed" ] || fail "mkdir ran on a squashed filesystem"
+grep -q 'no_root_squash' "$SQUASH" || fail "the message did not tell the storage administrator what to change"
+set +e
+( NP_EUID=0 NP_STAT_OWNER=nfsnobody np_root_squash_probe "$SCRATCH" >/dev/null )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "nfsnobody exit $rc, expected 3"
+NP_EUID=0 NP_STAT_OWNER="$(id -un)" np_root_squash_probe "$SCRATCH"
+
+echo "28. account and folder steps run before the download"
+EARLY=$SCRATCH/early-ran
+LATE=$SCRATCH/late-ran
+rm -f "$EARLY" "$LATE"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Do this before the download." touch "$EARLY"
+np_root_phase early
+np_root_add "Do this after the download." touch "$LATE"
+NP_EUID=0 np_root_run early
+[ -f "$EARLY" ] || fail "the early step did not run"
+[ ! -f "$LATE" ] || fail "a step that needs the download ran early"
+STORE=$SCRATCH/early-storage
+rm -rf "$STORE"
+NP_EUID=0 PYP_USER="$(id -un)" PYP_STORAGE="$STORE" NP_HERE=$SCRATCH np_run_early_root_steps
+[ -d "$STORE" ] || fail "storage was not created before the download"
+EARLYLOG=$SCRATCH/early-sudo.log
+: > "$EARLYLOG"
+cat > "$SCRATCH/sudo-early" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$EARLYLOG"
+exit 0
+EOF
+chmod +x "$SCRATCH/sudo-early"
+PYP_USER="$(id -un)" NP_SUDO=$SCRATCH/sudo-early NP_HERE=$SCRATCH np_run_early_root_steps
+[ ! -s "$EARLYLOG" ] || fail "sudo was used when the account already existed"
+
+echo "29. dry-run prints the plan and changes nothing"
+DRY=$(mktemp -d)
+before=$(find "$DRY" -print | sort)
+( cd "$DRY" && PYP_STORAGE="/tmp/nextpyp storage" "$ROOT/install" --dry-run > "$SCRATCH/dry-install.out" )
+after=$(find "$DRY" -print | sort)
+[ "$before" = "$after" ] || fail "install --dry-run changed $DRY"
+grep -q 'Nothing was changed' "$SCRATCH/dry-install.out" || fail "install dry-run did not say nothing changed"
+grep -q 'useradd --system --user-group nextpyp' "$SCRATCH/dry-install.out" || fail "install dry-run omitted the account step"
+grep -q 'Before the download' "$SCRATCH/dry-install.out" || fail "install dry-run did not mark the early steps"
+rm -rf "$DRY"
+UP=$SCRATCH/dry-upgrade
+mkdir -p "$UP"
+printf 'version = "1.0.0"\nowner = "alice"\n' > "$UP/installed.toml"
+before=$(sha256sum "$UP/installed.toml")
+NP_EXEC_COPY=1 NP_HERE=$UP "$ROOT/nextpyp" upgrade 1.2.0 --dry-run > "$SCRATCH/dry-upgrade.out"
+after=$(sha256sum "$UP/installed.toml")
+[ "$before" = "$after" ] || fail "upgrade --dry-run changed installed.toml"
+[ ! -d "$UP/.staging" ] || fail "upgrade --dry-run created a staging directory"
+grep -q 'target: 1.2.0' "$SCRATCH/dry-upgrade.out" || fail "upgrade dry-run did not name the target"
+grep -q 'Nothing was changed' "$SCRATCH/dry-upgrade.out" || fail "upgrade dry-run did not say nothing changed"
+
+echo "30. a proxy password is not world-readable and is redacted in output"
+ENVF=$SCRATCH/proxy-install.env
+printf 'PYP_USER=nextpyp\n' > "$ENVF"
+https_proxy='https://alice:s3cret@proxy.example:8080' np_install_env_add_proxies "$ENVF"
+mode=$(stat -c '%a' "$ENVF")
+[ "$mode" = "640" ] || fail "install.env mode is $mode, expected 640"
+grep -q 'alice:s3cret' "$ENVF" || fail "the password was removed from install.env"
+plain=$(printf 'fetch https://alice:s3cret@proxy.example:8080/file\n' | np_redact_proxy)
+printf '%s' "$plain" | grep -q 's3cret' && fail "the transcript still shows the proxy password"
+printf '%s' "$plain" | grep -q '(redacted)@proxy.example:8080' || fail "the proxy host was not kept: $plain"
+OPEN=$SCRATCH/proxy-open.env
+printf 'https_proxy=http://proxy.example:8080\n' > "$OPEN"
+mode=$(np_install_env_apply_mode "$OPEN")
+[ "$mode" = "0644" ] || fail "a proxy without a password got mode $mode"
+mkdir -p "$SCRATCH/proxy-home"
+printf 'PYP_USER=nextpyp\nhttps_proxy=https://alice:s3cret@proxy.example:8080\n' > "$SCRATCH/proxy-home/install.env"
+chmod 0640 "$SCRATCH/proxy-home/install.env"
+unset https_proxy
+NP_HERE=$SCRATCH/proxy-home np_apply_install_env
+[ "${https_proxy:-}" = "https://alice:s3cret@proxy.example:8080" ] || fail "https_proxy was not read back"
+unset https_proxy
+
+echo "31. the service is not started when nextpyp check fails"
+STARTLOG=$SCRATCH/start-systemctl.log
+: > "$STARTLOG"
+cat > "$SCRATCH/systemctl-rec" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$STARTLOG"
+exit 0
+EOF
+chmod +x "$SCRATCH/systemctl-rec"
+cat > "$SCRATCH/nextpyp-bad" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$SCRATCH/nextpyp-bad"
+set +e
+( NP_SYSTEMCTL=$SCRATCH/systemctl-rec np_install_start_service nextPYP "$SCRATCH/nextpyp-bad" )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "failed check exit $rc, expected 3"
+[ ! -s "$STARTLOG" ] || fail "systemctl start ran after a failed check"
+cat > "$SCRATCH/nextpyp-ok" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$SCRATCH/nextpyp-ok"
+NP_SYSTEMCTL=$SCRATCH/systemctl-rec np_install_start_service nextPYP "$SCRATCH/nextpyp-ok"
+grep -qx 'start nextPYP' "$STARTLOG" || fail "systemctl start did not run after a passing check"
+
+echo "32. reverse-proxy login binds loopback unless a proxy is named"
+host=$(PYP_AUTH=reverse-proxy PYP_HOST=0.0.0.0 np_resolve_web_host | tail -n 1)
+[ "$host" = "127.0.0.1" ] || fail "default reverse-proxy bind is $host, expected 127.0.0.1"
+host=$(PYP_AUTH=reverse-proxy PYP_HOST=0.0.0.0 PYP_TRUSTED_PROXIES=10.1.2.0/24 np_resolve_web_host | tail -n 1)
+[ "$host" = "0.0.0.0" ] || fail "named proxy bind is $host, expected 0.0.0.0"
+host=$(PYP_AUTH=login PYP_HOST=0.0.0.0 np_resolve_web_host | tail -n 1)
+[ "$host" = "0.0.0.0" ] || fail "login auth bind is $host, expected 0.0.0.0"
+set +e
+( PYP_AUTH=reverse-proxy PYP_REMOTE=true np_resolve_web_host >/dev/null )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "remote reverse-proxy exit $rc, expected 8"
+host=$(PYP_AUTH=reverse-proxy PYP_REMOTE=true PYP_HOST=10.1.2.5 PYP_TRUSTED_PROXIES=10.1.2.5 np_resolve_web_host | tail -n 1)
+[ "$host" = "10.1.2.5" ] || fail "remote bind with a named proxy is $host"
+BIND=$SCRATCH/bind-install
+mkdir -p "$BIND"
+printf 'auth = "reverse-proxy"\nhost = "0.0.0.0"\nport = 8080\n' > "$BIND/config.toml"
+NP_HERE=$BIND np_doctor_auth | grep -q 'curl -sS -H "X-userid: test"' || fail "doctor did not print the header probe"
+
+echo "33. a root step re-hashes a file before copying it into place"
+REHASH=$SCRATCH/rehash-src
+mkdir -p "$REHASH"
+printf 'good-bytes\n' > "$REHASH/nextpyp"
+hash=$(sha256sum "$REHASH/nextpyp" | awk '{print $1}')
+printf '%s  nextpyp\n' "$hash" > "$SCRATCH/SHA256SUMS"
+printf 'tampered\n' > "$REHASH/nextpyp"
+BIN=$SCRATCH/rehash-bin
+mkdir -p "$BIN"
+cat > "$BIN/cp" << EOF
+#!/bin/sh
+touch "$SCRATCH/cp-ran"
+exit 0
+EOF
+chmod +x "$BIN/cp"
+rm -f "$SCRATCH/cp-ran"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Install the command." cp "$REHASH/nextpyp" /usr/bin/nextpyp
+set +e
+( PATH="$BIN:$PATH" NP_EUID=0 NP_SUMS=$SCRATCH/SHA256SUMS np_root_run )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "tampered file exit $rc, expected 5"
+[ ! -f "$SCRATCH/cp-ran" ] || fail "the copy ran after a bad re-hash"
+printf 'good-bytes\n' > "$REHASH/nextpyp"
+NP_EUID=0 NP_HERE=$SCRATCH np_root_reset
+np_root_add "Install the command." cp "$REHASH/nextpyp" /usr/bin/nextpyp
+PATH="$BIN:$PATH" NP_EUID=0 NP_SUMS=$SCRATCH/SHA256SUMS np_root_run >/dev/null
+[ -f "$SCRATCH/cp-ran" ] || fail "a matching file was not copied"
+
+echo "34. a permission probe uses an absolute program and an empty environment"
+PROBELOG=$SCRATCH/probe-sudo.log
+: > "$PROBELOG"
+cat > "$SCRATCH/sudo-probe" << EOF
+#!/bin/sh
+printf '%s\n' "\$@" >> "$PROBELOG"
+printf '\n' >> "$PROBELOG"
+exit 0
+EOF
+chmod +x "$SCRATCH/sudo-probe"
+NP_EUID=0 NP_SUDO=$SCRATCH/sudo-probe np_can_reach alice "$SCRATCH"
+grep -qx -- '-n' "$PROBELOG" || fail "probe did not pass -n"
+grep -qx -- '-u' "$PROBELOG" || fail "probe did not pass -u"
+grep -qx -- 'alice' "$PROBELOG" || fail "the account was not its own argument"
+grep -qx -- '-i' "$PROBELOG" || fail "probe did not clear the environment"
+grep -q '/test$' "$PROBELOG" || fail "probe did not use an absolute test"
+grep -qx -- '-e' "$PROBELOG" || fail "the path test was not its own argument"
+grep -qx -- "$SCRATCH" "$PROBELOG" || fail "the path was not its own argument"
+: > "$PROBELOG"
+set +e
+np_can_reach 'alice;rm' "$SCRATCH"
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "bad account name exit $rc, expected 2"
+[ ! -s "$PROBELOG" ] || fail "a bad account name was passed to sudo"
+
+echo "35. a hardlink is used only when asked, and only for a file the admin owns"
+ADOPT=$SCRATCH/adopt
+mkdir -p "$ADOPT"
+printf 'container-bytes\n' > "$ADOPT/src"
+NP_HERE=$ADOPT np_adopt_file "$ADOPT/src" "$ADOPT/copied"
+[ "$(stat -c '%i' "$ADOPT/src")" != "$(stat -c '%i' "$ADOPT/copied")" ] || fail "the default adoption linked the file"
+PYP_ADOPT_HARDLINK=true PYP_ADMIN="$(id -un)" NP_HERE=$ADOPT np_adopt_file "$ADOPT/src" "$ADOPT/linked"
+[ "$(stat -c '%i' "$ADOPT/src")" = "$(stat -c '%i' "$ADOPT/linked")" ] || fail "an owned file was not linked"
+PYP_ADOPT_HARDLINK=true PYP_ADMIN=not-the-owner NP_HERE=$ADOPT np_adopt_file "$ADOPT/src" "$ADOPT/refused"
+[ "$(stat -c '%i' "$ADOPT/src")" != "$(stat -c '%i' "$ADOPT/refused")" ] || fail "a file owned by someone else was linked"
+set +e
+( PYP_ADOPT_HARDLINK=true PYP_ADMIN="$(id -un)" NP_ADOPT_HASH=0000000000000000000000000000000000000000000000000000000000000000 NP_HERE=$ADOPT np_adopt_file "$ADOPT/src" "$ADOPT/bad-link" )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "bad checksum after link exit $rc, expected 5"
+[ ! -e "$ADOPT/bad-link" ] || fail "a link that failed its checksum was kept"
+
+echo "36. a file already on disk is not downloaded again when its checksum matches"
+LIVE=$SCRATCH/live-match
+DIST=$SCRATCH/live-dist
+mkdir -p "$LIVE" "$DIST"
+printf 'same-bytes\n' > "$LIVE/nextPYP.sif"
+hash=$(sha256sum "$LIVE/nextPYP.sif" | awk '{print $1}')
+printf '%s  nextPYP.sif\n' "$hash" > "$DIST/SHA256SUMS"
+NP_LOCK_HELD=1 NP_HERE=$LIVE NP_CONTAINERS=$LIVE/containers PYP_DIST=$DIST np_prefetch "4.0.0"
+cmp -s "$LIVE/nextPYP.sif" "$LIVE/.staging/4.0.0/nextPYP.sif" || fail "the matching file was not reused"
+printf 'different-bytes\n' > "$LIVE/nextPYP.sif"
+set +e
+( NP_LOCK_HELD=1 NP_HERE=$LIVE NP_CONTAINERS=$LIVE/containers PYP_DIST=$DIST np_prefetch "4.1.0" )
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "a changed file was reused, exit $rc"
+
+echo "37. a fresh install publishes a staging tree and does not replace an existing file"
+TREE=$SCRATCH/stage-tree
+EXEC=$TREE/sharedExec
+mkdir -p "$TREE/.staging/testing/lib" "$TREE/.staging/testing/workflows" "$EXEC/containers/.staging/testing"
+printf 'web-new\n' > "$TREE/.staging/testing/nextPYP.sif"
+printf 'web-old\n' > "$TREE/host-processor"
+printf 'host-new\n' > "$TREE/.staging/testing/host-processor"
+printf 'container-new\n' > "$EXEC/containers/.staging/testing/pyp.sif"
+[ ! -f "$TREE/nextPYP.sif" ] || fail "the live website container existed before publish"
+np_install_publish_tree "$TREE" testing "$EXEC"
+assert_eq "$(cat "$TREE/nextPYP.sif")" "web-new"
+assert_eq "$(cat "$TREE/host-processor")" "web-old"
+assert_eq "$(cat "$TREE/.staging/testing/host-processor")" "host-new"
+assert_eq "$(readlink "$EXEC/containers/pyp.sif")" "pyp-testing.sif"
+assert_eq "$(cat "$EXEC/containers/pyp-testing.sif")" "container-new"
+
+echo "38. PYP_KEEP_PREVIOUS=false removes the previous version when nothing is running"
+KEEP=$SCRATCH/keep-prev
+mkdir -p "$KEEP/previous/1.0.0" "$KEEP/containers"
+printf 'old-container\n' > "$KEEP/containers/pyp-1.0.0.sif"
+printf 'old-web\n' > "$KEEP/previous/1.0.0/nextPYP.sif"
+NP_HERE=$KEEP NP_CONTAINERS=$KEEP/containers NP_SCRIPT=/bin/true PYP_KEEP_PREVIOUS=false np_drop_unkept_previous "1.0.0"
+[ ! -e "$KEEP/containers/pyp-1.0.0.sif" ] || fail "the previous container was kept while idle"
+[ ! -e "$KEEP/previous/1.0.0" ] || fail "previous/1.0.0 was kept while idle"
+mkdir -p "$KEEP/previous/1.0.0" "$KEEP/containers"
+printf 'old-container\n' > "$KEEP/containers/pyp-1.0.0.sif"
+mkdir -p "$SCRATCH/empty-path"
+NP_HERE=$KEEP NP_CONTAINERS=$KEEP/containers NP_SCRIPT=/bin/false PATH="$SCRATCH/empty-path" PYP_KEEP_PREVIOUS=false np_drop_unkept_previous "1.0.0"
+[ -f "$KEEP/containers/pyp-1.0.0.sif" ] || fail "the previous container was removed when jobs were unknown"
+
+echo "39. a long checksum prints a heartbeat"
+SLOW=$SCRATCH/slow-hash
+cat > "$SLOW" << 'EOF'
+#!/bin/sh
+sleep 2
+printf 'abc123  %s\n' "$1"
+EOF
+chmod +x "$SLOW"
+BEAT=$SCRATCH/hash-beat
+printf 'x\n' > "$SCRATCH/to-hash"
+hash=$(NP_HERE=$SCRATCH NP_HEARTBEAT_SEC=1 NP_SHA256_CMD=$SLOW np_sha256_file "$SCRATCH/to-hash" 2>"$BEAT")
+[ "$hash" = "abc123" ] || fail "heartbeat hash was $hash"
+grep -q 'hashing to-hash' "$BEAT" || fail "no heartbeat was printed"
+quick=$(np_sha256_file "$SCRATCH/to-hash")
+[ -n "$quick" ] || fail "a fast hash returned nothing"
+
+echo "40. the release script appends a note the upgrade can show"
+NOTES=$SCRATCH/rel-dist
+mkdir -p "$NOTES" "$SCRATCH/rel-empty" "$SCRATCH/bundle-1.2.0"
+sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" \
+	--version 1.1.0 --summary "Earlier"
+sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" \
+	--version 1.2.0 --summary "The target" --breaking --before "Read the page" \
+	--bundle-dir "$SCRATCH/bundle-1.2.0"
+grep -q 'version = "1.2.0"' "$SCRATCH/bundle-1.2.0/releases.toml" || fail "the version directory did not get its own note"
+set +e
+sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" --version 1.2.0 --summary "Again" >/dev/null
+rc=$?
+set -e
+[ "$rc" = 2 ] || fail "a duplicate version exit $rc, expected 2"
+shown=$(PYP_YES=1 PYP_DIST=$NOTES NP_HERE=$SCRATCH/rel-empty np_show_release_notes 1.2.0)
+printf '%s\n' "$shown" | grep -q 'Release 1.2.0: The target' || fail "the upgrade did not show the appended note"
+printf '%s\n' "$shown" | grep -q 'Breaking change' || fail "the breaking flag was not shown"
+printf '%s\n' "$shown" | grep -q 'Release 1.1.0' && fail "a note outside the window was shown"
+
+echo "41. a successful run ends with a summary"
+SUM=$SCRATCH/summary
+mkdir -p "$SUM"
+printf 'version = "1.2.0"\nmode = "script"\n' > "$SUM/installed.toml"
+printf 'webhost = "http://127.0.0.1:8080"\n' > "$SUM/config.toml"
+box=$(NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
+	NP_CONTAINERS=$SUM/missing-containers NP_TRANSCRIPT=$SUM/logs/upgrade.log \
+	np_summary 1.2.0)
+printf '%s\n' "$box" | grep -q 'nextPYP 1.2.0 is installed.' || fail "summary omitted the version"
+printf '%s\n' "$box" | grep -q 'mode: script' || fail "summary omitted the mode"
+printf '%s\n' "$box" | grep -q 'url: http://127.0.0.1:8080' || fail "summary omitted the url"
+printf '%s\n' "$box" | grep -q 'start: nextpyp start' || fail "summary omitted how to start"
+printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
+printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
+
+echo "42. --json records the outcome and the phase times"
+JSONDIR=$SCRATCH/json-run
+mkdir -p "$JSONDIR"
+NP_PHASE_ROWS=""
+NP_HERE=$JSONDIR NP_JSON=1 np_phase_begin "download"
+NP_HERE=$JSONDIR NP_JSON=1 np_phase_end
+NP_HERE=$JSONDIR NP_LOCAL=$JSONDIR/local NP_JSON=1 NP_JSON_CMD=upgrade np_write_run_json upgrade ok 0
+json=$(ls "$JSONDIR"/logs/upgrade-*.json | head -n 1)
+[ -n "$json" ] || fail "no json file was written"
+grep -q '"outcome": "ok"' "$json" || fail "json omitted the outcome"
+grep -q '"name": "download"' "$json" || fail "json omitted the download phase"
+grep -q "\"install\": \"$JSONDIR\"" "$json" || fail "json omitted the install path"
+set +e
+( NP_HERE=$JSONDIR NP_JSON=1 NP_JSON_CMD=upgrade np_fail 8 "Stopped." "A test refusal." "Do nothing." )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "json failure exit $rc, expected 8"
+failjson=$(ls -t "$JSONDIR"/logs/upgrade-*.json | head -n 1)
+grep -q '"outcome": "failed"' "$failjson" || fail "a failed run did not record failed"
+grep -q '"code": 8' "$failjson" || fail "a failed run did not record the exit code"
+
+echo "43. warnings and errors are coloured only when colour is asked for"
+plain=$(np_warn "plain")
+printf '%s' "$plain" | grep -q $'\033' && fail "colour was used without a terminal"
+colored=$(NP_COLOR=1 np_warn "plain")
+printf '%s' "$colored" | grep -q $'\033\[33mWARN:' || fail "a warning was not coloured"
+off=$(NO_COLOR=1 np_warn "plain")
+printf '%s' "$off" | grep -q $'\033' && fail "NO_COLOR did not disable colour"
+err=$(NP_COLOR=1 np_say "ERROR: boom")
+printf '%s' "$err" | grep -q $'\033\[31mERROR:' || fail "an error was not coloured"
+root=$(NP_COLOR=1 np_say "[root] systemctl start nextPYP")
+printf '%s' "$root" | grep -q $'\033\[36m\[root\]' || fail "a root step was not coloured"
+
+echo "44. --quiet hides progress and keeps warnings"
+quiet=$(NP_QUIET=1 np_phase_begin "download"; NP_QUIET=1 np_phase_end)
+[ -z "$quiet" ] || fail "quiet mode printed progress: $quiet"
+kept=$(NP_QUIET=1 np_warn "still shown")
+printf '%s\n' "$kept" | grep -q 'WARN: still shown' || fail "quiet mode hid a warning"
+
+echo "45. account lookup uses getent, so a directory account is found"
+GETENT=$SCRATCH/getent-fake
+cat > "$GETENT" << 'EOF'
+#!/bin/sh
+if [ "$1" = passwd ] && [ "$2" = ldapuser ]; then
+	echo "ldapuser:x:9999:9999:LDAP User:/home/ldapuser:/bin/bash"
+	exit 0
+fi
+if [ "$1" = group ] && [ "$2" = 9999 ]; then
+	echo "ldapgroup:x:9999:ldapuser"
+	exit 0
+fi
+exit 2
+EOF
+chmod +x "$GETENT"
+home=$(NP_GETENT=$GETENT np_user_home ldapuser)
+[ "$home" = "/home/ldapuser" ] || fail "directory home was $home"
+NP_GETENT=$GETENT np_user_exists ldapuser || fail "directory account was not found"
+group=$(NP_GETENT=$GETENT np_group_name 9999)
+[ "$group" = "ldapgroup" ] || fail "directory group was $group"
+if NP_GETENT=$GETENT np_user_exists not-in-directory; then
+	fail "a missing directory account was reported as present"
+fi
+
+echo "46. an admin group can read the install records, unless they hold a proxy password"
+SHARE=$SCRATCH/admin-share
+mkdir -p "$SHARE"
+printf 'version = "1.2.0"\n' > "$SHARE/plain.toml"
+mode=$(PYP_ADMIN_GROUP=dukeusers np_share_admin_file "$SHARE/plain.toml")
+[ "$mode" = "0664" ] || fail "admin group file mode is $mode, expected 0664"
+[ "$(stat -c '%G' "$SHARE/plain.toml")" = "dukeusers" ] || fail "admin group was not set on the file"
+printf 'https_proxy=https://alice:s3cret@proxy.example:8080\n' > "$SHARE/secret.env"
+mode=$(PYP_ADMIN_GROUP=dukeusers np_share_admin_file "$SHARE/secret.env")
+[ "$mode" = "0640" ] || fail "a secret install.env became $mode"
+NP_HERE=$SHARE PYP_ADMIN_GROUP=dukeusers np_write_installed 1.2.0 "" ab690
+grep -q 'adminGroup = "dukeusers"' "$SHARE/installed.toml" || fail "installed.toml did not record the admin group"
+
+echo "47. a root login on a terminal is asked who should own the program files"
+PROMPT=$SCRATCH/prompt-home
+mkdir -p "$PROMPT"
+cat > "$SCRATCH/getent-admin" << 'EOF'
+#!/bin/sh
+if [ "$1" = passwd ] && { [ "$2" = alice ] || [ "$2" = carol ]; }; then
+	echo "$2:x:1000:1000:$2:/home/$2:/bin/bash"
+	exit 0
+fi
+exit 2
+EOF
+chmod +x "$SCRATCH/getent-admin"
+chosen=$(NP_EUID=0 NP_TTY=1 NP_HERE=$PROMPT NP_GETENT=$SCRATCH/getent-admin NP_READ_LINE=alice np_prompt_admin_owner)
+[ "$chosen" = "alice" ] || fail "prompt answer was $chosen"
+chosen=$(NP_EUID=0 NP_TTY=1 NP_HERE=$PROMPT NP_GETENT=$SCRATCH/getent-admin NP_READ_LINE= NP_LOGNAME=carol np_prompt_admin_owner)
+[ "$chosen" = "carol" ] || fail "empty answer did not use logname, got $chosen"
+if NP_EUID=0 NP_TTY=1 NP_HERE=$PROMPT NP_GETENT=$SCRATCH/getent-admin NP_READ_LINE='alice;rm' np_prompt_admin_owner >/dev/null; then
+	fail "a shell-looking name was accepted"
+fi
+if NP_EUID=0 NP_HERE=$PROMPT np_prompt_admin_owner >/dev/null; then
+	fail "a prompt ran without a terminal"
+fi
+
+echo "48. the install directory is created and given to the administrator before anything else"
+HERE=$SCRATCH/new-install-dir
+rm -rf "$HERE"
+STEPS=$SCRATCH/here-first.out
+PYP_ADMIN=alice NP_HERE=$HERE np_install_root_steps > "$STEPS"
+mkdir_line=$(grep -n "mkdir -p -- $HERE" "$STEPS" | head -n 1 | cut -d: -f1)
+useradd_line=$(grep -n 'useradd --system --user-group' "$STEPS" | head -n 1 | cut -d: -f1)
+[ -n "$mkdir_line" ] || fail "the install directory was not in the root steps"
+[ "$mkdir_line" -lt "$useradd_line" ] || fail "the install directory was not created first"
+grep -q 'chown alice:' "$STEPS" || fail "the install directory was not given to the administrator"
+ADMIN=$(id -un)
+GROUP=$(id -gn)
+NP_EUID=0 PYP_ADMIN=$ADMIN PYP_ADMIN_GROUP=$GROUP PYP_USER=$ADMIN NP_HERE=$HERE np_run_early_root_steps >/dev/null
+[ -d "$HERE" ] || fail "the install directory was not created"
+[ "$(stat -c '%U:%G' -- "$HERE")" = "$ADMIN:$GROUP" ] || fail "install directory owner was $(stat -c '%U:%G' -- "$HERE")"
+[ "$(stat -c '%a' -- "$HERE")" = "2775" ] || fail "install directory mode was $(stat -c '%a' -- "$HERE")"
+
+echo "49. rollback and prune print their root steps and change nothing"
+RB=$SCRATCH/rb-print
+mkdir -p "$RB/previous/1.0.0" "$RB/containers"
+printf 'old\n' > "$RB/previous/1.0.0/nextpyp"
+printf 'new\n' > "$RB/nextpyp"
+printf 'container\n' > "$RB/containers/pyp-1.0.0.sif"
+ln -sfn pyp-1.2.0.sif "$RB/containers/pyp.sif"
+printf 'version = "1.2.0"\npreviousVersion = "1.0.0"\nowner = "%s"\nlocalDir = "%s"\nsharedExecDir = "%s"\n' "$(id -un)" "$RB" "$RB" > "$RB/installed.toml"
+before=$(find "$RB" -printf '%p %s\n' | sort)
+NP_HERE=$RB "$ROOT/nextpyp" rollback --print-root-steps > "$SCRATCH/rb-steps"
+after=$(find "$RB" -printf '%p %s\n' | sort)
+[ "$before" = "$after" ] || fail "rollback --print-root-steps changed files"
+grep -q 'systemctl stop nextPYP' "$SCRATCH/rb-steps" || fail "rollback steps omitted stop"
+grep -q 'systemctl start nextPYP' "$SCRATCH/rb-steps" || fail "rollback steps omitted start"
+grep -q 'is-active --quiet nextPYP' "$SCRATCH/rb-steps" || fail "stop was not conditional"
+NP_HERE=$RB "$ROOT/nextpyp" prune --print-root-steps > "$SCRATCH/prune-steps"
+grep -q 'needs no root' "$SCRATCH/prune-steps" || fail "a writable prune did not say it needs no root"
+if grep -q 'rm -f' "$SCRATCH/prune-steps"; then
+	fail "a writable prune printed a deletion"
+fi
+chmod a-w "$RB/containers"
+NP_HERE=$RB "$ROOT/nextpyp" prune --print-root-steps > "$SCRATCH/prune-root"
+chmod u+w "$RB/containers"
+grep -q "rm -f -- $RB/containers/pyp-1.0.0.sif" "$SCRATCH/prune-root" || fail "an unwritable prune omitted rm"
+[ -f "$RB/containers/pyp-1.0.0.sif" ] || fail "printing the prune steps deleted the container"
+
+echo "50. doctor runs the reverse-proxy probe and reports whether the site answers"
+PROBE=$SCRATCH/auth-probe
+mkdir -p "$PROBE"
+printf 'auth = "reverse-proxy"\nhost = "10.1.2.3"\nport = "8080"\n' > "$PROBE/config.toml"
+cat > "$SCRATCH/curl-probe" << 'EOF'
+#!/bin/sh
+case "$1" in
+	http://10.1.2.3:8080/) echo 200; exit 0 ;;
+	http://127.0.0.1:8080/) echo 000; exit 1 ;;
+	*) echo 000; exit 1 ;;
+esac
+EOF
+chmod +x "$SCRATCH/curl-probe"
+out=$(NP_HERE=$PROBE NP_CURL=$SCRATCH/curl-probe np_doctor_auth)
+printf '%s\n' "$out" | grep -q 'HTTP 200 from http://10.1.2.3:8080/' || fail "the probe result was not reported"
+printf '%s\n' "$out" | grep -q 'outside the trusted list' || fail "an answer from outside the trusted list was not flagged"
+printf '%s\n' "$out" | grep -q 'no answer from http://127.0.0.1:8080/' || fail "the loopback probe result was not reported"
+printf 'auth = "reverse-proxy"\nhost = "10.1.2.3/own"\nport = "8080"\n' > "$PROBE/config.toml"
+out=$(NP_HERE=$PROBE NP_CURL=$SCRATCH/curl-probe np_doctor_auth)
+printf '%s\n' "$out" | grep -q 'Probe skipped: host is not usable' || fail "a host with a slash was probed"
+printf '%s\n' "$out" | grep -q 'http://10.1.2.3/own' && fail "a bad host was placed in a URL"
+
+echo "51. start allows the service account, and user-add checks who used sudo"
+OWNED=$SCRATCH/caller-check
+mkdir -p "$OWNED/local"
+printf 'owner = "alice"\nlocalDir = "%s"\n' "$OWNED/local" > "$OWNED/installed.toml"
+printf 'PYP_USER=nextpyp\n' > "$OWNED/install.env"
+set +e
+( NP_HERE=$OWNED NP_USER_NAME=mallory np_require_service_caller )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "a stranger was allowed to start, exit $rc"
+NP_HERE=$OWNED NP_USER_NAME=nextpyp np_require_service_caller
+NP_HERE=$OWNED NP_USER_NAME=alice np_require_service_caller
+set +e
+( NP_HERE=$OWNED NP_USER_NAME=root SUDO_USER=bob np_require_sudo_admin )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "a sudo user who is not the owner was allowed to add a user, exit $rc"
+NP_HERE=$OWNED NP_USER_NAME=root SUDO_USER=alice np_require_sudo_admin
+NP_HERE=$OWNED NP_USER_NAME=root np_require_sudo_admin
+
+echo "52. a world-readable config with a secret offers chmod 640"
+SECC=$SCRATCH/secret-config
+mkdir -p "$SECC"
+printf 'web.password = "s3cret-value"\nminPasswordLength = 12\n' > "$SECC/config.toml"
+chmod 644 "$SECC/config.toml"
+printf 'PYP_GROUP=dukeusers\n' > "$SECC/install.env"
+set +e
+out=$(NP_HERE=$SECC np_config_secret_mode "$SECC/config.toml")
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a world-readable secret config was accepted"
+printf '%s\n' "$out" | grep -q 'chmod 640' || fail "the restriction step was not printed"
+printf '%s\n' "$out" | grep -q 'chgrp dukeusers' || fail "the service group was not named"
+printf '%s\n' "$out" | grep -q 's3cret-value' && fail "the secret value was printed"
+[ "$(stat -c '%a' -- "$SECC/config.toml")" = "644" ] || fail "doctor changed the config mode"
+chmod 640 "$SECC/config.toml"
+if NP_HERE=$SECC np_config_secret_mode "$SECC/config.toml"; then
+	:
+else
+	fail "a mode 640 config was still flagged"
+fi
+printf 'minPasswordLength = 12\n' > "$SECC/config.toml"
+chmod 644 "$SECC/config.toml"
+if NP_HERE=$SECC np_config_secret_mode "$SECC/config.toml"; then
+	:
+else
+	fail "a length setting was treated as a secret"
+fi
+
+echo "53. config writes take a lock, and an older pending file is flagged"
+CLOCK=$SCRATCH/config-lock
+mkdir -p "$CLOCK"
+(
+	exec 7>"$CLOCK/.config.lock"
+	flock 7
+	sleep 20
+) &
+holder=$!
+sleep 0.3
+set +e
+( np_config_lock "$CLOCK/config.toml" )
+rc=$?
+set -e
+kill "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+[ "$rc" = 8 ] || fail "a second config edit took the lock, exit $rc"
+grep -q 'lock_config' "$ROOT/install" || fail "install does not lock config.toml"
+PEND=$SCRATCH/pending-old
+mkdir -p "$PEND/local/pending"
+printf 'live\n' > "$PEND/config.toml"
+printf 'saved\n' > "$PEND/local/pending/config.toml"
+printf 'localDir = "%s"\n' "$PEND/local" > "$PEND/installed.toml"
+touch -d '2020-01-01 00:00:00' "$PEND/local/pending/config.toml"
+touch "$PEND/config.toml"
+set +e
+out=$(NP_HERE=$PEND np_pending_config_warn)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "an older pending file was not flagged, exit $rc"
+printf '%s\n' "$out" | grep -q 'older than' || fail "the pending warning did not name the conflict"
+touch "$PEND/local/pending/config.toml"
+NP_HERE=$PEND np_pending_config_warn
+
+echo "54. a regular container that is still being written, or does not match the manifest, is named"
+HALF=$SCRATCH/half-written
+mkdir -p "$HALF/containers"
+printf 'partial\n' > "$HALF/containers/pyp.sif"
+set +e
+out=$(NP_HERE=$HALF NP_CONTAINERS=$HALF/containers NP_SIZE_SAMPLES="10 40" NP_WRITE_PROBE_SEC=0 np_container_write_probe "$HALF/containers/pyp.sif")
+set -e
+printf '%s\n' "$out" | grep -q 'still being written' || fail "a growing container was not named"
+printf '%s\n' "$out" | grep -q 'wget -O' || fail "the cause was not named"
+: > "$HALF/containers/pyp.sif"
+set +e
+out=$(NP_HERE=$HALF NP_CONTAINERS=$HALF/containers NP_WRITE_PROBE_SEC=0 np_container_write_probe "$HALF/containers/pyp.sif")
+set -e
+printf '%s\n' "$out" | grep -q 'empty' || fail "an empty container was not named"
+printf 'finished\n' > "$HALF/containers/pyp.sif"
+hash=$(sha256sum "$HALF/containers/pyp.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "0000000000000000000000000000000000000000000000000000000000000000" > "$HALF/SHA256SUMS"
+set +e
+out=$(NP_HERE=$HALF NP_CONTAINERS=$HALF/containers np_container_manifest_mismatch "$HALF/containers/pyp.sif")
+set -e
+printf '%s\n' "$out" | grep -q 'does not match the manifest' || fail "a bad manifest was accepted"
+printf '%s  pyp.sif\n' "$hash" > "$HALF/SHA256SUMS"
+if NP_HERE=$HALF NP_CONTAINERS=$HALF/containers np_container_manifest_mismatch "$HALF/containers/pyp.sif"; then
+	:
+else
+	fail "a matching manifest was flagged"
+fi
+
+echo "55. a filesystem without symlinks keeps a plain container file"
+NOS=$SCRATCH/no-symlink
+mkdir -p "$NOS"
+printf 'bytes\n' > "$NOS/pyp-1.2.0.sif"
+NP_SYMLINKS=0 np_retarget_container pyp-1.2.0.sif "$NOS"
+[ -f "$NOS/pyp.sif" ] || fail "the plain container was not created"
+[ ! -L "$NOS/pyp.sif" ] || fail "a filesystem without symlinks still made one"
+[ -f "$NOS/.no-symlinks" ] || fail "the plain layout was not recorded"
+cmp -s "$NOS/pyp.sif" "$NOS/pyp-1.2.0.sif" || fail "the plain container does not match the versioned file"
+out=$(NP_CONTAINERS=$NOS NP_SYMLINKS=0 NP_WRITE_PROBE_SEC=0 np_report_container)
+printf '%s\n' "$out" | grep -q 'no symlinks' || fail "doctor did not report the plain layout"
+if printf '%s\n' "$out" | grep -q 'wget -O'; then
+	fail "a chosen plain file was described as a bad download"
+fi
+
+echo "56. doctor lists kept containers and names a job holding an older one"
+RET=$SCRATCH/retain
+mkdir -p "$RET"
+printf 'cur\n' > "$RET/pyp-1.2.0.sif"
+printf 'prev\n' > "$RET/pyp-1.1.0.sif"
+printf 'old\n' > "$RET/pyp-0.9.0.sif"
+ln -sfn pyp-1.2.0.sif "$RET/pyp.sif"
+printf 'version = "1.2.0"\npreviousVersion = "1.1.0"\n' > "$RET/installed.toml"
+NP_JOB_LINES=$(printf 'JOB\trunning\t%s\trefine\n' "$RET/pyp-0.9.0.sif")
+set +e
+out=$(NP_HERE=$RET NP_CONTAINERS=$RET NP_SKIP_JOB_QUERY=1 np_retention_report)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "three container versions were accepted, exit $rc"
+printf '%s\n' "$out" | grep -q 'pyp-1.2.0.sif (current)' || fail "the current container was not listed"
+printf '%s\n' "$out" | grep -q 'pyp-1.1.0.sif (previous)' || fail "the previous container was not listed"
+printf '%s\n' "$out" | grep -q 'pyp-0.9.0.sif (older)' || fail "the older container was not listed"
+printf '%s\n' "$out" | grep -q 'held by refine' || fail "the job holding the older container was not named"
+printf '%s\n' "$out" | grep -q 'pyp-0.9.0.sif retained: 1 job still using it' || fail "the older container job count was missing"
+printf '%s\n' "$out" | grep -q 'pyp-1.1.0.sif retained: 0 jobs still using it' || fail "the previous container job count was missing"
+printf '%s\n' "$out" | grep -q 'More than two' || fail "the retention warning was missing"
+rm -f "$RET/pyp-0.9.0.sif"
+NP_HERE=$RET NP_CONTAINERS=$RET NP_SKIP_JOB_QUERY=1 np_retention_report
+
+echo "57. a read-only /usr/bin installs commands in /usr/local/bin"
+STEPS=$SCRATCH/local-bin.out
+NP_BIN_READONLY=1 NP_HERE=$SCRATCH np_install_root_steps > "$STEPS"
+grep -q '/usr/local/bin/nextpyp' "$STEPS" || fail "nextpyp was not planned for /usr/local/bin"
+grep -q '/usr/local/bin/nextpyp-host-processor' "$STEPS" || fail "the host processor was not planned for /usr/local/bin"
+if grep -q '/usr/bin/nextpyp' "$STEPS"; then
+	fail "commands were still planned for a read-only /usr/bin"
+fi
+out=$(PATH=/usr/bin NP_BIN_READONLY=1 np_command_path_note)
+printf '%s\n' "$out" | grep -q 'not on PATH' || fail "a missing PATH entry was not reported"
+out=$(PATH=/usr/local/bin:/bin NP_BIN_READONLY=1 np_command_path_note)
+printf '%s\n' "$out" | grep -q 'is on PATH' || fail "a PATH entry was not recognized"
+
+echo "58. ./install restores an interrupted swap before it says there is nothing to do"
+JINST=$SCRATCH/install-journal
+mkdir -p "$JINST/failed"
+printf 'new\n' > "$JINST/nextpyp"
+printf 'old\n' > "$JINST/failed/nextpyp"
+printf 'version = "1.0.0"\n' > "$JINST/installed.toml"
+{
+	printf 'mv -- %q %q\n' "$JINST/failed/nextpyp" "$JINST/nextpyp"
+	printf 'mv -- %q %q\n' "$JINST/nextpyp" "$JINST/staged-nextpyp"
+} > "$JINST/.swap-in-progress"
+mkdir -p "$JINST/dist"
+( cd "$JINST" && PYP_DIST="$JINST/dist" "$ROOT/install" > "$SCRATCH/install-journal.out" )
+grep -q 'interrupted upgrade' "$SCRATCH/install-journal.out" || fail "install did not notice the swap journal"
+grep -q 'Nothing to do' "$SCRATCH/install-journal.out" || fail "install did not stop after restoring the swap"
+[ "$(cat "$JINST/nextpyp")" = "old" ] || fail "the previous file was not restored"
+[ ! -f "$JINST/.swap-in-progress" ] || fail "the swap journal was left in place"
+
+echo "59. doctor and uninstall use the same unit list, including the user unit"
+UNITLOG=$SCRATCH/unit-ctl.log
+: > "$UNITLOG"
+cat > "$SCRATCH/unit-ctl" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$UNITLOG"
+case "\$1" in
+	cat) exit 0 ;;
+	--user) echo active; exit 0 ;;
+	is-active) echo inactive; exit 0 ;;
+	*) exit 0 ;;
+esac
+EOF
+chmod +x "$SCRATCH/unit-ctl"
+out=$(NP_SYSTEMCTL=$SCRATCH/unit-ctl np_doctor_units)
+printf '%s\n' "$out" | grep -q 'unit: nextPYP inactive' || fail "doctor missed nextPYP"
+printf '%s\n' "$out" | grep -q 'unit: nextPYP-fetch inactive' || fail "doctor missed nextPYP-fetch"
+printf '%s\n' "$out" | grep -q 'unit: nextPYP-prune.timer inactive' || fail "doctor missed the prune timer"
+printf '%s\n' "$out" | grep -q 'user unit: nextpyp active' || fail "doctor missed the user unit"
+UDIR=$SCRATCH/unit-files
+mkdir -p "$UDIR"
+touch "$UDIR/nextPYP.service" "$UDIR/nextPYP-rprox.service" "$UDIR/nextPYP-fetch.service" "$UDIR/nextPYP-prune.service" "$UDIR/nextPYP-prune.timer" "$UDIR/nextpyp.service"
+NP_SYSTEMCTL=$SCRATCH/unit-ctl np_uninstall_units "$UDIR" "$UDIR" >/dev/null
+[ ! -f "$UDIR/nextPYP.service" ] || fail "uninstall left nextPYP.service"
+[ ! -f "$UDIR/nextPYP-fetch.service" ] || fail "uninstall left nextPYP-fetch.service"
+[ ! -f "$UDIR/nextPYP-prune.timer" ] || fail "uninstall left the prune timer"
+[ ! -f "$UDIR/nextPYP-prune.service" ] || fail "uninstall left the prune service"
+[ ! -f "$UDIR/nextpyp.service" ] || fail "uninstall left the user unit"
+grep -q 'stop nextPYP-rprox' "$UNITLOG" || fail "uninstall did not stop nextPYP-rprox"
+
+echo "60. preflight warns when AppArmor blocks user namespaces and no profile exists"
+set +e
+out=$(NP_APPARMOR_RESTRICT=1 NP_APPARMOR_PROFILE=$SCRATCH/no-apparmor-profile "$ROOT/install" --check)
+set -e
+printf '%s\n' "$out" | grep -q 'AppArmor restricts unprivileged user namespaces' || fail "the AppArmor hint was missing"
+printf '%s\n' "$out" | grep -q 'systemctl reload apparmor' || fail "the AppArmor hint did not say how to reload"
+touch "$SCRATCH/apptainer-profile"
+set +e
+out=$(NP_APPARMOR_RESTRICT=1 NP_APPARMOR_PROFILE=$SCRATCH/apptainer-profile "$ROOT/install" --check)
+set -e
+if printf '%s\n' "$out" | grep -q 'AppArmor restricts'; then
+	fail "an existing AppArmor profile was still flagged"
+fi
+
+echo "61. preflight reports whether sudo can run without a password"
+cat > "$SCRATCH/sudo-ready" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "$SCRATCH/sudo-needs-password" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$SCRATCH/sudo-ready" "$SCRATCH/sudo-needs-password"
+set +e
+out=$(NP_SUDO=$SCRATCH/sudo-ready "$ROOT/install" --check)
+set -e
+printf '%s\n' "$out" | grep -q 'sudo: ready' || fail "a cached sudo ticket was not reported"
+set +e
+out=$(NP_SUDO=$SCRATCH/sudo-needs-password "$ROOT/install" --check)
+set -e
+printf '%s\n' "$out" | grep -q 'sudo needs a password' || fail "a missing sudo ticket was not reported"
+printf '%s\n' "$out" | grep -q 'systemctl stop nextPYP' || fail "the sudo hint did not name the service commands"
+printf '%s\n' "$out" | grep -q 'user mode' || fail "the sudo hint did not offer user mode"
+
+echo "62. the release server is checked before any container download"
+cat > "$SCRATCH/fetch-fail" << 'EOF'
+#!/bin/sh
+cat "$NP_FETCH_ERROR" >&2
+exit 1
+EOF
+chmod +x "$SCRATCH/fetch-fail"
+printf 'Could not resolve host nextpyp.app\n' > "$SCRATCH/fetch-dns.txt"
+set +e
+( unset PYP_DIST; NP_FETCH=$SCRATCH/fetch-fail NP_FETCH_ERROR=$SCRATCH/fetch-dns.txt np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" )
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "a DNS failure exit was $rc, expected 4"
+printf 'SSL certificate problem: unable to get local issuer certificate\n' > "$SCRATCH/fetch-tls.txt"
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$SCRATCH/fetch-fail NP_FETCH_ERROR=$SCRATCH/fetch-tls.txt np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "a TLS failure exit was $rc, expected 4"
+printf '%s\n' "$out" | grep -q 'certificate was rejected' || fail "a TLS failure was not named"
+printf '%s\n' "$out" | grep -q 'update-ca-trust' || fail "the TLS hint did not name the CA update"
+printf 'Proxy tunneling failed: 407\n' > "$SCRATCH/fetch-proxy.txt"
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$SCRATCH/fetch-fail NP_FETCH_ERROR=$SCRATCH/fetch-proxy.txt np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "a proxy failure exit was $rc, expected 4"
+printf '%s\n' "$out" | grep -q 'proxy rejected' || fail "a proxy failure was not named"
+printf 'HTTP error 404\n' > "$SCRATCH/fetch-http.txt"
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$SCRATCH/fetch-fail NP_FETCH_ERROR=$SCRATCH/fetch-http.txt np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "an HTTP failure exit was $rc, expected 4"
+printf '%s\n' "$out" | grep -q 'HTTP error for SHA256SUMS' || fail "an HTTP failure was not named"
+PYP_DIST=$SCRATCH np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS"
+
+echo "63. the health poll prints where to open the site, and the log when it never answers"
+HEALTH=$SCRATCH/health
+mkdir -p "$HEALTH/logs"
+printf 'auth = "login"\nport = "8080"\nwebhost = "https://next.example.edu/"\n' > "$HEALTH/config.toml"
+printf 'localDir = "%s"\n' "$HEALTH" > "$HEALTH/installed.toml"
+cat > "$SCRATCH/health-ok" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$SCRATCH/health-ok"
+out=$(NP_HERE=$HEALTH NP_LOCAL=$HEALTH NP_HEALTH_FETCH=$SCRATCH/health-ok NP_TRANSCRIPT=$HEALTH/upgrade.log PYP_DOMAIN=next.example.edu SSH_CONNECTION="1 2 22 3" np_health_poll)
+printf '%s\n' "$out" | grep -q 'Open: https://next.example.edu/' || fail "the configured address was not printed"
+printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "the first-login hint was missing"
+printf '%s\n' "$out" | grep -q "transcript: $HEALTH/upgrade.log" || fail "the transcript path was missing"
+cat > "$SCRATCH/health-no" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$SCRATCH/health-no"
+i=1
+while [ "$i" -le 25 ]; do
+	printf 'log line %s\n' "$i" >> "$HEALTH/logs/micromon"
+	i=$((i + 1))
+done
+set +e
+out=$(
+	exec 2>&1
+	NP_HERE=$HEALTH
+	NP_LOCAL=$HEALTH
+	NP_HEALTH_MAX=1
+	NP_HEALTH_FETCH=$SCRATCH/health-no
+	np_health_poll || np_health_timeout
+)
+set -e
+printf '%s\n' "$out" | grep -q 'log line 25' || fail "the last log line was not shown"
+printf '%s\n' "$out" | grep -q 'log line 6' || fail "the log tail did not include the 20th-from-last line"
+if printf '%s\n' "$out" | grep -q 'log line 5'; then
+	fail "the log tail included a line older than the last 20"
+fi
+printf '%s\n' "$out" | grep -q 'nextpyp status' || fail "the timeout did not say to run nextpyp status"
+
+echo "64. activation refuses while the website is running"
+UP=$SCRATCH/svc-up
+mkdir -p "$UP/containers/.staging/1.2.0" "$UP/local/db"
+printf 'version = "1.0.0"\n' > "$UP/installed.toml"
+printf 'old-container\n' > "$UP/containers/pyp.sif"
+printf 'new-container\n' > "$UP/containers/.staging/1.2.0/pyp-1.2.0.sif"
+cat > "$SCRATCH/svc-active" << 'EOF'
+#!/bin/sh
+case "$*" in
+	"cat nextPYP.service") exit 0 ;;
+	"is-active --quiet nextPYP") exit 0 ;;
+	*) exit 1 ;;
+esac
+EOF
+chmod +x "$SCRATCH/svc-active"
+set +e
+( NP_HERE=$UP NP_LOCAL=$UP/local NP_SYSTEMCTL=$SCRATCH/svc-active np_activate 1.2.0 >/dev/null )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "activation while the website was running exited $rc, expected 8"
+[ "$(cat "$UP/containers/pyp.sif")" = "old-container" ] || fail "activation replaced the live container while the website was running"
+NP_SYSTEMCTL=$SCRATCH/svc-active NP_MANAGE_SERVICE=1 np_refuse_live_service
+
+echo "65. doctor lists the shared-folder path on its own"
+WALK=$SCRATCH/shared-walk/data
+mkdir -p "$WALK" "$SCRATCH/walk-home"
+printf 'PYP_USER=%s\n' "$(id -un)" > "$SCRATCH/walk-home/install.env"
+out=$(unset PYP_USER; NP_HERE=$SCRATCH/walk-home NP_SHARED=$WALK np_doctor_path)
+printf '%s\n' "$out" | grep -q "shared path for $(id -un)" || fail "doctor did not name the service account"
+printf '%s\n' "$out" | grep -q 'data' || fail "doctor did not list the shared folder"
+
+echo "66. ./install --force replaces an existing install instead of stopping"
+FORCE=$SCRATCH/force-tree
+mkdir -p "$FORCE/.staging/testing" "$FORCE/containers/.staging/testing"
+printf 'old-host\n' > "$FORCE/host-processor"
+printf 'new-host\n' > "$FORCE/.staging/testing/host-processor"
+printf 'old-sif\n' > "$FORCE/containers/pyp-testing.sif"
+printf 'new-sif\n' > "$FORCE/containers/.staging/testing/pyp.sif"
+NP_FORCE=1 np_install_publish_tree "$FORCE" testing "$FORCE"
+[ "$(cat "$FORCE/host-processor")" = "new-host" ] || fail "--force left the old host processor"
+[ "$(cat "$FORCE/containers/pyp-testing.sif")" = "new-sif" ] || fail "--force left the old container"
+[ "$(readlink "$FORCE/containers/pyp.sif")" = "pyp-testing.sif" ] || fail "--force did not retarget pyp.sif"
+kept=$(ls "$FORCE"/host-processor.previous-* 2>/dev/null | head -n 1)
+[ -n "$kept" ] || fail "--force did not keep the previous host processor"
+[ "$(cat "$kept")" = "old-host" ] || fail "the kept host processor is not the old file"
+FINST=$SCRATCH/force-inst
+mkdir -p "$FINST/dist"
+printf 'version = "1.0.0"\n' > "$FINST/installed.toml"
+( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" > "$SCRATCH/force-plain.out" )
+grep -q 'Nothing to do' "$SCRATCH/force-plain.out" || fail "a recorded install did not say nothing to do"
+grep -q '\-\-force' "$SCRATCH/force-plain.out" || fail "the nothing-to-do message did not offer --force"
+set +e
+( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" --force > "$SCRATCH/force-run.out" )
+set -e
+if grep -q 'Nothing to do' "$SCRATCH/force-run.out"; then
+	fail "--force stopped as if there was nothing to do"
+fi
+grep -q 'Installing' "$SCRATCH/force-run.out" || fail "--force did not start the install"
+
+echo "67. log directories are not readable by everyone"
+LOGMODE=$SCRATCH/log-mode
+mkdir -p "$LOGMODE/open"
+chmod 0755 "$LOGMODE/open"
+set +e
+out=$(np_logs_private "$LOGMODE/open")
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a world-readable log directory was accepted"
+printf '%s\n' "$out" | grep -q 'chmod 0750' || fail "the log restriction was not printed"
+np_restrict_logs "$LOGMODE/closed"
+[ "$(stat -c '%a' -- "$LOGMODE/closed")" = "750" ] || fail "a new log directory mode was $(stat -c '%a' -- "$LOGMODE/closed")"
+np_logs_private "$LOGMODE/closed"
+
+echo "68. the maintenance flag is bound read-only into the container"
+MB=$SCRATCH/maint-bind
+mkdir -p "$MB/exec"
+printf 'why=upgrade\n' > "$MB/maintenance"
+spec=$(NP_HERE=$MB np_maintenance_bind "$MB/exec")
+[ "$spec" = "$MB/maintenance:$MB/exec/maintenance:ro" ] || fail "maintenance bind was '$spec'"
+spec=$(NP_HERE=$MB np_maintenance_bind "$MB")
+[ -z "$spec" ] || fail "the flag was bound onto its own directory"
+rm -f "$MB/maintenance"
+spec=$(NP_HERE=$MB np_maintenance_bind "$MB/exec")
+[ -z "$spec" ] || fail "a missing flag produced a bind"
+grep -q 'np_maintenance_bind' "$ROOT/nextpyp" || fail "start does not bind the maintenance flag"
+
+echo "69. a config backup keeps the live file's mode, and only five are kept"
+CFG=$SCRATCH/cfg-bak
+mkdir -p "$CFG"
+printf 'web.password = "s3cret"\n' > "$CFG/config.toml"
+chmod 640 "$CFG/config.toml"
+i=0
+while [ "$i" -lt 6 ]; do
+	printf 'copy %s\n' "$i" >> "$CFG/config.toml"
+	np_backup_config "$CFG/config.toml" >/dev/null
+	i=$((i + 1))
+done
+count=$(find "$CFG" -name 'config.toml.bak-*' | wc -l)
+[ "$count" = 5 ] || fail "expected 5 config backups, found $count"
+for f in "$CFG"/config.toml.bak-*; do
+	[ "$(stat -c '%a' -- "$f")" = "640" ] || fail "backup $f mode is $(stat -c '%a' -- "$f")"
+	grep -q 's3cret' "$f" || fail "backup $f lost the config contents"
+done
+printf 'loose\n' > "$CFG/config.toml.bak-loose"
+chmod 644 "$CFG/config.toml.bak-loose"
+set +e
+out=$(np_config_backup_mode "$CFG/config.toml")
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a looser config backup was accepted"
+printf '%s\n' "$out" | grep -q 'chmod 640' || fail "the backup mode fix was not printed"
+grep -q 'np_backup_config' "$ROOT/install" || fail "install does not back up an existing config"
+
+echo "70. transcripts and the JSON summary hide secret values"
+masked=$(printf '%s\n' \
+	'fetch https://alice:s3cret@proxy.example:8080/file' \
+	'password = "s3cret"' \
+	'web.token = abc' \
+	'minPasswordLength = 8' \
+	'sudo needs a password' | np_redact_proxy)
+printf '%s\n' "$masked" | grep -q 's3cret' && fail "a secret survived the transcript filter"
+printf '%s\n' "$masked" | grep -q '(redacted)@proxy.example:8080' || fail "the proxy host was not kept"
+printf '%s\n' "$masked" | grep -q 'password = "(redacted)"' || fail "a password setting was not masked"
+printf '%s\n' "$masked" | grep -q 'web.token = "(redacted)"' || fail "a token setting was not masked"
+printf '%s\n' "$masked" | grep -q 'minPasswordLength = 8' || fail "a length setting was masked"
+printf '%s\n' "$masked" | grep -q 'sudo needs a password' || fail "the word password was masked in a sentence"
+JSONDIR=$SCRATCH/json-secret
+mkdir -p "$JSONDIR"
+NP_JSON=1 NP_HERE=$JSONDIR NP_PHASE_ROWS=$'password = "s3cret"|1' \
+	np_write_run_json upgrade ok 0 >/dev/null
+json=$(ls -t "$JSONDIR"/logs/upgrade-*.json | head -n 1)
+grep -q 's3cret' "$json" && fail "the JSON summary contains a secret"
+grep -q '(redacted)' "$json" || fail "the JSON summary did not redact the phase name"
+
+echo "71. a checksum signature must come from the embedded release key"
+[ "$NP_RELEASE_FINGERPRINT" = "B718ABAD58A8687BF070E4EF6E7FB3FB9344BA32" ] || fail "the embedded fingerprint is not the published release key"
+# A mock gpg that reports the real release key as the signer.
+FPGPG=$SCRATCH/gpg-fp
+cat > "$FPGPG" << 'EOF'
+#!/bin/sh
+s=${MOCK_SIGNER:-B718ABAD58A8687BF070E4EF6E7FB3FB9344BA32}
+printf '%s\n' "[GNUPG:] VALIDSIG ${MOCK_SUBKEY:-$s} 2026-11-05 1793845069 0 4 0 1 8 00 $s"
+exit 0
+EOF
+chmod +x "$FPGPG"
+FPSUM=$SCRATCH/fp-sums
+printf 'abc  nextPYP.sif\n' > "$FPSUM"
+printf 'sig\n' > "$FPSUM.asc"
+out=$(NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'manifest signature verified' || fail "a signature from the release key was not verified"
+printf '%s\n' "$out" | grep -q 'No release fingerprint' && fail "the embedded fingerprint was not used by default"
+out=$(MOCK_SUBKEY=1111111111111111111111111111111111111111 NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'manifest signature verified' || fail "a signature by a subkey of the release key was not accepted"
+set +e
+out=$(MOCK_SIGNER=AABBCCDDEEFF00112233445566778899AABBCCDD NP_GPG=$FPGPG np_verify_signature "$FPSUM" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "a signature from a foreign key exited $rc, expected 5"
+printf '%s\n' "$out" | grep -q 'unexpected key' || fail "a foreign signing key was not named"
+out=$(PYP_RELEASE_FINGERPRINT= MOCK_SIGNER=AABBCCDDEEFF00112233445566778899AABBCCDD NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'AABBCCDDEEFF00112233445566778899AABBCCDD' || fail "with no embedded fingerprint the signer fingerprint was not printed"
+export MOCK_SIGNER=AABBCCDDEEFF00112233445566778899AABBCCDD
+set +e
+out=$(PYP_RELEASE_FINGERPRINT=00112233445566778899AABBCCDDEEFF00112233 NP_GPG=$FPGPG np_verify_signature "$FPSUM" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "an unexpected signing key exit was $rc, expected 5"
+printf '%s\n' "$out" | grep -q 'unexpected key' || fail "an unexpected signing key was not named"
+out=$(PYP_RELEASE_FINGERPRINT='aa bb cc dd ee ff 00 11 22 33 44 55 66 77 88 99 aa bb cc dd' NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'manifest signature verified' || fail "the embedded fingerprint was not accepted"
+printf '%s\n' "$out" | grep -q 'No release fingerprint' && fail "a matched fingerprint was described as missing"
+out=$(PYP_RELEASE_FINGERPRINT='DEADBEEF,AABBCCDDEEFF00112233445566778899AABBCCDD' NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'manifest signature verified' || fail "a key still accepted during rotation was refused"
+rm -f "$FPSUM.asc"
+out=$(NP_GPG=$FPGPG np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'not verified (no signature published)' || fail "a missing signature was not named"
+printf 'sig\n' > "$FPSUM.asc"
+out=$(NP_GPG=$SCRATCH/no-such-gpg np_verify_signature "$FPSUM")
+printf '%s\n' "$out" | grep -q 'not verified (gpg missing)' || fail "a missing gpg was not named"
+unset MOCK_SIGNER
+# Real gpg: a signature from a key that is not the release key is refused even
+# when its public key is the only one in the keyring, and a keyring without the
+# signer names NO_PUBKEY rather than a generic rejection.
+if command -v gpg >/dev/null 2>&1; then
+	RK=$SCRATCH/realkey
+	mkdir -p "$RK/home" && chmod 700 "$RK/home"
+	gpg --homedir "$RK/home" --batch --quiet --pinentry-mode loopback --passphrase '' \
+		--quick-generate-key 'test signer <test@example.invalid>' ed25519 sign 1d 2>/dev/null
+	gpg --homedir "$RK/home" --batch --quiet --export > "$RK/nextpyp-archive-keyring.gpg"
+	printf 'abc  nextPYP.sif\n' > "$RK/SHA256SUMS"
+	gpg --homedir "$RK/home" --batch --quiet --pinentry-mode loopback --passphrase '' \
+		--detach-sign --armor -o "$RK/SHA256SUMS.asc" "$RK/SHA256SUMS"
+	set +e
+	out=$(np_verify_signature "$RK/SHA256SUMS" 2>&1)
+	rc=$?
+	set -e
+	[ "$rc" = 5 ] || fail "a real signature from a foreign key exited $rc, expected 5"
+	printf '%s\n' "$out" | grep -q 'unexpected key' || fail "a real foreign signature was not refused by fingerprint"
+	# Same signature checked against the published keyring, which lacks the signer.
+	cp /dev/null "$RK/empty-keyring.gpg"
+	set +e
+	out=$(PYP_RELEASE_KEYRING=$RK/empty-keyring.gpg PYP_REQUIRE_SIGNATURE=true np_verify_signature "$RK/SHA256SUMS" 2>&1)
+	rc=$?
+	set -e
+	[ "$rc" = 5 ] || fail "a signature with no public key exited $rc, expected 5"
+	printf '%s\n' "$out" | grep -q 'signing key is not available' || fail "a missing public key was not named"
+	# A signing subkey: the embedded fingerprint is the primary key's, the signer is the subkey.
+	tfpr=$(gpg --homedir "$RK/home" --batch --list-keys --with-colons | awk -F: '$1=="fpr"{print $10; exit}')
+	gpg --homedir "$RK/home" --batch --quiet --pinentry-mode loopback --passphrase '' --quick-add-key "$tfpr" ed25519 sign 1d 2>/dev/null
+	gpg --homedir "$RK/home" --batch --quiet --export > "$RK/nextpyp-archive-keyring.gpg"
+	subfpr=$(gpg --homedir "$RK/home" --batch --list-keys --with-colons --with-subkey-fingerprints | awk -F: '$1=="fpr"{f=$10} END{print f}')
+	gpg --homedir "$RK/home" --batch --quiet --pinentry-mode loopback --passphrase '' \
+		--detach-sign --armor --local-user "${subfpr}!" -o "$RK/SHA256SUMS.asc" --yes "$RK/SHA256SUMS" 2>/dev/null
+	out=$(PYP_RELEASE_FINGERPRINT=$tfpr np_verify_signature "$RK/SHA256SUMS" 2>&1) || fail "a real subkey signature was refused: $out"
+	printf '%s\n' "$out" | grep -q 'manifest signature verified' || fail "a real subkey signature was not verified against the primary fingerprint"
+	rm -rf "$RK"
+fi
+grep -q 'Installer SHA-256' "$ROOT/install" || fail "install --check does not print its own hash"
+sh "$ROOT/../scripts/release-installer-hash.sh" | grep -Eq '^[0-9a-f]{64}' || fail "the installer hash script did not print a hash"
+
+echo "72. drain is the default only when a job's container does not retry"
+NP_JOB_SOURCE=nextpyp NP_JOB_LINES=$'JOB\trunning\t/containers/pyp-1.2.0.sif\trefine' np_jobs_need_drain && fail "a container that retries forced drain"
+NP_JOB_SOURCE=nextpyp PYP_NO_RETRY_CONTAINERS=pyp-1.2.0.sif \
+	NP_JOB_LINES=$'JOB\trunning\t/containers/pyp-1.2.0.sif\trefine' np_jobs_need_drain || fail "a listed container did not force drain"
+[ "$NP_NO_RETRY_HITS" = "pyp-1.2.0.sif" ] || fail "the listed container was $NP_NO_RETRY_HITS"
+NP_JOB_SOURCE=nextpyp NP_JOB_LINES=$'JOB\trunning\t\tlegacy' np_jobs_need_drain || fail "a job with no container did not force drain"
+printf '%s\n' "$NP_NO_RETRY_HITS" | grep -q 'live container' || fail "the unpinned job was not named"
+NP_JOB_SOURCE=squeue NP_JOB_LINES="" np_jobs_need_drain || fail "an unnamed job list did not force drain"
+NP_JOB_SOURCE=nextpyp PYP_NO_RETRY_CONTAINERS=pyp-0.9.0.sif \
+	NP_JOB_LINES=$'JOB\trunning\t/containers/pyp-1.2.0.sif\tnew\nJOB\trunning\t/containers/pyp-0.9.0.sif\told' \
+	np_jobs_need_drain || fail "one old container among new ones did not force drain"
+printf '%s\n' "$NP_NO_RETRY_HITS" | grep -q 'pyp-0.9.0.sif' || fail "the old container was not named"
+printf '%s\n' "$NP_NO_RETRY_HITS" | grep -q 'pyp-1.2.0.sif' && fail "a retrying container was named as lacking the retry"
+
+echo "73. the hourly prune timer is written only when asked"
+PT=$SCRATCH/prune-timer
+( unset PYP_PRUNE_TIMER; np_write_prune_timer "$PT" /opt/nextpyp/nextpyp alice )
+[ ! -e "$PT/nextPYP-prune.timer" ] || fail "a prune timer was written without being asked"
+PYP_PRUNE_TIMER=true np_write_prune_timer "$PT" /opt/nextpyp/nextpyp alice
+grep -q 'OnCalendar=hourly' "$PT/nextPYP-prune.timer" || fail "the prune timer is not hourly"
+grep -q 'prune --when-idle' "$PT/nextPYP-prune.service" || fail "the prune timer does not wait until idle"
+grep -q 'User=alice' "$PT/nextPYP-prune.service" || fail "the prune timer does not run as the administrator"
+grep -q 'PYP_PRUNE_TIMER' "$ROOT/install" || fail "install does not offer the prune timer"
+
+echo "74. doctor prints the configuration summary and hides a secret in it"
+SUMCMD=$SCRATCH/summary-cmd
+cat > "$SUMCMD" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'host: 127.0.0.1' 'auth: login' 'password = "s3cret"'
+EOF
+chmod +x "$SUMCMD"
+out=$(NP_SUMMARY=$SUMCMD np_doctor_summary)
+printf '%s\n' "$out" | grep -q 'host: 127.0.0.1' || fail "the configuration summary omitted the host"
+printf '%s\n' "$out" | grep -q 'auth: login' || fail "the configuration summary omitted authentication"
+printf '%s\n' "$out" | grep -q 's3cret' && fail "the configuration summary showed a secret"
+printf '%s\n' "$out" | grep -q '(redacted)' || fail "the configuration summary did not mask the secret"
+cat > "$SUMCMD" << 'EOF'
+#!/bin/sh
+echo 'config failed' >&2
+exit 1
+EOF
+set +e
+out=$(NP_SUMMARY=$SUMCMD np_doctor_summary)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a failed configuration summary was accepted"
+printf '%s\n' "$out" | grep -q 'summary failed' || fail "a failed configuration summary was not named"
+grep -q '"summary"' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/cli.kt" || fail "the website command has no summary"
+
+echo "75. the container download status is host-written and read-only"
+FS=$SCRATCH/fetch-status
+mkdir -p "$FS"
+NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status downloading 10 100 ""
+status=$FS/containers/fetch-status.json
+[ -f "$status" ] || fail "the download status was not written"
+[ "$(stat -c '%a' -- "$status")" = "444" ] || fail "the download status mode was $(stat -c '%a' -- "$status")"
+out=$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_status_show)
+printf '%s\n' "$out" | grep -q 'downloading' || fail "the download state was not shown"
+printf '%s\n' "$out" | grep -q '10 of 100' || fail "the download progress was not shown"
+spec=$(np_fetch_status_bind "$FS/containers")
+[ "$spec" = "$status:$status:ro" ] || fail "the download status bind was '$spec'"
+NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status failed 10 100 "disk full"
+set +e
+out=$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_doctor_fetch_status)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a failed download was accepted"
+printf '%s\n' "$out" | grep -q 'disk full' || fail "the download error was not shown"
+NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status verified 100 100 ""
+NP_HERE=$FS NP_SHARED_EXEC=$FS np_doctor_fetch_status
+rm -f "$status"
+out=$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_status_show)
+printf '%s\n' "$out" | grep -q 'No container download is recorded' || fail "a missing download status was not named"
+spec=$(np_fetch_status_bind "$FS/containers")
+[ -z "$spec" ] || fail "a missing download status produced a bind"
+grep -q 'np_fetch_status_bind' "$ROOT/nextpyp" || fail "start does not bind the download status"
+
+echo "76. the CLI installer keeps a versioned container behind pyp.sif"
+CLI=$SCRATCH/cli-layout
+mkdir -p "$CLI/bin" "$CLI/home" "$CLI/work"
+cat > "$CLI/bin/wget" << 'EOF'
+#!/bin/sh
+if [ "$1" = "--help" ]; then
+	echo "wget help"
+	exit 0
+fi
+dest=""
+prev=""
+for a in "$@"; do
+	if [ "$prev" = "-O" ]; then
+		dest=$a
+	fi
+	prev=$a
+done
+if [ -e "$dest" ]; then
+	chmod u+w "$dest" || true
+fi
+printf 'container-bytes\n' > "$dest"
+EOF
+chmod +x "$CLI/bin/wget"
+sed 's/__TARGET_VERSION__/1.2.0/' "$ROOT/install-cli" > "$CLI/install-cli"
+chmod +x "$CLI/install-cli"
+( umask 022; cd "$CLI/work" && HOME="$CLI/home" PATH="$CLI/bin:$PATH" sh "$CLI/install-cli" >"$SCRATCH/cli-layout.out" )
+[ -f "$CLI/work/pyp-1.2.0.sif" ] || fail "the CLI installer did not write a versioned container"
+[ "$(readlink "$CLI/work/pyp.sif")" = "pyp-1.2.0.sif" ] || fail "pyp.sif does not point at the versioned container"
+[ "$(stat -c '%a' -- "$CLI/work/pyp-1.2.0.sif")" = "444" ] || fail "the versioned container mode was $(stat -c '%a' -- "$CLI/work/pyp-1.2.0.sif")"
+printf 'legacy\n' > "$CLI/work/pyp.sif.new"
+rm -f "$CLI/work/pyp.sif"
+mv "$CLI/work/pyp.sif.new" "$CLI/work/pyp.sif"
+( umask 022; cd "$CLI/work" && HOME="$CLI/home" PATH="$CLI/bin:$PATH" sh "$CLI/install-cli" >"$SCRATCH/cli-layout2.out" )
+[ "$(readlink "$CLI/work/pyp.sif")" = "pyp-1.2.0.sif" ] || fail "a second CLI install did not restore the symlink"
+found=$(ls "$CLI/work"/pyp-previous-*.sif 2>/dev/null | head -n 1)
+[ -n "$found" ] || fail "the old pyp.sif was not kept"
+[ "$(cat "$found")" = "legacy" ] || fail "the kept pyp.sif is not the old file"
+grep -q 'pyp-1.2.0.sif' "$SCRATCH/cli-layout.out" || true
+grep -q 'wget -O' "$ROOT/install-cli" && grep -q 'download "$here" "pyp.sif"' "$ROOT/install-cli" && fail "the CLI installer still writes the live pyp.sif"
+
+echo "77. a marked secret is not saved in the pending configuration"
+np_config_key_is_secret sendmail
+np_config_key_is_secret web.sendmail
+np_config_key_is_secret web.password
+if np_config_key_is_secret minPasswordLength; then
+	fail "a password length was treated as a secret"
+fi
+PEND=$SCRATCH/pending-cfg
+mkdir -p "$PEND"
+NP_HERE=$PEND NP_LOCAL=$PEND NP_USER_NAME=alice np_pending_config_put host 127.0.0.1 >/dev/null
+pending=$PEND/pending/config.toml
+grep -q '# user = alice' "$pending" || fail "the pending file did not record who saved it"
+grep -q '# time = ' "$pending" || fail "the pending file did not record when it was saved"
+grep -q 'host = "127.0.0.1"' "$pending" || fail "the pending setting was not saved"
+[ "$(stat -c '%a' -- "$pending")" = "644" ] || fail "the pending file mode was $(stat -c '%a' -- "$pending")"
+set +e
+out=$(NP_HERE=$PEND NP_LOCAL=$PEND np_pending_config_put sendmail /usr/sbin/sendmail 2>&1)
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "a secret pending setting exit was $rc, expected 8"
+printf '%s\n' "$out" | grep -q 'cannot be saved' || fail "a secret pending setting was not refused"
+if grep -q 'sendmail' "$pending"; then
+	fail "the secret was written into the pending file"
+fi
+printf 'password = "s3cret"\n' >> "$pending"
+set +e
+out=$(NP_HERE=$PEND NP_LOCAL=$PEND np_pending_config_warn)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a secret already in the pending file was accepted"
+printf '%s\n' "$out" | grep -q 'contains a secret' || fail "the pending secret was not named"
+
+echo "78. a configuration diff hides secret values"
+DIFF=$SCRATCH/config-diff
+mkdir -p "$DIFF"
+cat > "$DIFF/current.toml" << 'EOF'
+host = "127.0.0.1"
+sendmail = "/usr/sbin/old"
+port = "8080"
+EOF
+cat > "$DIFF/pending.toml" << 'EOF'
+host = "0.0.0.0"
+sendmail = "/usr/sbin/new"
+scratch = "/tmp"
+EOF
+out=$(NP_HERE=$DIFF np_config_diff "$DIFF/current.toml" "$DIFF/pending.toml")
+printf '%s\n' "$out" | grep -q 'host: "127.0.0.1" -> "0.0.0.0"' || fail "the host change was not shown"
+printf '%s\n' "$out" | grep -q 'scratch added: "/tmp"' || fail "the added setting was not shown"
+printf '%s\n' "$out" | grep -q 'port removed: "8080"' || fail "the removed setting was not shown"
+printf '%s\n' "$out" | grep -q 'sendmail changed (value hidden)' || fail "the secret change was not named"
+if printf '%s\n' "$out" | grep -q '/usr/sbin/'; then
+	fail "the configuration diff showed a secret value"
+fi
+grep -q 'np_config_diff' "$ROOT/nextpyp" || fail "nextpyp has no config diff"
+
+echo "79. install.env records the choices already made and not the download folder"
+REC=$SCRATCH/record.env
+printf 'PYP_USER=nextpyp\n' > "$REC"
+PYP_STORAGE=/data/store PYP_SCRATCH=/data/scratch PYP_ADMIN=alice PYP_ADMIN_GROUP=dukeusers \
+	PYP_NV=true PYP_DIST=/tmp/one-time PYP_BACKUP_DB='$(echo bad)' \
+	np_record_install_choices "$REC"
+grep -q '^PYP_STORAGE=/data/store$' "$REC" || fail "storage was not recorded"
+grep -q '^PYP_SCRATCH=/data/scratch$' "$REC" || fail "scratch was not recorded"
+grep -q '^PYP_ADMIN=alice$' "$REC" || fail "the administrator was not recorded"
+grep -q '^PYP_ADMIN_GROUP=dukeusers$' "$REC" || fail "the admin group was not recorded"
+grep -q '^PYP_NV=true$' "$REC" || fail "the GPU choice was not recorded"
+if grep -q 'PYP_DIST' "$REC"; then
+	fail "the one-time download folder was recorded"
+fi
+if grep -q 'PYP_BACKUP_DB' "$REC"; then
+	fail "a shell value was recorded"
+fi
+PYP_STORAGE=/other np_record_install_choices "$REC"
+count=$(grep -c '^PYP_STORAGE=' "$REC")
+[ "$count" = 1 ] || fail "storage was recorded twice"
+grep -q 'np_record_install_choices' "$ROOT/install" || fail "install does not record its choices"
+
+echo "80. the operations page is linked from nextpyp and the start toctree"
+grep -q 'https://nextpyp.app/docs/start/operate.html' "$ROOT/nextpyp" || fail "nextpyp does not point at the operations page"
+PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start
+[ -f "$PYDOCS/operate.rst" ] || fail "the operations page is missing"
+grep -q '^   operate$' "$PYDOCS/index.rst" || fail "the start toctree does not list operate"
+
+echo "81. the security page is linked from the install page and the start toctree"
+PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start
+[ -f "$PYDOCS/security.rst" ] || fail "the security page is missing"
+grep -q ':doc:`security`' "$PYDOCS/install-web.rst" || fail "the install page does not link the security page"
+grep -q '^   security$' "$PYDOCS/index.rst" || fail "the start toctree does not list security"
+
+echo "82. troubleshooting quotes the installer messages that already exist"
+HELP=$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst
+for line in \
+	"cannot open" \
+	"This host already has nextPYP" \
+	"Removed stale socket" \
+	"The compute container did not see the GPU." \
+	"outside the trusted list" \
+	"mounted nosuid"
+do
+	grep -q "$line" "$HELP" || fail "troubleshooting is missing: $line"
+done
+
+echo "83. the changelog lists the upgrade command and the new pages"
+CHANGELOG=$(cd "$ROOT/../.." && pwd)/pyp/docs/about/changelog.rst
+grep -q 'nextpyp upgrade' "$CHANGELOG" || fail "the changelog does not mention nextpyp upgrade"
+grep -q '/start/upgrade' "$CHANGELOG" || fail "the changelog does not link the upgrade page"
+grep -q '/start/operate' "$CHANGELOG" || fail "the changelog does not link the operations page"
+grep -q '/start/security' "$CHANGELOG" || fail "the changelog does not link the security page"
+
+echo "84. the backup page is in the start toctree and names the snapshot commands"
+PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start
+[ -f "$PYDOCS/backup-restore.rst" ] || fail "the backup page is missing"
+grep -q '^   backup-restore$' "$PYDOCS/index.rst" || fail "the start toctree does not list backup-restore"
+grep -q 'nextpyp backup-db' "$PYDOCS/backup-restore.rst" || fail "the backup page does not name backup-db"
+grep -q 'rollback --with-db' "$PYDOCS/backup-restore.rst" || fail "the backup page does not name rollback --with-db"
+grep -q ':doc:`backup-restore`' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not link the backup page"
+
+echo "85. the install page names which account does what"
+grep -q 'Which user runs what' "$PYDOCS/install-web.rst" || fail "the install page has no account table"
+grep -q 'PYP_ADMIN_GROUP' "$PYDOCS/install-web.rst" || fail "the account table does not name the admin group"
+grep -q 'Service account' "$PYDOCS/install-web.rst" || fail "the account table does not name the service account"
+
+echo "86. the offline page names PYP_DIST and is linked from the install page"
+[ -f "$PYDOCS/install-offline.rst" ] || fail "the offline page is missing"
+grep -q '^   install-offline$' "$PYDOCS/index.rst" || fail "the start toctree does not list install-offline"
+grep -q 'PYP_DIST=/path/to/release ./install' "$PYDOCS/install-offline.rst" || fail "the offline page does not show PYP_DIST"
+grep -q ':doc:`install-offline`' "$PYDOCS/install-web.rst" || fail "the install page does not link the offline page"
+grep -q ':doc:`install-offline`' "$PYDOCS/security.rst" || fail "the security page does not link the offline page"
+
+echo "87. the SLURM page names the nosuid refusal and the GPU smoke check"
+grep -q 'mounted nosuid' "$PYDOCS/attach-slurm.rst" || fail "the SLURM page does not name the nosuid refusal"
+grep -q 'The compute container did not see the GPU.' "$PYDOCS/attach-slurm.rst" || fail "the SLURM page does not name the GPU smoke check"
+
+echo "88. the remote-access page names the trusted-proxy list"
+grep -q 'web.trustedProxies' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not name trustedProxies"
+grep -q 'outside the trusted list' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not quote the doctor warning"
+grep -q ':doc:`security`' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not link the security page"
+
+echo "89. the login page names the user-add refusals and reverse-proxy trust"
+grep -q 'cannot open' "$PYDOCS/enable-login.rst" || fail "the login page does not name the shared-folder refusal"
+grep -q 'mounted nosuid' "$PYDOCS/enable-login.rst" || fail "the login page does not name the nosuid refusal"
+grep -q 'web.trustedProxies' "$PYDOCS/enable-login.rst" || fail "the login page does not name the trusted-proxy list"
+grep -q ':doc:`enable-remote-access`' "$PYDOCS/enable-login.rst" || fail "the login page does not link remote access"
+
+echo "90. the configuration reference explains diff, backups, and a world-readable secret"
+REF=$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/config.rst
+grep -q 'nextpyp config diff' "$REF" || fail "the configuration reference does not name config diff"
+grep -q 'config.toml.bak-' "$REF" || fail "the configuration reference does not name config backups"
+grep -q 'chmod 640' "$REF" || fail "the configuration reference does not name chmod 640"
+
+echo "91. the CLI install page describes the versioned container"
+CLI=$(cd "$ROOT/../.." && pwd)/pyp/docs/cli/installation.rst
+grep -q 'pyp-<version>.sif' "$CLI" || fail "the CLI page does not name the versioned container"
+grep -q 'pyp-previous-' "$CLI" || fail "the CLI page does not name the file moved aside"
+grep -q '0444' "$CLI" || fail "the CLI page does not name the container mode"
+
+echo "92. the install page upgrades with nextpyp upgrade"
+grep -q 'nextpyp upgrade 0.7.6' "$PYDOCS/install-web.rst" || fail "the install page does not show nextpyp upgrade"
+grep -q 'Nothing to do' "$PYDOCS/install-web.rst" || fail "the install page does not name the nothing-to-do message"
+if grep -q 'systemctl stop nextPYP' "$PYDOCS/install-web.rst"; then
+	fail "the install page still says to stop the service and rerun the installer"
+fi
+
+echo "93. the move page says installed.toml is read before config.toml"
+[ -f "$PYDOCS/move-server.rst" ] || fail "the move page is missing"
+grep -q '^   move-server$' "$PYDOCS/index.rst" || fail "the start toctree does not list move-server"
+grep -q 'installed.toml' "$PYDOCS/move-server.rst" || fail "the move page does not name installed.toml"
+grep -q 'localDir' "$PYDOCS/move-server.rst" || fail "the move page does not name localDir"
+grep -q ':doc:`move-server`' "$PYDOCS/backup-restore.rst" || fail "the backup page does not link the move page"
+
+echo "94. the release page names the notes script and the installer hash"
+REL=$(cd "$ROOT/../.." && pwd)/pyp/docs/dump/releases.rst
+grep -q 'scripts/release-notes.sh' "$REL" || fail "the release page does not name release-notes.sh"
+grep -q 'scripts/release-installer-hash.sh' "$REL" || fail "the release page does not name the installer hash script"
+if grep -q 'TODO: be more detailed' "$REL"; then
+	fail "the release page still has the build TODO"
+fi
+
+echo "95. the docs coverage check names every installer setting and command"
+sh "$ROOT/../scripts/docs-coverage.sh" >/dev/null
+
+echo "96. install --help names the install, upgrade, operate, and security pages"
+help=$(sh "$ROOT/install" --help)
+printf '%s\n' "$help" | grep -q 'https://nextpyp.app/docs/start/install-web.html' || fail "install --help does not name the install page"
+printf '%s\n' "$help" | grep -q 'https://nextpyp.app/docs/start/upgrade.html' || fail "install --help does not name the upgrade page"
+printf '%s\n' "$help" | grep -q 'https://nextpyp.app/docs/start/operate.html' || fail "install --help does not name the operations page"
+printf '%s\n' "$help" | grep -q 'https://nextpyp.app/docs/start/security.html' || fail "install --help does not name the security page"
+
+echo "97. install keeps the program file after copying it into the binaries directory"
+if grep -q 'HACKHACK' "$ROOT/install"; then
+	fail "install still ignores a failed delete"
+fi
+if grep -q 'rm "\$here/\$1"' "$ROOT/install"; then
+	fail "install still deletes the program file from the install directory"
+fi
+
+echo "98. uninstall keeps database snapshots unless purge is confirmed"
+TREE=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-purge.XXXXXX")
+mkdir -p "$TREE/local/db.manual-1" "$TREE/shared" "$TREE/sharedExec" "$TREE/workflows"
+printf 'cfg' > "$TREE/sharedExec/config.toml"
+printf 'old' > "$TREE/local/db.manual-1/mongod.lock"
+printf 'flow' > "$TREE/workflows/a.toml"
+if NP_UNINSTALL_HERE="$TREE" sh "$ROOT/uninstall" --purge > "$TREE/refused" 2>&1; then
+	fail "purge without a terminal succeeded"
+fi
+[ -f "$TREE/local/db.manual-1/mongod.lock" ] || fail "an unconfirmed purge deleted the snapshot"
+[ -f "$TREE/sharedExec/config.toml" ] || fail "an unconfirmed purge deleted the configuration"
+if NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=no sh "$ROOT/uninstall" --purge > "$TREE/no" 2>&1; then
+	fail "a wrong confirmation succeeded"
+fi
+[ -f "$TREE/workflows/a.toml" ] || fail "a wrong confirmation deleted workflows"
+NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=purge sh "$ROOT/uninstall" --purge > "$TREE/yes"
+[ ! -e "$TREE/local" ] || fail "a confirmed purge left local/"
+[ ! -e "$TREE/shared" ] || fail "a confirmed purge left shared/"
+[ ! -f "$TREE/sharedExec/config.toml" ] || fail "a confirmed purge left config.toml"
+[ ! -e "$TREE/workflows" ] || fail "a confirmed purge left workflows"
+rm -rf "$TREE"
+
+echo "99. restorecon runs only when SELinux is enforcing"
+GE=$SCRATCH/getenforce
+RC=$SCRATCH/restorecon
+RCLOG=$SCRATCH/restorecon.log
+printf '#!/bin/sh\necho Permissive\n' > "$GE"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$RCLOG" > "$RC"
+chmod +x "$GE" "$RC"
+: > "$RCLOG"
+NP_GETENFORCE=$GE NP_RESTORECON=$RC np_restorecon_if_enforcing /usr/bin/nextpyp
+[ ! -s "$RCLOG" ] || fail "restorecon ran while SELinux is permissive"
+printf '#!/bin/sh\necho Disabled\n' > "$GE"
+NP_GETENFORCE=$GE NP_RESTORECON=$RC np_restorecon_if_enforcing /usr/bin/nextpyp
+[ ! -s "$RCLOG" ] || fail "restorecon ran while SELinux is disabled"
+printf '#!/bin/sh\necho Enforcing\n' > "$GE"
+out=$(NP_GETENFORCE=$GE NP_RESTORECON=$RC np_restorecon_if_enforcing /usr/bin/nextpyp)
+printf '%s\n' "$out" | grep -q 'Relabeling /usr/bin/nextpyp for SELinux.' || fail "the relabel was not announced"
+grep -q '^-v /usr/bin/nextpyp$' "$RCLOG" || fail "restorecon was not run on the copy"
+grep -q 'np_restorecon_if_enforcing' "$ROOT/install" || fail "install does not relabel copies"
+grep -q '203/EXEC' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name 203/EXEC"
+
+echo "100. the service unit limits restarts, and root logs include the journal"
+grep -q 'StartLimitIntervalSec=60' "$ROOT/install" || fail "the unit has no start-limit interval"
+grep -q 'StartLimitBurst=3' "$ROOT/install" || fail "the unit has no start-limit burst"
+grep -q 'Run: nextpyp logs' "$ROOT/lib/nextpyp-ops.sh" || fail "a failed start still points at journalctl"
+LOGTREE=$SCRATCH/logtree
+mkdir -p "$LOGTREE/local/logs"
+printf 'localDir = "%s/local"\n' "$LOGTREE" > "$LOGTREE/installed.toml"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*"\n' > "$SCRATCH/jctl"
+chmod +x "$SCRATCH/jctl"
+out=$(NP_HERE=$LOGTREE NP_EUID=0 NP_JOURNALCTL=$SCRATCH/jctl "$ROOT/nextpyp" logs)
+printf '%s\n' "$out" | grep -q '^-u nextPYP -n 20 --no-pager$' || fail "root logs did not ask for the journal tail"
+plain=$(NP_HERE=$LOGTREE "$ROOT/nextpyp" logs)
+if printf '%s\n' "$plain" | grep -q 'systemd:'; then
+	fail "logs printed the journal when not root"
+fi
+
+echo "101. doctor --path names the covering bind, and a loopback webhost is flagged for SLURM"
+P=$SCRATCH/pathdoc
+mkdir -p "$P/containers"
+printf 'sif\n' > "$P/containers/pyp.sif"
+printf "[pyp]\nbinds = ['/data', '/data/project']\n[web]\nwebhost = \"http://127.0.0.1:8080\"\n[slurm]\nhost = \"login\"\n" > "$P/config.toml"
+out=$(NP_HERE=$P NP_SHARED_EXEC=$P np_doctor_bind_path /tmp/not-bound || true)
+printf '%s\n' "$out" | grep -q 'bind: none' || fail "an unbound path was given a bind"
+printf '%s\n' "$out" | grep -q 'The container cannot see this path. Add it to pyp.binds.' || fail "an unbound path was not explained"
+APP=$SCRATCH/app-path
+printf '#!/bin/sh\ncase "$*" in *"test -w"*) exit 1 ;; esac\nexit 0\n' > "$APP"
+chmod +x "$APP"
+out=$(NP_HERE=$P NP_SHARED_EXEC=$P NP_APPTAINER=$APP np_doctor_bind_path /data/project/a || true)
+printf '%s\n' "$out" | grep -q 'bind: /data/project' || fail "the longest bind was not chosen"
+printf '%s\n' "$out" | grep -q 'inside container: readable, not writable' || fail "the container access was not reported"
+wh=$(NP_HERE=$P np_doctor_webhost || true)
+printf '%s\n' "$wh" | grep -q 'web.webhost is http://127.0.0.1:8080, but SLURM is configured.' || fail "a loopback webhost was not flagged"
+printf "[web]\nwebhost = \"http://compute.example:8080\"\n" > "$P/config.toml"
+printf '#!/bin/sh\necho 200\n' > "$SCRATCH/curlok"
+chmod +x "$SCRATCH/curlok"
+wh=$(NP_HERE=$P NP_CURL=$SCRATCH/curlok np_doctor_webhost)
+printf '%s\n' "$wh" | grep -q 'web.webhost: HTTP 200 from http://compute.example:8080' || fail "a reachable webhost was not reported"
+grep -q 'doctor --path' "$ROOT/nextpyp" || fail "nextpyp has no doctor --path"
+
+echo "102. a private or unknown domain is warned, and a public address is accepted"
+RES=$SCRATCH/resolve
+printf '#!/bin/sh\nprintf "10.1.2.3\\n"\n' > "$RES"
+chmod +x "$RES"
+out=$(NP_RESOLVE=$RES np_warn_private_domain lab.example || true)
+printf '%s\n' "$out" | grep -q 'lab.example resolves to a private address.' || fail "a private address was not warned"
+printf '#!/bin/sh\nexit 0\n' > "$RES"
+out=$(NP_RESOLVE=$RES np_warn_private_domain missing.example || true)
+printf '%s\n' "$out" | grep -q 'missing.example does not resolve.' || fail "an unknown name was not warned"
+printf '#!/bin/sh\nprintf "172.15.0.1\\n"\n' > "$RES"
+NP_RESOLVE=$RES np_warn_private_domain public.example
+printf '#!/bin/sh\nprintf "172.16.0.1\\n8.8.8.8\\n"\n' > "$RES"
+NP_RESOLVE=$RES np_warn_private_domain mixed.example
+if np_addr_is_private 172.32.1.1; then
+	fail "172.32 was treated as private"
+fi
+np_addr_is_private 172.31.1.1 || fail "172.31 was treated as public"
+grep -q 'np_warn_private_domain' "$ROOT/install" || fail "install does not check PYP_DOMAIN"
+
+echo "103. the installer is refused when its checksum is not the published one"
+SUMS=$SCRATCH/self-sums
+: > "$SUMS"
+set +e
+( np_verify_installer "$SUMS" "$ROOT/install" 1.2.0 >"$SCRATCH/self-missing.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "a manifest without install exited $rc, expected 5"
+grep -q 'no install entry' "$SCRATCH/self-missing.out" || fail "a missing install entry was not named"
+printf '0000000000000000000000000000000000000000000000000000000000000000  install\n' > "$SUMS"
+set +e
+( np_verify_installer "$SUMS" "$ROOT/install" 1.2.0 >"$SCRATCH/self-bad.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "a mismatched installer exited $rc, expected 5"
+grep -q 'not the one published for 1.2.0' "$SCRATCH/self-bad.out" || fail "a mismatch was not named"
+hash=$(sha256sum "$ROOT/install" | awk '{ print $1 }')
+printf '%s  install\n' "$hash" > "$SUMS"
+np_verify_installer "$SUMS" "$ROOT/install" 1.2.0 >"$SCRATCH/self-ok.out"
+grep -q 'installer checksum ok' "$SCRATCH/self-ok.out" || fail "a matching installer was not accepted"
+SELF=$SCRATCH/self-inst
+mkdir -p "$SELF/dist"
+printf '0000000000000000000000000000000000000000000000000000000000000000  install\n' > "$SELF/dist/SHA256SUMS"
+set +e
+( cd "$SELF" && PYP_DIST="$SELF/dist" sh "$ROOT/install" >"$SCRATCH/self-install.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "./install with a bad manifest exited $rc, expected 5"
+[ ! -f "$SELF/nextPYP.sif" ] || fail "a refused installer still wrote nextPYP.sif"
+
+echo "104. PYP_INSTALL_DEPS adds the distro package steps and the Ubuntu AppArmor profile"
+ver=$(sed -n 's/^NP_APPTAINER_VERSION=//p' "$ROOT/lib/nextpyp-ops.sh")
+[ -n "$ver" ] || fail "the installer does not pin an Apptainer version"
+DOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst
+grep -q 'PYP_INSTALL_DEPS' "$DOCS" || fail "the install page does not name PYP_INSTALL_DEPS"
+grep -q "apptainer_${ver}_amd64.deb" "$DOCS" || fail "the install page does not name Apptainer $ver"
+grep -q 'np_run_install_deps' "$ROOT/install" || fail "install does not run the dependency steps"
+plain=$(NP_OS_ID=ubuntu NP_OS_VERSION=24.04 NP_HERE=$SCRATCH np_install_root_steps)
+if printf '%s\n' "$plain" | grep -q 'apt-get install'; then
+	fail "dependency steps were added without PYP_INSTALL_DEPS"
+fi
+rocky=$(PYP_INSTALL_DEPS=true NP_OS_ID=rocky NP_OS_LIKE=rhel NP_HERE=$SCRATCH np_install_root_steps)
+printf '%s\n' "$rocky" | grep -q 'dnf install -y epel-release' || fail "EPEL was not a root step"
+printf '%s\n' "$rocky" | grep -q 'dnf install -y apptainer wget' || fail "Apptainer was not a dnf root step"
+if printf '%s\n' "$rocky" | grep -q 'apt-get install'; then
+	fail "a Red Hat install planned apt"
+fi
+deb=$(PYP_INSTALL_DEPS=true NP_OS_ID=debian NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
+printf '%s\n' "$deb" | grep -q "apptainer_${ver}_amd64.deb" || fail "the pinned deb was not planned"
+printf '%s\n' "$deb" | grep -q 'apt-get install -y wget' || fail "wget was not an apt root step"
+if printf '%s\n' "$deb" | grep -q 'apparmor.d/apptainer'; then
+	fail "Debian planned the Ubuntu AppArmor profile"
+fi
+ubu=$(PYP_INSTALL_DEPS=true NP_OS_ID=ubuntu NP_OS_VERSION=24.04 NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
+printf '%s\n' "$ubu" | grep -q 'apparmor.d/apptainer' || fail "Ubuntu 24.04 did not plan the AppArmor profile"
+printf '%s\n' "$ubu" | grep -q 'systemctl reload apparmor' || fail "Ubuntu 24.04 did not reload AppArmor"
+printf '%s\n' "$ubu" | grep -q 'profile apptainer' || fail "the AppArmor profile text was not in the root steps"
+old=$(PYP_INSTALL_DEPS=true NP_OS_ID=ubuntu NP_OS_VERSION=22.04 NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
+if printf '%s\n' "$old" | grep -q 'apparmor.d/apptainer'; then
+	fail "Ubuntu 22.04 planned the AppArmor profile"
+fi
+arch=$(PYP_INSTALL_DEPS=true NP_OS_ID=arch NP_OS_LIKE= NP_HERE=$SCRATCH np_install_root_steps)
+printf '%s\n' "$arch" | grep -q 'does not know how' || fail "an unknown operating system was not named"
+if printf '%s\n' "$arch" | grep -Eq 'dnf install|apt-get install'; then
+	fail "an unknown operating system still planned a package install"
+fi
+PROF=$SCRATCH/apparmor-profile
+rm -f "$PROF"
+NP_EUID=0 np_root_reset
+np_root_write "Write the profile." "$PROF" 644 <<'EOF'
+profile apptainer
+EOF
+np_root_when_missing test -f "$PROF"
+np_root_phase deps
+NP_EUID=0 np_root_run deps >/dev/null
+grep -q 'profile apptainer' "$PROF" || fail "the profile was not written"
+[ "$(stat -c '%a' "$PROF")" = 644 ] || fail "the profile mode was not 644"
+printf 'kept\n' >> "$PROF"
+NP_EUID=0 np_root_run deps > "$SCRATCH/deps-again.out"
+grep -q 'already done' "$SCRATCH/deps-again.out" || fail "an existing profile was written again"
+grep -q 'kept' "$PROF" || fail "an existing profile was replaced"
+
+echo "105. the service units load install.env, and the fetch unit is not started"
+grep -q 'EnvironmentFile=-$here/install.env' "$ROOT/install" || fail "the nextPYP unit does not load install.env"
+grep -q 'np_write_fetch_unit' "$ROOT/install" || fail "install does not write the fetch unit"
+if grep -q 'systemctl enable nextPYP-fetch' "$ROOT/install"; then
+	fail "install enables the fetch unit"
+fi
+envline=$(grep -n '^write_install_env$' "$ROOT/install" | head -n 1 | cut -d: -f1)
+unitline=$(grep -n 'EnvironmentFile=-' "$ROOT/install" | head -n 1 | cut -d: -f1)
+[ -n "$envline" ] && [ -n "$unitline" ] && [ "$envline" -lt "$unitline" ] || fail "install.env is written after the unit"
+FDIR=$SCRATCH/fetch-unit
+np_write_fetch_unit "$FDIR" /usr/bin/nextpyp "$SCRATCH/install.env" alice
+grep -q 'EnvironmentFile=-'"$SCRATCH/install.env" "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not load install.env"
+grep -q 'User=alice' "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not name its account"
+grep -q 'fetch-status' "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not print the download status"
+if grep -q 'WantedBy' "$FDIR/nextPYP-fetch.service"; then
+	fail "the fetch unit is installed to start at boot"
+fi
+grep -q 'EnvironmentFile=-' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-offline.rst" || fail "the offline page does not name EnvironmentFile"
+
+echo "106. a locally edited workflow is kept and the release copy is written beside it"
+EDIT=$SCRATCH/edit-tree
+mkdir -p "$EDIT/workflows" "$EDIT/.staging/1.2.0/workflows"
+printf 'shipped\n' > "$EDIT/workflows/job.toml"
+shipped=$(sha256sum "$EDIT/workflows/job.toml" | awk '{ print $1 }')
+printf 'version = "1.0.0"\nsha256 %s workflows/job.toml\n' "$shipped" > "$EDIT/installed.toml"
+printf 'edited\n' > "$EDIT/workflows/job.toml"
+printf 'upstream\n' > "$EDIT/.staging/1.2.0/workflows/job.toml"
+: > "$EDIT/journal"
+: > "$EDIT/sums"
+NP_HERE=$EDIT NP_JOURNAL=$EDIT/journal NP_FILE_SUMS=$EDIT/sums \
+	np_swap_editable_dir workflows "$EDIT/.staging/1.2.0" 1.0.0
+cmp -s "$EDIT/workflows/job.toml" <(printf 'edited\n') || fail "the edited workflow was replaced"
+cmp -s "$EDIT/workflows/job.toml.new" <(printf 'upstream\n') || fail "the release copy was not written beside the edit"
+NP_HERE=$EDIT NP_FILE_SUMS=$EDIT/sums np_write_installed 1.2.0 1.0.0 alice
+[ "$(NP_HERE=$EDIT np_installed_checksum workflows/job.toml)" = "$shipped" ] || fail "the recorded checksum became the edited file"
+out=$(NP_HERE=$EDIT np_summary 1.2.0)
+printf '%s\n' "$out" | grep -q 'workflows/job.toml.new' || fail "the summary did not name the release copy"
+set +e
+out=$(NP_HERE=$EDIT NP_DOCTOR_VERBOSE=1 np_doctor)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "doctor accepted a pending release copy, exit $rc"
+printf '%s\n' "$out" | grep -q 'workflows/job.toml.new' || fail "doctor did not name the release copy"
+PLAIN=$SCRATCH/plain-tree
+mkdir -p "$PLAIN/workflows" "$PLAIN/.staging/1.2.0/workflows"
+printf 'same\n' > "$PLAIN/workflows/plain.toml"
+plain=$(sha256sum "$PLAIN/workflows/plain.toml" | awk '{ print $1 }')
+printf 'version = "1.0.0"\nsha256 %s workflows/plain.toml\n' "$plain" > "$PLAIN/installed.toml"
+printf 'newer\n' > "$PLAIN/.staging/1.2.0/workflows/plain.toml"
+: > "$PLAIN/journal"
+: > "$PLAIN/sums"
+NP_HERE=$PLAIN NP_JOURNAL=$PLAIN/journal NP_FILE_SUMS=$PLAIN/sums \
+	np_swap_editable_dir workflows "$PLAIN/.staging/1.2.0" 1.0.0
+cmp -s "$PLAIN/workflows/plain.toml" <(printf 'newer\n') || fail "an unmodified workflow was not replaced"
+[ ! -e "$PLAIN/workflows/plain.toml.new" ] || fail "an unmodified workflow produced a release copy"
+grep -q 'name>.new' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the release copy"
+
+echo "107. activation refreshes per-user processors, and one failure is not fatal"
+UP=$SCRATCH/user-procs
+mkdir -p "$UP/shared/user-processors" "$UP/install"
+chmod 2770 "$UP/shared/user-processors"
+printf 'new-processor\n' > "$UP/install/user-processor"
+printf 'old-alice\n' > "$UP/shared/user-processors/user-processor-alice"
+printf 'old-bad\n' > "$UP/shared/user-processors/user-processor-BAD"
+SUDO=$SCRATCH/sudo-as
+cat > "$SUDO" << 'EOF'
+#!/bin/sh
+shift 3
+exec "$@"
+EOF
+chmod +x "$SUDO"
+out=$(NP_HERE=$UP/install NP_SHARED=$UP/shared NP_EUID=0 NP_SUDO=$SUDO np_refresh_user_processors)
+printf '%s\n' "$out" | grep -q 'Refreshed user processor for alice.' || fail "alice was not refreshed"
+printf '%s\n' "$out" | grep -q 'Could not refresh the user processor for BAD.' || fail "an unusable account was not reported"
+cmp -s "$UP/shared/user-processors/user-processor-alice" "$UP/install/user-processor" || fail "alice still has the old processor"
+cmp -s "$UP/shared/user-processors/user-processor-BAD" <(printf 'old-bad\n') || fail "the unusable account was changed"
+[ -u "$UP/shared/user-processors/user-processor-alice" ] || fail "the refreshed processor is not setuid"
+empty=$(NP_HERE=$UP/install NP_SHARED=$SCRATCH/empty-users np_refresh_user_processors)
+mkdir -p "$SCRATCH/empty-users/user-processors"
+empty=$(NP_HERE=$UP/install NP_SHARED=$SCRATCH/empty-users np_refresh_user_processors)
+printf '%s\n' "$empty" | grep -q 'No per-user processors to refresh.' || fail "an empty processor folder was not named"
+left=$(NP_HERE=$UP/install NP_SHARED=$UP/shared NP_EUID=1000 np_refresh_user_processors)
+printf '%s\n' "$left" | grep -q 'sudo nextpyp upgrade-users' || fail "a non-root refresh did not say what to run"
+grep -q 'np_refresh_user_processors' "$ROOT/lib/nextpyp-ops.sh" || fail "the refresh function is missing"
+grep -q 'np_refresh_user_processors' "$ROOT/nextpyp" || fail "upgrade-users does not use the refresh function"
+grep -q 'does not undo the upgrade' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the automatic refresh"
+
+echo "108. a failed write names disk quota, and an over-quota report is shown"
+Q=$SCRATCH/quota-dir
+mkdir -p "$Q/db"
+echo row > "$Q/db/a"
+np_probe_write "$Q"
+out=$(NP_QUOTA_WRITE=fail np_quota_blocked "$Q" || true)
+printf '%s\n' "$out" | grep -q 'A disk quota is a likely cause.' || fail "a failed probe did not name quota"
+QOVER=$SCRATCH/quota-over
+printf '#!/bin/sh\nprintf "  /data  26G*  20G  25G\\n"\n' > "$QOVER"
+chmod +x "$QOVER"
+out=$(NP_QUOTA=$QOVER np_quota_explain "$Q" || true)
+printf '%s\n' "$out" | grep -q 'Disk quota is exceeded.' || fail "an over-quota report was not named"
+printf '%s\n' "$out" | grep -q '26G\*' || fail "the quota report was not printed"
+out=$(NP_LOCAL=$Q NP_QUOTA_WRITE=fail np_snapshot_db 1.0.0 || true)
+printf '%s\n' "$out" | grep -q 'A disk quota is a likely cause.' || fail "a snapshot did not name quota"
+[ ! -d "$Q/db.previous-1.0.0" ] || fail "a blocked snapshot still copied the database"
+grep -q 'A disk quota is a likely cause.' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the quota warning"
+
+echo "109. a clock more than five minutes off is warned, and a time-based certificate error says so"
+OKFETCH=$SCRATCH/fetch-ok
+printf '#!/bin/sh\nexit 0\n' > "$OKFETCH"
+chmod +x "$OKFETCH"
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$OKFETCH NP_FETCH_DATE='Tue, 01 Jan 2019 00:00:00 GMT' np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "a skewed clock stopped the preflight, exit $rc"
+printf '%s\n' "$out" | grep -q 'This machine'"'"'s clock differs from the release server' || fail "a skewed clock was not warned"
+now=$(date -u -R)
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$OKFETCH NP_FETCH_DATE="$now" np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "a current clock stopped the preflight, exit $rc"
+if printf '%s\n' "$out" | grep -q 'clock differs'; then
+	fail "a current clock was called skewed"
+fi
+printf 'certificate is not yet valid\n' > "$SCRATCH/fetch-clock.txt"
+set +e
+out=$(unset PYP_DIST; NP_FETCH=$SCRATCH/fetch-fail NP_FETCH_ERROR=$SCRATCH/fetch-clock.txt np_network_preflight "https://nextpyp.app/files/pyp/1/SHA256SUMS" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 4 ] || fail "a not-yet-valid certificate exit was $rc, expected 4"
+printf '%s\n' "$out" | grep -q 'makes the certificate look invalid' || fail "a not-yet-valid certificate did not mention the clock"
+grep -q 'clock differs from the release server' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the clock warning"
+
+echo "110. a custom pyp.container path is used instead of sharedExec/containers"
+CLI=$SCRATCH/cli-paths
+cat > "$CLI" << 'EOF'
+#!/bin/sh
+case "$1" in
+	localdir) printf '%s\n' /cli/local ;;
+	shareddatadir) printf '%s\n' /cli/shared ;;
+	sharedexecdir) printf '%s\n' /cli/exec ;;
+	container) printf '%s\n' /cli/custom/pyp.sif ;;
+esac
+EOF
+chmod +x "$CLI"
+LEG=$SCRATCH/legacy-paths
+mkdir -p "$LEG"
+printf 'localDir = "/recorded/local"\nsharedDir = "/recorded/shared"\nsharedExecDir = "/recorded/exec"\n' > "$LEG/installed.toml"
+paths=$(
+	unset NP_LOCAL NP_SHARED NP_SHARED_EXEC NP_CONTAINERS NP_CONTAINER_FILE
+	NP_HERE=$LEG NP_CLI=$CLI np_load_paths
+	printf '%s\n' "$NP_LOCAL" "$NP_CONTAINERS" "$NP_CONTAINER_FILE"
+)
+printf '%s\n' "$paths" | grep -qx '/recorded/local' || fail "CliKt replaced the recorded local directory"
+printf '%s\n' "$paths" | grep -qx '/cli/custom' || fail "the container directory did not follow pyp.container"
+printf '%s\n' "$paths" | grep -qx '/cli/custom/pyp.sif' || fail "the container file was not kept"
+CFG=$SCRATCH/legacy-config
+mkdir -p "$CFG"
+cat > "$CFG/config.toml" << 'EOF'
+[web]
+localDir = "/from/config/local"
+sharedDir = "/from/config/shared"
+sharedExecDir = "/from/config/exec"
+
+[pyp]
+container = '/cfg/custom/pyp.sif'
+scratch = "/tmp"
+
+[mock]
+container = "/cfg/mock/pyp.sif"
+EOF
+paths=$(
+	unset NP_LOCAL NP_SHARED NP_SHARED_EXEC NP_CONTAINERS NP_CONTAINER_FILE NP_CLI
+	NP_HERE=$CFG np_load_paths
+	printf '%s\n' "$NP_LOCAL" "$NP_CONTAINERS"
+)
+printf '%s\n' "$paths" | grep -qx '/from/config/local' || fail "config localDir was not read"
+printf '%s\n' "$paths" | grep -qx '/cfg/custom' || fail "the [pyp] container path was not used"
+if printf '%s\n' "$paths" | grep -qx '/cfg/mock'; then
+	fail "mock.container was used as the compute container"
+fi
+grep -q '"container" -> printContainer()' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/cli.kt" || fail "CliKt has no container command"
+grep -q 'pyp.container' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name pyp.container"
+
+echo "111. --nv is used only when a GPU is present"
+GPU=$SCRATCH/nvidia0
+: > "$GPU"
+NONE=$SCRATCH/no-nvidia-device
+if PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv; then
+	fail "a machine without a GPU asked for --nv"
+fi
+PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv || fail "a GPU device did not ask for --nv"
+if PYP_NV=false PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv; then
+	fail "PYP_NV=false still asked for --nv"
+fi
+if PYP_NV=off PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv; then
+	fail "PYP_NV=off still asked for --nv"
+fi
+PYP_NV=on PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv || fail "PYP_NV=on did not ask for --nv"
+PYP_NV=true PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv || fail "PYP_NV=true did not ask for --nv"
+grep -q 'np_want_nv' "$ROOT/nextpyp" || fail "start does not use the GPU check"
+if grep -q 'ignore these warnings' "$ROOT/nextpyp"; then
+	fail "start still tells you to ignore GPU warnings"
+fi
+grep -q '/dev/nvidia0' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name the GPU device"
+
+echo "112. a server without resume is named, and a partial file says where it continues"
+unset NP_RANGES_CHECKED
+HDR=$SCRATCH/headers-none
+printf 'HTTP/1.1 200 OK\r\nContent-Length: 1073741824\r\nAccept-Ranges: none\r\n' > "$HDR"
+out=$(NP_HEADERS=$HDR np_check_resume https://nextpyp.app/files/pyp/1/pyp.sif pyp.sif)
+printf '%s\n' "$out" | grep -q 'does not advertise resume for pyp.sif' || fail "a server without resume was not named"
+printf '%s\n' "$out" | grep -q 'restart that file from byte 0' || fail "the restart warning was missing"
+unset NP_RANGES_CHECKED
+printf 'HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\n' > "$SCRATCH/headers-bytes"
+out=$(NP_HEADERS=$SCRATCH/headers-bytes np_check_resume https://nextpyp.app/files/pyp/1/pyp.sif pyp.sif || true)
+if printf '%s\n' "$out" | grep -q 'does not advertise resume'; then
+	fail "a server that resumes was warned"
+fi
+PART=$SCRATCH/pyp.sif.partial
+printf x > "$PART"
+out=$(NP_HEADERS=$HDR np_say_resume pyp.sif "$PART" https://nextpyp.app/files/pyp/1/pyp.sif)
+printf '%s\n' "$out" | grep -q 'resuming pyp.sif at 0.0 GiB of 1.0 GiB' || fail "the resume line did not name the sizes"
+grep -q -- '--tries=10' "$ROOT/lib/nextpyp-ops.sh" || fail "the upgrade does not retry 10 times"
+grep -q -- '--waitretry=30' "$ROOT/install" || fail "install does not wait between retries"
+grep -q 'does not advertise resume' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the resume warning"
+unset NP_RANGES_CHECKED NP_HEADERS
+
+echo "113. only the 20 newest transcripts are kept, and purge names them"
+TRIM=$SCRATCH/trim-logs
+mkdir -p "$TRIM"
+n=1
+while [ "$n" -le 22 ]; do
+	printf 'log %s\n' "$n" > "$TRIM/upgrade-$n.log"
+	touch -d "@$((1577836800 + n * 60))" "$TRIM/upgrade-$n.log"
+	n=$((n + 1))
+done
+np_trim_transcripts "$TRIM"
+count=$(find "$TRIM" -maxdepth 1 -type f | wc -l)
+count=$(printf '%s' "$count" | tr -d ' ')
+[ "$count" = 20 ] || fail "transcript trim left $count files, expected 20"
+[ -f "$TRIM/upgrade-22.log" ] || fail "the newest transcript was removed"
+[ ! -f "$TRIM/upgrade-1.log" ] || fail "the oldest transcript was kept"
+[ ! -f "$TRIM/upgrade-2.log" ] || fail "the second oldest transcript was kept"
+PTREE=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-purge-logs.XXXXXX")
+mkdir -p "$PTREE/local" "$PTREE/shared" "$PTREE/sharedExec" "$PTREE/workflows" "$PTREE/logs"
+printf 'cfg' > "$PTREE/sharedExec/config.toml"
+printf 'flow' > "$PTREE/workflows/a.toml"
+printf 'note\n' > "$PTREE/logs/upgrade-old.log"
+if NP_UNINSTALL_HERE="$PTREE" sh "$ROOT/uninstall" --purge > "$PTREE/refused" 2>&1; then
+	fail "purge without a terminal succeeded"
+fi
+grep -q 'transcript: '"$PTREE/logs/upgrade-old.log" "$PTREE/refused" || fail "purge did not name the transcript"
+[ -f "$PTREE/logs/upgrade-old.log" ] || fail "an unconfirmed purge deleted the transcript"
+NP_UNINSTALL_HERE="$PTREE" NP_READ_LINE=purge sh "$ROOT/uninstall" --purge > "$PTREE/yes"
+[ ! -e "$PTREE/logs" ] || fail "a confirmed purge left the transcripts"
+rm -rf "$PTREE"
+grep -q '20 newest transcripts' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name transcript retention"
+
+echo "114. an http download address is refused"
+set +e
+out=$(unset PYP_DIST; np_require_https "http://files.example/pyp/nextPYP.sif" >"$SCRATCH/http-url.out" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "an http URL exited $rc, expected 8"
+grep -q 'not HTTPS' "$SCRATCH/http-url.out" || fail "an http URL was not refused"
+np_require_https "https://nextpyp.app/files/pyp/1/SHA256SUMS"
+set +e
+out=$(unset PYP_DIST; np_network_preflight "http://files.example/SHA256SUMS" >"$SCRATCH/http-preflight.out" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "preflight of an http URL exited $rc, expected 8"
+grep -q 'not HTTPS' "$SCRATCH/http-preflight.out" || fail "preflight did not refuse http"
+grep -q 'not HTTPS' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name the HTTPS refusal"
+
+echo "115. a support bundle is refused when another account asks for it"
+OWN=$SCRATCH/bundle-owner
+mkdir -p "$OWN"
+printf 'owner = "alice"\n' > "$OWN/installed.toml"
+set +e
+( NP_HERE=$OWN NP_USER_NAME=mallory np_support_bundle >"$SCRATCH/bundle-mallory.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "a support bundle for another account exited $rc, expected 8"
+grep -q 'owned by alice' "$SCRATCH/bundle-mallory.out" || fail "the owner was not named"
+[ ! -e "$OWN"/support-*.tar.gz ] || fail "a refused bundle still wrote an archive"
+NP_HERE=$OWN NP_USER_NAME=alice np_support_bundle >"$SCRATCH/bundle-alice.out"
+[ -e "$OWN"/support-*.tar.gz ] || fail "the owner could not write a support bundle"
+
+echo "116. the upgrade running copy stays in the install directory"
+EXEC=$SCRATCH/exec-home
+mkdir -p "$EXEC/lib"
+cp "$ROOT/nextpyp" "$EXEC/nextpyp"
+cp "$ROOT/lib/nextpyp-ops.sh" "$EXEC/lib/nextpyp-ops.sh"
+chmod 0755 "$EXEC/nextpyp"
+NP_HERE=$EXEC bash -x "$EXEC/nextpyp" upgrade --help >"$SCRATCH/exec-help.out" 2>"$SCRATCH/exec-help.err"
+grep -q "mktemp $EXEC/.nextpyp-running" "$SCRATCH/exec-help.err" || fail "the running copy was not created in the install directory"
+grep -q 'chmod 0600' "$SCRATCH/exec-help.err" || fail "the running copy was not mode 0600"
+if grep -q 'mktemp$' "$SCRATCH/exec-help.err"; then
+	fail "the running copy used a bare mktemp, which writes in /tmp"
+fi
+[ ! -e "$EXEC"/.nextpyp-running.* ] || fail "the running copy was left behind"
+chmod a-w "$EXEC"
+set +e
+( NP_HERE=$EXEC "$EXEC/nextpyp" upgrade --help >"$SCRATCH/exec-ro.out" 2>&1 )
+rc=$?
+set -e
+chmod u+w "$EXEC"
+[ "$rc" = 8 ] || fail "an unwritable install directory exited $rc, expected 8"
+grep -q 'not in /tmp' "$SCRATCH/exec-ro.out" || fail "an unwritable install directory did not refuse /tmp"
+grep -q '0600' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not describe the running copy"
+grep -q 'support-bundle' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name who may write a support bundle"
+
+echo "117. a release note containing an escape sequence prints sanitised"
+NOTE=$SCRATCH/note-tree
+DIST=$SCRATCH/note-dist
+mkdir -p "$NOTE" "$DIST"
+printf 'version = "1.0.0"\n' > "$NOTE/installed.toml"
+esc=$(printf '\033')
+bel=$(printf '\007')
+cr=$(printf '\r')
+long=$(printf '%600s' '' | tr ' ' 'a')
+{
+	printf '[[release]]\n'
+	printf 'version = "1.2.0"\n'
+	printf 'summary = "%s]0;hideme%s%s"\n' "$esc" "$bel" "$long"
+	printf 'before_upgrade = "%s[31mRead%sthis%s[0m"\n' "$esc" "$cr" "$esc"
+} > "$DIST/releases.toml"
+out=$(PYP_DIST=$DIST NP_HERE=$NOTE PYP_YES=1 np_show_release_notes "1.2.0")
+printf '%s\n' "$out" | grep -q 'Release 1.2.0:' || fail "the release note was not printed"
+body=$(printf '%s\n' "$out" | sed -n 's/^Release 1.2.0: //p')
+[ "${#body}" = 500 ] || fail "the release note was ${#body} characters, expected 500"
+printf '%s\n' "$out" | grep -q 'Before upgrading: Readthis' || fail "the before-upgrade line was not printed: $out"
+if printf '%s' "$out" | grep -q "$esc"; then
+	fail "an escape byte was printed"
+fi
+if printf '%s' "$out" | grep -q '\[31m'; then
+	fail "a colour sequence was printed"
+fi
+if printf '%s' "$out" | grep -q 'hideme'; then
+	fail "a window-title sequence was printed"
+fi
+if printf '%s' "$out" | grep -q "$cr"; then
+	fail "a carriage return was printed"
+fi
+MAN=$SCRATCH/man-note
+mkdir -p "$MAN"
+printf 'hello\n' > "$MAN/nextPYP.sif"
+hash=$(np_sha256_file "$MAN/nextPYP.sif")
+printf '# %s[31mdo-not-print\n%s  nextPYP.sif # %s[31mtrailing\n' "$esc" "$hash" "$esc" > "$MAN/SHA256SUMS"
+files=$(np_manifest_files "$MAN/SHA256SUMS")
+[ "$files" = "nextPYP.sif" ] || fail "a manifest comment was used as a file name: $files"
+out=$(np_verify_tree "$MAN" "$MAN/SHA256SUMS")
+printf '%s\n' "$out" | grep -q 'checksum ok: nextPYP.sif' || fail "the real file was not checked: $out"
+if printf '%s' "$out" | grep -q 'do-not-print'; then
+	fail "a manifest comment was printed"
+fi
+if printf '%s' "$out" | grep -q 'trailing'; then
+	fail "a trailing manifest comment was printed"
+fi
+grep -q '500 characters' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not describe note cleaning"
+
+echo "118. a filesystem check that does not answer names the hung mount"
+HUNG=$SCRATCH/fake-timeout
+cat > "$HUNG" << 'EOF'
+#!/bin/sh
+exit 124
+EOF
+chmod 0755 "$HUNG"
+NP_TIMEOUT=$HUNG np_free_kib /tmp >"$SCRATCH/hung-kib.out" 2>"$SCRATCH/hung-kib.err"
+[ ! -s "$SCRATCH/hung-kib.out" ] || fail "a hung disk check still printed a size"
+grep -q '/tmp is not responding (hung mount?)' "$SCRATCH/hung-kib.err" || fail "a hung disk check was not named"
+me=$(id -un)
+mkdir -p "$SCRATCH/hung-dir"
+set +e
+( NP_TIMEOUT=$HUNG np_can_reach "$me" "$SCRATCH/hung-dir" >"$SCRATCH/hung-reach.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a hung permission check exited $rc, expected 1"
+grep -q 'not responding (hung mount?)' "$SCRATCH/hung-reach.out" || fail "a hung permission check was not named"
+if grep -q 'cannot open' "$SCRATCH/hung-reach.out"; then
+	fail "a hung permission check was reported as access denied"
+fi
+set +e
+( NP_TIMEOUT=$HUNG np_reflink_supported "$SCRATCH" >"$SCRATCH/hung-reflink.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "a hung reflink probe reported success"
+grep -q 'not responding (hung mount?)' "$SCRATCH/hung-reflink.out" || fail "a hung reflink probe was not named"
+NP_TIMEOUT=$HUNG np_sample_size "$SCRATCH/hung-dir" 0 >"$SCRATCH/hung-stat.out" 2>"$SCRATCH/hung-stat.err"
+[ "$(cat "$SCRATCH/hung-stat.out")" = 0 ] || fail "a hung stat did not return 0"
+grep -q 'not responding (hung mount?)' "$SCRATCH/hung-stat.err" || fail "a hung stat was not named"
+kib=$(np_free_kib "${TMPDIR:-/tmp}")
+case "$kib" in
+	''|*[!0-9]*) fail "free space was not a number: [$kib]" ;;
+esac
+grep -q 'not responding (hung mount?)' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name a hung mount"
+
+echo "119. an interrupted download keeps the partial file and exits 130"
+PAUSE=$SCRATCH/pause-dl
+mkdir -p "$PAUSE"
+printf 'live\n' > "$PAUSE/nextPYP.sif"
+printf 'partial-bytes\n' > "$PAUSE/nextPYP.sif.partial"
+WGET130=$SCRATCH/wget130
+printf '#!/bin/sh\nexit 130\n' > "$WGET130"
+chmod 0755 "$WGET130"
+printf 'HTTP/1.1 200 OK\nAccept-Ranges: bytes\nContent-Length: 1073741824\n' > "$SCRATCH/pause-headers"
+set +e
+( unset PYP_DIST
+  NP_WGET=$WGET130 NP_HEADERS=$SCRATCH/pause-headers \
+    np_fetch_file "https://nextpyp.app/files/pyp/1/nextPYP.sif" "$PAUSE/nextPYP.sif" nextPYP.sif 1 \
+    >"$SCRATCH/pause.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 130 ] || fail "an interrupted download exited $rc, expected 130"
+grep -q 'paused at 0.0 GiB of 1.0 GiB; re-run the same command to resume.' "$SCRATCH/pause.out" || fail "the pause line was not printed: $(cat "$SCRATCH/pause.out")"
+[ "$(cat "$PAUSE/nextPYP.sif")" = "live" ] || fail "an interrupted download replaced the live file"
+grep -q 'partial-bytes' "$PAUSE/nextPYP.sif.partial" || fail "the partial file was not kept"
+grep -q 'paused at N GiB of M GiB' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not describe an interrupted download"
+
+echo "120. a damaged installed.toml is treated as unknown"
+BROKE=$SCRATCH/broke-installed
+mkdir -p "$BROKE/containers" "$BROKE/local"
+printf 'version = "9.9.9"\nthis is not a setting\n' > "$BROKE/installed.toml"
+NP_HERE=$BROKE np_installed_get version >"$SCRATCH/broke.out" 2>"$SCRATCH/broke.err"
+[ ! -s "$SCRATCH/broke.out" ] || fail "a damaged record still supplied a version: [$(cat "$SCRATCH/broke.out")]"
+grep -q 'could not be parsed' "$SCRATCH/broke.err" || fail "a damaged record was not named"
+ver=$(NP_HERE=$BROKE np_current_version 2>/dev/null)
+case "$ver" in
+	unknown-*) ;;
+	*) fail "a damaged record version was $ver" ;;
+esac
+NP_HERE=$BROKE np_installed_get owner >"$SCRATCH/broke-again.out" 2>"$SCRATCH/broke-again.err"
+[ ! -s "$SCRATCH/broke-again.err" ] || fail "the parse warning was repeated"
+printf 'version = "1.2.0\n' > "$BROKE/installed.toml"
+NP_INSTALLED_BROKEN_FILE=""
+out=$(NP_HERE=$BROKE np_installed_get version 2>"$SCRATCH/broke-quote.err")
+[ -z "$out" ] || fail "an unclosed quote still supplied a version: [$out]"
+grep -q 'could not be parsed' "$SCRATCH/broke-quote.err" || fail "an unclosed quote was accepted"
+hex=$(awk 'BEGIN { for (i = 0; i < 64; i++) printf "a" }')
+printf 'version = "1.2.0"\nsha256 %s workflows/job.toml\n' "$hex" > "$BROKE/installed.toml"
+NP_INSTALLED_BROKEN_FILE=""
+got=$(NP_HERE=$BROKE np_installed_get version)
+[ "$got" = "1.2.0" ] || fail "a checksum line made a valid record fail: [$got]"
+NP_INSTALLED_BROKEN=0
+grep -q 'could not be parsed' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not describe a damaged installed.toml"
+
+echo "121. a machine that is not x86_64 is refused before a download"
+set +e
+( NP_ARCH=aarch64 np_require_arch >"$SCRATCH/arch.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "aarch64 exited $rc, expected 3"
+grep -q 'This machine is aarch64.' "$SCRATCH/arch.out" || fail "the machine type was not named"
+grep -q 'x86_64 only' "$SCRATCH/arch.out" || fail "the supported architecture was not named"
+NP_ARCH=x86_64 np_require_arch
+stage=$(NP_HERE=$NP_HERE np_staging_dir 8.8.8)
+rm -rf "$stage"
+set +e
+( NP_ARCH=aarch64 np_prefetch 8.8.8 >"$SCRATCH/arch-prefetch.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "an aarch64 prefetch exited $rc, expected 3"
+[ ! -d "$stage" ] || fail "an aarch64 prefetch created a staging directory"
+grep -q 'x86_64 only' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not name the architecture"
+
+echo "122. the docs name the residual wget -O risk"
+PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs
+grep -q 'wget -O containers/pyp.sif' "$PYDOCS/start/upgrade.rst" || fail "the upgrade page does not name wget -O"
+grep -q 'can write the shared executables directory' "$PYDOCS/start/upgrade.rst" || fail "the upgrade page does not name who can still replace the container"
+grep -q 'Do not replace it with wget -O' "$PYDOCS/help/troubleshooting.rst" || fail "troubleshooting does not quote the regular-file warning"
+grep -q 'truncates the live container while jobs are using it' "$PYDOCS/help/troubleshooting.rst" || fail "troubleshooting does not quote the truncated-container warning"
+
+echo "123. a terminal can drop the previous container when the peak does not fit"
+PEAK=$SCRATCH/peak-container.sif
+printf 'container-bytes\n' > "$PEAK"
+pkib=$(du -sk "$PEAK" | awk '{print $1}')
+[ "$pkib" -ge 1 ] || fail "the staged container size was $pkib"
+pmid=$((pkib + 1))
+set +e
+( NP_FREE_KIB=$pmid np_confirm_peak_space "$PEAK" >"$SCRATCH/peak-no.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a non-interactive peak check exited $rc, expected 3"
+grep -q 'PYP_KEEP_PREVIOUS=false' "$SCRATCH/peak-no.out" || fail "the non-interactive peak check did not name the setting"
+set +e
+( NP_FREE_KIB=$pmid NP_TTY=1 NP_READ_LINE=n np_confirm_peak_space "$PEAK" >"$SCRATCH/peak-n.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a declined peak question exited $rc, expected 3"
+kept=$(NP_FREE_KIB=$pmid NP_TTY=1 NP_READ_LINE=y np_confirm_peak_space "$PEAK" >"$SCRATCH/peak-y.out" 2>&1
+	printf '%s' "$PYP_KEEP_PREVIOUS")
+[ "$kept" = "false" ] || fail "accepting the question did not drop the previous container: [$kept]"
+grep -q 'will not be kept' "$SCRATCH/peak-y.out" || fail "the accepted question did not say what happens"
+set +e
+( NP_FREE_KIB=0 NP_TTY=1 NP_READ_LINE=y np_confirm_peak_space "$PEAK" >"$SCRATCH/peak-tiny.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a filesystem that cannot hold the new container exited $rc, expected 3"
+grep -q 'stage the container' "$SCRATCH/peak-tiny.out" || fail "a too-small filesystem was treated as a previous-container question"
+grep -q 'Continue without keeping the previous container?' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not describe the peak question"
+
+echo "124. upgrade progress lines are numbered"
+NP_PHASE_I=0
+NP_PHASE_N=3
+numbered=$(np_phase_begin "download"; np_phase_end)
+printf '%s\n' "$numbered" | grep -q '\[1/3\] download$' || fail "the phase did not start numbered: $numbered"
+printf '%s\n' "$numbered" | grep -q '\[1/3\] download done in ' || fail "the phase did not finish numbered: $numbered"
+plain=$(unset NP_PHASE_N; NP_PHASE_I=0 np_phase_begin "snapshot")
+printf '%s\n' "$plain" | grep -q '\[1\] snapshot' || fail "a phase without a total was not numbered: $plain"
+grep -q '\[1/3\] download' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not show a numbered phase"
+
+echo "125. a terminal chooses drain, wait, or proceed while jobs are running"
+JOBBIN=$SCRATCH/job-bin
+JOBHERE=$SCRATCH/job-choice
+mkdir -p "$JOBBIN" "$JOBHERE"
+printf 'version = "1.0.0"\n' > "$JOBHERE/installed.toml"
+cat > "$JOBBIN/activejobs" << 'EOF'
+#!/bin/sh
+if [ -n "${NP_JOB_FLAG:-}" ] && [ -f "$NP_JOB_FLAG" ]; then
+	exit 0
+fi
+if [ -n "${NP_JOB_FLAG:-}" ]; then
+	touch "$NP_JOB_FLAG"
+fi
+printf '%s\n' "$NP_JOB_ROW"
+EOF
+chmod 0755 "$JOBBIN/activejobs"
+legacy=$'JOB\trunning\t\tlegacy'
+printf 'p\nnope\n' > "$SCRATCH/answers-bad"
+rc=0
+( trap - EXIT
+	NP_TTY=1 NP_ANSWER_FILE=$SCRATCH/answers-bad NP_SCRIPT=$JOBBIN/activejobs NP_JOB_ROW="$legacy" \
+	NP_HERE=$JOBHERE np_confirm_upgrade 1.2.0 >"$SCRATCH/jobs-badver.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "proceed with the wrong version exited $rc, expected 8"
+grep -q 'version did not match' "$SCRATCH/jobs-badver.out" || fail "the version check was not named"
+[ ! -e "$JOBHERE/maintenance" ] || fail "a refused proceed turned maintenance on"
+printf 'p\n1.2.0\n' > "$SCRATCH/answers-ok"
+rc=0
+( trap - EXIT
+	NP_TTY=1 NP_ANSWER_FILE=$SCRATCH/answers-ok NP_SCRIPT=$JOBBIN/activejobs NP_JOB_ROW="$legacy" \
+	NP_HERE=$JOBHERE np_confirm_upgrade 1.2.0 >"$SCRATCH/jobs-proceed.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || { cat "$SCRATCH/jobs-proceed.out" >&2; fail "proceed with the right version exited $rc"; }
+grep -q 'Pause new jobs and wait for running ones to finish (recommended)' "$SCRATCH/jobs-proceed.out" || fail "drain was not offered"
+grep -q 'Wait without pausing' "$SCRATCH/jobs-proceed.out" || fail "wait was not offered"
+grep -q 'Upgrade now; running jobs finish on the old version' "$SCRATCH/jobs-proceed.out" || fail "proceed was not offered"
+[ ! -e "$JOBHERE/maintenance" ] || fail "proceed turned maintenance on"
+rm -f "$SCRATCH/job-flag"
+printf 'd\n' > "$SCRATCH/answers-d"
+rc=0
+( trap - EXIT
+	NP_TTY=1 NP_ANSWER_FILE=$SCRATCH/answers-d NP_JOB_FLAG=$SCRATCH/job-flag NP_SCRIPT=$JOBBIN/activejobs \
+	NP_JOB_ROW="$legacy" NP_HERE=$JOBHERE np_confirm_upgrade 1.2.0 >"$SCRATCH/jobs-drain.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || { cat "$SCRATCH/jobs-drain.out" >&2; fail "drain exited $rc"; }
+[ -f "$JOBHERE/maintenance" ] || fail "drain did not turn maintenance on"
+grep -q 'No running or queued SLURM jobs remain.' "$SCRATCH/jobs-drain.out" || fail "drain did not wait until idle"
+rm -f "$JOBHERE/maintenance" "$SCRATCH/job-flag"
+printf 'w\n' > "$SCRATCH/answers-w"
+rc=0
+( trap - EXIT
+	NP_TTY=1 NP_ANSWER_FILE=$SCRATCH/answers-w NP_JOB_FLAG=$SCRATCH/job-flag NP_SCRIPT=$JOBBIN/activejobs \
+	NP_JOB_ROW="$legacy" NP_HERE=$JOBHERE np_confirm_upgrade 1.2.0 >"$SCRATCH/jobs-wait.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || { cat "$SCRATCH/jobs-wait.out" >&2; fail "wait exited $rc"; }
+[ ! -e "$JOBHERE/maintenance" ] || fail "wait turned maintenance on"
+grep -q 'No running or queued SLURM jobs remain.' "$SCRATCH/jobs-wait.out" || fail "wait did not wait until idle"
+retry=$'JOB\trunning\t/containers/pyp-1.2.0.sif\trefine'
+printf '\n' > "$SCRATCH/answers-empty"
+rc=0
+( trap - EXIT
+	NP_TTY=1 NP_ANSWER_FILE=$SCRATCH/answers-empty NP_SCRIPT=$JOBBIN/activejobs NP_JOB_ROW="$retry" \
+	NP_HERE=$JOBHERE np_confirm_upgrade 1.2.0 >"$SCRATCH/jobs-now.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || { cat "$SCRATCH/jobs-now.out" >&2; fail "the default proceed exited $rc"; }
+grep -q 'Upgrading now is the default' "$SCRATCH/jobs-now.out" || fail "a retrying job did not default to upgrading now"
+[ ! -e "$JOBHERE/maintenance" ] || fail "the default proceed turned maintenance on"
+grep -q 'Pause new jobs and wait for running ones to finish (recommended)' \
+	"$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the job choices"
+
+echo "126. a local distribution copy uses rsync --partial when rsync is available"
+RSYNCDIST=$SCRATCH/rsync-dist
+mkdir -p "$RSYNCDIST" "$SCRATCH/rsync-out"
+printf 'payload\n' > "$RSYNCDIST/nextPYP.sif"
+cat > "$SCRATCH/fake-rsync" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$NP_RSYNC_LOG"
+while [ "$#" -gt 2 ]; do
+	shift
+done
+cp -a "$1" "$2"
+EOF
+chmod 0755 "$SCRATCH/fake-rsync"
+PYP_DIST=$RSYNCDIST NP_RSYNC=$SCRATCH/fake-rsync NP_RSYNC_LOG=$SCRATCH/rsync.log \
+	np_fetch_file "https://nextpyp.app/files/pyp/1/nextPYP.sif" \
+	"$SCRATCH/rsync-out/nextPYP.sif" nextPYP.sif 1
+grep -q -- '--partial' "$SCRATCH/rsync.log" || fail "the local copy did not ask rsync to keep a partial file"
+[ "$(cat "$SCRATCH/rsync-out/nextPYP.sif")" = "payload" ] || fail "the rsync copy did not land in the destination"
+PYP_DIST=$RSYNCDIST NP_NO_RSYNC=1 \
+	np_fetch_file "https://nextpyp.app/files/pyp/1/nextPYP.sif" \
+	"$SCRATCH/rsync-out/plain.sif" nextPYP.sif 1
+[ "$(cat "$SCRATCH/rsync-out/plain.sif")" = "payload" ] || fail "the plain copy did not land in the destination"
+grep -q 'rsync -a --partial' "$ROOT/install" || fail "the installer does not use rsync --partial"
+grep -q 'rsync -a --partial' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-offline.rst" || fail "the offline page does not name rsync --partial"
+
+echo "127. doctor prints the verdict first and the details with -v"
+OKDOC=$SCRATCH/doctor-ok
+mkdir -p "$OKDOC/containers"
+printf 'container\n' > "$OKDOC/containers/pyp-1.2.0.sif"
+ln -s pyp-1.2.0.sif "$OKDOC/containers/pyp.sif"
+printf 'version = "1.2.0"\n' > "$OKDOC/installed.toml"
+brief=$(NP_HERE=$OKDOC NP_LOCAL=$OKDOC NP_SHARED=$OKDOC NP_SHARED_EXEC=$OKDOC NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= np_doctor)
+first=$(printf '%s\n' "$brief" | head -n 1)
+[ "$first" = "doctor: ok" ] || fail "the first doctor line was [$first]"
+if printf '%s\n' "$brief" | grep -q '^version:'; then
+	fail "doctor printed details without -v"
+fi
+full=$(NP_HERE=$OKDOC NP_LOCAL=$OKDOC NP_SHARED=$OKDOC NP_SHARED_EXEC=$OKDOC NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor)
+first=$(printf '%s\n' "$full" | head -n 1)
+[ "$first" = "doctor: ok" ] || fail "the verbose doctor line was [$first]"
+printf '%s\n' "$full" | grep -q '^version:' || fail "doctor -v did not print the version"
+BADDOC=$SCRATCH/doctor-brief
+mkdir -p "$BADDOC/containers"
+printf 'container\n' > "$BADDOC/containers/pyp-1.2.0.sif"
+ln -s pyp-1.2.0.sif "$BADDOC/containers/pyp.sif"
+printf 'not a record\n' > "$BADDOC/installed.toml"
+rc=0
+brief=$(NP_HERE=$BADDOC NP_LOCAL=$BADDOC NP_SHARED=$BADDOC NP_SHARED_EXEC=$BADDOC NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= np_doctor 2>/dev/null) || rc=$?
+[ "$rc" = 1 ] || fail "a damaged install exited $rc, expected 1"
+first=$(printf '%s\n' "$brief" | head -n 1)
+[ "$first" = "doctor: problems found" ] || fail "the problem line was [$first]"
+if printf '%s\n' "$brief" | grep -q 'could not be parsed'; then
+	fail "the problem detail was printed without -v"
+fi
+full=$(NP_HERE=$BADDOC NP_LOCAL=$BADDOC NP_SHARED=$BADDOC NP_SHARED_EXEC=$BADDOC NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor 2>/dev/null || true)
+printf '%s\n' "$full" | grep -q 'could not be parsed' || fail "doctor -v did not name the damaged record"
+grep -q -- '--verbose' "$ROOT/nextpyp" || fail "nextpyp doctor does not accept -v"
+grep -q 'doctor: ok' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the doctor verdict"
+
+echo "128. a mistyped command names the nearest subcommand"
+assert_eq "$(np_suggest_command upgarde)" "upgrade"
+assert_eq "$(np_suggest_command docter)" "doctor"
+assert_eq "$(np_suggest_command activjobs)" "activejobs"
+assert_eq "$(np_suggest_command UPGRADE)" "upgrade"
+assert_eq "$(np_suggest_command back)" "backup-db"
+assert_eq "$(np_suggest_command prun)" "prune"
+assert_eq "$(np_suggest_command user-ad)" "user-add"
+if np_suggest_command zzzz >/dev/null; then
+	fail "an unrelated word was given a suggestion"
+fi
+if np_suggest_command up >/dev/null; then
+	fail "upgrade and upgrade-users were both suggested"
+fi
+if np_suggest_command user >/dev/null; then
+	fail "user-add and user-remove were both suggested"
+fi
+while IFS= read -r cmd; do
+	[ -n "$cmd" ] || continue
+	grep -q "^  $cmd)" "$ROOT/nextpyp" || fail "nextpyp has no command $cmd"
+done < <(np_command_names)
+out=$(bash "$ROOT/nextpyp" upgarde 2>&1 || true)
+printf '%s\n' "$out" | grep -q 'Unknown command: upgarde' || fail "the typo was not named"
+printf '%s\n' "$out" | grep -q 'Did you mean: nextpyp upgrade' || fail "upgrade was not suggested"
+out=$(bash "$ROOT/nextpyp" 2>&1 || true)
+printf '%s\n' "$out" | grep -q '^Usage:' || fail "a missing command did not print usage"
+if printf '%s\n' "$out" | grep -q 'Unknown command'; then
+	fail "a missing command was called unknown"
+fi
+grep -q 'Did you mean: nextpyp upgrade' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the suggestion"
+
+echo "129. the success summary is an ASCII box"
+SUMBOX=$SCRATCH/summary-box
+mkdir -p "$SUMBOX"
+printf 'version = "1.2.0"\nmode = "script"\n' > "$SUMBOX/installed.toml"
+printf 'webhost = "http://127.0.0.1:8080"\n' > "$SUMBOX/config.toml"
+box=$(NP_HERE=$SUMBOX NP_LOCAL=$SUMBOX/local NP_SHARED=$SUMBOX/shared NP_SHARED_EXEC=$SUMBOX/exec \
+	NP_CONTAINERS=$SUMBOX/missing-containers NP_TRANSCRIPT=$SUMBOX/logs/upgrade.log \
+	np_summary 1.2.0)
+first=$(printf '%s\n' "$box" | head -n 1)
+last=$(printf '%s\n' "$box" | tail -n 1)
+case "$first" in
+	'+-'*'+') ;;
+	*) fail "the summary did not open with an ASCII rule [$first]" ;;
+esac
+[ "$first" = "$last" ] || fail "the summary rules differ"
+printf '%s\n' "$box" | grep -q '^| nextPYP 1.2.0 is installed\. *|$' || fail "the version line is not inside the box"
+printf '%s\n' "$box" | grep -q '^| start: nextpyp start *|$' || fail "the start line is not inside the box"
+width=$(printf '%s' "$first" | wc -c)
+while IFS= read -r line || [ -n "$line" ]; do
+	[ "$(printf '%s' "$line" | wc -c)" = "$width" ] || fail "a summary line is a different width [$line]"
+done <<EOF
+$box
+EOF
+if printf '%s\n' "$box" | LC_ALL=C grep -q '[^ -~]'; then
+	fail "the summary box contains a non-ASCII character"
+fi
+grep -q 'box made only of' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the ASCII box"
+
+echo "130. a terminal asks every 10 minutes who still has a job"
+WAITBIN=$SCRATCH/wait-bin
+mkdir -p "$WAITBIN"
+cat > "$WAITBIN/activejobs" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$NP_JOB_ROW"
+EOF
+chmod 0755 "$WAITBIN/activejobs"
+printf 'p\n' > "$SCRATCH/wait-proceed"
+asked=$(NP_TTY=1 NP_WAIT_PROMPT_SEC=0 NP_POLL_SECONDS=30 NP_UPGRADE_TIMEOUT=1h \
+	NP_ANSWER_FILE=$SCRATCH/wait-proceed NP_SCRIPT=$WAITBIN/activejobs \
+	NP_JOB_ROW=$'JOB\trunning\t/containers/pyp.sif\trefine\talice' \
+	np_wait_for_jobs)
+printf '%s\n' "$asked" | grep -q 'Still waiting on 1 jobs.' || fail "the 10-minute question was not asked"
+printf '%s\n' "$asked" | grep -q '  alice  running  refine' || fail "the waiting job did not name its owner"
+printf '%s\n' "$asked" | grep -q 'Keep waiting \[w\] or upgrade now \[p\]?' || fail "the wait choice was not offered"
+if printf '%s\n' "$asked" | grep -q 'Timeout reached'; then
+	fail "a 10-minute question was reported as the timeout"
+fi
+printf 'w\n' > "$SCRATCH/wait-again"
+cat > "$WAITBIN/activejobs" << 'EOF'
+#!/bin/sh
+n=0
+[ -f "$NP_WAIT_CALLS" ] && n=$(cat "$NP_WAIT_CALLS")
+n=$((n + 1))
+printf '%s\n' "$n" > "$NP_WAIT_CALLS"
+if [ "$n" -le 2 ]; then
+	printf '%s\n' "$NP_JOB_ROW"
+fi
+EOF
+: > "$SCRATCH/wait-calls"
+kept=$(NP_TTY=1 NP_WAIT_PROMPT_SEC=0 NP_POLL_SECONDS=1 NP_UPGRADE_TIMEOUT=1h \
+	NP_ANSWER_FILE=$SCRATCH/wait-again NP_SCRIPT=$WAITBIN/activejobs \
+	NP_WAIT_CALLS=$SCRATCH/wait-calls \
+	NP_JOB_ROW=$'JOB\trunning\t/containers/pyp.sif\trefine\talice' \
+	np_wait_for_jobs)
+printf '%s\n' "$kept" | grep -q 'No running or queued SLURM jobs remain.' || fail "keeping the wait did not finish when the job ended"
+rc=0
+( trap - EXIT
+	NP_WAIT_PROMPT_SEC=0 NP_POLL_SECONDS=30 NP_UPGRADE_TIMEOUT=0 \
+	NP_SCRIPT=$WAITBIN/activejobs NP_WAIT_CALLS=$SCRATCH/wait-hard-calls \
+	NP_JOB_ROW=$'JOB\trunning\t/containers/pyp.sif\trefine\talice' \
+	np_wait_for_jobs >"$SCRATCH/wait-hard.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "a non-interactive timeout exited $rc, expected 8"
+grep -q 'when the timeout ended' "$SCRATCH/wait-hard.out" || fail "the non-interactive timeout was not named"
+if grep -q 'Keep waiting' "$SCRATCH/wait-hard.out"; then
+	fail "a non-interactive timeout asked the terminal"
+fi
+grep -q 'every 10 minutes' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the 10-minute question"
+
+echo "131. a root-owned install is given to the administrator once"
+OWN=$SCRATCH/own-install
+mkdir -p "$OWN/install/workflows" "$OWN/local/db" "$OWN/shared/user-processors" "$OWN/exec/containers" "$OWN/exec/workflows"
+printf 'web\n' > "$OWN/install/nextPYP.sif"
+printf 'flow\n' > "$OWN/install/workflows/job.toml"
+printf 'db\n' > "$OWN/local/db/mongod.lock"
+printf 'user\n' > "$OWN/shared/user-processors/user-processor-bob"
+printf 'container\n' > "$OWN/exec/containers/pyp.sif"
+printf 'flow\n' > "$OWN/exec/workflows/a.toml"
+printf 'version = "1.0.0"\nowner = "root"\n' > "$OWN/install/installed.toml"
+cat > "$SCRATCH/stat-owner" << 'EOF'
+#!/bin/sh
+case "$1" in
+	*/local|*/local/*|*/shared|*/shared/*) printf '%s\n' bob ;;
+	*) printf '%s\n' root ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/stat-owner"
+cat > "$SCRATCH/fake-chown" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_CHOWN_LOG"
+EOF
+chmod 0755 "$SCRATCH/fake-chown"
+: > "$SCRATCH/chown.log"
+conv=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHARED_EXEC=$OWN/exec \
+	NP_STAT_OWNER=$SCRATCH/stat-owner NP_CHOWN=$SCRATCH/fake-chown NP_CHOWN_LOG=$SCRATCH/chown.log \
+	np_convert_root_install alice)
+printf '%s\n' "$conv" | grep -q 'Converting a root-owned install to admin-owned. This happens once.' || fail "the conversion was not announced"
+grep -q 'nextPYP.sif' "$SCRATCH/chown.log" || fail "the website container was not given to the administrator"
+grep -q 'containers/pyp.sif' "$SCRATCH/chown.log" || fail "the compute container was not given to the administrator"
+grep -q 'workflows/job.toml' "$SCRATCH/chown.log" || fail "a workflow was not given to the administrator"
+if grep -q 'mongod.lock' "$SCRATCH/chown.log"; then
+	fail "the database was given to the administrator"
+fi
+if grep -q 'user-processor-bob' "$SCRATCH/chown.log"; then
+	fail "a shared user helper was given to the administrator"
+fi
+assert_eq "$(NP_HERE=$OWN/install np_installed_get owner)" "alice"
+: > "$SCRATCH/chown.log"
+PYP_ALLOW_ROOT_OWNER=true NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared \
+	NP_SHARED_EXEC=$OWN/exec NP_STAT_OWNER=$SCRATCH/stat-owner NP_CHOWN=$SCRATCH/fake-chown \
+	NP_CHOWN_LOG=$SCRATCH/chown.log np_convert_root_install alice
+[ ! -s "$SCRATCH/chown.log" ] || fail "PYP_ALLOW_ROOT_OWNER still changed ownership"
+cat > "$SCRATCH/stat-mixed" << 'EOF'
+#!/bin/sh
+case "$1" in
+	*/nextPYP.sif) printf '%s\n' root ;;
+	*) printf '%s\n' alice ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/stat-mixed"
+rc=0
+mixed=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHARED_EXEC=$OWN/exec \
+	NP_STAT_OWNER=$SCRATCH/stat-mixed np_doctor_ownership) || rc=$?
+[ "$rc" = 1 ] || fail "mixed ownership exited $rc, expected 1"
+printf '%s\n' "$mixed" | grep -q 'mixed ownership' || fail "mixed ownership was not named"
+printf 'version = "1.0.0"\nowner = "root"\n' > "$OWN/install/installed.toml"
+rootlay=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHARED_EXEC=$OWN/exec \
+	NP_STAT_OWNER=$SCRATCH/stat-owner np_doctor_ownership)
+printf '%s\n' "$rootlay" | grep -q 'layout: root-owned' || fail "a root-owned install was not named"
+grep -q 'mixed ownership' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name mixed ownership"
+
+echo "132. the SLURM template is installed with the release"
+PEBDIST=$SCRATCH/peb-dist
+PEBHOME=$SCRATCH/peb-home
+mkdir -p "$PEBHOME" "$PEBDIST/templates"
+stage_release "$PEBDIST" peb
+printf '#SBATCH --account=lab\n' > "$PEBDIST/templates/default.peb"
+if grep -q 'templates/default.peb' "$PEBDIST/SHA256SUMS"; then
+	fail "the fixture manifest named the template"
+fi
+saved_here=$NP_HERE
+NP_HERE=$PEBHOME
+NP_LOCK_HELD=1 PYP_DIST=$PEBDIST np_prefetch 5.0.0
+cmp -s "$(np_staging_dir 5.0.0)/templates/default.peb" "$PEBDIST/templates/default.peb" \
+	|| fail "a manifest that omits the template did not stage it"
+rm -f "$PEBDIST/SHA256SUMS"
+NP_LOCK_HELD=1 PYP_DIST=$PEBDIST np_prefetch 5.0.1
+cmp -s "$(np_staging_dir 5.0.1)/templates/default.peb" "$PEBDIST/templates/default.peb" \
+	|| fail "the built-in file list did not stage the template"
+rm -rf "$PEBDIST/templates"
+NP_LOCK_HELD=1 PYP_DIST=$PEBDIST np_prefetch 5.0.2
+[ ! -f "$(np_staging_dir 5.0.2)/templates/default.peb" ] || fail "a missing template stopped being optional"
+mkdir -p "$PEBHOME/.staging/9/templates" "$PEBHOME/exec"
+printf '#SBATCH --account=lab\n' > "$PEBHOME/.staging/9/templates/default.peb"
+np_install_publish_tree "$PEBHOME" 9 "$PEBHOME/exec"
+cmp -s "$PEBHOME/templates/default.peb" <(printf '#SBATCH --account=lab\n') \
+	|| fail "publishing did not put the template in the install directory"
+[ ! -f "$PEBHOME/.staging/9/templates/default.peb" ] || fail "the staged template was not moved"
+NP_HERE=$saved_here
+grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
+grep -q 'templates/default.peb' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name the installed template"
+
+echo "133. a second install names the lock holder's pid"
+LOCKHOME=$SCRATCH/lock-pid
+mkdir -p "$LOCKHOME"
+cat > "$SCRATCH/hold-lock" << 'EOF'
+#!/bin/bash
+lock=$1
+: >> "$lock"
+exec 8<>"$lock"
+flock 8
+printf '%s\n' "$$" > "$lock"
+sleep 30
+EOF
+chmod 0755 "$SCRATCH/hold-lock"
+bash "$SCRATCH/hold-lock" "$LOCKHOME/.install.lock" &
+holder=$!
+i=0
+while [ "$i" -lt 50 ]; do
+	[ -s "$LOCKHOME/.install.lock" ] && break
+	i=$((i + 1))
+	sleep 0.1
+done
+[ -s "$LOCKHOME/.install.lock" ] || fail "the lock holder did not record its pid"
+rc=0
+( trap - EXIT
+	NP_HERE=$LOCKHOME NP_LOCK_HELD=0 np_lock >"$SCRATCH/lock-flock.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "a held flock exited $rc, expected 8"
+grep -q "Another install is in progress (pid $holder)." "$SCRATCH/lock-flock.out" || fail "the flock holder pid was not named"
+kill "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+(
+	trap - EXIT
+	NP_HERE=$LOCKHOME NP_LOCK_MKDIR=1 NP_LOCK_HELD=0 np_lock
+	sleep 30
+) &
+holder=$!
+i=0
+while [ "$i" -lt 50 ]; do
+	[ -s "$LOCKHOME/.install.lock.d/pid" ] && break
+	i=$((i + 1))
+	sleep 0.1
+done
+[ -s "$LOCKHOME/.install.lock.d/pid" ] || fail "the directory lock did not record its pid"
+held=$(head -n 1 "$LOCKHOME/.install.lock.d/pid")
+kill -0 "$held" 2>/dev/null || fail "the directory lock recorded a process that is not running"
+rc=0
+( trap - EXIT
+	NP_HERE=$LOCKHOME NP_LOCK_MKDIR=1 NP_LOCK_HELD=0 np_lock >"$SCRATCH/lock-dir.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "a held directory lock exited $rc, expected 8"
+grep -q "Another install is in progress (pid $held)." "$SCRATCH/lock-dir.out" || fail "the directory lock pid was not named"
+kill "$holder" "$held" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+i=0
+while [ "$i" -lt 50 ]; do
+	kill -0 "$held" 2>/dev/null || break
+	i=$((i + 1))
+	sleep 0.1
+done
+kill -0 "$held" 2>/dev/null && fail "the directory lock holder was still running"
+rc=0
+( trap - EXIT
+	NP_HERE=$LOCKHOME NP_LOCK_MKDIR=1 NP_LOCK_HELD=0 np_lock >"$SCRATCH/lock-stale.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || fail "a directory lock for a finished process exited $rc"
+grep -q 'in progress (pid' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the lock pid"
+
+echo "134. nextpyp logs shows one log file"
+LOGHOME=$SCRATCH/log-home
+mkdir -p "$LOGHOME/logs"
+i=1
+while [ "$i" -le 250 ]; do
+	printf 'line %s\n' "$i" >> "$LOGHOME/logs/micromon"
+	i=$((i + 1))
+done
+printf 'init-line\n' > "$LOGHOME/logs/init.log"
+printf 'hp\n' > "$LOGHOME/logs/hostprocessor"
+out=$(NP_HERE=$LOGHOME NP_LOCAL=$LOGHOME np_logs)
+printf '%s\n' "$out" | grep -qx 'line 250' || fail "the newest website log line was omitted"
+printf '%s\n' "$out" | grep -qx 'line 51' || fail "the 200-line window did not start at line 51"
+if printf '%s\n' "$out" | grep -qx 'line 50'; then
+	fail "logs printed more than 200 lines"
+fi
+out=$(NP_HERE=$LOGHOME NP_LOCAL=$LOGHOME np_logs init)
+printf '%s\n' "$out" | grep -qx 'init-line' || fail "logs init did not show init.log"
+cat > "$SCRATCH/fake-tail" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*"
+exit 0
+EOF
+chmod 0755 "$SCRATCH/fake-tail"
+out=$(NP_HERE=$LOGHOME NP_LOCAL=$LOGHOME NP_TAIL=$SCRATCH/fake-tail np_logs -f hostprocessor)
+printf '%s\n' "$out" | grep -q -- '-n 200 -f' || fail "logs -f did not follow"
+printf '%s\n' "$out" | grep -q 'logs/hostprocessor' || fail "logs -f did not select hostprocessor"
+rc=0
+( trap - EXIT
+	NP_HERE=$LOGHOME NP_LOCAL=$LOGHOME np_logs nope >"$SCRATCH/logs-bad.out" 2>&1 ) || rc=$?
+[ "$rc" = 2 ] || fail "an unknown log name exited $rc, expected 2"
+rc=0
+( trap - EXIT
+	NP_HERE=$LOGHOME NP_LOCAL=$LOGHOME np_logs slurm >"$SCRATCH/logs-missing.out" 2>&1 ) || rc=$?
+[ "$rc" = 1 ] || fail "a missing log exited $rc, expected 1"
+grep -q 'No log at' "$SCRATCH/logs-missing.out" || fail "a missing log was not named"
+grep -q 'last 200 lines' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not describe nextpyp logs"
+
+echo "135. install stages every file named in SHA256SUMS"
+REST=$SCRATCH/manifest-rest
+mkdir -p "$REST/stage" "$REST/dist/workflows" "$REST/live/.staging/1" "$REST/exec"
+printf 'staged\n' > "$REST/stage/nextPYP.sif"
+printf 'from-dist\n' > "$REST/dist/nextPYP.sif"
+printf 'extra workflow\n' > "$REST/dist/workflows/extra.toml"
+printf 'container\n' > "$REST/dist/pyp.sif"
+cat > "$REST/stage/SHA256SUMS" << 'EOF'
+deadbeef  nextPYP.sif
+deadbeef  workflows/extra.toml
+deadbeef  pyp.sif
+deadbeef  workflows/missing.toml
+EOF
+PYP_DIST=$REST/dist np_install_manifest_rest "$REST/stage" "https://nextpyp.app/files/pyp/1" >"$SCRATCH/manifest-rest.out"
+cmp -s "$REST/stage/nextPYP.sif" <(printf 'staged\n') || fail "an already staged file was copied again"
+cmp -s "$REST/stage/workflows/extra.toml" <(printf 'extra workflow\n') || fail "the extra workflow was not staged"
+[ ! -e "$REST/stage/pyp.sif" ] || fail "pyp.sif was staged in the install directory"
+[ ! -e "$REST/stage/workflows/missing.toml" ] || fail "a missing manifest file was created"
+grep -q 'workflows/missing.toml is listed in SHA256SUMS but was not installed.' "$SCRATCH/manifest-rest.out" || fail "a missing manifest file was not named"
+cp -a "$REST/stage/workflows" "$REST/live/.staging/1/workflows"
+np_install_publish_tree "$REST/live" 1 "$REST/exec"
+cmp -s "$REST/live/workflows/extra.toml" <(printf 'extra workflow\n') || fail "publishing left the extra workflow in staging"
+grep -q 'np_install_manifest_rest' "$ROOT/install" || fail "the installer does not read the manifest"
+grep -q 'not in the built-in list' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-offline.rst" || fail "the offline page does not name extra manifest files"
+
+echo "136. a verified interrupted swap is finished, and an unverified one is undone"
+REC=$SCRATCH/recover
+mkdir -p "$REC/previous/0.9.0" "$REC/containers" "$REC/.staging/1.2.0"
+printf 'old-web\n' > "$REC/nextPYP.sif"
+NP_JOURNAL=$REC/.swap-in-progress
+: > "$NP_JOURNAL"
+printf 'new=1.2.0\nold=0.9.0\n' >> "$NP_JOURNAL"
+NP_HERE=$REC np_mv "$REC/nextPYP.sif" "$REC/previous/0.9.0/nextPYP.sif"
+[ ! -f "$REC/nextPYP.sif" ]
+undone=$(NP_HERE=$REC NP_CONTAINERS=$REC/containers np_recover_journal)
+printf '%s\n' "$undone" | grep -q 'The staged release is not verified. The previous version was restored.' || fail "an unverified swap was not restored"
+cmp -s "$REC/nextPYP.sif" <(printf 'old-web\n') || fail "the previous file was not restored"
+[ ! -f "$REC/.swap-in-progress" ] || fail "the unverified journal was left in place"
+printf 'new-web\n' > "$REC/.staging/1.2.0/nextPYP.sif"
+sum=$(sha256sum "$REC/.staging/1.2.0/nextPYP.sif" | awk '{ print $1 }')
+printf '%s  nextPYP.sif\n' "$sum" > "$REC/.staging/1.2.0/SHA256SUMS"
+printf 'old-web\n' > "$REC/nextPYP.sif"
+: > "$REC/.swap-in-progress"
+printf 'new=1.2.0\nold=0.9.0\n' >> "$REC/.swap-in-progress"
+NP_HERE=$REC np_mv "$REC/nextPYP.sif" "$REC/previous/0.9.0/nextPYP.sif"
+done_swap=$(NP_HERE=$REC NP_CONTAINERS=$REC/containers np_recover_journal)
+printf '%s\n' "$done_swap" | grep -q 'The staged release 1.2.0 is verified. The interrupted swap was completed.' || fail "a verified swap was not completed"
+cmp -s "$REC/nextPYP.sif" <(printf 'new-web\n') || fail "the verified swap did not install the new file"
+assert_eq "$(NP_HERE=$REC np_installed_get version)" "1.2.0"
+[ ! -f "$REC/.swap-in-progress" ] || fail "the completed journal was left in place"
+grep -q 'The interrupted swap was completed.' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name a completed swap"
+
+echo "137. a container that does not start names the likely cause"
+HINT=$SCRATCH/smoke-hint
+mkdir -p "$HINT/containers"
+printf 'web\n' > "$HINT/nextPYP.sif"
+printf 'pyp\n' > "$HINT/containers/pyp.sif"
+cat > "$SCRATCH/smoke-fail" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod 0755 "$SCRATCH/smoke-fail"
+printf 'Enforcing\n' > "$SCRATCH/not-used"
+cat > "$SCRATCH/say-enforcing" << 'EOF'
+#!/bin/sh
+printf '%s\n' Enforcing
+EOF
+cat > "$SCRATCH/say-disabled" << 'EOF'
+#!/bin/sh
+printf '%s\n' Disabled
+EOF
+chmod 0755 "$SCRATCH/say-enforcing" "$SCRATCH/say-disabled"
+: > "$SCRATCH/starter-present"
+out=$(NP_HERE=$HINT NP_CONTAINERS=$HINT/containers NP_APPTAINER=$SCRATCH/smoke-fail \
+	NP_APPARMOR_RESTRICT=1 NP_APPARMOR_PROFILE=$SCRATCH/no-such-profile \
+	NP_GETENFORCE=$SCRATCH/say-disabled NP_APPTAINER_STARTER=$SCRATCH/starter-present \
+	np_smoke || true)
+printf '%s\n' "$out" | grep -q 'AppArmor restricts unprivileged user namespaces' || fail "a missing AppArmor profile was not named"
+out=$(NP_HERE=$HINT NP_CONTAINERS=$HINT/containers NP_APPTAINER=$SCRATCH/smoke-fail \
+	NP_APPARMOR_RESTRICT=0 NP_GETENFORCE=$SCRATCH/say-enforcing \
+	NP_APPTAINER_STARTER=$SCRATCH/starter-present \
+	np_smoke || true)
+printf '%s\n' "$out" | grep -q 'SELinux is Enforcing' || fail "SELinux was not named"
+out=$(NP_HERE=$HINT NP_CONTAINERS=$HINT/containers NP_APPTAINER=$SCRATCH/smoke-fail \
+	NP_APPARMOR_RESTRICT=0 NP_GETENFORCE=$SCRATCH/say-disabled \
+	NP_APPTAINER_STARTER=$SCRATCH/no-such-starter \
+	np_smoke || true)
+printf '%s\n' "$out" | grep -q "Apptainer's setuid starter is not installed." || fail "a missing setuid starter was not named"
+cat > "$SCRATCH/smoke-gpu" << 'EOF'
+#!/bin/sh
+case "$*" in
+	*nvidia-smi*) exit 1 ;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/smoke-gpu"
+out=$(NP_HERE=$HINT NP_CONTAINERS=$HINT/containers NP_APPTAINER=$SCRATCH/smoke-gpu \
+	NP_SMOKE_GPU=1 NP_APPARMOR_RESTRICT=1 NP_APPARMOR_PROFILE=$SCRATCH/no-such-profile \
+	np_smoke || true)
+printf '%s\n' "$out" | grep -q 'The compute container did not see the GPU.' || fail "the GPU failure was not named"
+if printf '%s\n' "$out" | grep -q 'AppArmor restricts'; then
+	fail "a GPU failure was blamed on AppArmor"
+fi
+grep -q 'missing setuid starter' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the smoke causes"
+
+echo "138. the GPU smoke test reports the driver and CUDA versions"
+GPUH=$SCRATCH/gpu-hint
+mkdir -p "$GPUH/containers"
+printf 'web\n' > "$GPUH/nextPYP.sif"
+printf 'pyp\n' > "$GPUH/containers/pyp.sif"
+cat > "$SCRATCH/smi-ok" << 'EOF'
+#!/bin/sh
+case "$*" in
+	*nvidia-smi*)
+		printf '%s\n' 'NVIDIA-SMI 550.54.14    Driver Version: 550.54.14    CUDA Version: 12.4'
+		;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/smi-ok"
+out=$(NP_HERE=$GPUH NP_CONTAINERS=$GPUH/containers NP_APPTAINER=$SCRATCH/smi-ok NP_SMOKE_GPU=1 np_smoke)
+printf '%s\n' "$out" | grep -q 'GPU driver: 550.54.14. CUDA: 12.4.' || fail "the driver and CUDA versions were not reported"
+cat > "$SCRATCH/smi-bad" << 'EOF'
+#!/bin/sh
+case "$*" in
+	*nvidia-smi*) exit 1 ;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/smi-bad"
+out=$(NP_HERE=$GPUH NP_CONTAINERS=$GPUH/containers NP_APPTAINER=$SCRATCH/smi-bad NP_SMOKE_GPU=1 np_smoke || true)
+printf '%s\n' "$out" | grep -q 'The driver inside the container must match the host driver.' || fail "a GPU failure did not name the driver"
+grep -q 'GPU driver:' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the GPU driver line"
+
+echo "139. activation refuses a live socket, a user service, or an Apptainer instance"
+LIVE=$SCRATCH/live-svc
+mkdir -p "$LIVE/local/sock"
+SOCK="$LIVE/local/sock/host-processor-$$" python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.bind(os.environ["SOCK"])'
+rc=0
+( trap - EXIT
+	NP_HERE=$LIVE NP_LOCAL=$LIVE/local NP_MANAGE_SERVICE=1 np_refuse_live_service >"$SCRATCH/live-manage.out" 2>&1 ) || rc=$?
+[ "$rc" = 0 ] || fail "upgrade was refused while it is allowed to stop the website, exit $rc"
+rc=0
+( trap - EXIT
+	NP_HERE=$LIVE NP_LOCAL=$LIVE/local np_refuse_live_service >"$SCRATCH/live-sock.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "a live socket exited $rc, expected 8"
+grep -q "A live socket is still open: $LIVE/local/sock/host-processor-$$" "$SCRATCH/live-sock.out" || fail "the live socket was not named"
+rm -f "$LIVE/local/sock/host-processor-$$"
+printf '#!/bin/sh\nprintf "nextPYP\\n"\n' > "$SCRATCH/instances"
+chmod 0755 "$SCRATCH/instances"
+rc=0
+( trap - EXIT
+	NP_HERE=$LIVE NP_LOCAL=$LIVE/local NP_INSTANCE_LIST=$SCRATCH/instances np_refuse_live_service >"$SCRATCH/live-inst.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "an Apptainer instance exited $rc, expected 8"
+grep -q 'An Apptainer instance named nextPYP is running.' "$SCRATCH/live-inst.out" || fail "the instance was not named"
+printf '#!/bin/sh\ncase "$*" in *"--user is-active --quiet nextpyp"*) exit 0 ;; *) exit 1 ;; esac\n' > "$SCRATCH/user-unit"
+chmod 0755 "$SCRATCH/user-unit"
+rc=0
+( trap - EXIT
+	NP_HERE=$LIVE NP_LOCAL=$LIVE/local NP_SYSTEMCTL=$SCRATCH/user-unit np_refuse_live_service >"$SCRATCH/live-user.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "a user service exited $rc, expected 8"
+grep -q 'The user service nextpyp is running.' "$SCRATCH/live-user.out" || fail "the user service was not named"
+grep -q 'Apptainer instance named' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name a live instance"
+
+echo "140. version-info.js is only a list of versions and is never executed"
+INFO=$SCRATCH/version-info.js
+MARK=$SCRATCH/version-info-ran
+cat > "$INFO" << 'EOF'
+var versions = [
+  "0.7.6",
+  "latest"
+];
+EOF
+got=$(np_parse_version_info "$INFO") || fail "parser rejected a version list, exit $?"
+printf '%s\n' "$got" | grep -qx '0.7.6' || fail "the version list omitted 0.7.6"
+printf '%s\n' "$got" | grep -qx 'latest' || fail "the version list omitted latest"
+cat > "$INFO" << EOF
+var versions = ["0.7.0"];
+require("child_process").execSync("touch $MARK")
+EOF
+rc=0
+np_parse_version_info "$INFO" >/dev/null || rc=$?
+[ "$rc" = 1 ] || fail "a version list with code exited $rc, expected 1"
+[ ! -e "$MARK" ] || fail "version-info.js was executed"
+VHOME=$SCRATCH/version-home
+mkdir -p "$VHOME"
+printf 'version = "1.2.0"\n' > "$VHOME/installed.toml"
+cp "$INFO" "$VHOME/version-info.js"
+rc=0
+bad=$(NP_HERE=$VHOME NP_LOCAL=$VHOME NP_SHARED=$VHOME NP_SHARED_EXEC=$VHOME NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor) || rc=$?
+[ "$rc" = 1 ] || fail "doctor accepted a version list with code, exit $rc"
+printf '%s\n' "$bad" | grep -q 'version-info.js was not used' || fail "doctor did not reject the version list"
+printf 'var versions = ["1.2.0"];\n' > "$VHOME/version-info.js"
+ok=$(NP_HERE=$VHOME NP_LOCAL=$VHOME NP_SHARED=$VHOME NP_SHARED_EXEC=$VHOME NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor || true)
+printf '%s\n' "$ok" | grep -q 'version-info.js: 1.2.0' || fail "doctor did not report the version list"
+grep -q 'never executed' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not say version-info.js is never executed"
+
+echo "141. the service account cannot set maintenance or the download status"
+SVC=$SCRATCH/svc-writer
+mkdir -p "$SVC/containers"
+printf 'version = "1.2.0"\nowner = "alice"\n' > "$SVC/installed.toml"
+printf 'PYP_USER=nextpyp\n' > "$SVC/install.env"
+rc=0
+( trap - EXIT
+	NP_HERE=$SVC NP_LOCAL=$SVC NP_SHARED_EXEC=$SVC NP_CONTAINERS=$SVC/containers \
+	NP_USER_NAME=nextpyp np_maintenance_on "from the website" >"$SCRATCH/svc-maint.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "maintenance by the service account exited $rc, expected 8"
+[ ! -e "$SVC/maintenance" ] || fail "the service account created the maintenance flag"
+grep -q 'The service account nextpyp cannot change this.' "$SCRATCH/svc-maint.out" || fail "the refusal did not name the service account"
+rc=0
+( trap - EXIT
+	NP_HERE=$SVC NP_LOCAL=$SVC NP_SHARED_EXEC=$SVC NP_CONTAINERS=$SVC/containers \
+	NP_USER_NAME=nextpyp np_write_fetch_status downloading 1 2 >"$SCRATCH/svc-fetch.out" 2>&1 ) || rc=$?
+[ "$rc" = 8 ] || fail "download status by the service account exited $rc, expected 8"
+[ ! -e "$SVC/containers/fetch-status.json" ] || fail "the service account wrote the download status"
+NP_HERE=$SVC NP_LOCAL=$SVC NP_SHARED_EXEC=$SVC NP_CONTAINERS=$SVC/containers \
+	NP_USER_NAME=alice np_maintenance_on "planned"
+[ -f "$SVC/maintenance" ] || fail "the administrator could not turn maintenance on"
+printf 'version = "1.2.0"\nowner = "nextpyp"\n' > "$SVC/installed.toml"
+rm -f "$SVC/maintenance"
+NP_HERE=$SVC NP_LOCAL=$SVC NP_SHARED_EXEC=$SVC NP_CONTAINERS=$SVC/containers \
+	NP_USER_NAME=nextpyp np_maintenance_on "user mode"
+[ -f "$SVC/maintenance" ] || fail "a user-mode owner could not turn maintenance on"
+grep -q 'cannot turn maintenance on' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name the service-account refusal"
+
+echo "142. a support bundle keeps the three newest install transcripts"
+BUN=$SCRATCH/bundle-three
+mkdir -p "$BUN/logs" "$BUN/local/logs"
+printf 'version = "1.0.0"\nowner = "%s"\n' "$(id -un)" > "$BUN/installed.toml"
+base=$(date +%s)
+i=1
+while [ "$i" -le 5 ]; do
+	printf 'transcript %s\n' "$i" > "$BUN/logs/upgrade-2020010${i}T000000Z.log"
+	touch -d "@$((base + i))" "$BUN/logs/upgrade-2020010${i}T000000Z.log"
+	i=$((i + 1))
+done
+printf 'web log\n' > "$BUN/local/logs/micromon"
+NP_HERE=$BUN NP_LOCAL=$BUN/local NP_SHARED=$BUN NP_SHARED_EXEC=$BUN NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= \
+	np_support_bundle >"$SCRATCH/bundle-three.out"
+archive=$(echo "$BUN"/support-*.tar.gz)
+[ -f "$archive" ] || fail "no support archive was written"
+tar -tzf "$archive" > "$SCRATCH/bundle-three-list"
+grep -q 'bundle/logs/logs-upgrade-20200105T000000Z.log' "$SCRATCH/bundle-three-list" || fail "the newest transcript was omitted"
+grep -q 'bundle/logs/logs-upgrade-20200104T000000Z.log' "$SCRATCH/bundle-three-list" || fail "the second newest transcript was omitted"
+grep -q 'bundle/logs/logs-upgrade-20200103T000000Z.log' "$SCRATCH/bundle-three-list" || fail "the third newest transcript was omitted"
+if grep -q 'upgrade-20200101T000000Z.log' "$SCRATCH/bundle-three-list"; then
+	fail "an older transcript was packed"
+fi
+if grep -q 'upgrade-20200102T000000Z.log' "$SCRATCH/bundle-three-list"; then
+	fail "the fourth transcript was packed"
+fi
+grep -q 'bundle/logs/logs-micromon' "$SCRATCH/bundle-three-list" || fail "the website log was omitted"
+grep -q 'Up to three of the newest install transcripts are included.' "$SCRATCH/bundle-three.out" || fail "the transcript limit was not announced"
+grep -q 'three newest install transcripts' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the transcript limit"
+
+echo "143. reverse-proxy docs say how to forward /pyp and drop the user header"
+AUTH=$SCRATCH/rpc-auth
+mkdir -p "$AUTH"
+printf 'auth = "reverse-proxy"\n' > "$AUTH/config.toml"
+out=$(NP_HERE=$AUTH np_doctor_auth)
+printf '%s\n' "$out" | grep -q 'The /pyp path uses a token.' || fail "doctor did not name the /pyp token"
+printf '%s\n' "$out" | grep -q 'Drop a client-supplied X-userid' || fail "doctor did not say to drop the client header"
+page=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/enable-login.rst
+grep -q 'proxy_set_header X-userid ""' "$page" || fail "the login page has no nginx snippet"
+grep -q 'RequestHeader unset X-userid' "$page" || fail "the login page has no Apache snippet"
+grep -q 'without an interactive login page' "$page" || fail "the login page does not say to forward /pyp"
+
+echo "144. the signature check keeps its gpg home in the install directory"
+GPGH=$SCRATCH/gpg-home
+mkdir -p "$GPGH"
+printf 'abc  nextPYP.sif\n' > "$GPGH/SHA256SUMS"
+printf 'sig\n' > "$GPGH/SHA256SUMS.asc"
+cat > "$SCRATCH/gpg-home-bin" << 'EOF'
+#!/bin/sh
+prev=
+for a in "$@"; do
+	if [ "$prev" = "--homedir" ]; then
+		printf '%s\n' "$a" > "$NP_GPG_HOME_OUT"
+		stat -c '%a' "$a" > "$NP_GPG_MODE_OUT"
+	fi
+	prev=$a
+done
+printf '%s\n' "[GNUPG:] VALIDSIG B718ABAD58A8687BF070E4EF6E7FB3FB9344BA32 2026-11-05 1793845069 0 4 0 1 8 00 B718ABAD58A8687BF070E4EF6E7FB3FB9344BA32"
+exit 0
+EOF
+chmod 0755 "$SCRATCH/gpg-home-bin"
+NP_HERE=$GPGH NP_GPG=$SCRATCH/gpg-home-bin NP_GPG_HOME_OUT=$SCRATCH/gpg-home-path \
+	NP_GPG_MODE_OUT=$SCRATCH/gpg-home-mode np_verify_signature "$GPGH/SHA256SUMS" >/dev/null
+home=$(cat "$SCRATCH/gpg-home-path")
+case "$home" in
+	"$GPGH"/.gpg.*) ;;
+	*) fail "the gpg home was not in the install directory: $home" ;;
+esac
+[ "$(cat "$SCRATCH/gpg-home-mode")" = "700" ] || fail "the gpg home was not mode 700"
+[ ! -d "$home" ] || fail "the gpg home was left behind"
+find "$GPGH" -name '.gpg-status.*' | grep -q . && fail "the gpg status file was left behind"
+grep -q 'mode ``0700``' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name the private gpg home"
+
+echo "145. a support bundle is assembled in a private install directory"
+PRIV=$SCRATCH/support-private
+mkdir -p "$PRIV"
+printf 'version = "1.0.0"\nowner = "%s"\n' "$(id -un)" > "$PRIV/installed.toml"
+work=$(NP_HERE=$PRIV np_support_work)
+case "$work" in
+	"$PRIV"/.support.*) ;;
+	*) fail "the bundle directory was not in the install folder: $work" ;;
+esac
+[ "$(stat -c '%a' "$work")" = "700" ] || fail "the bundle directory was not mode 700"
+rm -rf "$work"
+NP_HERE=$PRIV NP_LOCAL=$PRIV NP_SHARED=$PRIV NP_SHARED_EXEC=$PRIV NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= \
+	np_support_bundle >/dev/null
+if find "$PRIV" -name '.support.*' | grep -q .; then
+	fail "the bundle directory was left behind"
+fi
+grep -q 'private directory in that same folder' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name the private bundle directory"
+
+echo "146. a root file write is staged beside the step, not in /tmp"
+APPLY=$SCRATCH/root-apply
+mkdir -p "$APPLY/step" "$APPLY/bin" "$APPLY/dest"
+printf 'unit-body\n' > "$APPLY/step/body"
+printf '%s\n' "$APPLY/dest/nextPYP.service" > "$APPLY/step/dest"
+printf '644\n' > "$APPLY/step/mode"
+cat > "$APPLY/bin/mktemp" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$NP_MKTEMP_LOG"
+exec /usr/bin/mktemp "$@"
+EOF
+chmod 0755 "$APPLY/bin/mktemp"
+PATH="$APPLY/bin:/usr/bin:/bin" NP_EUID=0 NP_MKTEMP_LOG=$SCRATCH/mktemp-apply.log \
+	np_root_apply_file "$APPLY/step"
+case "$(cat "$SCRATCH/mktemp-apply.log")" in
+	"$APPLY/step/.apply."*) ;;
+	*) fail "the staged copy was not beside the step: $(cat "$SCRATCH/mktemp-apply.log")" ;;
+esac
+cmp -s "$APPLY/dest/nextPYP.service" "$APPLY/step/body" || fail "the installed file does not match the step"
+if find "$APPLY/step" -name '.apply.*' | grep -q .; then
+	fail "the staged copy was left behind"
+fi
+grep -q 'not placed in' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not say the staged copy stays out of /tmp"
+
+echo "147. a user-processor is refused unless it runs as the expected uid"
+EXPECT=$SCRATCH/expect-uid
+mkdir -p "$EXPECT/shared/user-processors" "$EXPECT/bin" "$EXPECT/local"
+printf 'helper\n' > "$EXPECT/shared/user-processors/user-processor-alice"
+chmod 0755 "$EXPECT/shared/user-processors/user-processor-alice"
+uid=$(stat -c %u "$EXPECT/shared/user-processors/user-processor-alice")
+cat > "$EXPECT/bin/prove-fail" << 'EOF'
+#!/bin/sh
+printf '%s %s %s\n' "$1" "$2" "$3" > "$NP_PROVE_LOG"
+echo "expected uid $2, but the effective uid is 9. The setuid bit did not change the user, so this command was not run." >&2
+exit 1
+EOF
+chmod 0755 "$EXPECT/bin/prove-fail"
+out=$(NP_HERE=$EXPECT NP_SHARED=$EXPECT/shared NP_LOCAL=$EXPECT/local NP_DOCTOR_VERBOSE=1 \
+	NP_PROVE_USER=$EXPECT/bin/prove-fail NP_PROVE_LOG=$SCRATCH/prove.log \
+	np_doctor || true)
+printf '%s\n' "$out" | grep -q "did not run as uid $uid" || fail "doctor did not refuse the helper: $out"
+printf '%s\n' "$out" | grep -q 'setuid bit did not change the user' || fail "doctor did not quote the uid mismatch"
+grep -q "$EXPECT/shared/user-processors/user-processor-alice $uid" "$SCRATCH/prove.log" || fail "the probe was not given the helper and the expected uid"
+cat > "$EXPECT/bin/prove-ok" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod 0755 "$EXPECT/bin/prove-ok"
+ok=$(NP_HERE=$EXPECT NP_SHARED=$EXPECT/shared NP_LOCAL=$EXPECT/local NP_DOCTOR_VERBOSE=1 \
+	NP_PROVE_USER=$EXPECT/bin/prove-ok \
+	np_doctor || true)
+printf '%s\n' "$ok" | grep -q "runs as uid $uid" || fail "doctor did not accept a helper that runs as its owner"
+grep -q 'np_prove_user_processor' "$ROOT/nextpyp" || fail "user-add does not prove the new helper"
+grep -q -- '--expect-uid' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/linux/userprocessor/UserProcessor.kt" || fail "the website does not pass --expect-uid"
+grep -q 'setuid bit did not change the user' "$ROOT/../src/userProcessor/src/main.rs" || fail "user-processor does not refuse a uid mismatch"
+grep -q -- '--expect-uid' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name --expect-uid"
+
+echo "148. a release check keeps its error text in the install directory"
+PRE=$SCRATCH/preflight-home
+mkdir -p "$PRE/bin"
+cat > "$PRE/bin/mktemp" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_MKTEMP_LOG"
+exec /usr/bin/mktemp "$@"
+EOF
+chmod 0755 "$PRE/bin/mktemp"
+cat > "$PRE/bin/fetch" << 'EOF'
+#!/bin/sh
+err=$(ls "$NP_HERE"/.fetch-err.* 2>/dev/null | head -n 1)
+hdr=$(ls "$NP_HERE"/.fetch-hdr.* 2>/dev/null | head -n 1)
+stat -c %a "$err" > "$NP_MODE_LOG"
+stat -c %a "$hdr" > "$NP_HDR_MODE"
+echo "certificate problem" >&2
+exit 1
+EOF
+chmod 0755 "$PRE/bin/fetch"
+rc=0
+(
+	trap - EXIT
+	unset PYP_DIST
+	PATH="$PRE/bin:/usr/bin:/bin" NP_HERE=$PRE NP_FETCH=$PRE/bin/fetch \
+		NP_MKTEMP_LOG=$SCRATCH/fetch-mktemp.log NP_MODE_LOG=$SCRATCH/fetch-mode.log \
+		NP_HDR_MODE=$SCRATCH/fetch-hdr-mode.log \
+		np_network_preflight "https://example.invalid/SHA256SUMS"
+) || rc=$?
+[ "$rc" != 0 ] || fail "a failed release check succeeded"
+grep -q "$PRE/.fetch-err." "$SCRATCH/fetch-mktemp.log" || fail "the error file was not in the install directory"
+grep -q "$PRE/.fetch-hdr." "$SCRATCH/fetch-mktemp.log" || fail "the header file was not in the install directory"
+assert_eq "$(cat "$SCRATCH/fetch-mode.log")" "600"
+assert_eq "$(cat "$SCRATCH/fetch-hdr-mode.log")" "600"
+if find "$PRE" -name '.fetch-*' | grep -q .; then
+	fail "the release-check files were left behind"
+fi
+grep -q 'mode ``0600``' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not say the release check files are mode 0600"
+
+echo "all upgrade tests passed"

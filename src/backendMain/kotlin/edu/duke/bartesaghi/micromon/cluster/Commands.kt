@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.cluster.slurm.Gres
 import edu.duke.bartesaghi.micromon.createDirsIfNeeded
 import edu.duke.bartesaghi.micromon.readString
 import edu.duke.bartesaghi.micromon.writeString
+import edu.duke.bartesaghi.micromon.linux.Posix
 import edu.duke.bartesaghi.micromon.linux.userprocessor.editPermissionsAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.getListOfStrings
@@ -383,9 +384,16 @@ private fun apptainerWrapper(job: ClusterJob, container: Container): (String) ->
 
 	val prefix = mutableListOf(
 		"\"\$NEXTPYP_CONTAINERIZE\"",
-		"--id", "\"${container.id}\"",
-		"--pwd", "\"${job.dir}\""
+		"--id", "\"${container.id}\""
 	)
+	// Pin the chain to the container it started with. The launcher falls back to the live
+	// symlink when this is absent, which is every job from before pinning was recorded.
+	job.containerPath?.let { path ->
+		prefix.add("--sif")
+		prefix.add(Posix.quote(path))
+	}
+	prefix.add("--pwd")
+	prefix.add("\"${job.dir}\"")
 
 	// turn on NVidia support if the job requested a GPU specifically
 	val requestedGpu = job.argsParsed

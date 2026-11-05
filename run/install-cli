@@ -53,7 +53,27 @@ download "$cli" "pyp_gain.sh" "$wwwcli" ugo=rx
 download "$cli" "pyp_mask.sh" "$wwwcli" ugo=rx
 download "$cli" "pyp_prl.sh" "$wwwcli" ugo=rx
 download "$cli" "pyp_rlp.sh" "$wwwcli" ugo=rx
-download "$here" "pyp.sif" "$www" go=r
+
+# Never write the live pyp.sif with wget -O. If that name is a symlink,
+# wget would follow it and truncate the versioned file under running jobs.
+stage="$here/.staging/$version"
+mkdir -p "$stage"
+download "$stage" "pyp.sif" "$www" a-w
+final="$here/pyp-$version.sif"
+if [ -e "$final" ] && [ ! -L "$final" ]; then
+  echo "Keeping the existing $final."
+  echo "The new file remains at $stage/pyp.sif"
+else
+  mv -f "$stage/pyp.sif" "$final"
+  chmod 0444 "$final"
+fi
+live="$here/pyp.sif"
+if [ -f "$live" ] && [ ! -L "$live" ]; then
+  aside="$here/pyp-previous-$$.sif"
+  echo "Moving the existing pyp.sif aside to $aside"
+  mv -f "$live" "$aside"
+fi
+ln -sfn "pyp-$version.sif" "$live"
 
 # create symlinks to executables
 ln="ln -sf"

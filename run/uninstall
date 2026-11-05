@@ -3,6 +3,11 @@
 
 # find the installation folder
 # NOTE: this logic is re-used in the nexpyp script, so changes here should be synchronized there too
+# NP_UNINSTALL_HERE is for tests, so this script can be aimed at a scratch tree.
+if [ -n "${NP_UNINSTALL_HERE:-}" ]; then
+  installDir="$NP_UNINSTALL_HERE"
+  echo "Uninstalling the tree given by NP_UNINSTALL_HERE: $installDir"
+else
 canonDir="/opt/nextpyp"
 scriptDir="$(dirname "$(realpath "$0")")"
 if [ -L "$canonDir" ]; then
@@ -22,6 +27,7 @@ else
   echo " * $canonDir"
   echo " * $scriptDir"
   exit 1
+fi
 fi
 
 
@@ -112,20 +118,60 @@ installDo=$(folder_do "$installDir")
 sharedDataDo=$(folder_do "$sharedDataDir")
 sharedExecDo=$(folder_do "$sharedExecDir")
 
+purge=0
+if [ "${1:-}" = "--purge" ]; then
+  purge=1
+elif [ -n "${1:-}" ]; then
+  echo "Usage: ./uninstall [--purge]" >&2
+  exit 2
+fi
+
+if [ "$purge" = 1 ]; then
+  echo "These folders will be deleted:"
+  echo "  $localDir"
+  echo "  $sharedDataDir"
+  echo "  $sharedExecDir/config.toml"
+  echo "  $installDir/workflows"
+  if [ -d "$installDir/logs" ]; then
+    echo "  $installDir/logs"
+    for transcript in "$installDir/logs"/*; do
+      if [ -f "$transcript" ]; then
+        echo "  transcript: $transcript"
+      fi
+    done
+  fi
+  if [ -n "${NP_READ_LINE:-}" ]; then
+    answer=$NP_READ_LINE
+  elif [ -t 0 ] || [ "${NP_TTY:-}" = 1 ]; then
+    printf 'Type purge to delete them: ' >&2
+    read -r answer || answer=
+  else
+    echo "ERROR: ./uninstall --purge needs a terminal so you can confirm the folders above." >&2
+    echo "       Re-run it from a terminal and type purge." >&2
+    exit 8
+  fi
+  if [ "$answer" != "purge" ]; then
+    echo "ERROR: Uninstall was not started." >&2
+    echo "       The confirmation was not purge." >&2
+    exit 8
+  fi
+fi
 
 echo "Uninstalling nextPYP ..."
 
 
 if [ "$oscaps" = "root" ]; then
 
-  # uninstall systemd integrations
-  appDaemon="nextPYP"
-  systemctl disable $appDaemon 2> /dev/null
-  systemctl stop $appDaemon 2> /dev/null
-  rm "/lib/systemd/system/$appDaemon.service" 2> /dev/null
-
-  # poke systemd to recognize the removal of the daemon
-  systemctl daemon-reload
+  # uninstall systemd integrations. The unit names live in one list with doctor and support-bundle.
+  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
+  if [ -f "$ops_lib" ]; then
+    bash -c 'source "$1"; np_uninstall_units' _ "$ops_lib"
+  else
+    systemctl disable nextPYP 2> /dev/null
+    systemctl stop nextPYP 2> /dev/null
+    rm "/lib/systemd/system/nextPYP.service" 2> /dev/null
+    systemctl daemon-reload
+  fi
 
   # delete the canonical link
   canonDir=/opt/nextpyp
@@ -147,15 +193,51 @@ $installDo rm "$installDir/install-rprox" 2> /dev/null
 $installDo rm "$installDir/user-processor" 2> /dev/null
 $sharedExecDo rm -rf "$sharedExecDir/containers" 2> /dev/null
 
-# remove the setuid executables
-$sharedDataDo rm -rf "$sharedDataDir/user-processors" 2> /dev/null
+# Upgrade artifacts. The live database and its snapshots stay unless --purge.
+echo "Removing upgrade artifacts:"
+for extra in "$installDir/installed.toml" "$installDir/.swap-in-progress" "$installDir/maintenance" "$installDir/lib/nextpyp-ops.sh"; do
+  if [ -e "$extra" ]; then
+    echo "  $extra"
+    $installDo rm -f "$extra"
+  fi
+done
+if [ -d "$installDir/.staging" ]; then
+  echo "  $installDir/.staging"
+  $installDo rm -rf "$installDir/.staging"
+fi
+if [ -d "$installDir/previous" ]; then
+  echo "  $installDir/previous"
+  $installDo rm -rf "$installDir/previous"
+fi
+for failed in "$installDir"/failed-*; do
+  if [ -d "$failed" ]; then
+    echo "  $failed"
+    $installDo rm -rf "$failed"
+  fi
+done
 
+if [ "$purge" = 1 ]; then
+  localDo=$(folder_do "$localDir")
+  $localDo rm -rf "$localDir"
+  $sharedDataDo rm -rf "$sharedDataDir"
+  $sharedExecDo rm -f "$sharedExecDir/config.toml"
+  $installDo rm -rf "$installDir/workflows"
+  if [ -d "$installDir/logs" ]; then
+    $installDo rm -rf "$installDir/logs"
+  fi
+  echo "Deleted the data folders named above."
+else
+  echo "Left in place:"
+  echo "  $localDir"
+  echo "  $sharedDataDir"
+  echo "  $sharedExecDir/config.toml"
+  echo "  $installDir/workflows"
+  for snap in "$localDir"/db.previous-* "$localDir"/db.failed-* "$localDir"/db.manual-*; do
+    if [ -e "$snap" ]; then
+      echo "  database backup: $snap"
+    fi
+  done
+  echo "To delete these as well, run: ./uninstall --purge"
+fi
 
 echo "Finished uninstalling nextPYP"
-echo "The configuration file was not deleted, at:"
-echo "  $sharedExecDir/config.toml"
-echo "Folders containing files created by users were also not deleted:"
-echo "  $localDir"
-echo "  $sharedDataDir"
-echo "  $installDir/workflows"
-echo "If you wish to delete all of these as well, then it's safe to delete them now."

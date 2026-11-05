@@ -43,55 +43,10 @@ class PseudoCluster(val config: Config.Standalone) : Cluster {
 		val created = Instant.now()!!
 
 		// parse the arguments
-		private val args = clusterJob.argsParsed
-
-		// CPU arguments will look like: --cpus-per-task=5
-		val numCpus: Int? =
-			args
-				.firstOrNull { (name, _) -> name == "cpus-per-task" }
-				?.let { (_, value) ->
-					when (val i = value.toIntOrNull()) {
-						null -> {
-							Backend.log.warn("--cpus-per-task value unrecognizable: $value")
-							null
-						}
-						else -> i
-					}
-				}
-
-		// memory arguments will look like: --mem=5G
-		val memGiB: Int? =
-			args
-				.firstOrNull { (name, _) -> name == "mem" }
-				?.let { (_, value) ->
-					if (value.endsWith('G') || value.endsWith('g')) {
-						value.substring(0, value.length - 1)
-							.toIntOrNull()
-					} else {
-						Backend.log.warn("--mem value unrecognizable: $value")
-						null
-					}
-				}
-
-		// generic resources (including GPU) arguments will look like:
-		// --gres=gpu:1
-		// --gres=foo:bar,cow:moo:5g
-		val numGpus: Int? =
-			args
-				.firstOrNull { (name, _) -> name == "gres" }
-				?.let { (_, value) -> Gres.parseAll(value) }
-				?.firstOrNull { it.isGpu }
-				?.count
-				?.expand()
-				?.let { count ->
-					if (count <= Int.MAX_VALUE) {
-						count.toInt()
-					} else {
-						// unlikely to ever happen in the real world,
-						// but someone could easily request 6G gpus if they really wanted ...
-						throw IllegalArgumentException("number of GPUs requested overflows int: $count")
-					}
-				}
+		private val request = StandaloneRequest.parse(clusterJob.argsParsed) { Backend.log.warn(it) }
+		val numCpus: Int? get() = request.numCpus
+		val memGiB: Int? get() = request.memGiB
+		val numGpus: Int? get() = request.numGpus
 
 		val requestedResources: List<Pair<Int,Resource.Type>> =
 			ArrayList<Pair<Int,Resource.Type>>().apply {
@@ -465,14 +420,22 @@ class PseudoCluster(val config: Config.Standalone) : Cluster {
 
 		// these are errors caused by users (rather than programmers),
 		// so remap the error types so the errors can be shown in the UI
-		try {
+		val request = try {
 
 			// validate any gres arguments
 			args.filter { (name, _) -> name == "gres" }
 				.forEach { (_, value) -> Gres.parseAll(value) }
 
+			StandaloneRequest.parse(args) { Backend.log.warn(it) }
+
 		} catch (t: Throwable) {
 			throw ClusterJob.ValidationFailedException(t)
+		}
+
+		// a request for more than this machine has would wait forever, so refuse it now
+		val problems = request.overCapacity(config)
+		if (problems.isNotEmpty()) {
+			throw ClusterJob.ValidationFailedException(problems.joinToString("\n"))
 		}
 	}
 

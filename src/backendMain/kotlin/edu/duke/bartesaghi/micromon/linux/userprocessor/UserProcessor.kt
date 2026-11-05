@@ -32,6 +32,7 @@ class UserProcessorException(val path: Path, val problems: List<String>) : Runti
 class UserProcessor(
 	val path: Path,
 	val username: String,
+	val uid: UInt,
 	private val log: Logger,
 	private val subproc: HostProcessor.StreamingProcess,
 	private val socket: SocketChannel
@@ -160,14 +161,18 @@ class UserProcessor(
 			val log = LoggerFactory.getLogger("UserProcessor:$username")
 
 			// start a user processor via the host processor
-			val (path, subproc) = slowIOs {
+			val (path, uid, subproc) = slowIOs {
 
 				log.debug("Starting user processor")
 				val path = find(hostProcessor, username)
+				val uid = hostProcessor.uid(username)
+					?: throw UserProcessorException(path, listOf("Unknown username: $username"))
 				val subproc = hostProcessor.execStream(
 					Command(
 						path.toString(),
 						ArrayList<String>().apply {
+							add("--expect-uid")
+							add(uid.toString())
 							if (tracingLog != null) {
 								addAll(listOf("--log", tracingLog))
 							}
@@ -204,7 +209,7 @@ class UserProcessor(
 					}
 				}
 
-				path to subproc
+				Triple(path, uid, subproc)
 			}
 
 			// NOTE: the subprocess has started now:
@@ -269,7 +274,7 @@ class UserProcessor(
 			}
 			log.debug("connected to server")
 
-			return UserProcessor(path, username, log, subproc, socket)
+			return UserProcessor(path, username, uid, log, subproc, socket)
 		}
 
 		suspend fun HostProcessor.StreamingProcess.close(log: Logger) {
@@ -640,6 +645,8 @@ class UserProcessor(
 
 	fun wrap(cmd: Command, quiet: Boolean = false): Command {
 		val args = ArrayList<String>()
+		args.add("--expect-uid")
+		args.add(uid.toString())
 		if (quiet) {
 			args.add("--quiet")
 		}

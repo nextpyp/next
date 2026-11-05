@@ -199,7 +199,11 @@ class Config(toml: String) {
 		val maxProjectsPerUser: Int?,
 		/** When true, independent dependency chains can run in parallel; when false, only one job runs per project at a time. */
 		val allowParallelJobRuns: Boolean,
-		val minPasswordLength: Int
+		val minPasswordLength: Int,
+		/** Peers allowed to supply [authHeader]. Default is loopback only. */
+		val trustedProxies: List<String>,
+		/** Request header that carries the already-authenticated user id. */
+		val authHeader: String
 	) {
 
 		data class Filesystem(
@@ -264,7 +268,11 @@ class Config(toml: String) {
 				demo = getBoolean("demo") ?: false,
 				maxProjectsPerUser = getInt("maxProjectsPerUser"),
 				allowParallelJobRuns = getBoolean("allowParallelJobRuns") ?: true,
-				minPasswordLength = getInt("minPasswordLength") ?: 12
+				minPasswordLength = getInt("minPasswordLength") ?: 12,
+				trustedProxies = getArray("trustedProxies")?.run {
+					indices.map { getString(it) }.filter { it.isNotBlank() }
+				}?.takeIf { it.isNotEmpty() } ?: listOf("127.0.0.1", "::1"),
+				authHeader = getString("authHeader")?.takeIf { it.isNotBlank() } ?: "X-userid"
 			)
 		}
 
@@ -353,6 +361,8 @@ class Config(toml: String) {
 			|    workflow dirs:  ${web.workflowDirs.joinToString("\n$indent")}
 			|        demo mode:  ${web.demo}
 			|    parallel jobs:  ${web.allowParallelJobRuns}
+			|   trusted proxies:  ${web.trustedProxies.joinToString(", ")}
+			|       auth header:  ${web.authHeader}
 		""".trimMargin())
 	}.toString()
 
