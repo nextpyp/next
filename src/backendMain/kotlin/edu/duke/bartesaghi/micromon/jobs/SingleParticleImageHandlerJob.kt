@@ -13,16 +13,24 @@ import org.bson.Document
 import org.bson.conversions.Bson
 
 
+/** Status line written when relion_image_handler publishes a reconstruction. */
+interface ImageHandlerStatus {
+	var latestReconstructionId: String?
+	var mapSize: String?
+	var densityRange: String?
+}
+
+
 class SingleParticleImageHandlerJob(
 	userId: String,
 	projectId: String
-) : Job(userId, projectId, config) {
+) : Job(userId, projectId, config), ImageHandlerStatus {
 
 	val args = JobArgs<SingleParticleImageHandlerArgs>()
 	var inRefinements: CommonJobData.DataId? by InputProp(config.refinements)
-	var latestReconstructionId: String? = null
-	var mapSize: String? = null
-	var densityRange: String? = null
+	override var latestReconstructionId: String? = null
+	override var mapSize: String? = null
+	override var densityRange: String? = null
 
 	companion object : JobInfo {
 

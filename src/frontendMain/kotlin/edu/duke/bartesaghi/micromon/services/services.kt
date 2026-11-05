@@ -61,6 +61,7 @@ object Services {
 	val singleParticlePostprocessing = SingleParticlePostprocessingService()
 	val singleParticleMasking = SingleParticleMaskingService()
 	val singleParticleImageHandler = SingleParticleImageHandlerService()
+	val singleParticleStackHandler = SingleParticleStackHandlerService()
 	val tomography3DAVG = Tomography3DAVGService()
 	val tomographySvaCenter = TomographySvaCenterService()
 	val tomographySvaClassify = TomographySvaClassifyService()

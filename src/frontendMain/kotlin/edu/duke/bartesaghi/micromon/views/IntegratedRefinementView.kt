@@ -23,6 +23,7 @@ private val refinementNodes = listOf(
 	SingleParticlePostprocessingNode,
 	SingleParticleMaskingNode,
 	SingleParticleImageHandlerNode,
+	SingleParticleStackHandlerNode,
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
 	TomographyRelionClass3dNode,
@@ -367,7 +368,8 @@ class IntegratedRefinementView(
 		val singleMode = nodeInfo in listOf(
 			SingleParticlePostprocessingNode,
 			SingleParticleMaskingNode,
-			SingleParticleImageHandlerNode
+			SingleParticleImageHandlerNode,
+			SingleParticleStackHandlerNode
 		)
 
 		val maskMapsLazyTab = if (nodeInfo == SingleParticleMaskingNode) {
@@ -542,6 +544,7 @@ class IntegratedRefinementView(
 		}
 
 		val imageStack = (job as? SingleParticleImageHandlerData)?.isImageStack() == true
+			|| (job as? SingleParticleStackHandlerData)?.isImageStack() == true
 		val threeDeeLazyTab = if (imageStack) {
 			null
 		} else {

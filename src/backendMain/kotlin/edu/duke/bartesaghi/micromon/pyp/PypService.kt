@@ -412,7 +412,7 @@ object PypService {
 				val particlesTotal = formatter.format(metadata.particlesTotal.toInt())
 				val job = Job.fromIdOrThrow(owner.job.idOrThrow)
 				val mapMetadata = params.getObjectOrThrow("metadata")
-				if (job is SingleParticleImageHandlerJob) {
+				if (job is ImageHandlerStatus) {
 					job.latestReconstructionId = reconstructionId
 					job.mapSize = mapMetadata.getString("map_size").orEmpty()
 					val densityMin = mapMetadata.getDouble("density_min")
@@ -424,7 +424,7 @@ object PypService {
 					}
 				}
 				val jobInfoString = when {
-					job is SingleParticleImageHandlerJob -> null
+					job is ImageHandlerStatus -> null
 					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
 					job is TomographyRelionRefinementJob
@@ -441,7 +441,7 @@ object PypService {
 				val jobUpdates = mutableListOf(
 					set("latestReconstructionId", reconstructionId),
 				)
-				if (job is SingleParticleImageHandlerJob) {
+				if (job is ImageHandlerStatus) {
 					jobUpdates.add(set("mapSize", job.mapSize.orEmpty()))
 					jobUpdates.add(set("densityRange", job.densityRange.orEmpty()))
 				} else if (jobInfoString != null) {

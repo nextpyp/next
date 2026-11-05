@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleClass3dSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
+import edu.duke.bartesaghi.micromon.services.SingleParticleStackHandlerData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionClass3dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleRelionCtfRefineData
@@ -85,13 +86,18 @@ internal fun JobData.metaInfoLines(): List<String> {
 	val d = asDynamic()
 	val lines = mutableListOf<String>()
 
-	if (this is SingleParticleImageHandlerData) {
+	fun addHandlerLines(mapSize: String, densityRange: String) {
 		if (mapSize.isNotBlank()) {
 			lines.add(mapSize)
 		}
 		if (densityRange.isNotBlank()) {
 			lines.add(densityRange)
 		}
+	}
+	when (this) {
+		is SingleParticleImageHandlerData -> addHandlerLines(mapSize, densityRange)
+		is SingleParticleStackHandlerData -> addHandlerLines(mapSize, densityRange)
+		else -> {}
 	}
 
 	val infoString = d.jobInfoString as? String

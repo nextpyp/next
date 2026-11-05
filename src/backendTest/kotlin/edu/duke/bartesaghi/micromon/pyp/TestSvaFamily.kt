@@ -19,6 +19,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionExtractNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionCtfRefineNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionPolishNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleStackHandlerNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SvaFamily
 import edu.duke.bartesaghi.micromon.nodes.Tomography3DAVGNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClass3dSelectionNodeConfig
@@ -195,6 +196,30 @@ class TestSvaFamily : FunSpec({
 		feeds(TomographyPickingNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
 	}
 
+	test("stack operations accepts the same parents as map operations") {
+		for (parent in NodeConfigs.nodes) {
+			feeds(parent, SingleParticleStackHandlerNodeConfig) shouldBe
+				feeds(parent, SingleParticleImageHandlerNodeConfig)
+		}
+	}
+
+	test("stack operations feeds the same downstream blocks as class selection") {
+		for (consumer in NodeConfigs.nodes) {
+			if (consumer == SingleParticleStackHandlerNodeConfig) {
+				feeds(SingleParticleStackHandlerNodeConfig, consumer) shouldBe false
+			} else {
+				feeds(SingleParticleStackHandlerNodeConfig, consumer) shouldBe
+					feeds(SingleParticleClassSelectionNodeConfig, consumer)
+			}
+		}
+	}
+
+	test("map operations has no downstream connections") {
+		for (consumer in NodeConfigs.nodes) {
+			feeds(SingleParticleImageHandlerNodeConfig, consumer) shouldBe false
+		}
+	}
+
 	test("map operations accepts the same parents as masking") {
 		for (parent in listOf(
 			SingleParticleRelionRefinementNodeConfig,
@@ -299,10 +324,11 @@ class TestSvaFamily : FunSpec({
 		feeds(TomographyInitialRefineRelionNodeConfig, TomographyStackExtractNodeConfig) shouldBe false
 	}
 
-	test("SPA 2D Classification only feeds another 2D Classification, Class Selection, or Map operations") {
+	test("SPA 2D Classification only feeds another 2D Classification, Class Selection, Map operations, or Stack operations") {
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClass2dRefinementNodeConfig) shouldBe true
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe true
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
+		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleStackHandlerNodeConfig) shouldBe true
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleHelixInimodel2dNodeConfig) shouldBe false
 		feeds(SingleParticleClass2dRefinementNodeConfig, SingleParticleRelionRefinementNodeConfig) shouldBe false
@@ -322,6 +348,7 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionPolishNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleStackHandlerNodeConfig) shouldBe true
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleClassSelectionNodeConfig) shouldBe false
 		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe false

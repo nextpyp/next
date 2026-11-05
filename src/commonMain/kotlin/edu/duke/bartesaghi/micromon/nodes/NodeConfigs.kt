@@ -37,6 +37,7 @@ object NodeConfigs {
 		SingleParticlePostprocessingNodeConfig,
 		SingleParticleMaskingNodeConfig,
 		SingleParticleImageHandlerNodeConfig,
+		SingleParticleStackHandlerNodeConfig,
 		Tomography3DAVGNodeConfig,
 		TomographySvaCenterNodeConfig,
 		TomographySvaClassifyNodeConfig,
@@ -137,20 +138,23 @@ object NodeConfigs {
 	 *   classification or Relion 3D initial reference.
 	 *   Those outputs are RelionRefinements / RelionMovieRefinements.
 	 * - Forbidden: Relion 3D initial reference → Relion 3D initial reference (SPA and tomo)
-	 * - Allowed: Relion helical reconstruction only after 2D Classification or Class Selection
+	 * - Allowed: Relion helical reconstruction only after 2D Classification, Class Selection,
+	 *   or Stack operations
 	 * - SPA Relion CTF refine / Polish only after Relion Refine3D, CtfRefine, or Polish
 	 * - Forbidden: SPA 2D Classification / Class Selection / Relion 3D initial reference
 	 *   after native Particle refinement, Particle filtering, or Movie refinement
 	 * - SPA 2D Classification only feeds another 2D Classification, Class Selection,
-	 *   or Map operations
-	 * - SPA Class Selection only feeds 2D Classification, Particle Extraction,
-	 *   Relion 3D classification, Relion refinement, Relion helical reconstruction,
-	 *   or Map operations (no nested Class Selection)
+	 *   Map operations, or Stack operations
+	 * - SPA Class Selection and Stack operations only feed 2D Classification, Particle Extraction,
+	 *   Relion 3D initial reference, Relion 3D classification, Relion refinement,
+	 *   Relion helical reconstruction, or Map operations (no nested Class Selection).
+	 *   Class Selection can also feed Stack operations. Map operations has no outputs.
 	 * - SPA 3D Class Selection only after Relion 3D classification, and only feeds
 	 *   Relion refinement, Relion 3D classification, or Particle Extraction
 	 * - Tomography 3D Class Selection only after Relion 3D classification, and only feeds
 	 *   Relion refinement, Relion 3D classification, or Particle Stack Extraction
-	 * - SPA Particle Extraction after Particle Picking, Class Selection, Relion refinement,
+	 * - SPA Particle Extraction after Particle Picking, Class Selection, Stack operations,
+	 *   Relion refinement,
 	 *   Relion 3D classification, 3D Class Selection, or Relion CTF refinement.
 	 *   It feeds 2D Classification and Relion 3D initial reference / classification / refinement.
 	 * - Particle Stack Extraction also accepts Relion refinement, Relion 3D classification,
@@ -238,19 +242,22 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Relion helical reconstruction only after 2D Classification or Class Selection
+		// Relion helical reconstruction only after 2D Classification, Class Selection,
+		// or Stack operations
 		if (inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID) {
 			if (outNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleStackHandlerNodeConfig.ID
 			) {
 				return false
 			}
 		}
-		// Particle Extraction after picking, 2D Class Selection, or a Relion 3D parent
-		// (refinement, classification, 3D class selection, CTF refinement).
+		// Particle Extraction after picking, 2D Class Selection, Stack operations,
+		// or a Relion 3D parent (refinement, classification, 3D class selection, CTF refinement).
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
 			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
+				&& outNodeConfig.id != SingleParticleStackHandlerNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleRelionClass3dNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleClass3dSelectionNodeConfig.ID
@@ -320,19 +327,41 @@ object NodeConfigs {
 			}
 		}
 		// SPA 2D Classification only feeds another 2D Classification, Class Selection,
-		// or Map operations
+		// Map operations, or Stack operations
 		if (outNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID) {
 			if (inNodeConfig.id != SingleParticleClass2dRefinementNodeConfig.ID
 				&& inNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
 				&& inNodeConfig.id != SingleParticleImageHandlerNodeConfig.ID
+				&& inNodeConfig.id != SingleParticleStackHandlerNodeConfig.ID
 			) {
 				return false
 			}
 		}
 		// SPA Class Selection only feeds 2D Classification, Particle Extraction,
 		// Relion 3D initial reference / classification / refinement, Relion
-		// helical reconstruction, or Map operations; Class Selection cannot nest
+		// helical reconstruction, Map operations, or Stack operations.
+		// Class Selection cannot nest.
 		if (outNodeConfig.id == SingleParticleClassSelectionNodeConfig.ID) {
+			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleHelixInimodel2dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleStackHandlerNodeConfig.ID
+			if (!allowedConsumer) {
+				return false
+			}
+			if (inData.type == outData.type) {
+				return true
+			}
+			return outData.type == NodeConfig.Data.Type.Refinements
+				&& inData.type == NodeConfig.Data.Type.RelionRefinements
+		}
+		// Stack operations feeds the same blocks as Class Selection.
+		// It does not feed Class Selection or another Stack operations block.
+		if (outNodeConfig.id == SingleParticleStackHandlerNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
@@ -459,15 +488,18 @@ object NodeConfigs {
 		if (inData.type == outData.type) {
 			return true
 		}
-		// Masking and map operations follow Relion 3D initial reference, refinement,
-		// 3D classification, and M-core. Map operations also follows Relion helical
-		// reconstruction. Post-processing follows Relion refinement and M-core only.
+		// Masking, map operations, and stack operations follow Relion 3D initial
+		// reference, refinement, 3D classification, and M-core. Map operations and
+		// stack operations also follow Relion helical reconstruction.
+		// Post-processing follows Relion refinement and M-core only.
 		// SPA parents write RelionRefinements; tomography parents write RelionMovieRefinements.
 		val mapSink = inNodeConfig.id == SingleParticleMaskingNodeConfig.ID
 			|| inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
+			|| inNodeConfig.id == SingleParticleStackHandlerNodeConfig.ID
 		if (mapSink || inNodeConfig.id == SingleParticlePostprocessingNodeConfig.ID) {
 			val masking = mapSink
 			val mapOperations = inNodeConfig.id == SingleParticleImageHandlerNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleStackHandlerNodeConfig.ID
 			val spaParent = outNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
 				|| (masking && (
 					outNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID

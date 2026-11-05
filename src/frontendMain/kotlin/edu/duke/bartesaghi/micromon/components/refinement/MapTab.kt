@@ -6,12 +6,14 @@ import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleImageHandlerNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleMaskingNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleStackHandlerNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.MRCType
 import edu.duke.bartesaghi.micromon.services.ReconstructionData
 import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
+import edu.duke.bartesaghi.micromon.services.SingleParticleStackHandlerData
 import edu.duke.bartesaghi.micromon.views.IntegratedRefinementView
 import edu.duke.bartesaghi.micromon.views.PathableTab
 import edu.duke.bartesaghi.micromon.views.RegisterableTab
@@ -70,9 +72,12 @@ open class MapTab(
 
 		val mrcDownloads = when {
 			maskTargets -> listOf(MRCType.FULL)
-			job is SingleParticleImageHandlerData && job.isImageStack() ->
+			(job is SingleParticleImageHandlerData && job.isImageStack())
+				|| (job is SingleParticleStackHandlerData && job.isImageStack()) ->
 				listOf(MRCType.STACK)
-			job.clientInfo == SingleParticleMaskingNode || job.clientInfo == SingleParticleImageHandlerNode ->
+			job.clientInfo == SingleParticleMaskingNode
+				|| job.clientInfo == SingleParticleImageHandlerNode
+				|| job.clientInfo == SingleParticleStackHandlerNode ->
 				listOf(MRCType.CROP, MRCType.FULL)
 			else ->
 				listOf(MRCType.CROP, MRCType.FULL, MRCType.RESMAP)

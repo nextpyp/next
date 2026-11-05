@@ -374,6 +374,7 @@ class ArgsForm(
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
 				currentJobDir = form.currentJobDir,
+				blockId = blockId,
 				onValuesChange = {
 					refreshParameterTabValidationStyles()
 					this@ArgsForm.onValuesChange?.invoke()
@@ -815,6 +816,7 @@ class ArgsInputs(
 	val sectionizeResources: Boolean = false,
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	val currentJobDir: String? = null,
+	val blockId: String? = null,
 	val onValuesChange: (() -> Unit)? = null,
 	/** Lets the form refresh other tabs whose rows are conditioned on an argument in this one. */
 	val onArgChanged: ((Arg) -> Unit)? = null,
@@ -932,14 +934,26 @@ class ArgsInputs(
 					is ArgInput.CsFile -> ArgInputFile(arg, "*.cs", outNodes) { it.projectDir }
 					is ArgInput.PthtarFile -> ArgInputFile(arg, "*.pth.tar", outNodes) { it.projectDir }
 					is ArgInput.TxtFile -> ArgInputFile(arg, "*.txt", outNodes) { Paths.join(it.jobDir, "frealign") }
-					is ArgInput.InitialModel -> ArgInputFile(
-						arg,
-						if (arg.fullId == "image_handler_input") "*.mrc|*.mrcs|*.star" else "*.mrc",
-						outNodes,
-						MapSourceFields.of(arg.fullId)
-					) {
-						val folder = if (arg.fullId == "image_handler_input") "relion" else "frealign/maps"
-						Paths.join(it.jobDir, folder)
+					is ArgInput.InitialModel -> {
+						val stackInput = blockId == "spr_tomo_stack_handler" && arg.fullId == "image_handler_input"
+						val mapInput = blockId == "spr_tomo_image_handler" && arg.fullId == "image_handler_input"
+						ArgInputFile(
+							arg,
+							when {
+								stackInput -> "*.mrcs|*.star"
+								mapInput -> "*.mrc"
+								arg.fullId == "image_handler_input" -> "*.mrc|*.mrcs|*.star"
+								else -> "*.mrc"
+							},
+							outNodes,
+							MapSourceFields.of(arg.fullId)
+						) {
+							val folder = when {
+								stackInput || (arg.fullId == "image_handler_input" && !mapInput) -> "relion"
+								else -> "frealign/maps"
+							}
+							Paths.join(it.jobDir, folder)
+						}
 					}
 					is ArgInput.HalfMap -> ArgInputFile(arg, "*_half1.mrc", outNodes) { Paths.join(it.jobDir, "frealign/maps") }
 					is ArgInput.TopazTrainedModel -> ArgInputFile(arg, "*.sav", outNodes) { Paths.join(it.jobDir, "train") }
