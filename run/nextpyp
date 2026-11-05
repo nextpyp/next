@@ -592,10 +592,15 @@ case "$1" in
       echo "ERROR: $username cannot open $shareddatadir, so a user-processor was not created." >&2
       exit 1
     fi
+    switch_mode=$(np_config_user_switch)
+    if [ "$switch_mode" = sudo ]; then
+      np_sudo_user_add "$username" || exit 1
+      exit 0
+    fi
     if np_path_is_nosuid "$shareddatadir"; then
       echo "ERROR: $shareddatadir is mounted nosuid (${NP_NOSUID_OPTS:-unknown})." >&2
       echo "       A setuid user-processor there would not switch users." >&2
-      echo "       Put the shared folder on a filesystem mounted suid, or see the sudo user-switching plan." >&2
+      echo "       Put the shared folder on a filesystem mounted suid, or run nextpyp migrate-user-switch." >&2
       exit 1
     fi
     create_upexec
@@ -627,8 +632,14 @@ case "$1" in
       exit 1
     fi
 
+    np_load_ops
+    np_prepare_here
     setup
     usersetup "$2"
+    if [ "$(np_config_user_switch)" = sudo ]; then
+      np_sudo_user_remove "$username"
+      exit 0
+    fi
 
     # remove the runas-username executable, if any
     if [ -f "$upexec" ]; then
@@ -652,6 +663,10 @@ case "$1" in
 
     np_load_ops
     np_prepare_here
+    if [ "$(np_config_user_switch)" = sudo ]; then
+      echo "upgrade-users does nothing when web.userSwitch is sudo. There are no per-user copies."
+      exit 0
+    fi
     # One account that cannot be refreshed is reported and does not fail the rest.
     np_refresh_user_processors
 
@@ -970,6 +985,27 @@ case "$1" in
     np_load_ops
     np_prepare_here
     np_backup_db "${2:-}"
+    ;;
+
+
+  install-login-node)
+    np_load_ops
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --helper) NP_LOGIN_HELPER=$2; shift 2 ;;
+        --sha256) NP_LOGIN_SHA256=$2; shift 2 ;;
+        *) echo "Usage: nextpyp install-login-node --helper <file> --sha256 <hex>" >&2; exit 2 ;;
+      esac
+    done
+    np_install_login_node
+    ;;
+
+
+  migrate-user-switch)
+    np_load_ops
+    np_prepare_here
+    np_migrate_user_switch "${2:-}"
     ;;
 
 

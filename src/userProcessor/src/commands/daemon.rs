@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
 
 use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
@@ -24,17 +25,36 @@ use tokio::task::LocalSet;
 use tracing::{debug, error_span, info, Instrument, trace, warn};
 
 use crate::framing::{AsyncReadFramed, AsyncWriteFramed};
+use crate::identity;
 use crate::logging::ResultExt;
 use crate::proto::{ChmodRequest, DirListWriter, FileEntry, FileKind, ReadFileResponse, Request, RequestEnvelope, Response, ResponseEnvelope, StatResponse, StatSymlinkResponse, WriteFileRequest, WriteFileResponse};
 
 
 #[derive(Options)]
 pub struct Args {
-	// no args needed
+	/// Nonce in the socket file name. The pid is not used: the parent may be sudo.
+	#[options(meta = "NONCE")]
+	pub socket_name: Option<String>,
+
+	/// Absolute directory the socket is created in. The daemon chdirs here itself.
+	#[options(meta = "DIR")]
+	pub socket_dir: Option<String>,
 }
 
 
-pub fn run(quiet: bool, _args: Args) -> Result<()> {
+pub fn run(quiet: bool, args: Args) -> Result<()> {
+
+	if let Some(dir) = &args.socket_dir {
+		let path = Path::new(dir);
+		if !path.is_absolute() {
+			bail!("--socket-dir must be absolute");
+		}
+		std::env::set_current_dir(path)
+			.with_context(|| format!("Failed to chdir to {}", path.display()))?;
+	}
+
+	// Inherited by every child. Only the daemon sets this; `run` launches apptainer.
+	set_no_new_privs()?;
 
 	if !quiet {
 		// print the cwd, so we can tell if we're in the correct folder or not
@@ -46,20 +66,22 @@ pub fn run(quiet: bool, _args: Args) -> Result<()> {
 
 	// get the username
 	let euid = users::get_effective_uid();
-	if euid == 0 {
-		bail!("user-processor is not allowed to run as root");
-	}
 	let user = users::get_user_by_uid(euid)
 		.context(format!("Failed to lookup username for uid: {}", euid))?;
+	let saved_uid = saved_uid();
+	let sudo_uid = identity::parse_sudo_uid(std::env::var("SUDO_UID").ok().as_deref());
 
 	// build the socket path (in the current folder)
 	// NOTE: use a relative path instead of an absolute path, since limits on socket paths
 	//       in Linux are *FAR* less than limits on general paths (108 vs 255 bytes)
 	//       see: https://man7.org/linux/man-pages/man7/unix.7.html
 	let socket_path = {
-		let mut name = OsString::from(format!("user-processor-{}-", std::process::id()));
-		name.push(user.name());
-		PathBuf::from(name)
+		let nonce = match &args.socket_name {
+			Some(nonce) => nonce.clone(),
+			None => std::process::id().to_string(),
+		};
+		let name = identity::socket_file_name(&nonce, &user.name().to_string_lossy())?;
+		PathBuf::from(OsString::from(name))
 	};
 
 	// start a single-threaded tokio runtime
@@ -97,7 +119,7 @@ pub fn run(quiet: bool, _args: Args) -> Result<()> {
 					if let Ok(_) = result {
 
 						// all is well, start the server listener
-						result = event_loop(socket)
+						result = event_loop(socket, euid, sudo_uid, saved_uid)
 							.await
 					};
 
@@ -125,7 +147,47 @@ pub fn run(quiet: bool, _args: Args) -> Result<()> {
 }
 
 
-async fn event_loop(socket: UnixListener) -> Result<()> {
+fn set_no_new_privs() -> Result<()> {
+	let rc = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) };
+	if rc != 0 {
+		Err(std::io::Error::last_os_error()).context("Failed to set no_new_privs")?;
+	}
+	Ok(())
+}
+
+fn saved_uid() -> u32 {
+	let mut ruid = 0u32;
+	let mut euid = 0u32;
+	let mut saved = 0u32;
+	unsafe { libc::getresuid(&mut ruid, &mut euid, &mut saved); }
+	saved
+}
+
+fn peer_uid(socket: &tokio::net::UnixStream) -> Result<u32> {
+	#[repr(C)]
+	struct Ucred {
+		pid: libc::pid_t,
+		uid: libc::uid_t,
+		gid: libc::gid_t,
+	}
+	let mut cred = Ucred { pid: 0, uid: 0, gid: 0 };
+	let mut len = std::mem::size_of::<Ucred>() as libc::socklen_t;
+	let rc = unsafe {
+		libc::getsockopt(
+			socket.as_raw_fd(),
+			libc::SOL_SOCKET,
+			libc::SO_PEERCRED,
+			&mut cred as *mut Ucred as *mut libc::c_void,
+			&mut len,
+		)
+	};
+	if rc != 0 {
+		Err(std::io::Error::last_os_error()).context("Failed to read SO_PEERCRED")?;
+	}
+	Ok(cred.uid)
+}
+
+async fn event_loop(socket: UnixListener, euid: u32, sudo_uid: Option<u32>, saved_uid: u32) -> Result<()> {
 
 	// install signal handlers
 	let mut sigint = signal(SignalKind::interrupt())
@@ -144,6 +206,20 @@ async fn event_loop(socket: UnixListener) -> Result<()> {
 					.context("Failed to accept socket connection")
 					.warn_err()
 					else { continue; };
+
+				match peer_uid(&conn) {
+					Ok(peer) if identity::peer_allowed(peer, euid, sudo_uid, saved_uid) => {}
+					Ok(peer) => {
+						warn!("refusing connection from uid {peer}");
+						drop(conn);
+						continue;
+					}
+					Err(e) => {
+						warn!("refusing connection: {e:#}");
+						drop(conn);
+						continue;
+					}
+				}
 
 				// drive the connection in a new task
 				tokio::task::spawn_local(async move {

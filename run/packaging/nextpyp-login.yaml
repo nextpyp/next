@@ -1,0 +1,24 @@
+# Subpackage for a SLURM login node. The web host uses the main nextpyp package.
+# Contents match reference/hpc-request.rst. No containers, no network in the scriptlets.
+name: nextpyp-login
+arch: amd64
+platform: linux
+contents:
+  - src: user-processor
+    dst: /usr/libexec/nextpyp/user-processor
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: nextpyp.sudoers
+    dst: /etc/sudoers.d/nextpyp
+    file_info:
+      mode: 0440
+      owner: root
+      group: root
+scripts:
+  postinstall: |
+    getent group nextpyp-users >/dev/null || groupadd --system nextpyp-users
+    visudo -cf /etc/sudoers.d/nextpyp
+  postremove: |
+    rm -f /etc/sudoers.d/nextpyp

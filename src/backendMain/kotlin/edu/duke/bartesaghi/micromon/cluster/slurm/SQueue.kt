@@ -156,7 +156,7 @@ class SQueue(
 
 		// run the job as the specified OS user, if needed
 		if (osUsername != null) {
-			cmd = Backend.instance.userProcessors.get(osUsername).wrap(cmd, quiet=true)
+			cmd = Backend.instance.userProcessors.get(osUsername).wrapRemote(cmd, quiet=true)
 		}
 
 		val lines = commandExecutor.connection {

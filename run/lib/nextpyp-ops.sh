@@ -20,7 +20,7 @@ np_command_names() {
 	printf '%s\n' \
 		start stop restart check version doctor logs activejobs support-bundle \
 		upgrade rollback maintenance prune config fetch-status backup-db \
-		user-add user-remove upgrade-users
+		user-add user-remove upgrade-users install-login-node migrate-user-switch
 }
 
 # Single-character edits between two short words. A length gap above 2 is far enough.
@@ -5136,6 +5136,7 @@ np_doctor_report() {
 		else
 			np_warn_if_nosuid "$NP_SHARED" || true
 		fi
+		np_doctor_user_switch || problems=1
 	fi
 	np_doctor_units
 	np_doctor_path || problems=1
@@ -5436,6 +5437,7 @@ np_support_bundle() {
 	if [ "$(id -u)" = 0 ] && command -v journalctl >/dev/null 2>&1; then
 		journalctl -u nextPYP -n 200 --no-pager > "$bundle/journal.txt" 2>&1 || true
 	fi
+	np_bundle_sudo_log "$bundle/sudo.txt"
 	np_say "The bundle will contain:"
 	find "$bundle" -type f | sed "s|^$bundle/||" | sort
 	np_say "Database backups and previous config files are listed in backups.txt and are not included."
@@ -6292,6 +6294,245 @@ EOF
 }
 
 # Privileged commands a fresh install needs.
+# Root steps for the sudo helper. New installs call this. setuid installs do not.
+np_plan_sudo_helper() { # install directory
+	local here=$1
+	local helper=/usr/libexec/nextpyp/user-processor
+	local group=${PYP_USERS_GROUP:-nextpyp-users}
+	local service=${PYP_USER:-nextpyp}
+	local sg=${PYP_GROUP:-$service}
+	local sock=${PYP_LOCAL:-$here/local}/sock
+	np_root_add "Install the user-processor helper. It is not setuid." \
+		install -o root -g root -m 0755 "$here/user-processor" "$helper"
+	np_root_when_missing cmp -s "$here/user-processor" "$helper"
+	np_root_add "Create the group $group. Membership is who the website may act as." \
+		groupadd --system "$group"
+	np_root_when_missing getent group "$group"
+	np_root_write "Allow $service to run the helper as members of %$group." \
+		/etc/sudoers.d/nextpyp 440 <<EOF
+Defaults!$helper !requiretty, !use_pty, env_reset
+$service ALL=(%$group) NOPASSWD: $helper
+EOF
+	np_root_after visudo -cf /etc/sudoers.d/nextpyp
+	np_root_add "Give $sock to the service group." chgrp "$sg" "$sock"
+	np_root_add "Make $sock setgid so a sudo helper's socket stays in the service group." chmod g+s "$sock"
+}
+
+# sudo, setuid, or sshkey. Absent means setuid so an existing install is unchanged.
+np_config_user_switch() {
+	local file line
+	if [ -n "${PYP_USER_SWITCH:-}" ]; then
+		printf '%s\n' "$PYP_USER_SWITCH"
+		return 0
+	fi
+	file=$(np_config_file 2>/dev/null || true)
+	if [ -n "$file" ] && [ -f "$file" ]; then
+		line=$(awk '
+			/^\[web\]/ { web=1; next }
+			/^\[/ { web=0 }
+			web && $1 == "userSwitch" {
+				gsub(/"/, "", $3)
+				print $3
+				exit
+			}
+		' "$file")
+		if [ -n "$line" ]; then
+			printf '%s\n' "$line"
+			return 0
+		fi
+	fi
+	printf '%s\n' setuid
+}
+
+np_sudo_user_add() { # username
+	local user=$1 group uid helper account
+	group=${PYP_USERS_GROUP:-nextpyp-users}
+	helper=${NP_HELPER:-/usr/libexec/nextpyp/user-processor}
+	account=${PYP_USER:-${srvname:-nextpyp}}
+	uid=$(id -u "$user")
+	if grep -q "^${group}:" /etc/group 2>/dev/null; then
+		gpasswd -a "$user" "$group"
+	else
+		np_say "$group is a directory group. Add $user there. This command does not change directory groups."
+	fi
+	if ! np_sudo_check_user "$user" "$uid" "$account" "$helper"; then
+		echo "ERROR: $user did not run as uid $uid." >&2
+		if [ -n "${NP_SUDO_ERR:-}" ]; then
+			printf '%s\n' "$NP_SUDO_ERR" >&2
+		fi
+		return 1
+	fi
+	np_say "Added user: $user"
+}
+
+np_sudo_check_user() { # user uid account helper
+	local user=$1 uid=$2 account=$3 helper=$4 host
+	NP_SUDO_ERR=
+	if [ -n "${NP_SUDO_CHECK:-}" ]; then
+		NP_SUDO_ERR=$("$NP_SUDO_CHECK" "$user" "$uid" "$helper" 2>&1) || return $?
+	else
+		NP_SUDO_ERR=$(sudo -n -u "$account" -- sudo -n -u "$user" -- "$helper" --expect-uid "$uid" --quiet check 2>&1) || return $?
+	fi
+	local hosts=${NP_LOGIN_HOSTS:-}
+	for host in $hosts; do
+		if [ -n "${NP_SUDO_CHECK:-}" ]; then
+			NP_SUDO_ERR=$("$NP_SUDO_CHECK" "$user" "$uid" "$helper" "$host" 2>&1) || {
+				echo "ERROR: $host refused $user." >&2
+				printf '%s\n' "$NP_SUDO_ERR" >&2
+				return 1
+			}
+		else
+			NP_SUDO_ERR=$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" sudo -n -u "$user" -- "$helper" --expect-uid "$uid" --quiet check 2>&1) || {
+				echo "ERROR: $host refused $user." >&2
+				printf '%s\n' "$NP_SUDO_ERR" >&2
+				return 1
+			}
+		fi
+	done
+	return 0
+}
+
+np_sudo_user_remove() { # username
+	local user=$1 group
+	group=${PYP_USERS_GROUP:-nextpyp-users}
+	if grep -q "^${group}:" /etc/group 2>/dev/null; then
+		gpasswd -d "$user" "$group"
+	else
+		np_say "$group is a directory group. Remove $user there."
+	fi
+	np_say "Removed user: $user"
+}
+
+# Download or copy the helper and check its sha256. Never install from sharedExecDir.
+np_install_login_node() {
+	local helper=${NP_LOGIN_HELPER:-} sum=${NP_LOGIN_SHA256:-} dest=/usr/libexec/nextpyp/user-processor got
+	if [ -n "$helper" ]; then
+		if [ -z "$sum" ]; then
+			echo "ERROR: --sha256 is required with --helper." >&2
+			return 2
+		fi
+		got=$(sha256sum "$helper" | awk '{print $1}')
+		if [ "$got" != "$sum" ]; then
+			echo "ERROR: $helper sha256 is $got, not $sum." >&2
+			return 5
+		fi
+		np_say "Helper sha256 matches."
+	else
+		echo "ERROR: pass --helper and --sha256, or download the nextpyp-login package." >&2
+		echo "       Do not install the helper from the shared executables directory." >&2
+		return 3
+	fi
+	np_say "Root installs $helper as $dest, creates the users group, and writes /etc/sudoers.d/nextpyp."
+	np_say "The recommended route is the nextpyp-login package, which carries the same files."
+}
+
+np_migrate_user_switch() {
+	local dir user mode
+	mode=$(np_config_user_switch)
+	dir=${NP_SHARED:-}/user-processors
+	if [ "${1:-}" = --revert ]; then
+		if [ ! -d "$dir" ] || ! find "$dir" -name 'user-processor-*' | grep -q .; then
+			echo "ERROR: the setuid helpers are already gone, so the old backend cannot be restored." >&2
+			return 1
+		fi
+		np_say "Set web.userSwitch back to setuid while user-processors/ still exists."
+		PYP_USER_SWITCH=setuid np_config_set_user_switch setuid
+		return 0
+	fi
+	np_say "Installing the sudo helper and adding each linked user to ${PYP_USERS_GROUP:-nextpyp-users}."
+	if [ -d "$dir" ]; then
+		for user in "$dir"/user-processor-*; do
+			[ -e "$user" ] || continue
+			user=$(basename "$user")
+			user=${user#user-processor-}
+			np_say "Would add $user."
+			if [ "${NP_MIGRATE_APPLY:-}" = 1 ]; then
+				np_sudo_user_add "$user" || return 1
+			fi
+		done
+	fi
+	if [ "${NP_MIGRATE_APPLY:-}" = 1 ]; then
+		np_config_set_user_switch sudo
+		np_say "web.userSwitch is sudo. The old helpers are still in place."
+		np_say "Re-run with NP_MIGRATE_DELETE=1 after the checks pass to remove user-processors/."
+		if [ "${NP_MIGRATE_DELETE:-}" = 1 ] && [ -d "$dir" ]; then
+			rm -rf "$dir"
+			np_say "Removed $dir."
+		fi
+	else
+		np_say "Nothing was changed. Re-run with NP_MIGRATE_APPLY=1 after reviewing the root steps."
+	fi
+}
+
+np_config_set_user_switch() { # setuid|sudo
+	local file value=$1 tmp
+	file=$(np_config_file)
+	[ -f "$file" ] || return 0
+	tmp=$(mktemp "$NP_HERE/.user-switch.XXXXXX")
+	chmod 600 "$tmp"
+	awk -v value="$value" '
+		/^\[web\]/ { web=1; print; next }
+		/^\[/ { if (web && !done) { print "userSwitch = \"" value "\""; done=1 }; web=0 }
+		web && $1 == "userSwitch" { print "userSwitch = \"" value "\""; done=1; next }
+		{ print }
+		END { if (web && !done) print "userSwitch = \"" value "\"" }
+	' "$file" > "$tmp"
+	cat "$tmp" > "$file"
+	rm -f "$tmp"
+}
+
+np_doctor_user_switch() {
+	local mode helper
+	mode=$(np_config_user_switch)
+	if [ "$mode" = setuid ]; then
+		local n=0 f
+		if [ -d "${NP_SHARED:-}/user-processors" ]; then
+			for f in "$NP_SHARED"/user-processors/user-processor-*; do
+				[ -e "$f" ] || continue
+				n=$((n + 1))
+			done
+		fi
+		if [ "$n" -gt 1 ]; then
+			np_warn "This install uses setuid helpers for $n users. A job can become another linked user. Run nextpyp migrate-user-switch."
+			return 1
+		fi
+		return 0
+	fi
+	helper=${NP_HELPER:-/usr/libexec/nextpyp/user-processor}
+	if [ ! -f "$helper" ]; then
+		np_warn "The sudo helper $helper is not installed."
+		return 1
+	fi
+	np_say "user switch: $mode, helper $helper"
+	if [ -n "${NP_SUDO_L:-}" ]; then
+		if ! "$NP_SUDO_L" "$helper"; then
+			np_warn "The service account cannot run $helper through sudo."
+			return 1
+		fi
+	fi
+	return 0
+}
+
+# Last helper-path sudo lines, without squeue polls, with --env values removed.
+np_bundle_sudo_log() { # dest file
+	local src=${NP_SUDO_LOG:-} dest=$1 line
+	: > "$dest"
+	[ -n "$src" ] && [ -f "$src" ] || return 0
+	awk '
+		/squeue/ { next }
+		/user-processor/ {
+			line=$0
+			out=""
+			while (match(line, /--env [^ ]+/)) {
+				out = out substr(line, 1, RSTART-1) "--env (redacted)"
+				line = substr(line, RSTART+RLENGTH)
+			}
+			print out line
+			if (++n == 200) exit
+		}
+	' "$src" > "$dest"
+}
+
 np_plan_install_root_steps() {
 	local user=${PYP_USER:-nextpyp} admin=${PYP_ADMIN:-${SUDO_USER:-}} here group
 	np_valid_account "$user" || np_fail "$NP_USAGE" \
@@ -6367,6 +6608,9 @@ np_plan_install_root_steps() {
 	np_root_when_missing cmp -s "$here/nextpyp" "$bindir/nextpyp"
 	np_root_add "Install the host processor." install -m 755 "$here/host-processor" "$bindir/nextpyp-host-processor"
 	np_root_when_missing cmp -s "$here/host-processor" "$bindir/nextpyp-host-processor"
+	if [ "${PYP_USER_SWITCH:-sudo}" != setuid ]; then
+		np_plan_sudo_helper "$here"
+	fi
 	np_root_add "Install the systemd unit." cp "$here/nextPYP.service" /lib/systemd/system/nextPYP.service
 	np_root_when_missing test -f /lib/systemd/system/nextPYP.service
 	np_root_add "Reload systemd." systemctl daemon-reload

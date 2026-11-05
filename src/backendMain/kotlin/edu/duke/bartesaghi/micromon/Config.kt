@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon
 import com.sun.management.UnixOperatingSystemMXBean
 import edu.duke.bartesaghi.micromon.cluster.Commands
 import edu.duke.bartesaghi.micromon.linux.countCudaGpus
+import edu.duke.bartesaghi.micromon.linux.userprocessor.UserSwitchCommands
 import edu.duke.bartesaghi.micromon.services.AuthType
 import org.tomlj.Toml
 import org.tomlj.TomlTable
@@ -108,6 +109,10 @@ class Config(toml: String) {
 		/** Login id used when a project or job does not name one. */
 		val defaultLoginId: String,
 		val logins: List<Login>,
+		/** Login-node backend. Null means use [Web.userSwitch]. */
+		val userSwitch: String? = null,
+		/** Helper on the login node. The one-file variant points this at the shared copy. */
+		val helperPath: Path = Paths.get(UserSwitchCommands.DEFAULT_HELPER),
 	) {
 
 		val commandsConfig = Commands.Config()
@@ -203,7 +208,13 @@ class Config(toml: String) {
 		/** Peers allowed to supply [authHeader]. Default is loopback only. */
 		val trustedProxies: List<String>,
 		/** Request header that carries the already-authenticated user id. */
-		val authHeader: String
+		val authHeader: String,
+		/** setuid (default when absent) or sudo. sshkey is only valid on the login node. */
+		val userSwitch: String,
+		/** PATH given to commands the sudo helper runs. */
+		val jobPath: String,
+		/** Group allowed to be the target of the helper. */
+		val usersGroup: String
 	) {
 
 		data class Filesystem(
@@ -272,7 +283,14 @@ class Config(toml: String) {
 				trustedProxies = getArray("trustedProxies")?.run {
 					indices.map { getString(it) }.filter { it.isNotBlank() }
 				}?.takeIf { it.isNotEmpty() } ?: listOf("127.0.0.1", "::1"),
-				authHeader = getString("authHeader")?.takeIf { it.isNotBlank() } ?: "X-userid"
+				authHeader = getString("authHeader")?.takeIf { it.isNotBlank() } ?: "X-userid",
+				userSwitch = (getString("userSwitch")?.trim()?.takeIf { it.isNotEmpty() } ?: "setuid").also {
+					if (it != "setuid" && it != "sudo") {
+						throw TomlParseException("web.userSwitch must be setuid or sudo")
+					}
+				},
+				jobPath = getString("jobPath")?.trim()?.takeIf { it.isNotEmpty() } ?: UserSwitchCommands.DEFAULT_JOB_PATH,
+				usersGroup = getString("usersGroup")?.trim()?.takeIf { it.isNotEmpty() } ?: UserSwitchCommands.DEFAULT_USERS_GROUP
 			)
 		}
 
@@ -363,6 +381,9 @@ class Config(toml: String) {
 			|    parallel jobs:  ${web.allowParallelJobRuns}
 			|   trusted proxies:  ${web.trustedProxies.joinToString(", ")}
 			|       auth header:  ${web.authHeader}
+			|       user switch:  ${web.userSwitch}
+			|          job path:  ${web.jobPath}
+			|       users group:  ${web.usersGroup}
 		""".trimMargin())
 	}.toString()
 
@@ -449,8 +470,18 @@ class Config(toml: String) {
 			throw TomlParseException("slurm defaultLogin \"$defaultLoginId\" is not a configured login id")
 		}
 
-		return Slurm(templatesDir, defaultLoginId, logins)
+		val loginSwitch = table.getString("userSwitch")?.trim()?.takeIf { it.isNotEmpty() }
+		if (loginSwitch != null && loginSwitch != "setuid" && loginSwitch != "sudo" && loginSwitch != "sshkey") {
+			throw TomlParseException("slurm.userSwitch must be setuid, sudo, or sshkey")
+		}
+		val helperPath = table.getString("helperPath")?.trim()?.takeIf { it.isNotEmpty() }?.toPath()
+			?: Paths.get(UserSwitchCommands.DEFAULT_HELPER)
+		return Slurm(templatesDir, defaultLoginId, logins, loginSwitch, helperPath)
 	}
+
+	/** Login-node backend. Falls back to the web host backend, which is never sshkey. */
+	fun loginUserSwitch(): String =
+		slurm?.userSwitch ?: web.userSwitch
 }
 
 private val SLURM_LOGIN_ID = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")

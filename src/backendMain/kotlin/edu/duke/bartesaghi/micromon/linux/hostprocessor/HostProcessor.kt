@@ -240,6 +240,7 @@ class HostProcessor(
 		val pid: UInt
 		suspend fun status(): Response.Status
 		suspend fun interrupt(processGroup: Boolean = false)
+		suspend fun terminate(processGroup: Boolean = false)
 		suspend fun kill(processGroup: Boolean = false)
 	}
 
@@ -256,6 +257,11 @@ class HostProcessor(
 		override suspend fun interrupt(processGroup: Boolean) =
 			connectionOrThrow
 				.send(Request.Kill(Request.Kill.Signal.Interrupt, pid, processGroup))
+
+		/** SIGTERM. sudo relays this to the helper. SIGKILL does not, and orphans it. */
+		override suspend fun terminate(processGroup: Boolean) =
+			connectionOrThrow
+				.send(Request.Kill(Request.Kill.Signal.Terminate, pid, processGroup))
 
 		override suspend fun kill(processGroup: Boolean) =
 			connectionOrThrow

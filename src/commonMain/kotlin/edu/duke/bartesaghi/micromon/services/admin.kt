@@ -64,6 +64,12 @@ interface IAdminService {
 	@KVBindingRoute("admin/userProcessor/check")
 	suspend fun checkUserProcessor(osUsername: String): UserProcessorCheck
 
+	@KVBindingRoute("admin/userSwitch")
+	suspend fun userSwitchStatus(): UserSwitchStatus
+
+	@KVBindingRoute("admin/clusterAccount")
+	suspend fun clusterAccount(): ClusterAccount
+
 	@KVBindingRoute("admin/userProperties/get")
 	suspend fun getUserProperties(userId: String): UserProperties
 
@@ -309,6 +315,23 @@ data class PerfData(
 	}
 }
 
+
+@Serializable
+data class UserSwitchStatus(
+	val web: String,
+	val login: String,
+	val helper: String,
+	val loginHelper: String?,
+	val failedHosts: List<String>
+)
+
+@Serializable
+data class ClusterAccount(
+	val mode: String,
+	val osUser: String?,
+	val authorizedKeysLine: String?,
+	val problems: List<String>
+)
 
 @Serializable
 data class UserProcessorCheck(

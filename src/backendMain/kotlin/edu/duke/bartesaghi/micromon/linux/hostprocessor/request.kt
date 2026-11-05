@@ -123,6 +123,7 @@ sealed interface Request {
 		enum class Signal(val id: String) {
 
 			Interrupt("SIGINT"),
+			Terminate("SIGTERM"),
 			Kill("SIGKILL");
 
 			companion object {

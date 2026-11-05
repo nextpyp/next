@@ -164,6 +164,12 @@ if [ -n "$PYP_DIST" ]; then
 fi
 apparmor_hint
 
+# The transcript redirect below is bash syntax. Debian and Ubuntu use dash as
+# /bin/sh, and dash parses the whole if before deciding to skip it.
+if [ -z "${BASH_VERSION:-}" ] && command -v bash >/dev/null 2>&1; then
+  exec bash "$0" "$@"
+fi
+
 # Record the run when this shell is bash. --help and --check exit before this.
 if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
   mkdir -p "$here/logs"
@@ -1187,6 +1193,16 @@ workflowDirs = ['$workflowDir']
 # authentication mode: how to log into the website
 # disable authentication entirely in single-user mode
 auth = "none"
+
+# How the website becomes the linked operating-system user.
+# setuid keeps a per-user helper on the shared filesystem.
+# sudo is the default for a new install.
+userSwitch = "${PYP_USER_SWITCH:-sudo}"
+
+# PATH for commands the sudo helper runs. secure_path omits /usr/local/bin.
+jobPath = "${PYP_JOB_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+
+usersGroup = "${PYP_USERS_GROUP:-nextpyp-users}"
 
 EOF
   echo "Created configuration file: $configPath"

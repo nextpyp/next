@@ -153,6 +153,7 @@ impl ExecStderr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KillSignal {
 	Interrupt,
+	Terminate,
 	Kill
 }
 
@@ -161,6 +162,7 @@ impl KillSignal {
 	pub fn name(&self) -> &'static str {
 		match self {
 			Self::Interrupt => "SIGINT",
+			Self::Terminate => "SIGTERM",
 			Self::Kill => "SIGKILL"
 		}
 	}
@@ -168,6 +170,8 @@ impl KillSignal {
 	fn from(s: &str) -> Option<Self> {
 		if Self::Interrupt.name() == s {
 			Some(Self::Interrupt)
+		} else if Self::Terminate.name() == s {
+			Some(Self::Terminate)
 		} else if Self::Kill.name() == s {
 			Some(Self::Kill)
 		} else {

@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.components.lazyTabPanel
 import edu.duke.bartesaghi.micromon.services.AdminInfo
 import edu.duke.bartesaghi.micromon.services.AuthType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
+import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.services.MyJobInfo
 import edu.duke.bartesaghi.micromon.views.admin.*
 import io.kvision.core.Container
@@ -115,6 +116,41 @@ class YourAccountView : View {
 				}
 				addTab("My Jobs", "fas fa-tasks") { lazyTab ->
 					lazyTab.elem.myJobsTab()
+				}
+				addTab("Cluster account", "fas fa-key") { lazyTab ->
+					AppScope.launch(block = accountLoad@{
+						val account = try {
+							Services.admin.clusterAccount()
+						} catch (t: Throwable) {
+							lazyTab.elem.errorMessage(t)
+							return@accountLoad
+						}
+						lazyTab.elem.div(classes = setOf("tab")) {
+							h2("Connect cluster account")
+							p("Login-node switching is ${account.mode}.")
+							val line = account.authorizedKeysLine
+							if (line != null) {
+								p("On the login node, append this line to ~/.ssh/authorized_keys:")
+								p(line)
+								val os = account.osUser
+								if (os != null) {
+									button("Verify").onClick {
+										AppScope.launch {
+											val check = Services.admin.checkUserProcessor(os)
+											if (check.problems.isNullOrEmpty()) {
+												p("Verified as ${check.username}.")
+											} else {
+												p(check.problems.joinToString("\n"))
+											}
+										}
+									}
+								}
+							}
+							for (problem in account.problems) {
+								p(problem)
+							}
+						}
+					})
 				}
 				if (info.clusterMode == ClusterMode.SLURM) {
 					addTab("Cluster Queue", "fas fa-list") { lazyTab ->

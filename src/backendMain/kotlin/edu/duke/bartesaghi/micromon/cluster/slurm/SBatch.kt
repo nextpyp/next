@@ -49,9 +49,26 @@ class SBatch(val config: Config.Slurm) : Cluster {
 	private val localExecutor = LocalCommandExecutor()
 	private val sshPools = ConcurrentHashMap<String,SSHPool>()
 
-	private fun executor(login: Config.Slurm.Login): CommandExecutor {
+	private val userPools = ConcurrentHashMap<String,SSHPool>()
+
+	private fun executor(login: Config.Slurm.Login, osUsername: String? = null): CommandExecutor {
 		val host = login.host
 			?: return localExecutor
+		val sshKey = Config.instance.loginUserSwitch() == "sshkey" && !osUsername.isNullOrBlank()
+		if (sshKey) {
+			val userName = osUsername ?: return localExecutor
+			val key = Config.instance.web.sharedDir.resolve("os-users").resolve(userName).resolve("id_ed25519")
+			return userPools.getOrPut("${login.id}:$userName") {
+				SSHPool(SshPoolConfig(
+					userName,
+					host,
+					key,
+					login.port,
+					maxConnections = 2,
+					timeoutSeconds = login.timeoutSeconds
+				))
+			}
+		}
 		return sshPools.getOrPut(login.id) {
 			SSHPool(SshPoolConfig(
 				login.user,
@@ -196,16 +213,17 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		sbatch.args.add("--output=${clusterJob.outPathMask()}")
 		sbatch.args.add("$scriptPath")
 
-		// run the job as the specified OS user, if needed
-		if (clusterJob.osUsername != null) {
-			sbatch = Backend.instance.userProcessors.get(clusterJob.osUsername).wrap(sbatch)
-		}
-
-		// add environment vars from the job submission
+		// Environment is moved into --env by the sudo and sshkey backends, so it
+		// has to be on the command before wrap.
 		sbatch.envvars.addAll(clusterJob.env)
 
+		// run the job as the specified OS user, if needed
+		if (clusterJob.osUsername != null) {
+			sbatch = Backend.instance.userProcessors.get(clusterJob.osUsername).wrapRemote(sbatch)
+		}
+
 		// call sbatch on the chosen login node and wait for the job to submit
-		val result = executor(login)
+		val result = executor(login, clusterJob.osUsername)
 			.connection {
 
 				// last chance to abort submission before SLURM gets the job
@@ -243,7 +261,7 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		val login = loginFor(clusterJob)
 			?: return "Unknown SLURM login node \"${clusterJob.loginId}\""
 		return launchResult.jobId
-			?.let { SQueue(executor(login), login, clusterJob.osUsername).reason(it) }
+			?.let { SQueue(executor(login, clusterJob.osUsername), login, clusterJob.osUsername).reason(it) }
 			?.let { "Job has been submitted through ${login.name}. The SLURM status is: ${it.name}: ${it.description}" }
 	}
 
@@ -252,7 +270,7 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			?: return false
 		val login = loginFor(clusterJob)
 			?: return null
-		return SQueue(executor(login), login, clusterJob.osUsername).isActive(jobId)
+		return SQueue(executor(login, clusterJob.osUsername), login, clusterJob.osUsername).isActive(jobId)
 	}
 
 	/**
@@ -325,9 +343,9 @@ class SBatch(val config: Config.Slurm) : Cluster {
 			val commands = jobs.map { (clusterJob, slurmId) ->
 				var scancel = Command(login.cmdScancel, slurmId.toString())
 				if (clusterJob.osUsername != null) {
-					scancel = Backend.instance.userProcessors.get(clusterJob.osUsername).wrap(scancel)
+					scancel = Backend.instance.userProcessors.get(clusterJob.osUsername).wrapRemote(scancel)
 				}
-				scancel
+				clusterJob to scancel
 			}
 			for ((clusterJob, slurmId) in jobs) {
 				Backend.log.debug(
@@ -335,10 +353,12 @@ class SBatch(val config: Config.Slurm) : Cluster {
 					clusterJob.id, slurmId, loginId
 				)
 			}
-			val results = executor(login).connection {
-				commands.map { cmd ->
+			val results = ArrayList<edu.duke.bartesaghi.micromon.linux.CommandExecutor.ExecResult>()
+			for ((clusterJob, cmd) in commands) {
+				val result = executor(login, clusterJob.osUsername).connection {
 					exec(cmd)
 				}
+				results.add(result)
 			}
 			for ((launchedClusterJob, result) in jobs.zip(results)) {
 				val (clusterJob, slurmId) = launchedClusterJob

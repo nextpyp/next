@@ -9,21 +9,28 @@ use anyhow::{bail, Context, Result};
 use gumdrop::Options;
 use tracing::info;
 
+use crate::identity;
+
 
 #[derive(Options)]
 pub struct Args {
 
+	/// NAME=VALUE set in the child. Repeated. When any are set, the child
+	/// does not inherit the caller's environment.
+	#[options(meta = "NAME=VALUE")]
+	pub env: Vec<String>,
+
 	/// The directory in which to run the command
 	#[options(free)]
-	cwd: String,
+	pub cwd: String,
 
 	/// Path to the exectuable
 	#[options(free)]
-	exe: String,
+	pub exe: String,
 
 	/// Arguments to the command
 	#[options(free)]
-	args: Vec<String>
+	pub args: Vec<String>
 }
 
 
@@ -44,11 +51,17 @@ pub fn run(quiet: bool, args: Args) -> Result<()> {
 	signal_hook::flag::register(signal_hook::consts::SIGINT, sigint.clone())
 		.context("Failed to install SIGINT handler")?;
 
-	// run the command
-	let mut process = Command::new(args.exe)
-		.current_dir(args.cwd)
-		.args(args.args)
-		.spawn()
+	// run the command. Do not set no_new_privs: apptainer-suid needs to raise privileges.
+	let mut command = Command::new(&args.exe);
+	command.current_dir(&args.cwd).args(&args.args);
+	if !args.env.is_empty() {
+		command.env_clear();
+		for raw in &args.env {
+			let (name, value) = identity::parse_env_assignment(raw)?;
+			command.env(name, value);
+		}
+	}
+	let mut process = command.spawn()
 		.context("Failed to run command")?;
 
 	// wait for it to finish

@@ -29,6 +29,10 @@ struct Args {
 	#[options(meta = "UID")]
 	expect_uid: Option<u32>,
 
+	/// Print the helper interface version and exit.
+	#[options(default_expr = "false")]
+	version: bool,
+
 	#[options(command)]
 	cmd: Option<Command>
 }
@@ -43,27 +47,25 @@ enum Command {
 	Run(commands::run::Args),
 
 	/// Fast directory listing, even on slower networked filesystems
-	Dirlist(commands::dirlist::Args)
+	Dirlist(commands::dirlist::Args),
+
+	/// Print uid, groups, HOME, and PATH. Exit non-zero when HOME is not writable.
+	Check(commands::check::Args),
+
+	/// Allow-list for an sshd forced command. Login-node sshkey backend.
+	SshForced(commands::ssh_forced::Args),
 }
 
-
-/// A caller passes the uid it believes this setuid helper switched to.
-/// Mismatch means the kernel ignored the setuid bit, so the command must not run.
-fn require_expected_uid(expected: Option<u32>, effective: u32) -> Result<()> {
-	if let Some(expected) = expected {
-		if effective != expected {
-			bail!(
-				"expected uid {expected}, but the effective uid is {effective}. The setuid bit did not change the user, so this command was not run."
-			);
-		}
-	}
-	Ok(())
-}
 
 fn main() -> ExitCode {
 
 	// parse arguments
 	let args = Args::parse_args_or_exit(ParsingStyle::StopAtFirstFree);
+
+	if args.version {
+		println!("user-processor {}", user_processor::identity::HELPER_INTERFACE);
+		return ExitCode::SUCCESS;
+	}
 
 	// init logging
 	let Ok(_) = logging::init(&args.log)
@@ -78,34 +80,30 @@ fn main() -> ExitCode {
 	ExitCode::SUCCESS
 }
 
-#[cfg(test)]
-mod expect_uid_tests {
-	use super::require_expected_uid;
-
-	#[test]
-	fn matching_uid_is_allowed() {
-		require_expected_uid(Some(1000), 1000).unwrap();
-		require_expected_uid(None, 0).unwrap();
-	}
-
-	#[test]
-	fn mismatched_uid_is_refused() {
-		let err = require_expected_uid(Some(1000), 42).unwrap_err();
-		let text = format!("{err:#}");
-		assert!(text.contains("expected uid 1000"));
-		assert!(text.contains("effective uid is 42"));
-		assert!(text.contains("setuid bit did not change the user"));
-	}
-}
-
-
 #[tracing::instrument(skip_all, level = 5, name = "UserProcessor", fields(u))]
 fn run(args: Args) -> Result<()> {
 
 	// get the effective username, for the log
 	let uid_current = users::get_current_uid();
 	let uid_effective = users::get_effective_uid();
-	require_expected_uid(args.expect_uid, uid_effective)?;
+	let saved_uid = {
+		let mut r = 0u32;
+		let mut e = 0u32;
+		let mut s = 0u32;
+		unsafe { libc::getresuid(&mut r, &mut e, &mut s); }
+		s
+	};
+	let identity = user_processor::identity::Identity {
+		ruid: uid_current,
+		euid: uid_effective,
+		saved_uid,
+		sudo_uid: user_processor::identity::parse_sudo_uid(env::var("SUDO_UID").ok().as_deref()),
+		min_uid: user_processor::identity::read_min_uid(
+			std::path::Path::new(user_processor::identity::CONF_PATH),
+			std::path::Path::new(user_processor::identity::LOGIN_DEFS),
+		),
+	};
+	user_processor::identity::enforce(&identity, args.expect_uid)?;
 	let username_effective = users::get_user_by_uid(uid_effective)
 		.map(|user| user.name().to_string_lossy().to_string())
 		.unwrap_or("(unknown)".to_string());
@@ -151,6 +149,8 @@ fn run(args: Args) -> Result<()> {
 		Some(Command::Daemon(daemon_args)) => commands::daemon::run(args.quiet, daemon_args),
 		Some(Command::Run(run_args)) => commands::run::run(args.quiet, run_args),
 		Some(Command::Dirlist(dirlist_args)) => commands::dirlist::run(args.quiet, dirlist_args),
+		Some(Command::Check(check_args)) => commands::check::run(args.quiet, check_args),
+		Some(Command::SshForced(forced_args)) => commands::ssh_forced::run_forced(forced_args),
 		_ => bail!("No command, try one of:\n{}", Args::command_list().unwrap())
 	}
 }

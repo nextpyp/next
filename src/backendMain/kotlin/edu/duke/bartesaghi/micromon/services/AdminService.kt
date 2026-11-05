@@ -15,8 +15,10 @@ import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.cluster.standalone.PseudoCluster
 import edu.duke.bartesaghi.micromon.delete
 import edu.duke.bartesaghi.micromon.exists
+import edu.duke.bartesaghi.micromon.linux.userprocessor.LoginNodeProbe
 import edu.duke.bartesaghi.micromon.linux.userprocessor.UserProcessor
 import edu.duke.bartesaghi.micromon.linux.userprocessor.UserProcessorException
+import edu.duke.bartesaghi.micromon.linux.userprocessor.UserSwitchCommands
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.pyp.Pyp
@@ -106,7 +108,11 @@ actual class AdminService : IAdminService {
 			throw ServiceException("can't de-admin yourself")
 		}
 
+		val previous = Database.instance.users.getUser(user.id)?.osUsername
 		Database.instance.users.edit(user)
+		if (previous != null && previous != user.osUsername) {
+			deleteClusterKey(previous)
+		}
 	}
 
 	override suspend fun deleteUser(userId: String) = sanitizeExceptions {
@@ -121,7 +127,17 @@ actual class AdminService : IAdminService {
 			throw ServiceException("can't delete yourself")
 		}
 
+		val previous = Database.instance.users.getUser(userId)?.osUsername
 		Database.instance.users.delete(userId)
+		if (previous != null) {
+			deleteClusterKey(previous)
+		}
+	}
+
+	private fun deleteClusterKey(osUsername: String) {
+		val dir = Config.instance.web.sharedDir.resolve("os-users").resolve(osUsername)
+		dir.resolve("id_ed25519").toFile().delete()
+		dir.resolve("id_ed25519.pub").toFile().delete()
 	}
 
 	override suspend fun deleteUserPassword(userId: String) = sanitizeExceptions {
@@ -418,7 +434,87 @@ actual class AdminService : IAdminService {
 			))
 		}
 
+		val hostProblems = loginSwitchProblems(osUsername)
+		if (hostProblems.isNotEmpty()) {
+			return UserProcessorCheck.failure(userProcessor.path.toString(), hostProblems)
+		}
 		return UserProcessorCheck.success(userProcessor.path.toString(), username)
+	}
+
+	private fun loginSwitchProblems(osUsername: String): List<String> {
+		val config = Config.instance
+		val slurm = config.slurm ?: return emptyList()
+		val kind = config.loginUserSwitch()
+		if (kind != "sudo" && kind != "sshkey") {
+			return emptyList()
+		}
+		val helper = slurm.helperPath.toString()
+		val problems = ArrayList<String>()
+		for (login in slurm.logins) {
+			val name = login.host ?: continue
+			val addresses = try {
+				java.net.InetAddress.getAllByName(name).map { it.hostAddress }.distinct()
+			} catch (t: Throwable) {
+				listOf(name)
+			}
+			for (address in addresses) {
+				val (code, output) = LoginNodeProbe.run(address, osUsername, helper, kind)
+				problems.addAll(UserSwitchCommands.loginProblems(address, code, output))
+			}
+		}
+		return problems
+	}
+
+	override suspend fun userSwitchStatus(): UserSwitchStatus = sanitizeExceptions {
+		call.authOrThrow().adminOrThrow()
+		val config = Config.instance
+		val helper = UserSwitchCommands.DEFAULT_HELPER
+		val loginHelper = config.slurm?.helperPath?.toString()
+		val failed = ArrayList<String>()
+		val slurm = config.slurm
+		if (slurm != null && config.loginUserSwitch() != "setuid") {
+			for (login in slurm.logins) {
+				val name = login.host ?: continue
+				val addresses = try {
+					java.net.InetAddress.getAllByName(name).map { it.hostAddress }.distinct()
+				} catch (t: Throwable) {
+					listOf(name)
+				}
+				for (address in addresses) {
+					val (code, output) = LoginNodeProbe.run(address, "", loginHelper ?: helper, "sshkey")
+					if (code != 0 || !output.contains("user-processor")) {
+						failed.add(address)
+					}
+				}
+			}
+		}
+		UserSwitchStatus(config.web.userSwitch, config.loginUserSwitch(), helper, loginHelper, failed)
+	}
+
+	override suspend fun clusterAccount(): ClusterAccount = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val kind = Config.instance.loginUserSwitch()
+		val os = user.osUsername
+		if (kind != "sshkey" || os.isNullOrBlank()) {
+			return@sanitizeExceptions ClusterAccount(kind, os, null, emptyList())
+		}
+		val helper = Config.instance.slurm?.helperPath?.toString() ?: UserSwitchCommands.DEFAULT_HELPER
+		val allow = Config.instance.slurm?.defaultLogin?.path?.toString() ?: "/usr/bin"
+		val dir = Config.instance.web.sharedDir.resolve("os-users").resolve(os)
+		val priv = dir.resolve("id_ed25519")
+		val pub = dir.resolve("id_ed25519.pub")
+		if (!pub.exists()) {
+			dir.toFile().mkdirs()
+			val proc = ProcessBuilder("ssh-keygen", "-t", "ed25519", "-N", "", "-f", priv.toString())
+				.redirectErrorStream(true)
+				.start()
+			val text = proc.inputStream.bufferedReader().readText()
+			if (proc.waitFor() != 0) {
+				return@sanitizeExceptions ClusterAccount(kind, os, null, listOf(text.ifBlank { "ssh-keygen failed" }))
+			}
+		}
+		val line = UserSwitchCommands.authorizedKeysLine(helper, allow, pub.toFile().readText().trim())
+		ClusterAccount(kind, os, line, emptyList())
 	}
 
 	override suspend fun getUserProperties(userId: String): UserProperties = sanitizeExceptions {

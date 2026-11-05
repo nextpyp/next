@@ -159,25 +159,35 @@ class UserProcessor(
 		): UserProcessor {
 
 			val log = LoggerFactory.getLogger("UserProcessor:$username")
+			val kind = Config.instance.web.userSwitch
+			val nonce = UserSwitchCommands.nonce()
+			val sockDir = Config.instance.web.localDir.resolve("sock")
 
 			// start a user processor via the host processor
 			val (path, uid, subproc) = slowIOs {
 
 				log.debug("Starting user processor")
-				val path = find(hostProcessor, username)
 				val uid = hostProcessor.uid(username)
-					?: throw UserProcessorException(path, listOf("Unknown username: $username"))
+					?: throw UserProcessorException(
+						if (kind == "sudo") Path.of(UserSwitchCommands.DEFAULT_HELPER) else Config.instance.web.sharedDir.resolve("user-processors").resolve("user-processor-$username"),
+						listOf("Unknown username: $username")
+					)
+				val path = if (kind == "sudo") {
+					Path.of(UserSwitchCommands.DEFAULT_HELPER)
+				} else {
+					find(hostProcessor, username)
+				}
+				val direct = uid == Filesystem.getUid()
 				val subproc = hostProcessor.execStream(
-					Command(
-						path.toString(),
-						ArrayList<String>().apply {
-							add("--expect-uid")
-							add(uid.toString())
-							if (tracingLog != null) {
-								addAll(listOf("--log", tracingLog))
-							}
-							add("daemon")
-						}
+					UserSwitchCommands.daemon(
+						kind = kind,
+						username = username,
+						uid = uid,
+						helper = path.toString(),
+						nonce = nonce,
+						socketDir = sockDir.toString(),
+						tracingLog = tracingLog,
+						direct = direct
 					),
 					dir = Config.instance.web.localDir / "sock",
 					stdout = true,
@@ -218,7 +228,7 @@ class UserProcessor(
 
 			// try to connect to the subprocess socket
 			val socket = try {
-				val socketPath = SOCKDIR / "user-processor-${subproc.pid}-$username"
+				val socketPath = SOCKDIR.resolve(UserSwitchCommands.socketFile(nonce, username))
 				log.debug("expecting socket file: {}", socketPath)
 				retryLoop(socketTimeoutMs) { elapsedMs, timedOut ->
 
@@ -283,9 +293,9 @@ class UserProcessor(
 			log.debug("cleaning up subprocess, alive? {}", isAlive)
 			if (isAlive) {
 
-				// process still running, send SIGTERM
+				// SIGTERM only. SIGKILL cannot pass through sudo and would leave the helper running.
 				log.debug("sending SIGTERM")
-				kill()
+				terminate()
 
 				retryLoop(5_000L) { _, timedOut ->
 					isAlive = status().isRunning
@@ -293,8 +303,7 @@ class UserProcessor(
 						log.debug("Exited!")
 						Tried.Return(Unit)
 					} else if (timedOut) {
-						log.warn("didn't respond to SIGTERM in time, abandoning process")
-						// TODO: need a SIGKILL?
+						log.warn("didn't respond to SIGTERM in time. Not sending SIGKILL, because that orphans a helper started through sudo.")
 						Tried.Return(Unit)
 					} else {
 						delay(100)
@@ -644,15 +653,37 @@ class UserProcessor(
 	}
 
 	fun wrap(cmd: Command, quiet: Boolean = false): Command {
-		val args = ArrayList<String>()
-		args.add("--expect-uid")
-		args.add(uid.toString())
-		if (quiet) {
-			args.add("--quiet")
+		val webKind = Config.instance.web.userSwitch
+		val kind = when (webKind) {
+			"sudo" -> "sudo"
+			else -> "setuid"
 		}
-		args.add("run")
-		args.add("/tmp")
-		return cmd.wrap(path.toString(), args)
+		return UserSwitchCommands.wrap(
+			kind = kind,
+			username = username,
+			uid = uid,
+			helper = path.toString(),
+			quiet = quiet,
+			cmd = cmd,
+			jobPath = Config.instance.web.jobPath,
+			direct = false
+		)
+	}
+
+	/** Login-node wrap. sshkey and sudo move environment into --env. */
+	fun wrapRemote(cmd: Command, quiet: Boolean = false): Command {
+		val kind = Config.instance.loginUserSwitch()
+		val helper = Config.instance.slurm?.helperPath?.toString() ?: path.toString()
+		return UserSwitchCommands.wrap(
+			kind = kind,
+			username = username,
+			uid = uid,
+			helper = helper,
+			quiet = quiet,
+			cmd = cmd,
+			jobPath = Config.instance.web.jobPath,
+			direct = kind != "sudo"
+		)
 	}
 }
 
