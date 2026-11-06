@@ -142,8 +142,13 @@ fn run_allowed(words: &[String], allow_dir: &Path) -> Result<()> {
 		i += 1;
 	}
 	let cwd = words.get(i).context("run needs a directory")?.clone();
-	let exe = words.get(i + 1).context("run needs a program")?.clone();
-	let rest = if i + 2 <= words.len() { words[i + 2..].to_vec() } else { Vec::new() };
+	i += 1;
+	// The website ends helper options with `--` so the program's flags stay with the program.
+	if words.get(i) == Some(&"--".to_string()) {
+		i += 1;
+	}
+	let exe = words.get(i).context("run needs a program")?.clone();
+	let rest = if i + 1 <= words.len() { words[i + 1..].to_vec() } else { Vec::new() };
 	let exe_path = Path::new(&exe);
 	if !exe_path.is_absolute() {
 		bail!("forced run refuses a relative program");
@@ -177,5 +182,17 @@ mod tests {
 		assert!(dispatch(&["id".into()], dir).is_err());
 		assert!(dispatch(&["run".into(), "/tmp".into(), "sbatch".into()], dir).unwrap_err().to_string().contains("relative"));
 		assert!(dispatch(&["run".into(), "/tmp".into(), "/opt/other".into()], dir).unwrap_err().to_string().contains("outside"));
+	}
+
+	#[test]
+	fn option_separator_is_not_the_program() {
+		let dir = Path::new("/usr/bin");
+		let err = dispatch(&[
+			"run".into(),
+			"/tmp".into(),
+			"--".into(),
+			"/opt/other".into(),
+		], dir).unwrap_err().to_string();
+		assert!(err.contains("outside"), "{err}");
 	}
 }

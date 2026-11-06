@@ -29,7 +29,7 @@ class TestUserSwitchCommands : StringSpec({
 		text shouldContain "--expect-uid 1000"
 		text shouldContain "--env SBATCH_MEM_PER_NODE=1G"
 		text shouldContain "--env PATH=${UserSwitchCommands.DEFAULT_JOB_PATH}"
-		text shouldContain "/usr/bin/sbatch"
+		text shouldContain "-- /usr/bin/sbatch --wrap id"
 		cmd.envvars.shouldBeEmpty()
 		wrapped.toShellSafeString() shouldNotContain "export "
 	}
@@ -47,7 +47,7 @@ class TestUserSwitchCommands : StringSpec({
 			direct = true
 		)
 		wrapped.program shouldBe UserSwitchCommands.DEFAULT_HELPER
-		wrapped.args.joinToString(" ") shouldContain "run"
+		wrapped.args.joinToString(" ") shouldContain "run /tmp -- /bin/true"
 	}
 
 	"the socket file is named with the nonce, not a pid" {

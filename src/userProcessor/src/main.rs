@@ -59,8 +59,11 @@ enum Command {
 
 fn main() -> ExitCode {
 
-	// parse arguments
-	let args = Args::parse_args_or_exit(ParsingStyle::StopAtFirstFree);
+	// AllOptions so a subcommand keeps its own flags. StopAtFirstFree treated
+	// everything after the subcommand name as positional, so
+	// `daemon --socket-name` was rejected and `run --env` became the
+	// working directory. Arguments for the program `run` launches come after `--`.
+	let args = Args::parse_args_or_exit(ParsingStyle::AllOptions);
 
 	if args.version {
 		println!("user-processor {}", user_processor::identity::HELPER_INTERFACE);

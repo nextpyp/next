@@ -56,6 +56,9 @@ object UserSwitchCommands {
 			}
 		}
 		inner.add("/tmp")
+		// End of helper options. The program's own flags, such as sbatch --mem,
+		// must not be parsed as helper flags.
+		inner.add("--")
 		return if (kind == "sudo" && !direct) {
 			Command(
 				"sudo",

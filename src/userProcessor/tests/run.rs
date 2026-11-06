@@ -21,7 +21,8 @@ fn help() {
 #[test]
 fn run_ls() {
 	let _logging = logging::init_test();
-	let exit = run(["run", "/tmp", "ls", "-al"]);
+	// `--` keeps ls's own flags out of the helper parser.
+	let exit = run(["run", "/tmp", "--", "ls", "-al"]);
 	assert_that!(&exit.success(), eq(true));
 }
 
