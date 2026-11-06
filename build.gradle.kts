@@ -1752,7 +1752,7 @@ tasks.register<Exec>("packageDistro") {
 
 tasks.register<Exec>("publishDistro") {
 	group = "distribution"
-	description = "Print the repository publish steps. Signs nothing by itself."
+	description = "Sign the RPM, build the dnf and apt repositories, and copy them to the file server."
 	dependsOn("packageDistro")
 	commandLine("bash", "run/packaging/publish-distro.sh")
 }
