@@ -511,7 +511,7 @@ class TomographyDrgnTrainView(override val project: ProjectData, val job: Tomogr
 
 	private inner class ThreeDeeTab : Div() {
 
-		private val viewer = IsoViewer()
+		private val viewer = IsoViewer(job.common.path)
 
 		init {
 			// layout

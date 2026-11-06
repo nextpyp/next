@@ -18,6 +18,10 @@ const SHADE_DEFAULTS = {
 	specular: 0.2
 };
 
+// How many voxels the view is framed to. The map's own width is not used,
+// so a larger grid stays larger and one voxel stays the same size on screen.
+const FIELD_VOXELS = 192;
+
 /**
  * Mesh isosurface viewer. One WebGL canvas, any number of maps, real density units.
  */
@@ -33,8 +37,10 @@ export class IsoViewer {
 	#order = [];
 	#needsRender = false;
 	#separate = true;
-	#mode = 'iso';
-	#levelsLocked = false;
+	#selected = null;
+	#style = {};
+	#box = {};
+	#boxOn = {};
 	#colormapName = 'viridis';
 	#floatLinear = false;
 	#worker = null;
@@ -44,6 +50,10 @@ export class IsoViewer {
 	#workerFailed = false;
 
 	#volumes = {};
+	#headerVoxel = {};
+	#pixelInput = {};
+	#dimsFact = {};
+	#densityFact = {};
 	#bounds = {};
 	#isoMesh = {};
 	#isoMat = {};
@@ -52,6 +62,7 @@ export class IsoViewer {
 	#planes = {};
 	#planeOn = { x: true, y: true, z: true };
 	#planeInterp = 1;
+	#planeOpacity = 1;
 	#planeIndex = { x: 0, y: 0, z: 0 };
 	#planeTouched = { x: false, y: false, z: false };
 	#planeSlider = {};
@@ -72,6 +83,11 @@ export class IsoViewer {
 	#level = {};
 	#dragging = {};
 	#refineTimer = {};
+	#previewToken = {};
+	#meshEpoch = {};
+	#meshed = {};
+	#appliedRequest = {};
+	#requestEpoch = new Map();
 	#number = {};
 	#panel = null;
 	#cards = null;
@@ -83,22 +99,54 @@ export class IsoViewer {
 	#onAddMap = null;
 	#onCloseMap = null;
 	#onReorder = null;
-	#modeSelect = null;
-	#lockLevels = null;
-	#colormapSelect = null;
 	#resetButton = null;
-	#shadePanel = null;
-	#shadeSummary = null;
 	#lightRow = null;
+	#context = null;
+	#surfacePanel = null;
+	#sectionHeight = 0;
+	#measuring = false;
+	#sectionObserver = null;
+	#raycaster = null;
 	#colormaps = {};
 	#hemi = null;
 	#headlight = null;
 	#shadeInputs = {};
+	#shadeReadouts = {};
 	#visible = {};
 	#eye = {};
 	#live = {};
 	#colorTex = {};
-	#orbiting = false;
+	#opacity = {};
+	#opacityInput = null;
+	#opacityReadout = null;
+	#outline = {};
+	#outlineMat = {};
+	#silhouettes = false;
+	#silhouettePx = 1.5;
+	#silhouetteRow = null;
+	#silhouetteReadout = null;
+	#clipOn = false;
+	#clipDepth = 0;
+	#clipPosition = 0;
+	#clipSpan = 0;
+	#clipSized = false;
+	#clipNear = null;
+	#clipFar = null;
+	#clipPlanes = null;
+	#clipEmpty = [];
+	#clipDepthInput = null;
+	#clipPosInput = null;
+	#clipDepthReadout = null;
+	#clipPosReadout = null;
+	#clipDir = new THREE.Vector3();
+	#clipPoint = new THREE.Vector3();
+	#viewOffset = new THREE.Vector3();
+	#viewLocked = false;
+	#lightDir = new THREE.Vector3(0.4, 0.2, 1);
+	#lightTarget = new THREE.Vector3();
+	#hemiDir = new THREE.Vector3(0, 1, 0);
+	#sceneBox = new THREE.Box3();
+	#sceneSize = new THREE.Vector3();
 
 	/**
 	 * @param {HTMLElement} hostElement
@@ -129,9 +177,15 @@ export class IsoViewer {
 		this.#headlight = headlight;
 
 		const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-		renderer.setClearColor(0x000000, 0);
+		// Opaque white, same as the page. A clear of transparent black makes a
+		// lowered opacity blend toward black, so the surface only gets darker.
+		renderer.setClearColor(0xffffff, 1);
 		renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 		renderer.setSize(Math.max(size, 1), Math.max(size, 1));
+		this.#clipNear = new THREE.Plane();
+		this.#clipFar = new THREE.Plane();
+		this.#clipPlanes = [this.#clipNear, this.#clipFar];
+		renderer.clippingPlanes = this.#clipEmpty;
 		renderer.domElement.style.display = 'block';
 		renderer.domElement.style.touchAction = 'none';
 		hostElement.appendChild(renderer.domElement);
@@ -145,17 +199,10 @@ export class IsoViewer {
 		controls.addEventListener('change', () => {
 			this.#needsRender = true;
 		});
-		// The old viewer redrew a single box. A full mesh at retina resolution
-		// is heavier, so orbit at screen resolution and restore detail on release.
-		controls.addEventListener('start', () => {
-			this.#orbiting = true;
-			this.#renderer.setPixelRatio(1);
-			this.#needsRender = true;
-		});
-		controls.addEventListener('end', () => {
-			this.#orbiting = false;
-			this.#applyPixelRatio();
-			this.#needsRender = true;
+		renderer.domElement.addEventListener('pointerdown', (event) => {
+			const picked = this.#pickSlot(event);
+			if (picked == null) return;
+			this.#selectSlot(picked);
 		});
 
 		this.#host = hostElement;
@@ -194,12 +241,16 @@ export class IsoViewer {
 		const volume = parseMrc(data);
 		this.#dropSlot(slot);
 		this.#volumes[slot] = volume;
+		volume.fileBytes = data && data.byteLength ? data.byteLength : 0;
+		this.#headerVoxel[slot] = { x: volume.voxelX, y: volume.voxelY, z: volume.voxelZ };
 		this.#bounds[slot] = volumeBounds(volume);
 		this.#placeAnchor(slot, volume);
-		this.#mipMesh[slot] = this.#makeMip(volume);
+		this.#box[slot] = this.#makeBox(slot, volume);
+		this.#anchor[slot].add(this.#box[slot]);
+		this.#mipMesh[slot] = this.#makeMip(slot, volume);
 		this.#anchor[slot].add(this.#mipMesh[slot]);
 		const density = this.#mipMesh[slot].userData.mipMaterial.uniforms.u_data.value;
-		this.#planes[slot] = this.#makePlanes(volume, density);
+		this.#planes[slot] = this.#makePlanes(slot, volume, density);
 		this.#anchor[slot].add(this.#planes[slot].x);
 		this.#anchor[slot].add(this.#planes[slot].y);
 		this.#anchor[slot].add(this.#planes[slot].z);
@@ -213,10 +264,11 @@ export class IsoViewer {
 		this.#sendVolume(slot, volume);
 		const level = defaultLevel(volume);
 		this.#setLevelUi(slot, level);
-		this.#armLive(slot);
+		this.#live[slot] = false;
 		this.#syncMaterials();
 		this.#request(slot, level, 1);
-		this.#fit();
+		this.#fit(false);
+		this.#syncClipRange();
 		this.#applyLayout();
 	}
 
@@ -226,7 +278,8 @@ export class IsoViewer {
 		this.#dropSlot(slot);
 		if (this.#renderer) {
 			this.#syncMaterials();
-			this.#fit();
+			this.#fit(false);
+			this.#syncClipRange();
 			this.#applyLayout();
 		}
 	}
@@ -234,8 +287,18 @@ export class IsoViewer {
 	#dropSlot(slot) {
 		clearTimeout(this.#timers[slot]);
 		clearTimeout(this.#refineTimer[slot]);
+		this.#previewToken[slot] = 0;
+		this.#meshEpoch[slot] = (this.#meshEpoch[slot] || 0) + 1;
+		this.#meshed[slot] = false;
 		this.#volumes[slot] = null;
+		this.#headerVoxel[slot] = null;
 		this.#bounds[slot] = null;
+		if (this.#pixelInput[slot]) {
+			this.#pixelInput[slot].value = '';
+			this.#pixelInput[slot].disabled = true;
+		}
+		if (this.#dimsFact[slot]) this.#dimsFact[slot].textContent = '';
+		if (this.#densityFact[slot]) this.#densityFact[slot].textContent = '';
 		if (this.#anchor[slot]) this.#anchor[slot].position.set(0, 0, 0);
 		this.#ready[slot] = false;
 		this.#live[slot] = false;
@@ -249,6 +312,7 @@ export class IsoViewer {
 		}
 		this.#disposePlanes(slot);
 		this.#disposeMip(slot);
+		this.#disposeBox(slot);
 		if (this.#worker) {
 			this.#worker.postMessage({ type: 'clear', slot: slot });
 		}
@@ -306,6 +370,9 @@ export class IsoViewer {
 		this.#pending[slot] = 0;
 		this.#level[slot] = 0;
 		this.#dragging[slot] = false;
+		this.#opacity[slot] = 1;
+		this.#style[slot] = 'iso';
+		this.#boxOn[slot] = false;
 		const material = new THREE.MeshPhongMaterial({
 			color: this.#colorFor(slot),
 			shininess: SHADE_DEFAULTS.shine,
@@ -318,10 +385,29 @@ export class IsoViewer {
 			material.specular.setRGB(specular, specular, specular);
 		}
 		const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+		mesh.userData.slot = slot;
 		mesh.visible = false;
 		mesh.frustumCulled = true;
+		const outlineMat = new THREE.ShaderMaterial({
+			uniforms: {
+				uPixel: { value: this.#silhouettePx },
+				uResolution: { value: new THREE.Vector2(1, 1) }
+			},
+			vertexShader: OUTLINE_VERTEX,
+			fragmentShader: OUTLINE_FRAGMENT,
+			side: THREE.BackSide,
+			depthWrite: false,
+			clipping: true
+		});
+		const outline = new THREE.Mesh(mesh.geometry, outlineMat);
+		outline.visible = false;
+		outline.frustumCulled = false;
+		outline.renderOrder = 1;
 		const anchor = new THREE.Group();
 		anchor.add(mesh);
+		anchor.add(outline);
+		this.#outline[slot] = outline;
+		this.#outlineMat[slot] = outlineMat;
 		this.#scene.add(anchor);
 		this.#anchor[slot] = anchor;
 		this.#isoMat[slot] = material;
@@ -407,6 +493,11 @@ export class IsoViewer {
 	removeSlot(slot) {
 		if (this.#order.indexOf(slot) < 0) return;
 		this.clearMap(slot);
+		if (this.#outlineMat[slot]) {
+			this.#outlineMat[slot].dispose();
+			this.#outlineMat[slot] = null;
+			this.#outline[slot] = null;
+		}
 		if (this.#isoMesh[slot]) {
 			this.#isoMesh[slot].geometry.dispose();
 			this.#isoMat[slot].dispose();
@@ -431,6 +522,7 @@ export class IsoViewer {
 			this.#worker.postMessage({ type: 'remove', slot: slot });
 		}
 		this.#order.splice(this.#order.indexOf(slot), 1);
+		if (this.#selected === slot) this.#selectSlot(this.#order.length ? this.#order[0] : null);
 		this.#syncCloseButtons();
 		this.#syncMoveButtons();
 		this.#applyLayout();
@@ -465,6 +557,7 @@ export class IsoViewer {
 			this.#workerUrl = null;
 		}
 		this.#each((slot) => {
+			if (this.#outlineMat[slot]) this.#outlineMat[slot].dispose();
 			if (this.#isoMesh[slot]) {
 				this.#isoMesh[slot].geometry.dispose();
 				this.#isoMat[slot].dispose();
@@ -481,6 +574,10 @@ export class IsoViewer {
 			this.#renderer.dispose();
 			if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
 			this.#renderer = null;
+		}
+		if (this.#sectionObserver) {
+			this.#sectionObserver.disconnect();
+			this.#sectionObserver = null;
 		}
 		if (this.#panel && this.#panel.parentNode) {
 			this.#panel.parentNode.removeChild(this.#panel);
@@ -573,6 +670,7 @@ export class IsoViewer {
 		if (!volume) return;
 		const requestId = ++this.#requestSerial;
 		this.#pending[slot] = requestId;
+		this.#requestEpoch.set(requestId, this.#meshEpoch[slot] || 0);
 		this.#strideOf.set(requestId, stride);
 		if (stride === 1) clearTimeout(this.#refineTimer[slot]);
 		const job = { type: 'extract', slot: slot, requestId: requestId, level: level, stride: stride };
@@ -615,14 +713,20 @@ export class IsoViewer {
 
 	#applyError(slot, requestId, message) {
 		this.#strideOf.delete(requestId);
+		this.#requestEpoch.delete(requestId);
 		if (this.#pending[slot] !== requestId) return;
 		console.error('Isosurface failed', message);
 	}
 
 	#applyMesh(slot, requestId, mesh) {
-		const stride = this.#strideOf.get(requestId);
 		this.#strideOf.delete(requestId);
-		if (!this.#alive || this.#pending[slot] !== requestId || !this.#isoMesh[slot]) return;
+		const epoch = this.#requestEpoch.get(requestId);
+		this.#requestEpoch.delete(requestId);
+		if (!this.#alive || !this.#volumes[slot] || !this.#isoMesh[slot]) return;
+		if (epoch !== (this.#meshEpoch[slot] || 0)) return;
+		if (this.#dragging[slot]) return;
+		if (requestId < (this.#appliedRequest[slot] || 0)) return;
+		this.#appliedRequest[slot] = requestId;
 		const geometry = new THREE.BufferGeometry();
 		if (mesh.indices && mesh.indices.length > 0) {
 			geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
@@ -630,20 +734,23 @@ export class IsoViewer {
 			geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
 			geometry.computeBoundingSphere();
 			this.#ready[slot] = true;
+			this.#meshed[slot] = true;
 		} else {
 			this.#ready[slot] = false;
 		}
 		const old = this.#isoMesh[slot].geometry;
 		this.#isoMesh[slot].geometry = geometry;
+		if (this.#outline[slot]) this.#outline[slot].geometry = geometry;
 		old.dispose();
-		if (!this.#dragging[slot]) {
-			this.#live[slot] = false;
-			this.#syncVolumeStyle(slot);
-		}
+		// A finished mesh is the surface. Keep it on screen while the slider moves
+		// so the drag does not swap in the ray-marched preview.
+		this.#live[slot] = false;
+		this.#syncVolumeStyle(slot);
 		this.#needsRender = true;
 	}
 
 	#schedule(slot, level) {
+		this.#previewToken[slot] = 0;
 		clearTimeout(this.#timers[slot]);
 		this.#timers[slot] = setTimeout(() => {
 			if (!this.#volumes[slot]) return;
@@ -653,6 +760,8 @@ export class IsoViewer {
 
 	#draw() {
 		if (!this.#renderer || this.#size < 2) return;
+		this.#updateClipPlanes();
+		this.#syncLiveLights();
 		const width = this.#size;
 		const height = this.#viewHeight();
 		const shown = this.#shownIds();
@@ -679,6 +788,7 @@ export class IsoViewer {
 			this.#renderer.setViewport(0, 0, width, height);
 			this.#camera.aspect = width / height;
 			this.#camera.updateProjectionMatrix();
+			this.#setOutlinePixels(width, height);
 			this.#showSlot(0);
 			this.#renderer.render(this.#scene, this.#camera);
 		}
@@ -689,21 +799,31 @@ export class IsoViewer {
 		this.#camera.updateProjectionMatrix();
 		this.#renderer.setViewport(x, y, width, height);
 		this.#renderer.setScissor(x, y, width, height);
+		this.#setOutlinePixels(width, height);
 		this.#showSlot(slot);
 		this.#renderer.render(this.#scene, this.#camera);
 	}
 
+	#styleOf(slot) {
+		const style = this.#style[slot] || 'iso';
+		return style === 'planes' ? 'planes' : 'iso';
+	}
+
 	/** @param {number} slot 0 shows every loaded map */
 	#showSlot(slot) {
-		const iso = this.#mode === 'iso';
-		const planesMode = this.#mode === 'planes';
 		this.#each((s) => {
 			const on = (slot === 0 ? !!this.#volumes[s] : s === slot) && this.#visible[s];
-			const live = iso && this.#live[s];
-			if (this.#isoMesh[s]) this.#isoMesh[s].visible = on && iso && this.#ready[s] && !live;
-			if (this.#mipMesh[s]) this.#mipMesh[s].visible = on && (this.#mode === 'mip' || live);
+			const style = this.#styleOf(s);
+			const live = style === 'iso' && this.#live[s];
+			const showMesh = on && style === 'iso' && this.#ready[s] && !live;
+			const solid = this.#opacityOf(s) >= 0.999;
+			if (this.#isoMesh[s]) this.#isoMesh[s].visible = showMesh;
+			if (this.#outline[s]) this.#outline[s].visible = showMesh && this.#silhouettes && solid;
+			if (this.#mipMesh[s]) this.#mipMesh[s].visible = on && live;
+			if (this.#box[s]) this.#box[s].visible = on && !!this.#boxOn[s];
 			const planes = this.#planes[s];
 			if (planes) {
+				const planesMode = style === 'planes';
 				planes.x.visible = on && planesMode && this.#planeOn.x;
 				planes.y.visible = on && planesMode && this.#planeOn.y;
 				planes.z.visible = on && planesMode && this.#planeOn.z;
@@ -720,41 +840,49 @@ export class IsoViewer {
 		this.#applyMaterialState(overlay);
 	}
 
+	#opacityOf(slot) {
+		const value = this.#opacity[slot];
+		return value == null || !isFinite(value) ? 1 : value;
+	}
+
 	#applyMaterialState(overlay) {
-		const first = this.#shownIds()[0];
 		this.#each((slot) => {
 			const material = this.#isoMat[slot];
 			if (!material) return;
-			const fade = overlay && slot !== first;
-			material.transparent = fade;
-			material.opacity = fade ? 0.72 : 1;
-			material.depthWrite = true;
-			material.polygonOffset = fade;
-			material.polygonOffsetFactor = fade ? -1 : 0;
-			material.polygonOffsetUnits = fade ? -1 : 0;
+			const opacity = this.#opacityOf(slot);
+			const transparent = opacity < 0.999;
+			material.transparent = transparent;
+			material.opacity = opacity;
+			material.depthWrite = !transparent;
+			material.polygonOffset = transparent;
+			material.polygonOffsetFactor = transparent ? -1 : 0;
+			material.polygonOffsetUnits = transparent ? -1 : 0;
+			material.needsUpdate = true;
 			const mip = this.#mipMesh[slot];
 			if (!mip) return;
-			const mipMaterial = mip.material;
-			if (overlay && this.#mode === 'mip') {
-				mipMaterial.transparent = true;
-				mipMaterial.depthWrite = false;
-				mipMaterial.blending = THREE.AdditiveBlending;
-			} else {
-				mipMaterial.transparent = false;
-				mipMaterial.depthWrite = true;
-				mipMaterial.blending = THREE.NormalBlending;
-			}
+			const mipMaterial = mip.userData.mipMaterial || mip.material;
+			mipMaterial.transparent = false;
+			mipMaterial.depthWrite = true;
+			mipMaterial.blending = THREE.NormalBlending;
+			mipMaterial.opacity = 1;
 			mipMaterial.needsUpdate = true;
+			const live = mip.userData.isoMaterial;
+			if (live) {
+				live.transparent = transparent;
+				live.opacity = opacity;
+				live.depthWrite = !transparent;
+				if (live.uniforms && live.uniforms.u_opacity) live.uniforms.u_opacity.value = opacity;
+				live.needsUpdate = true;
+			}
 		});
-		const slidersOff = this.#mode !== 'iso';
 		this.#each((slot) => {
+			const slidersOff = this.#styleOf(slot) !== 'iso';
 			if (this.#hist[slot]) this.#hist[slot].classList.toggle('is-disabled', slidersOff);
 			if (this.#number[slot]) this.#number[slot].disabled = slidersOff;
 		});
-		if (this.#colormapSelect) this.#colormapSelect.disabled = this.#mode !== 'mip';
 	}
 
-	#makeMip(volume) {
+	#makeMip(slot, volume) {
 		const texture = new THREE.Data3DTexture(volume.data, volume.nx, volume.ny, volume.nz);
 		texture.format = THREE.RedFormat;
 		texture.type = THREE.FloatType;
@@ -774,31 +902,72 @@ export class IsoViewer {
 
 		const material = new THREE.ShaderMaterial({
 			uniforms: uniforms,
-			vertexShader: shader.vertexShader,
-			fragmentShader: shader.fragmentShader,
-			side: THREE.BackSide
+			vertexShader: clipVertex(shader.vertexShader),
+			fragmentShader: clipVolumeFragment(shader.fragmentShader),
+			side: THREE.BackSide,
+			clipping: true
 		});
+		const shine = this.#isoMat[slot] ? this.#isoMat[slot].shininess : SHADE_DEFAULTS.shine;
+		const specular = this.#isoMat[slot] ? this.#isoMat[slot].specular.r : SHADE_DEFAULTS.specular;
 		const isoMaterial = new THREE.ShaderMaterial({
 			uniforms: {
 				u_data: { value: texture },
 				u_size: { value: new THREE.Vector3(volume.nx, volume.ny, volume.nz) },
 				u_threshold: { value: 0 },
-				u_color: { value: new THREE.Color(0xffffff) }
+				u_color: { value: new THREE.Color(0xffffff) },
+				u_opacity: { value: this.#opacityOf(slot) },
+				u_voxel: { value: new THREE.Vector3(volume.voxelX, volume.voxelY, volume.voxelZ) },
+				u_lightDir: { value: this.#lightDir.clone() },
+				u_lightColor: { value: new THREE.Color(0xffffff) },
+				u_light: { value: this.#headlight ? this.#headlight.intensity : SHADE_DEFAULTS.light },
+				u_hemiDir: { value: this.#hemiDir.clone() },
+				u_sky: { value: new THREE.Color(0xffffff) },
+				u_ground: { value: new THREE.Color(0x4a5560) },
+				u_fill: { value: this.#hemi ? this.#hemi.intensity : SHADE_DEFAULTS.fill },
+				u_shininess: { value: shine },
+				u_specular: { value: specular },
+				u_silhouette: { value: this.#silhouettes ? 1 : 0 },
+				u_outlinePx: { value: this.#silhouettePx }
 			},
 			vertexShader: LIVE_ISO_VERTEX,
 			fragmentShader: LIVE_ISO_FRAGMENT,
 			side: THREE.BackSide,
-			extensions: { fragDepth: true }
+			extensions: { fragDepth: true },
+			clipping: true
 		});
 		const geometry = new THREE.BoxGeometry(volume.nx, volume.ny, volume.nz);
 		geometry.translate(volume.nx / 2 - 0.5, volume.ny / 2 - 0.5, volume.nz / 2 - 0.5);
 		const mesh = new THREE.Mesh(geometry, material);
+		mesh.userData.slot = slot;
 		mesh.userData.mipMaterial = material;
 		mesh.userData.isoMaterial = isoMaterial;
 		mesh.scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
 		mesh.position.set(volume.originX, volume.originY, volume.originZ);
 		mesh.visible = false;
 		return mesh;
+	}
+
+	#makeBox(slot, volume) {
+		const geometry = new THREE.BoxGeometry(volume.nx, volume.ny, volume.nz);
+		geometry.translate(volume.nx / 2 - 0.5, volume.ny / 2 - 0.5, volume.nz / 2 - 0.5);
+		const edges = new THREE.EdgesGeometry(geometry);
+		geometry.dispose();
+		const color = this.#isoMat[slot] ? this.#isoMat[slot].color : new THREE.Color(this.#colorFor(slot));
+		const lines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: color }));
+		lines.userData.slot = slot;
+		lines.scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
+		lines.position.set(volume.originX, volume.originY, volume.originZ);
+		lines.visible = false;
+		return lines;
+	}
+
+	#disposeBox(slot) {
+		const box = this.#box[slot];
+		if (!box) return;
+		if (box.parent) box.parent.remove(box);
+		box.geometry.dispose();
+		box.material.dispose();
+		this.#box[slot] = null;
 	}
 
 	#disposeMip(slot) {
@@ -815,7 +984,7 @@ export class IsoViewer {
 		this.#mipMesh[slot] = null;
 	}
 
-	#makePlanes(volume, texture) {
+	#makePlanes(slot, volume, texture) {
 		const planes = {};
 		const axes = ['z', 'y', 'x'];
 		const geometryAxis = { x: 'yz', y: 'xz', z: 'xy' };
@@ -828,16 +997,22 @@ export class IsoViewer {
 					u_clim: { value: new THREE.Vector2(volume.min, volume.max) },
 					u_shift: { value: new THREE.Vector3() },
 					u_interp: { value: this.#planeInterp },
-					u_axis: { value: axis === 'x' ? 0 : axis === 'y' ? 1 : 2 }
+					u_axis: { value: axis === 'x' ? 0 : axis === 'y' ? 1 : 2 },
+					u_opacity: { value: this.#planeOpacity }
 				},
 				vertexShader: PLANE_VERTEX,
 				fragmentShader: PLANE_FRAGMENT,
 				side: THREE.DoubleSide,
+				transparent: this.#planeOpacity < 0.999,
+				opacity: this.#planeOpacity,
+				depthWrite: this.#planeOpacity >= 0.999,
+				clipping: true,
 				polygonOffset: true,
 				polygonOffsetFactor: i + 1,
 				polygonOffsetUnits: 1
 			});
 			const mesh = new THREE.Mesh(orthoPlaneGeometry(volume, geometryAxis[axis]), material);
+			mesh.userData.slot = slot;
 			mesh.scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
 			mesh.position.set(volume.originX, volume.originY, volume.originZ);
 			mesh.visible = this.#planeOn[axis];
@@ -872,7 +1047,22 @@ export class IsoViewer {
 		);
 	}
 
-	#fit() {
+	#meanVoxel() {
+		let sum = 0;
+		let count = 0;
+		this.#each((slot) => {
+			const volume = this.#volumes[slot];
+			if (!volume) return;
+			sum += (volume.voxelX + volume.voxelY + volume.voxelZ) / 3;
+			count += 1;
+		});
+		return count > 0 ? sum / count : 1;
+	}
+
+	/**
+	 * @param {boolean} frame reset the viewing direction; the magnification never follows the map size
+	 */
+	#fit(frame) {
 		const box = new THREE.Box3();
 		let any = false;
 		this.#each((slot) => {
@@ -888,15 +1078,23 @@ export class IsoViewer {
 		const size = box.getSize(new THREE.Vector3());
 		const radius = 0.5 * Math.max(size.x, size.y, size.z, 1e-3);
 		const fov = this.#camera.fov * Math.PI / 180;
-		const dist = radius / Math.sin(fov / 2) * 1.2;
+		const dist = (FIELD_VOXELS * this.#meanVoxel() * 0.5) / Math.sin(fov / 2) * 1.2;
+		if (frame === true || !this.#viewLocked) {
+			this.#viewOffset.set(-1, -1, 1);
+		} else {
+			this.#viewOffset.subVectors(this.#camera.position, this.#controls.target);
+			if (this.#viewOffset.lengthSq() < 1e-8) this.#viewOffset.set(-1, -1, 1);
+		}
+		this.#viewOffset.normalize();
 		this.#camera.up.set(0, 0, 1);
-		this.#camera.position.copy(center).addScaledVector(new THREE.Vector3(-1, -1, 1).normalize(), dist);
+		this.#camera.position.copy(center).addScaledVector(this.#viewOffset, dist);
 		this.#camera.near = Math.max(dist / 1000, 1e-4);
-		this.#camera.far = dist * 20;
+		this.#camera.far = Math.max(dist + radius, dist) * 4;
 		this.#camera.lookAt(center);
 		this.#camera.updateProjectionMatrix();
 		this.#controls.target.copy(center);
 		this.#controls.update();
+		this.#viewLocked = true;
 		this.#needsRender = true;
 	}
 
@@ -904,86 +1102,64 @@ export class IsoViewer {
 		const panel = document.createElement('div');
 		panel.className = 'iso-controls';
 
-		const globalRow = document.createElement('div');
-		globalRow.className = 'iso-global-row';
-
-		const modeLabel = document.createElement('label');
-		modeLabel.textContent = 'Style';
-		const mode = document.createElement('select');
-		mode.innerHTML = '<option value="iso">Isosurface</option><option value="planes">Orthoplanes</option><option value="mip">Maximum intensity</option>';
-		mode.addEventListener('change', () => {
-			this.#mode = mode.value;
-			this.#syncModeChrome();
-			this.#each((slot) => this.#syncVolumeStyle(slot));
-			this.#syncMaterials();
-			this.#needsRender = true;
-		});
-		modeLabel.appendChild(mode);
-		this.#modeSelect = mode;
-
-		const lock = document.createElement('label');
-		lock.className = 'iso-lock';
-		const lockBox = document.createElement('input');
-		lockBox.type = 'checkbox';
-		lockBox.title = 'Use one density level for every map';
-		lockBox.addEventListener('change', () => {
-			this.#levelsLocked = lockBox.checked;
-			if (!lockBox.checked) return;
-			const slots = this.#levelSlots(null);
-			if (!slots.length) return;
-			const level = this.#level[slots[0]];
-			this.#setLevels(slots[0], level, false);
-		});
-		lock.appendChild(lockBox);
-		lock.appendChild(document.createTextNode('Lock levels'));
-		this.#lockLevels = lock;
-
-		const colorLabel = document.createElement('label');
-		colorLabel.className = 'iso-colormap';
-		colorLabel.textContent = 'Colormap';
-		const colormap = document.createElement('select');
-		colormap.innerHTML = '<option value="viridis">viridis</option><option value="gray">gray</option>';
-		colormap.disabled = true;
-		colormap.addEventListener('change', () => {
-			this.#colormapName = colormap.value;
-			this.#each((slot) => this.#syncVolumeStyle(slot));
-			this.#needsRender = true;
-		});
-		colorLabel.appendChild(colormap);
-		this.#colormapSelect = colormap;
-
+		const context = document.createElement('div');
+		context.className = 'iso-context';
+		const sectionTitle = (text, extra, tag) => {
+			const row = document.createElement(tag || 'div');
+			row.className = 'iso-section-title';
+			const name = document.createElement('span');
+			name.textContent = text;
+			row.appendChild(name);
+			if (extra) row.appendChild(extra);
+			return row;
+		};
+		const surface = document.createElement('details');
+		surface.className = 'iso-context-surface';
+		const lights = this.#buildLightRow();
+		this.#lightRow = lights;
 		const reset = document.createElement('button');
 		reset.type = 'button';
 		reset.className = 'iso-reset';
 		reset.textContent = 'Reset';
 		reset.title = 'Restore the camera and shading';
-		reset.addEventListener('click', () => this.#resetScene());
+		reset.addEventListener('click', (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			this.#resetScene();
+		});
 		this.#resetButton = reset;
-
-		globalRow.appendChild(modeLabel);
-		globalRow.appendChild(lock);
-		panel.appendChild(globalRow);
-
-		const shade = document.createElement('details');
-		shade.className = 'iso-shade';
-		const summary = document.createElement('summary');
-		summary.textContent = 'Display';
-		this.#shadeSummary = summary;
-		const lights = this.#buildLightRow();
-		this.#lightRow = lights;
-		lights.appendChild(reset);
-		shade.appendChild(summary);
-		shade.appendChild(lights);
-		shade.appendChild(colorLabel);
-		const planePanel = this.#buildPlaneToggles();
-		this.#planePanel = planePanel;
-		shade.appendChild(planePanel);
-		this.#shadePanel = shade;
-		panel.appendChild(shade);
-		this.#syncModeChrome();
+		surface.appendChild(sectionTitle('Isosurface', reset, 'summary'));
+		surface.appendChild(this.#buildOpacitySlider());
+		surface.appendChild(this.#buildSilhouetteToggle());
+		surface.appendChild(lights);
+		const planes = document.createElement('details');
+		planes.className = 'iso-context-planes';
+		const planeReset = document.createElement('button');
+		planeReset.type = 'button';
+		planeReset.className = 'iso-reset';
+		planeReset.textContent = 'Reset';
+		planeReset.title = 'Center the planes';
+		planeReset.addEventListener('click', (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			this.#planeTouched.x = false;
+			this.#planeTouched.y = false;
+			this.#planeTouched.z = false;
+			this.#syncPlaneControls();
+			this.#needsRender = true;
+		});
+		planes.appendChild(sectionTitle('Orthoplanes', planeReset, 'summary'));
+		planes.appendChild(this.#buildPlaneToggles());
+		this.#planePanel = planes;
+		this.#surfacePanel = surface;
+		this.#bindSectionFold(surface, planes);
+		this.#bindSectionFold(planes, surface);
+		context.appendChild(surface);
+		context.appendChild(planes);
+		this.#context = context;
+		this.#syncContext();
 		const cards = document.createElement('div');
 		cards.className = 'iso-cards';
-		panel.appendChild(cards);
 		this.#cards = cards;
 		const add = document.createElement('button');
 		add.type = 'button';
@@ -992,9 +1168,83 @@ export class IsoViewer {
 		add.addEventListener('click', () => {
 			if (this.#onAddMap) this.#onAddMap();
 		});
-		panel.appendChild(add);
+		const clipBox = document.createElement('div');
+		clipBox.className = 'iso-box-panel';
+		clipBox.appendChild(this.#buildClipRow());
+		const optionsBox = document.createElement('div');
+		optionsBox.className = 'iso-box-panel';
+		optionsBox.appendChild(context);
+		const mapsBox = document.createElement('div');
+		mapsBox.className = 'iso-box-panel';
+		mapsBox.appendChild(cards);
+		mapsBox.appendChild(add);
+		panel.appendChild(optionsBox);
+		panel.appendChild(mapsBox);
+		panel.appendChild(clipBox);
 		controlsHost.appendChild(panel);
 		this.#panel = panel;
+		if (typeof ResizeObserver !== 'undefined') {
+			this.#sectionObserver = new ResizeObserver(() => this.#measureSectionHeight());
+			this.#sectionObserver.observe(context);
+		}
+		this.#measureSectionHeight();
+	}
+
+	/** Opening or closing one style section does the same to the other. */
+	#bindSectionFold(source, other) {
+		source.addEventListener('toggle', () => {
+			if (this.#measuring) return;
+			if (other.open !== source.open) other.open = source.open;
+			this.#applySectionHeight();
+		});
+	}
+
+	/** Size both open sections to the taller one so switching maps does not jump. */
+	#measureSectionHeight() {
+		const surface = this.#surfacePanel;
+		const planes = this.#planePanel;
+		const context = this.#context;
+		if (!surface || !planes || !context || this.#measuring) return;
+		const width = context.clientWidth;
+		if (width < 1) return;
+		this.#measuring = true;
+		const measure = (el) => {
+			const hidden = el.hidden;
+			const open = el.open;
+			const minHeight = el.style.minHeight;
+			el.hidden = false;
+			el.open = true;
+			el.style.position = 'absolute';
+			el.style.visibility = 'hidden';
+			el.style.minHeight = '0px';
+			el.style.width = width + 'px';
+			const height = el.offsetHeight;
+			el.style.position = '';
+			el.style.visibility = '';
+			el.style.width = '';
+			el.style.minHeight = minHeight;
+			el.hidden = hidden;
+			el.open = open;
+			return height;
+		};
+		let height = 0;
+		try {
+			height = Math.ceil(Math.max(measure(surface), measure(planes)));
+		} finally {
+			this.#measuring = false;
+		}
+		if (height > 0) this.#sectionHeight = height;
+		this.#applySectionHeight();
+	}
+
+	#applySectionHeight() {
+		const px = this.#sectionHeight > 0 ? this.#sectionHeight + 'px' : '';
+		const panels = [this.#surfacePanel, this.#planePanel];
+		for (let i = 0; i < panels.length; i++) {
+			const el = panels[i];
+			if (!el) continue;
+			el.style.minHeight = el.open ? px : '';
+		}
 	}
 
 	#buildPlaneToggles() {
@@ -1011,24 +1261,45 @@ export class IsoViewer {
 			this.#applyPlaneInterp();
 		});
 		filter.appendChild(select);
-		row.appendChild(filter);
+		const transparency = document.createElement('label');
+		transparency.className = 'iso-plane-opacity';
+		transparency.title = 'Plane transparency';
+		const transparencyName = document.createElement('span');
+		transparencyName.textContent = 'Transparency';
+		const transparencyInput = document.createElement('input');
+		transparencyInput.type = 'range';
+		transparencyInput.min = '0';
+		transparencyInput.max = '1';
+		transparencyInput.step = '0.01';
+		transparencyInput.value = String(1 - this.#planeOpacity);
+		const transparencyReadout = document.createElement('span');
+		transparencyReadout.className = 'iso-opacity-readout';
+		transparencyReadout.textContent = formatTransparency(1 - this.#planeOpacity);
+		transparencyInput.addEventListener('input', () => {
+			this.#planeOpacity = 1 - Number(transparencyInput.value);
+			transparencyReadout.textContent = formatTransparency(Number(transparencyInput.value));
+			this.#applyPlaneStyle();
+		});
+		transparency.appendChild(transparencyName);
+		transparency.appendChild(transparencyInput);
+		transparency.appendChild(transparencyReadout);
+		const top = document.createElement('div');
+		top.className = 'iso-plane-top';
+		top.appendChild(filter);
+		top.appendChild(transparency);
+		row.appendChild(top);
 		const axes = ['x', 'y', 'z'];
 		for (let i = 0; i < axes.length; i++) {
 			const axis = axes[i];
 			const line = document.createElement('div');
 			line.className = 'iso-plane-row';
-			const check = document.createElement('input');
-			check.type = 'checkbox';
-			check.checked = this.#planeOn[axis];
-			check.title = 'Show the ' + axis.toUpperCase() + ' plane';
-			check.addEventListener('change', () => {
-				this.#planeOn[axis] = check.checked;
-				line.classList.toggle('is-off', !check.checked);
-				slider.disabled = !check.checked || this.#axisCount(axis) < 1;
+			line.classList.toggle('is-off', !this.#planeOn[axis]);
+			const toggle = this.#toggleButton(axis.toUpperCase(), this.#planeOn[axis], 'Show the ' + axis.toUpperCase() + ' plane', (on) => {
+				this.#planeOn[axis] = on;
+				line.classList.toggle('is-off', !on);
+				slider.disabled = !on || this.#axisCount(axis) < 1;
 				this.#needsRender = true;
 			});
-			const name = document.createElement('span');
-			name.textContent = axis.toUpperCase();
 			const slider = document.createElement('input');
 			slider.type = 'range';
 			slider.min = '0';
@@ -1046,27 +1317,13 @@ export class IsoViewer {
 			const readout = document.createElement('span');
 			readout.className = 'iso-plane-index';
 			readout.textContent = '0';
-			line.appendChild(check);
-			line.appendChild(name);
+			line.appendChild(toggle);
 			line.appendChild(slider);
 			line.appendChild(readout);
 			row.appendChild(line);
 			this.#planeSlider[axis] = slider;
 			this.#planeReadout[axis] = readout;
 		}
-		const reset = document.createElement('button');
-		reset.type = 'button';
-		reset.className = 'iso-reset';
-		reset.textContent = 'Reset';
-		reset.title = 'Center the planes';
-		reset.addEventListener('click', () => {
-			this.#planeTouched.x = false;
-			this.#planeTouched.y = false;
-			this.#planeTouched.z = false;
-			this.#syncPlaneControls();
-			this.#needsRender = true;
-		});
-		row.appendChild(reset);
 		return row;
 	}
 
@@ -1080,6 +1337,27 @@ export class IsoViewer {
 				const mesh = planes[axes[i]];
 				if (!mesh || !mesh.material.uniforms.u_interp) continue;
 				mesh.material.uniforms.u_interp.value = mode;
+			}
+		});
+		this.#needsRender = true;
+	}
+
+	#applyPlaneStyle() {
+		const opacity = this.#planeOpacity;
+		const transparent = opacity < 0.999;
+		this.#each((slot) => {
+			const planes = this.#planes[slot];
+			if (!planes) return;
+			const axes = ['x', 'y', 'z'];
+			for (let i = 0; i < axes.length; i++) {
+				const mesh = planes[axes[i]];
+				if (!mesh || !mesh.material.uniforms) continue;
+				const uniforms = mesh.material.uniforms;
+				if (uniforms.u_opacity) uniforms.u_opacity.value = opacity;
+				mesh.material.transparent = transparent;
+				mesh.material.opacity = opacity;
+				mesh.material.depthWrite = !transparent;
+				mesh.material.needsUpdate = true;
 			}
 		});
 		this.#needsRender = true;
@@ -1141,19 +1419,77 @@ export class IsoViewer {
 		if (shift) shift.value.set(dx, dy, dz);
 	}
 
-	#syncModeChrome() {
-		const iso = this.#mode === 'iso';
-		const mip = this.#mode === 'mip';
-		const planes = this.#mode === 'planes';
-		if (this.#resetButton) this.#resetButton.hidden = !iso;
-		if (this.#lightRow) this.#lightRow.hidden = !iso;
-		if (this.#planePanel) this.#planePanel.hidden = !planes;
-		if (this.#lockLevels) this.#lockLevels.hidden = !iso;
-		if (this.#shadeSummary) {
-			this.#shadeSummary.textContent = iso ? 'Shading' : mip ? 'Colormap' : 'Planes';
+	#pickSlot(event) {
+		if (!this.#renderer || !this.#camera) return null;
+		const rect = this.#renderer.domElement.getBoundingClientRect();
+		const px = event.clientX - rect.left;
+		const py = event.clientY - rect.top;
+		const shown = this.#shownIds();
+		if (this.#separate && shown.length > 1) {
+			const width = Math.max(this.#size, 1);
+			const height = Math.max(this.#viewHeight(), 1);
+			const cols = 2;
+			const rows = Math.ceil(shown.length / cols);
+			const col = Math.floor(px / (width / cols));
+			const row = Math.floor(py / (height / rows));
+			if (col < 0 || row < 0 || col >= cols || row >= rows) return null;
+			const index = row * cols + col;
+			return index < shown.length ? shown[index] : null;
 		}
-		const colormap = this.#colormapSelect && this.#colormapSelect.parentElement;
-		if (colormap) colormap.hidden = !mip;
+		if (!this.#raycaster) this.#raycaster = new THREE.Raycaster();
+		this.#raycaster.params.Line.threshold = 6;
+		const x = (px / Math.max(rect.width, 1)) * 2 - 1;
+		const y = -(py / Math.max(rect.height, 1)) * 2 + 1;
+		this.#raycaster.setFromCamera(new THREE.Vector2(x, y), this.#camera);
+		const objects = [];
+		this.#each((slot) => {
+			if (!this.#volumes[slot] || !this.#visible[slot]) return;
+			if (this.#box[slot] && this.#box[slot].visible) objects.push(this.#box[slot]);
+			if (this.#isoMesh[slot] && this.#isoMesh[slot].visible) objects.push(this.#isoMesh[slot]);
+			if (this.#mipMesh[slot] && this.#mipMesh[slot].visible) objects.push(this.#mipMesh[slot]);
+			const planes = this.#planes[slot];
+			if (!planes) return;
+			if (planes.x.visible) objects.push(planes.x);
+			if (planes.y.visible) objects.push(planes.y);
+			if (planes.z.visible) objects.push(planes.z);
+		});
+		const hits = this.#raycaster.intersectObjects(objects, false);
+		for (let i = 0; i < hits.length; i++) {
+			const id = hits[i].object.userData.slot;
+			if (id != null) return id;
+		}
+		return null;
+	}
+
+	#selectSlot(slot) {
+		this.#selected = slot;
+		this.#each((id) => {
+			const row = this.#rows[id];
+			if (row) row.classList.toggle('is-selected', id === slot);
+		});
+		this.#syncContext();
+	}
+
+	/** Show the style controls for the selected map at the top. */
+	#syncContext() {
+		const style = this.#selected == null ? null : this.#styleOf(this.#selected);
+		if (this.#context) {
+			this.#context.hidden = style == null;
+			const box = this.#context.parentElement;
+			if (box) box.hidden = style == null;
+		}
+		this.#measureSectionHeight();
+		if (this.#surfacePanel) this.#surfacePanel.hidden = style !== 'iso';
+		if (this.#planePanel) this.#planePanel.hidden = style !== 'planes';
+		if (this.#opacityInput) {
+			const slot = this.#selected;
+			this.#opacityInput.disabled = slot == null;
+			if (slot != null) {
+				const transparency = 1 - this.#opacityOf(slot);
+				this.#opacityInput.value = String(transparency);
+				if (this.#opacityReadout) this.#opacityReadout.textContent = formatTransparency(transparency);
+			}
+		}
 	}
 
 	#buildLightRow() {
@@ -1171,14 +1507,20 @@ export class IsoViewer {
 			input.max = String(max);
 			input.step = String(step);
 			input.value = String(SHADE_DEFAULTS[key]);
+			const readout = document.createElement('span');
+			readout.className = 'iso-opacity-readout';
+			readout.textContent = formatShade(SHADE_DEFAULTS[key], step);
 			input.addEventListener('input', () => {
 				this.#applyShade(key, Number(input.value));
+				readout.textContent = formatShade(Number(input.value), step);
 				this.#needsRender = true;
 			});
 			wrap.appendChild(name);
 			wrap.appendChild(input);
+			wrap.appendChild(readout);
 			row.appendChild(wrap);
 			this.#shadeInputs[key] = input;
+			this.#shadeReadouts[key] = readout;
 		};
 
 		addSlider('light', 'Light', 0, 2, 0.05, 'Key light strength');
@@ -1196,12 +1538,308 @@ export class IsoViewer {
 		} else if (key === 'shine') {
 			this.#each((slot) => {
 				if (this.#isoMat[slot]) this.#isoMat[slot].shininess = value;
+				const live = this.#liveMaterial(slot);
+				if (live) live.uniforms.u_shininess.value = value;
 			});
 		} else if (key === 'specular') {
 			this.#each((slot) => {
 				if (this.#isoMat[slot]) this.#isoMat[slot].specular.setRGB(value, value, value);
+				const live = this.#liveMaterial(slot);
+				if (live) live.uniforms.u_specular.value = value;
 			});
 		}
+	}
+
+	#liveMaterial(slot) {
+		const mesh = this.#mipMesh[slot];
+		return mesh ? mesh.userData.isoMaterial : null;
+	}
+
+	#toggleButton(label, pressed, title, onChange) {
+		const wrap = document.createElement('span');
+		wrap.className = 'iso-toggle';
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'iso-switch';
+		button.title = title;
+		button.setAttribute('aria-label', title);
+		const paint = (on) => {
+			button.setAttribute('aria-pressed', on ? 'true' : 'false');
+			button.classList.toggle('is-on', !!on);
+		};
+		paint(pressed);
+		const flip = () => {
+			const on = button.getAttribute('aria-pressed') !== 'true';
+			paint(on);
+			onChange(on);
+		};
+		button.addEventListener('click', flip);
+		wrap.appendChild(button);
+		if (label) {
+			const name = document.createElement('span');
+			name.textContent = label;
+			name.addEventListener('click', flip);
+			wrap.appendChild(name);
+		}
+		return wrap;
+	}
+
+	#buildClipRow() {
+		const row = document.createElement('div');
+		row.className = 'iso-clip';
+
+		const title = document.createElement('div');
+		title.className = 'iso-section-title';
+		const clipName = document.createElement('span');
+		clipName.textContent = 'Clip';
+		const toggle = this.#toggleButton('', this.#clipOn, 'Show a slab perpendicular to the view', (on) => {
+			this.#clipOn = on;
+			this.#syncClipRange();
+			this.#needsRender = true;
+		});
+		toggle.classList.add('iso-clip-toggle');
+		title.appendChild(clipName);
+		title.appendChild(toggle);
+		row.appendChild(title);
+
+		const depth = this.#clipSlider('Depth', 'Thickness of the slab kept in view');
+		const position = this.#clipSlider('Position', 'Slide the slab along the view');
+		row.appendChild(depth.line);
+		row.appendChild(position.line);
+		this.#clipDepthInput = depth.input;
+		this.#clipPosInput = position.input;
+		this.#clipDepthReadout = depth.readout;
+		this.#clipPosReadout = position.readout;
+		depth.input.addEventListener('input', () => {
+			this.#clipDepth = Number(depth.input.value);
+			this.#paintClipReadouts();
+			this.#needsRender = true;
+		});
+		position.input.addEventListener('input', () => {
+			this.#clipPosition = Number(position.input.value);
+			this.#paintClipReadouts();
+			this.#needsRender = true;
+		});
+		this.#syncClipRange();
+		return row;
+	}
+
+	#clipSlider(label, title) {
+		const line = document.createElement('div');
+		line.className = 'iso-clip-line';
+		line.title = title;
+		const name = document.createElement('span');
+		name.textContent = label;
+		const input = document.createElement('input');
+		input.type = 'range';
+		input.min = '0';
+		input.max = '1';
+		input.step = '0.01';
+		input.value = '0';
+		input.disabled = true;
+		const readout = document.createElement('span');
+		readout.className = 'iso-clip-readout';
+		readout.textContent = '0';
+		line.appendChild(name);
+		line.appendChild(input);
+		line.appendChild(readout);
+		return { line: line, input: input, readout: readout };
+	}
+
+	#buildOpacitySlider() {
+		const wrap = document.createElement('label');
+		wrap.className = 'iso-surface-opacity';
+		wrap.title = 'Surface transparency';
+		const name = document.createElement('span');
+		name.textContent = 'Transparency';
+		const input = document.createElement('input');
+		input.type = 'range';
+		input.min = '0';
+		input.max = '1';
+		input.step = '0.01';
+		input.value = '0';
+		const readout = document.createElement('span');
+		readout.className = 'iso-opacity-readout';
+		readout.textContent = '0%';
+		input.addEventListener('input', () => {
+			const slot = this.#selected;
+			if (slot == null) return;
+			this.#opacity[slot] = 1 - Number(input.value);
+			readout.textContent = formatTransparency(Number(input.value));
+			this.#syncMaterials();
+			if (this.#live[slot]) this.#syncVolumeStyle(slot);
+			this.#needsRender = true;
+		});
+		wrap.appendChild(name);
+		wrap.appendChild(input);
+		wrap.appendChild(readout);
+		this.#opacityInput = input;
+		this.#opacityReadout = readout;
+		return wrap;
+	}
+
+	#buildSilhouetteToggle() {
+		const row = document.createElement('div');
+		row.className = 'iso-silhouette';
+
+		const label = this.#toggleButton('Silhouettes', this.#silhouettes, 'Draw a dark outline around each surface', (on) => {
+			this.#silhouettes = on;
+			this.#syncMaterials();
+			this.#each((slot) => {
+				if (this.#live[slot]) this.#syncVolumeStyle(slot);
+			});
+			this.#needsRender = true;
+		});
+
+		const thickness = document.createElement('input');
+		thickness.type = 'range';
+		thickness.min = '0.5';
+		thickness.max = '8';
+		thickness.step = '0.5';
+		thickness.value = String(this.#silhouettePx);
+		thickness.title = 'Outline thickness in pixels';
+		const readout = document.createElement('span');
+		readout.className = 'iso-silhouette-readout';
+		readout.textContent = String(this.#silhouettePx);
+		thickness.addEventListener('input', () => {
+			this.#setSilhouettePx(Number(thickness.value));
+			readout.textContent = thickness.value;
+		});
+		this.#silhouetteReadout = readout;
+
+		row.appendChild(label);
+		row.appendChild(thickness);
+		row.appendChild(readout);
+		this.#silhouetteRow = row;
+		return row;
+	}
+
+	#setSilhouettePx(px) {
+		const width = px > 0 ? px : 0.5;
+		this.#silhouettePx = width;
+		this.#each((slot) => {
+			const outline = this.#outlineMat[slot];
+			if (outline) outline.uniforms.uPixel.value = width;
+			const live = this.#liveMaterial(slot);
+			if (live && live.uniforms.u_outlinePx) live.uniforms.u_outlinePx.value = width;
+		});
+		if (this.#silhouetteReadout) this.#silhouetteReadout.textContent = String(width);
+		this.#needsRender = true;
+	}
+
+	#measureSpan() {
+		const box = this.#sceneBox;
+		box.makeEmpty();
+		let any = false;
+		this.#each((slot) => {
+			if (!this.#bounds[slot]) return;
+			box.union(this.#bounds[slot]);
+			any = true;
+		});
+		if (!any || box.isEmpty()) return { any: false, diameter: 0, radius: 0 };
+		const size = box.getSize(this.#sceneSize);
+		const diameter = Math.max(size.x, size.y, size.z, 1e-3);
+		return { any: true, diameter: diameter, radius: diameter * 0.5 };
+	}
+
+	#syncClipRange() {
+		const depthInput = this.#clipDepthInput;
+		const posInput = this.#clipPosInput;
+		if (!depthInput || !posInput) return;
+		const span = this.#measureSpan();
+		const enabled = this.#clipOn && span.any;
+		depthInput.disabled = !enabled;
+		posInput.disabled = !enabled;
+		if (!span.any) return;
+		if (!this.#clipSized) {
+			this.#clipDepth = span.diameter * 0.25;
+			this.#clipPosition = 0;
+			this.#clipSized = true;
+		} else if (this.#clipSpan > 0 && Math.abs(this.#clipSpan - span.diameter) > 1e-4) {
+			const scale = span.diameter / this.#clipSpan;
+			this.#clipDepth *= scale;
+			this.#clipPosition *= scale;
+		}
+		this.#clipSpan = span.diameter;
+		const step = Math.max(span.diameter / 200, 1e-4);
+		const depth = clampSpan(this.#clipDepth, step, span.diameter);
+		const position = clampSpan(this.#clipPosition, -span.radius, span.radius);
+		this.#clipDepth = depth;
+		this.#clipPosition = position;
+		depthInput.min = String(step);
+		depthInput.max = String(span.diameter);
+		depthInput.step = String(step);
+		depthInput.value = String(depth);
+		posInput.min = String(-span.radius);
+		posInput.max = String(span.radius);
+		posInput.step = String(step);
+		posInput.value = String(position);
+		this.#paintClipReadouts();
+	}
+
+	#paintClipReadouts() {
+		if (this.#clipDepthReadout) this.#clipDepthReadout.textContent = formatSpan(this.#clipDepth);
+		if (this.#clipPosReadout) this.#clipPosReadout.textContent = formatSpan(this.#clipPosition);
+	}
+
+	#updateClipPlanes() {
+		if (!this.#renderer) return;
+		if (!this.#clipOn || !this.#clipSized || !this.#camera || !this.#controls) {
+			if (this.#renderer.clippingPlanes !== this.#clipEmpty) this.#renderer.clippingPlanes = this.#clipEmpty;
+			return;
+		}
+		this.#camera.updateMatrixWorld();
+		const forward = this.#clipDir;
+		this.#camera.getWorldDirection(forward);
+		const half = Math.max(this.#clipDepth, 1e-4) * 0.5;
+		const target = this.#controls.target;
+		// Keep the slab where the view-axis coordinate is within position ± depth/2.
+		this.#clipPoint.copy(target).addScaledVector(forward, this.#clipPosition - half);
+		this.#clipNear.setFromNormalAndCoplanarPoint(forward, this.#clipPoint);
+		forward.negate();
+		this.#clipPoint.copy(target).addScaledVector(forward, -(this.#clipPosition + half));
+		this.#clipFar.setFromNormalAndCoplanarPoint(forward, this.#clipPoint);
+		if (this.#renderer.clippingPlanes !== this.#clipPlanes) this.#renderer.clippingPlanes = this.#clipPlanes;
+	}
+
+	#setOutlinePixels(cssW, cssH) {
+		if (!this.#renderer) return;
+		// CSS pixels, not the drawing buffer. Orbit drops the pixel ratio, and a
+		// buffer-sized width would make the outline thicker while the map turns.
+		const w = Math.max(cssW, 1);
+		const h = Math.max(cssH, 1);
+		this.#each((slot) => {
+			const material = this.#outlineMat[slot];
+			if (material) material.uniforms.uResolution.value.set(w, h);
+		});
+	}
+
+	/** World-space headlight and hemisphere, matching MeshPhongMaterial. */
+	#syncLiveLights() {
+		if (!this.#headlight) return;
+		this.#headlight.updateMatrixWorld();
+		this.#headlight.target.updateMatrixWorld();
+		this.#lightDir.setFromMatrixPosition(this.#headlight.matrixWorld);
+		this.#lightTarget.setFromMatrixPosition(this.#headlight.target.matrixWorld);
+		this.#lightDir.sub(this.#lightTarget);
+		if (this.#lightDir.lengthSq() < 1e-8) this.#lightDir.set(0.4, 0.2, 1);
+		else this.#lightDir.normalize();
+		if (this.#hemi) {
+			this.#hemi.updateMatrixWorld();
+			this.#hemiDir.setFromMatrixPosition(this.#hemi.matrixWorld);
+			if (this.#hemiDir.lengthSq() < 1e-8) this.#hemiDir.set(0, 1, 0);
+			else this.#hemiDir.normalize();
+		}
+		const light = this.#headlight.intensity;
+		const fill = this.#hemi ? this.#hemi.intensity : SHADE_DEFAULTS.fill;
+		this.#each((slot) => {
+			const live = this.#liveMaterial(slot);
+			if (!live) return;
+			live.uniforms.u_lightDir.value.copy(this.#lightDir);
+			live.uniforms.u_hemiDir.value.copy(this.#hemiDir);
+			live.uniforms.u_light.value = light;
+			live.uniforms.u_fill.value = fill;
+		});
 	}
 
 	#resetScene() {
@@ -1210,9 +1848,12 @@ export class IsoViewer {
 			const key = keys[i];
 			const input = this.#shadeInputs[key];
 			if (input) input.value = String(SHADE_DEFAULTS[key]);
+			if (this.#shadeReadouts[key]) {
+				this.#shadeReadouts[key].textContent = formatShade(SHADE_DEFAULTS[key], input ? Number(input.step) : 0.05);
+			}
 			this.#applyShade(key, SHADE_DEFAULTS[key]);
 		}
-		this.#fit();
+		this.#fit(true);
 	}
 
 	#syncEye(slot) {
@@ -1261,8 +1902,9 @@ export class IsoViewer {
 		const close = document.createElement('button');
 		close.type = 'button';
 		close.className = 'iso-close';
-		close.textContent = 'Close';
 		close.title = 'Remove this map';
+		close.setAttribute('aria-label', 'Remove this map');
+		close.innerHTML = '<i class="fas fa-times" aria-hidden="true"></i>';
 		close.addEventListener('click', () => {
 			if (this.#onCloseMap) this.#onCloseMap(slot);
 		});
@@ -1289,6 +1931,7 @@ export class IsoViewer {
 			this.#applyLayout();
 		});
 		this.#eye[slot] = eye;
+		titleRow.insertBefore(eye, close);
 		this.#colorTex[slot] = solidColorTexture(this.#colorFor(slot));
 
 		const color = document.createElement('input');
@@ -1297,18 +1940,43 @@ export class IsoViewer {
 		color.title = 'Surface color';
 		color.addEventListener('input', () => {
 			this.#isoMat[slot].color.set(color.value);
+			if (this.#box[slot]) this.#box[slot].material.color.copy(this.#isoMat[slot].color);
 			this.#paintColorTex(slot, color.value);
+			this.#paintMarkerColor(slot);
 			if (this.#live[slot]) this.#syncVolumeStyle(slot);
 			this.#needsRender = true;
 		});
+
+		const pixelLabel = document.createElement('span');
+		pixelLabel.className = 'iso-pixel-label';
+		pixelLabel.textContent = 'Å/px';
+		const pixel = document.createElement('input');
+		pixel.type = 'number';
+		pixel.className = 'iso-pixel';
+		pixel.step = 'any';
+		pixel.min = '0';
+		pixel.disabled = true;
+		pixel.title = 'Pixel size in angstroms. Change it to rescale this map.';
+		pixel.addEventListener('change', () => {
+			const value = Number(pixel.value);
+			const volume = this.#volumes[slot];
+			if (!volume || !(value > 0)) {
+				if (volume) pixel.value = formatPixel(this.#pixelSizeOf(volume));
+				return;
+			}
+			this.#setPixelSize(slot, value);
+		});
+		this.#pixelInput[slot] = pixel;
 
 		const levelLabel = document.createElement('span');
 		levelLabel.className = 'iso-level-label';
 		levelLabel.textContent = 'Level';
 
 		const number = document.createElement('input');
-		number.type = 'number';
-		number.step = 'any';
+		number.type = 'text';
+		number.className = 'iso-level';
+		number.inputMode = 'decimal';
+		number.spellcheck = false;
 		number.title = 'Density value';
 		number.addEventListener('change', () => {
 			const volume = this.#volumes[slot];
@@ -1317,53 +1985,94 @@ export class IsoViewer {
 			this.#setLevels(slot, level, false);
 		});
 
-		const extent = document.createElement('span');
-		extent.className = 'iso-extent';
-		extent.title = 'Minimum and maximum density';
+		const style = document.createElement('select');
+		style.className = 'iso-style';
+		style.title = 'Rendering style for this map';
+		style.innerHTML = '<option value="iso">Isosurface</option><option value="planes">Orthoplanes</option>';
+		style.value = this.#styleOf(slot);
+		style.addEventListener('change', () => {
+			this.#style[slot] = style.value;
+			if (style.value !== 'iso') {
+				this.#live[slot] = false;
+				this.#dragging[slot] = false;
+			}
+			this.#selectSlot(slot);
+			this.#syncVolumeStyle(slot);
+			this.#syncMaterials();
+			this.#needsRender = true;
+		});
 
-		const sigma = document.createElement('span');
-		sigma.className = 'iso-sigma';
-		sigma.title = 'Standard deviations from the mean';
+		const boxToggle = this.#toggleButton('Box', !!this.#boxOn[slot], 'Show this map’s bounding box', (on) => {
+			this.#boxOn[slot] = on;
+			this.#needsRender = true;
+		});
+		boxToggle.classList.add('iso-box');
 
-		head.appendChild(eye);
+		head.appendChild(style);
 		head.appendChild(color);
 		head.appendChild(levelLabel);
+
+		const facts = document.createElement('div');
+		facts.className = 'iso-map-facts';
+		const dims = document.createElement('span');
+		dims.className = 'iso-fact';
+		const density = document.createElement('span');
+		density.className = 'iso-fact';
+		this.#dimsFact[slot] = dims;
+		this.#densityFact[slot] = density;
+		facts.appendChild(pixelLabel);
+		facts.appendChild(pixel);
+		facts.appendChild(dims);
+		facts.appendChild(density);
 		head.appendChild(number);
-		head.appendChild(extent);
-		head.appendChild(sigma);
+		head.appendChild(boxToggle);
 
 		const canvas = document.createElement('canvas');
 		canvas.className = 'iso-hist';
-		canvas.title = 'Drag to set the density threshold';
+		canvas.title = 'Click to set the density threshold. Drag to adjust it';
 		const marker = document.createElement('div');
 		marker.className = 'iso-hist-marker';
+		marker.style.background = this.#colorFor(slot);
 		const wrap = document.createElement('div');
 		wrap.className = 'iso-hist-wrap';
 		wrap.appendChild(canvas);
 		wrap.appendChild(marker);
+		// The first click on an unselected map only selects it. Later clicks set
+		// the threshold, and a drag keeps adjusting it.
+		let histPress = null;
 		wrap.addEventListener('pointerdown', (event) => {
-			if (this.#mode !== 'iso' || !this.#volumes[slot]) return;
-			const slots = this.#levelSlots(slot);
-			for (let i = 0; i < slots.length; i++) {
-				const id = slots[i];
-				clearTimeout(this.#refineTimer[id]);
-				this.#dragging[id] = true;
-				// Drop any mesh the worker is about to deliver. The drag is drawn
-				// by moving the volume-shader threshold, the same way the old viewer did.
-				this.#pending[id] = ++this.#requestSerial;
-				this.#live[id] = true;
-			}
+			const already = this.#selected === slot;
+			this.#selectSlot(slot);
+			if (!already || this.#styleOf(slot) !== 'iso' || !this.#volumes[slot]) return;
+			histPress = { x: event.clientX, y: event.clientY, moved: false };
 			wrap.setPointerCapture(event.pointerId);
-			this.#levelFromPointer(slot, event, true);
 		});
 		wrap.addEventListener('pointermove', (event) => {
-			if (!this.#dragging[slot]) return;
+			if (!histPress) return;
+			if (!histPress.moved) {
+				const dx = event.clientX - histPress.x;
+				const dy = event.clientY - histPress.y;
+				if (dx * dx + dy * dy < 16) return;
+				histPress.moved = true;
+				clearTimeout(this.#refineTimer[slot]);
+				this.#dragging[slot] = true;
+				// Drop a mesh already being built. The drag samples the full
+				// volume on the GPU instead of extracting a coarser surface.
+				this.#appliedRequest[slot] = ++this.#requestSerial;
+				this.#live[slot] = true;
+			}
 			this.#levelFromPointer(slot, event, true);
 		});
 		const endDrag = (event) => {
+			if (!histPress) return;
+			const moved = histPress.moved;
+			histPress = null;
+			if (!moved) {
+				this.#levelFromPointer(slot, event, false);
+				return;
+			}
 			if (!this.#dragging[slot]) return;
-			const slots = this.#levelSlots(slot);
-			for (let i = 0; i < slots.length; i++) this.#dragging[slots[i]] = false;
+			this.#dragging[slot] = false;
 			this.#levelFromPointer(slot, event, false);
 		};
 		wrap.addEventListener('pointerup', endDrag);
@@ -1371,15 +2080,16 @@ export class IsoViewer {
 
 		row.appendChild(titleRow);
 		row.appendChild(head);
+		row.appendChild(facts);
 		row.appendChild(wrap);
+		row.addEventListener('click', () => this.#selectSlot(slot));
 
 		this.#rows[slot] = row;
 		this.#hist[slot] = canvas;
 		this.#histMarker[slot] = marker;
 		this.#syncEye(slot);
-		this.#extent[slot] = extent;
 		this.#number[slot] = number;
-		this.#sigma[slot] = sigma;
+		if (this.#selected == null) this.#selectSlot(slot);
 		return row;
 	}
 
@@ -1397,55 +2107,41 @@ export class IsoViewer {
 		this.#setLevels(slot, level, preview);
 	}
 
-	#levelSlots(slot) {
-		if (!this.#levelsLocked) return [slot];
-		const ids = [];
-		this.#each((id) => {
-			if (this.#volumes[id]) ids.push(id);
-		});
-		return ids.length ? ids : [slot];
-	}
-
 	#setLevels(slot, level, preview) {
-		const slots = this.#levelSlots(slot);
-		for (let i = 0; i < slots.length; i++) {
-			const id = slots[i];
-			const volume = this.#volumes[id];
-			if (!volume) continue;
-			const clamped = clampLevel(volume, level);
-			this.#setLevelUi(id, clamped);
-			if (preview) {
-				this.#live[id] = true;
-				this.#syncVolumeStyle(id);
-			} else {
-				this.#armLive(id);
-				this.#schedule(id, clamped);
-			}
+		const volume = this.#volumes[slot];
+		if (!volume) return;
+		const clamped = clampLevel(volume, level);
+		this.#setLevelUi(slot, clamped);
+		if (preview) {
+			this.#live[slot] = true;
+			this.#syncVolumeStyle(slot);
+		} else {
+			this.#schedule(slot, clamped);
 		}
-		if (preview) this.#needsRender = true;
-	}
-
-	/**
-	 * Show the volume-shader contour at the current level until a marching-cubes
-	 * mesh for that level arrives. The mesh is unchanged; this is only the live drag.
-	 */
-	#armLive(slot) {
-		this.#live[slot] = true;
-		this.#syncVolumeStyle(slot);
 		this.#needsRender = true;
 	}
 
 	#syncVolumeStyle(slot) {
 		const mesh = this.#mipMesh[slot];
 		if (!mesh) return;
-		const live = this.#mode === 'iso' && this.#live[slot];
+		const live = this.#styleOf(slot) === 'iso' && this.#live[slot];
 		const mipMaterial = mesh.userData.mipMaterial;
 		const isoMaterial = mesh.userData.isoMaterial;
 		if (live && isoMaterial) {
 			mesh.material = isoMaterial;
 			isoMaterial.uniforms.u_threshold.value = this.#level[slot];
 			const surface = this.#isoMat[slot];
+			const opacity = this.#opacityOf(slot);
 			isoMaterial.uniforms.u_color.value.set(surface ? surface.color : this.#colorFor(slot));
+			isoMaterial.uniforms.u_opacity.value = opacity;
+			isoMaterial.uniforms.u_shininess.value = surface ? surface.shininess : SHADE_DEFAULTS.shine;
+			isoMaterial.uniforms.u_specular.value = surface ? surface.specular.r : SHADE_DEFAULTS.specular;
+			isoMaterial.uniforms.u_silhouette.value = this.#silhouettes ? 1 : 0;
+			if (isoMaterial.uniforms.u_outlinePx) isoMaterial.uniforms.u_outlinePx.value = this.#silhouettePx;
+			isoMaterial.transparent = opacity < 0.999;
+			isoMaterial.opacity = opacity;
+			isoMaterial.depthWrite = opacity >= 0.999;
+			this.#syncLiveLights();
 		} else if (mipMaterial) {
 			mesh.material = mipMaterial;
 			mipMaterial.uniforms.u_renderstyle.value = 0;
@@ -1461,7 +2157,7 @@ export class IsoViewer {
 
 	#applyPixelRatio() {
 		if (!this.#renderer) return;
-		const ratio = this.#orbiting ? 1 : Math.min(2, window.devicePixelRatio || 1);
+		const ratio = Math.min(2, window.devicePixelRatio || 1);
 		this.#renderer.setPixelRatio(ratio);
 	}
 
@@ -1508,19 +2204,113 @@ export class IsoViewer {
 		const t = span > 0 ? (level - volume.min) / span : 0;
 		const clamped = t < 0 ? 0 : (t > 1 ? 1 : t);
 		marker.style.left = (clamped * 100) + '%';
+		this.#paintMarkerColor(slot);
+	}
+
+	#paintMarkerColor(slot) {
+		const marker = this.#histMarker[slot];
+		if (!marker) return;
+		const color = this.#isoMat[slot]
+			? '#' + this.#isoMat[slot].color.getHexString()
+			: this.#colorFor(slot);
+		marker.style.background = color;
 	}
 
 	#configureSlider(slot, volume) {
 		const number = this.#number[slot];
 		number.step = 'any';
+		const pixel = this.#pixelInput[slot];
+		if (pixel) {
+			pixel.disabled = false;
+			pixel.value = formatPixel(this.#pixelSizeOf(volume));
+		}
+		this.#paintFacts(slot);
 		if (this.#extent[slot]) {
 			this.#extent[slot].textContent = formatLimit(volume.min) + ' – ' + formatLimit(volume.max);
 		}
 	}
 
+	#pixelSizeOf(volume) {
+		return (volume.voxelX + volume.voxelY + volume.voxelZ) / 3;
+	}
+
+	#paintFacts(slot) {
+		const volume = this.#volumes[slot];
+		const dims = this.#dimsFact[slot];
+		const density = this.#densityFact[slot];
+		if (!volume) {
+			if (dims) dims.textContent = '';
+			if (density) density.textContent = '';
+			return;
+		}
+		if (dims) {
+			let text = 'Size ' + volume.nx + ' × ' + volume.ny + ' × ' + volume.nz;
+			if (volume.fileBytes > 0) text += ', ' + formatBytes(volume.fileBytes);
+			dims.textContent = text;
+			dims.title = 'Grid dimensions in voxels and file size';
+		}
+		if (density) density.textContent = '';
+	}
+
+	/** Replace this map's angstrom-per-pixel size, keeping any header anisotropy. */
+	#setPixelSize(slot, apix) {
+		const volume = this.#volumes[slot];
+		if (!volume || !(apix > 0) || !isFinite(apix)) return;
+		const header = this.#headerVoxel[slot] || {
+			x: volume.voxelX, y: volume.voxelY, z: volume.voxelZ
+		};
+		const mean = (header.x + header.y + header.z) / 3 || 1;
+		const scale = apix / mean;
+		const nextX = header.x * scale;
+		const nextY = header.y * scale;
+		const nextZ = header.z * scale;
+		if (Math.abs(nextX - volume.voxelX) < 1e-8
+			&& Math.abs(nextY - volume.voxelY) < 1e-8
+			&& Math.abs(nextZ - volume.voxelZ) < 1e-8) {
+			return;
+		}
+		volume.voxelX = nextX;
+		volume.voxelY = nextY;
+		volume.voxelZ = nextZ;
+		this.#bounds[slot] = volumeBounds(volume);
+		this.#placeAnchor(slot, volume);
+		if (this.#mipMesh[slot]) {
+			this.#mipMesh[slot].scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
+			const live = this.#liveMaterial(slot);
+			if (live && live.uniforms.u_voxel) {
+				live.uniforms.u_voxel.value.set(volume.voxelX, volume.voxelY, volume.voxelZ);
+			}
+		}
+		if (this.#box[slot]) this.#box[slot].scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
+		const planes = this.#planes[slot];
+		if (planes) {
+			const axes = ['x', 'y', 'z'];
+			for (let i = 0; i < axes.length; i++) {
+				if (planes[axes[i]]) planes[axes[i]].scale.set(volume.voxelX, volume.voxelY, volume.voxelZ);
+			}
+		}
+		this.#syncPlanePositions();
+		if (this.#worker && !this.#useMainThread) {
+			this.#worker.postMessage({
+				type: 'pixel',
+				slot: slot,
+				voxelX: volume.voxelX,
+				voxelY: volume.voxelY,
+				voxelZ: volume.voxelZ
+			});
+		}
+		if (this.#level[slot] != null) this.#request(slot, this.#level[slot], 1);
+		const pixel = this.#pixelInput[slot];
+		if (pixel) pixel.value = formatPixel(this.#pixelSizeOf(volume));
+		this.#paintFacts(slot);
+		this.#fit(false);
+		this.#syncClipRange();
+		this.#needsRender = true;
+	}
+
 	#setLevelUi(slot, level) {
 		this.#level[slot] = level;
-		if (this.#number[slot]) this.#number[slot].value = formatLevel(level);
+		if (this.#number[slot]) this.#number[slot].value = formatLevelSci(level);
 		this.#updateSigma(slot, level);
 		this.#paintMarker(slot, level);
 	}
@@ -1551,28 +2341,93 @@ function volumeBounds(volume) {
 // marching-cubes mesh and samples texel centers, so the contour sits on the mesh.
 // The ray is built in the vertex shader: three.js only declares modelMatrix there,
 // and a fragment shader that reads it fails to compile (the preview then draws nothing).
-const LIVE_ISO_VERTEX = `
+function clipVertex(source) {
+	return '#include <clipping_planes_pars_vertex>\n' + source.replace(
+		'void main() {',
+		'void main() {\n\tvec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n\t#include <clipping_planes_vertex>'
+	);
+}
+
+function clipFragment(source) {
+	return '#include <clipping_planes_pars_fragment>\n' + source.replace(
+		'void main() {',
+		'void main() {\n\t#include <clipping_planes_fragment>'
+	);
+}
+
+// The stock MIP shader ray-marches a box. Discard samples outside the slab,
+// instead of clipping the box face the ray starts on.
+function clipVolumeFragment(source) {
+	const helper = [
+		'bool isoInsideSlab(vec3 texcoord) {',
+		'#if NUM_CLIPPING_PLANES > 0',
+		'\tvec3 indexP = texcoord * u_size;',
+		'\tvec4 mv = viewMatrix * modelMatrix * vec4(indexP, 1.0);',
+		'\tvec3 clipP = -mv.xyz;',
+		'\tvec4 plane;',
+		'\t#pragma unroll_loop_start',
+		'\tfor (int i = 0; i < UNION_CLIPPING_PLANES; i++) {',
+		'\t\tplane = clippingPlanes[i];',
+		'\t\tif (dot(clipP, plane.xyz) > plane.w) return false;',
+		'\t}',
+		'\t#pragma unroll_loop_end',
+		'#endif',
+		'\treturn true;',
+		'}',
+		''
+	].join('\n');
+	return '#include <clipping_planes_pars_fragment>\n' + source
+		.replace('void main() {', helper + '\nvoid main() {')
+		.replace('if (val > max_val) {', 'if (isoInsideSlab(loc) && val > max_val) {')
+		.replace(
+			'max_val = max(max_val, sample1(iloc));',
+			'if (isoInsideSlab(iloc)) max_val = max(max_val, sample1(iloc));'
+		)
+		.replace(
+			'gl_FragColor = apply_colormap(max_val);',
+			'if (max_val <= -1e5) discard;\n\t\t\t\t\t\tgl_FragColor = apply_colormap(max_val);'
+		);
+}
+
+const LIVE_ISO_VERTEX = clipVertex(`
 varying vec3 vOrigin;
 varying vec3 vDirection;
 varying mat4 vViewProj;
+varying mat4 vModel;
 void main() {
 	vOrigin = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
 	vDirection = position - vOrigin;
+	vModel = modelMatrix;
 	vViewProj = projectionMatrix * modelViewMatrix;
 	gl_Position = vViewProj * vec4(position, 1.0);
 }
-`;
+`);
 
 const LIVE_ISO_FRAGMENT = `
+#include <clipping_planes_pars_fragment>
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_data;
 uniform vec3 u_size;
 uniform float u_threshold;
 uniform vec3 u_color;
+uniform float u_opacity;
+uniform vec3 u_voxel;
+uniform vec3 u_lightDir;
+uniform vec3 u_lightColor;
+uniform float u_light;
+uniform vec3 u_hemiDir;
+uniform vec3 u_sky;
+uniform vec3 u_ground;
+uniform float u_fill;
+uniform float u_shininess;
+uniform float u_specular;
+uniform float u_silhouette;
+uniform float u_outlinePx;
 varying vec3 vOrigin;
 varying vec3 vDirection;
 varying mat4 vViewProj;
+varying mat4 vModel;
 
 vec2 hitBox(vec3 origin, vec3 dir, vec3 boxMin, vec3 boxMax) {
 	vec3 inv = 1.0 / dir;
@@ -1624,14 +2479,69 @@ void main() {
 		sampleIndex(hitP + vec3(0.0, 0.0, -e)) - sampleIndex(hitP + vec3(0.0, 0.0, e))
 	);
 	float glen = length(g);
-	vec3 n = glen > 1e-5 ? g / glen : rayDir;
-	float shade = 0.28 + 0.72 * abs(dot(n, rayDir));
-	gl_FragColor = vec4(u_color * shade, 1.0);
+	vec3 nIndex = glen > 1e-5 ? g / glen : -rayDir;
+	vec3 n = normalize(vec3(nIndex.x / u_voxel.x, nIndex.y / u_voxel.y, nIndex.z / u_voxel.z));
+	vec3 worldP = (vModel * vec4(hitP, 1.0)).xyz;
+	#if NUM_CLIPPING_PLANES > 0
+		vec3 isoClip = -(viewMatrix * vec4(worldP, 1.0)).xyz;
+		vec4 isoPlane;
+		#pragma unroll_loop_start
+		for (int i = 0; i < UNION_CLIPPING_PLANES; i++) {
+			isoPlane = clippingPlanes[i];
+			if (dot(isoClip, isoPlane.xyz) > isoPlane.w) discard;
+		}
+		#pragma unroll_loop_end
+	#endif
+	vec3 viewDir = normalize(cameraPosition - worldP);
+	vec3 lightDir = normalize(u_lightDir);
+	float ndl = clamp(dot(n, lightDir), 0.0, 1.0);
+	float hemiW = clamp(0.5 * dot(n, normalize(u_hemiDir)) + 0.5, 0.0, 1.0);
+	vec3 hemi = mix(u_ground, u_sky, hemiW) * u_fill;
+	vec3 dirLight = u_lightColor * u_light * ndl;
+	// The shaded mesh cancels Lambert's 1/pi by scaling these lights by pi.
+	// Keep that brightness here so the drag does not go dark.
+	vec3 diffuse = u_color * (dirLight + hemi);
+	vec3 halfDir = normalize(lightDir + viewDir);
+	float dotNH = clamp(dot(n, halfDir), 0.0, 1.0);
+	float dotVH = clamp(dot(viewDir, halfDir), 0.0, 1.0);
+	float shiny = max(u_shininess, 0.001);
+	vec3 specColor = vec3(clamp(u_specular, 0.0, 1.0));
+	float fresnel = exp2(( -5.55473 * dotVH - 6.98316 ) * dotVH);
+	vec3 F = specColor * (1.0 - fresnel) + fresnel;
+	vec3 specular = dirLight * F * 0.25 * (shiny * 0.5 + 1.0) * pow(dotNH, shiny);
+	vec3 lit = diffuse + specular;
+	float edge = 1.0 - abs(dot(n, viewDir));
+	float band = clamp(u_outlinePx, 0.5, 12.0) * 0.045;
+	float rim = smoothstep(1.0 - band * 2.2, 1.0 - band * 0.2, edge);
+	lit = mix(lit, vec3(0.05), rim * u_silhouette);
+	gl_FragColor = vec4(lit, u_opacity);
 	vec4 clip = vViewProj * vec4(hitP, 1.0);
 	float ndc = clip.z / clip.w;
 	gl_FragDepth = clamp(ndc * 0.5 + 0.5, 0.0, 1.0);
 }
 `;
+
+const OUTLINE_VERTEX = clipVertex(`
+uniform float uPixel;
+uniform vec2 uResolution;
+void main() {
+	vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+	vec3 viewNormal = normalize(normalMatrix * normal);
+	vec2 nxy = viewNormal.xy;
+	float len = length(nxy);
+	if (len > 1e-5) {
+		vec2 px = uPixel * 2.0 / max(uResolution, vec2(1.0));
+		clip.xy += (nxy / len) * px * clip.w;
+	}
+	gl_Position = clip;
+}
+`);
+
+const OUTLINE_FRAGMENT = clipFragment(`
+void main() {
+	gl_FragColor = vec4(0.05, 0.05, 0.05, 1.0);
+}
+`);
 
 function orthoPlaneGeometry(volume, axis) {
 	const nx = volume.nx;
@@ -1653,15 +2563,15 @@ function orthoPlaneGeometry(volume, axis) {
 	return geometry;
 }
 
-const PLANE_VERTEX = `
+const PLANE_VERTEX = clipVertex(`
 varying vec3 vIndex;
 void main() {
 	vIndex = position;
 	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
-`;
+`);
 
-const PLANE_FRAGMENT = `
+const PLANE_FRAGMENT = clipFragment(`
 precision highp float;
 precision highp sampler3D;
 uniform sampler3D u_data;
@@ -1670,6 +2580,7 @@ uniform vec2 u_clim;
 uniform vec3 u_shift;
 uniform int u_interp;
 uniform int u_axis;
+uniform float u_opacity;
 varying vec3 vIndex;
 
 float fetchIndex(ivec3 i) {
@@ -1713,9 +2624,24 @@ void main() {
 	float value = samplePlane(vIndex + u_shift);
 	float span = u_clim.y - u_clim.x;
 	float gray = span != 0.0 ? clamp((value - u_clim.x) / span, 0.0, 1.0) : 0.0;
-	gl_FragColor = vec4(vec3(gray), 1.0);
+	gl_FragColor = vec4(vec3(gray), u_opacity);
 }
-`;
+`);
+
+function clampSpan(value, min, max) {
+	if (!isFinite(value)) return min;
+	if (value < min) return min;
+	if (value > max) return max;
+	return value;
+}
+
+function formatSpan(value) {
+	if (!isFinite(value)) return '';
+	const abs = Math.abs(value);
+	if (abs >= 10) return value.toFixed(1);
+	if (abs >= 1) return value.toFixed(2);
+	return value.toFixed(3);
+}
 
 function clampLevel(volume, level) {
 	if (!isFinite(level)) return defaultLevel(volume);
@@ -1726,7 +2652,49 @@ function clampLevel(volume, level) {
 
 function formatLevel(level) {
 	if (!isFinite(level)) return '';
-	return (Math.round(level * 100) / 100).toFixed(2);
+	const abs = Math.abs(level);
+	if (abs === 0) return '0';
+	if (abs >= 1000 || abs < 1e-4) return level.toExponential(2).replace('e+', 'e');
+	const decimals = Math.max(0, 3 - Math.floor(Math.log10(abs)));
+	return level.toFixed(decimals).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
+function formatShade(value, step) {
+	if (step >= 1) return String(Math.round(value));
+	const digits = step >= 0.1 ? 1 : 2;
+	return Number(value).toFixed(digits);
+}
+
+function formatBytes(bytes) {
+	if (!(bytes >= 0) || !isFinite(bytes)) return '';
+	const units = ['B', 'KB', 'MB', 'GB'];
+	let value = bytes;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit += 1;
+	}
+	const digits = unit === 0 || value >= 10 ? 0 : 1;
+	return value.toFixed(digits) + ' ' + units[unit];
+}
+
+function formatPixel(value) {
+	if (!isFinite(value) || value <= 0) return '';
+	if (value >= 100) return value.toFixed(1);
+	if (value >= 10) return value.toFixed(2);
+	if (value >= 1) return value.toFixed(3);
+	return value.toFixed(4);
+}
+
+function formatTransparency(amount) {
+	const pct = Math.round(Math.min(1, Math.max(0, amount)) * 100);
+	return pct + '%';
+}
+
+function formatLevelSci(level) {
+	if (!isFinite(level)) return '';
+	if (level === 0) return '0';
+	return level.toExponential(2).replace('e+', 'e');
 }
 
 function formatLimit(level) {
@@ -1760,6 +2728,8 @@ const BLOB_WORKER_RUNTIME = [
 	'self.onmessage=function(event){',
 	'var message=event.data;if(!message)return;',
 	'if(message.type==="volume"){volumes[message.slot]=message;return;}',
+	'if(message.type==="pixel"){var vol=volumes[message.slot];if(!vol)return;',
+	'vol.voxelX=message.voxelX;vol.voxelY=message.voxelY;vol.voxelZ=message.voxelZ;return;}',
 	'if(message.type==="clear"){volumes[message.slot]=null;latest[message.slot]=null;return;}',
 	'if(message.type==="remove"){delete volumes[message.slot];delete latest[message.slot];return;}',
 	'if(message.type==="extract"){latest[message.slot]=message;',

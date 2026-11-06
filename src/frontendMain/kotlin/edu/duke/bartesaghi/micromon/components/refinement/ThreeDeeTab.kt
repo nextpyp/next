@@ -27,7 +27,7 @@ class ThreeDeeTab(
 	override var onPathChange = {}
 	override var isActiveTab = false
 
-	private val viewer = IsoViewer()
+	private val viewer = IsoViewer(job.common.path)
 
     init {
 		// layout the tab

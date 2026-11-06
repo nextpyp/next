@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.components.forms.MapSourceDialog
+import edu.duke.bartesaghi.micromon.components.forms.MapSourceKind
 import edu.duke.bartesaghi.micromon.reportJsError
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import edu.duke.bartesaghi.micromon.toBytesString
@@ -19,7 +21,6 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.html.button
 import kotlinx.html.dom.create
-import org.khronos.webgl.ArrayBuffer
 import org.w3c.xhr.ARRAYBUFFER
 import org.w3c.xhr.XMLHttpRequest
 import org.w3c.xhr.XMLHttpRequestResponseType
@@ -30,7 +31,10 @@ import kotlin.math.min
  * Mesh isosurface viewer. Same volume-picker surface as [ThreeDeeViewer],
  * backed by marching cubes instead of ray marching.
  */
-class IsoViewer : Div(classes = setOf("iso-viewer")) {
+class IsoViewer(
+	/** Filesystem folder opened by Load from file. The current block directory. */
+	private val folder: String? = null
+) : Div(classes = setOf("iso-viewer")) {
 
 	data class VolumeData(
 		val name: String,
@@ -66,6 +70,9 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 			}
 		}
 		private var request: XMLHttpRequest? = null
+		private var fileName: String? = null
+		private var committed = "none"
+		private var applying = false
 		val dropdown: SimpleSelect
 
 		init {
@@ -88,38 +95,78 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 
 		fun label(): String {
 			val key = dropdown.value
-			if (key == null || key == "none") return "Map $number"
+			if (key == "file") {
+				val name = fileName ?: return "Map $number"
+				return "Map $number · $name"
+			}
+			if (key == null || key == "none" || key == "load") return "Map $number"
 			val index = key.removePrefix("vol_").toIntOrNull() ?: return "Map $number"
 			val name = volumes.getOrNull(index)?.name ?: return "Map $number"
 			return "Map $number · $name"
 		}
 
 		fun refreshOptions() {
-			val current = dropdown.value
+			val current = dropdown.value?.takeUnless { it == "load" } ?: committed
 			val options = volumeOptions()
+			applying = true
 			dropdown.options = options
-			if (current != null && options.any { it.first == current }) {
-				dropdown.value = current
-			} else {
-				dropdown.value = "none"
-			}
+			dropdown.value = if (options.any { it.first == current }) current else "none"
+			applying = false
 			renderer.setSlotLabel(number, label())
 			park()
 		}
 
 		fun abort() {
-			request?.abort()
+			val xhr = request ?: return
 			request = null
+			xhr.abort()
+		}
+
+		/** Stop a map download and return the menu to Choose map. */
+		private fun cancelDownload() {
+			abort()
+			endLoadStatus()
+			fileName = null
+			committed = "none"
+			val options = volumeOptions()
+			applying = true
+			dropdown.options = options
+			dropdown.value = "none"
+			applying = false
+			renderer.clearMap(number)
+			renderer.setSlotLabel(number, label())
+			replot()
 		}
 
 		private fun volumeOptions(): List<StringPair> {
 			fun Int.volKey(): String = "vol_$this"
 			return ArrayList<StringPair>().apply {
 				add(StringPair("none", "Choose map"))
+				add(StringPair("load", "Load from file…"))
+				fileName?.let { add(StringPair("file", it)) }
 				for ((voli, vol) in volumes.withIndex()) {
 					add(StringPair(voli.volKey(), vol.name))
 				}
 			}
+		}
+
+		private fun restoreCommitted() {
+			applying = true
+			dropdown.value = committed
+			applying = false
+			renderer.setSlotLabel(number, label())
+		}
+
+		/** Drop a local file once the slot is showing a server map or nothing. */
+		private fun leaveFile(key: String) {
+			committed = key
+			if (fileName == null) return
+			fileName = null
+			val options = volumeOptions()
+			applying = true
+			dropdown.options = options
+			if (options.any { it.first == key }) dropdown.value = key
+			applying = false
 		}
 
 		private fun createDropdown(): SimpleSelect {
@@ -131,42 +178,47 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 
 			dropdown.onEvent {
 				change = e@{
+					if (applying) return@e
+					when (dropdown.value) {
+						"load" -> {
+							openFilePicker()
+							return@e
+						}
+						"file" -> {
+							committed = "file"
+							renderer.setSlotLabel(number, label())
+							return@e
+						}
+					}
+
 					abort()
-					statusDiv.removeCssClass("is-loading")
-					statusDiv.removeAll()
-					statusDiv.content = ""
+					endLoadStatus()
 
 					fun Int.volKey(): String = "vol_$this"
 					val vol = volumes.withIndex()
 						.associate { (voli, vol) -> voli.volKey() to vol }[dropdown.value]
 						?: run {
+							leaveFile("none")
 							renderer.clearMap(number)
 							renderer.setSlotLabel(number, label())
 							replot()
 							return@e
 						}
+					leaveFile(dropdown.value ?: "none")
 					renderer.setSlotLabel(number, label())
 
-					statusDiv.addCssClass("is-loading")
-					val progress = statusDiv.progress(0, 100) {
-						progressNumeric(0)
+					val report = beginLoadStatus {
+						cancelDownload()
 					}
-					val progressLabel = statusDiv.label("0%", classes = setOf("progress-label"))
-					val sizeLabel = statusDiv.label("0 B", classes = setOf("size-label"))
-					statusDiv.label("/")
-					val totalLabel = statusDiv.label("0 B", classes = setOf("size-label"))
-					val cancelButton = statusDiv.button("", icon = "fas fa-ban", classes = setOf("cancel"))
 
 					request = XMLHttpRequest().apply {
 						open("GET", vol.url, true)
 						responseType = XMLHttpRequestResponseType.ARRAYBUFFER
 						onload = {
-							if (response != null) {
+							if (request == this@apply && response != null) {
 								when (val status = status) {
 									200.toShort() -> {
-										statusDiv.removeCssClass("is-loading")
-										statusDiv.removeAll()
-										statusDiv.content = ""
+										endLoadStatus()
 										try {
 											renderer.setMap(number, response)
 										} catch (d: dynamic) {
@@ -176,29 +228,28 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 										replot()
 									}
 									else -> {
-										statusDiv.removeCssClass("is-loading")
+										endLoadStatus()
 										Toast.error("Failed to load MRC file: $status $statusText")
 									}
 								}
 							}
+							js("undefined")
 						}
 						onprogress = {
-							val contentLength: Double = if (it.lengthComputable) {
-								it.total as Double
-							} else {
-								getResponseHeader("MRC-FILE-SIZE")?.toDouble() ?: 0.0
+							if (request == this@apply) {
+								val contentLength: Double = if (it.lengthComputable) {
+									it.total as Double
+								} else {
+									getResponseHeader("MRC-FILE-SIZE")?.toDouble() ?: 0.0
+								}
+								var amountLoaded = it.loaded as Double
+								if (window.navigator.userAgent.contains("Firefox")) {
+									amountLoaded *= 1.11
+									amountLoaded = min(amountLoaded, contentLength)
+								}
+								report(amountLoaded, contentLength)
 							}
-							var amountLoaded = it.loaded as Double
-							if (window.navigator.userAgent.contains("Firefox")) {
-								amountLoaded *= 1.11
-								amountLoaded = min(amountLoaded, contentLength)
-							}
-							val percentLoaded = (amountLoaded / contentLength * 100).toInt()
-							progress.getFirstProgressBar()?.value = percentLoaded
-							sizeLabel.content = amountLoaded.toLong().toBytesString()
-							totalLabel.content = contentLength.toLong().toBytesString()
-							progressLabel.content = "$percentLoaded%"
-							Unit
+							js("undefined")
 						}
 						onerror = {
 							console.log("HTTP GET failed: $statusText")
@@ -208,16 +259,130 @@ class IsoViewer : Div(classes = setOf("iso-viewer")) {
 						}
 						send()
 					}
-
-					cancelButton.onClick {
-						abort()
-						statusDiv.removeCssClass("is-loading")
-						statusDiv.removeAll()
-						statusDiv.content = ""
-					}
 				}
 			}
 			return dropdown
+		}
+
+		private fun encodePath(path: String): String {
+			val encode = js("encodeURIComponent")
+			return encode(path) as String
+		}
+
+		private fun openFilePicker() {
+			MapSourceDialog(
+				kind = MapSourceKind.Reference,
+				filenameGlob = "*.mrc|*.MRC|*.map|*.MAP|*.ccp4|*.CCP4",
+				initialFolder = folder,
+				currentPath = null
+			).open(
+				onPath = { path -> loadServerMap(path) },
+				onDismiss = { restoreCommitted() }
+			)
+		}
+
+		private fun loadServerMap(path: String) {
+			val name = path.substringAfterLast('/').ifBlank { path }
+			val url = "/kv/form/mapFile?path=" + encodePath(path)
+			abort()
+			val report = beginLoadStatus {
+				cancelDownload()
+			}
+			request = XMLHttpRequest().apply {
+				open("GET", url, true)
+				responseType = XMLHttpRequestResponseType.ARRAYBUFFER
+				onload = {
+					if (request == this@apply) {
+						endLoadStatus()
+						if (response != null && status == 200.toShort()) {
+							var built = false
+							try {
+								renderer.setMap(number, response)
+								built = true
+							} catch (d: dynamic) {
+								reportJsError(d)
+								Toast.error("Failed to build 3D model from MRC file: $d")
+								restoreCommitted()
+							}
+							if (built) {
+								fileName = name
+								committed = "file"
+								applying = true
+								dropdown.options = volumeOptions()
+								dropdown.value = "file"
+								applying = false
+								renderer.setSlotLabel(number, label())
+								replot()
+							}
+						} else {
+							Toast.error("Failed to load MRC file: $status $statusText")
+							restoreCommitted()
+						}
+					}
+					js("undefined")
+				}
+				onprogress = {
+					if (request == this@apply) {
+						val contentLength: Double = if (it.lengthComputable) {
+							it.total as Double
+						} else {
+							getResponseHeader("MRC-FILE-SIZE")?.toDouble() ?: 0.0
+						}
+						var amountLoaded = it.loaded as Double
+						if (window.navigator.userAgent.contains("Firefox")) {
+							amountLoaded *= 1.11
+							amountLoaded = min(amountLoaded, contentLength)
+						}
+						report(amountLoaded, contentLength)
+					}
+					js("undefined")
+				}
+				onerror = {
+					if (request == this@apply) {
+						endLoadStatus()
+						Toast.error("Failed to load MRC file")
+						restoreCommitted()
+					}
+					js("undefined")
+				}
+				ontimeout = {
+					if (request == this@apply) {
+						endLoadStatus()
+						Toast.error("MRC file download timed out")
+						restoreCommitted()
+					}
+					js("undefined")
+				}
+				send()
+			}
+		}
+
+		private fun beginLoadStatus(onCancel: () -> Unit): (Double, Double) -> Unit {
+			endLoadStatus()
+			statusDiv.addCssClass("is-loading")
+			val progress = statusDiv.progress(0, 100) {
+				progressNumeric(0)
+			}
+			val caption = progress.span("0%  0 B / 0 B", classes = setOf("progress-caption"))
+			val captionOnFill = progress.span("0%  0 B / 0 B", classes = setOf("progress-caption-fill"))
+			val cancelButton = statusDiv.button("", icon = "fas fa-ban", classes = setOf("cancel"))
+			cancelButton.onClick { onCancel() }
+			return { loaded, total ->
+				val percent = if (total > 0.0) min(100, (loaded / total * 100).toInt()) else 0
+				progress.getFirstProgressBar()?.value = percent
+				val loadedText = loaded.toLong().toBytesString()
+				val totalText = total.toLong().toBytesString()
+				val text = "$percent%  $loadedText / $totalText"
+				caption.content = text
+				captionOnFill.content = text
+				progress.getHTMLElement()?.style?.setProperty("--load", "$percent%")
+			}
+		}
+
+		private fun endLoadStatus() {
+			statusDiv.removeCssClass("is-loading")
+			statusDiv.removeAll()
+			statusDiv.content = ""
 		}
 	}
 

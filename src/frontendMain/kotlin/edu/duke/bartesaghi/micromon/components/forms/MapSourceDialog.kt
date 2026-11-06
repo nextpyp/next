@@ -60,7 +60,8 @@ class MapSourceDialog(
 	private val currentPath: String?
 ) {
 
-	fun open(onPath: (String) -> Unit) {
+	fun open(onDismiss: (() -> Unit)? = null, onPath: (String) -> Unit) {
+		var chosen = false
 		val win = Modal(
 			caption = when (kind) {
 				MapSourceKind.Reference -> "Choose a map"
@@ -70,7 +71,16 @@ class MapSourceDialog(
 			closeButton = true,
 			classes = setOf("dashboard-popup", "full-height-dialog", "full-width-dialog", "map-source-dialog")
 		)
+		win.onEvent {
+			hideBsModal = {
+				if (!chosen) onDismiss?.invoke()
+			}
+		}
 		win.show()
+		val deliver: (String) -> Unit = { path ->
+			chosen = true
+			onPath(path)
+		}
 
 		val cluster = Div(classes = setOf("map-source-cluster"))
 		val upload = Div(classes = setOf("map-source-panel"))
@@ -89,11 +99,11 @@ class MapSourceDialog(
 		)
 		FileBrowser(task).mount(cluster, initialFolder) {
 			val file = task.file ?: return@mount
-			onPath(file)
+			deliver(file)
 			win.hide()
 		}
-		upload.uploadTab(win, onPath)
-		emdb.emdbTab(win, onPath)
+		upload.uploadTab(win, deliver)
+		emdb.emdbTab(win, deliver)
 	}
 
 	private fun Div.uploadTab(win: Modal, onPath: (String) -> Unit) {

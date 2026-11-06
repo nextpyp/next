@@ -361,7 +361,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = IsoViewer()
+		private val viewer = IsoViewer(job.common.path)
 
 		init {
 
@@ -566,7 +566,7 @@ class SingleParticleDrgnView(override val project: ProjectData, val job: SingleP
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = IsoViewer()
+		private val viewer = IsoViewer(job.common.path)
 
 		init {
 			// layout

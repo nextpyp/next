@@ -165,8 +165,8 @@ open class FileBrowser(
 			}
 			okButton.onClick {
 				commitSelection()
-				(win as? Modal)?.hide()
 				callback()
+				(win as? Modal)?.hide()
 			}
 			content.onClick {
 				currentFolder?.let {
@@ -759,8 +759,9 @@ open class FileBrowser(
 	}
 
 
-	fun launch(initialFolder: String? = null, callback: () -> Unit) {
+	fun launch(initialFolder: String? = null, onDismiss: (() -> Unit)? = null, callback: () -> Unit) {
 
+		var chosen = false
 		val win = Modal(
 			caption = when (task) {
 				is PickFile -> "Choose a file"
@@ -772,7 +773,17 @@ open class FileBrowser(
 			closeButton = true,
 			classes = setOf("dashboard-popup", "full-height-dialog", "full-width-dialog")
 		)
+		win.onEvent {
+			hideBsModal = {
+				if (!chosen) onDismiss?.invoke()
+			}
+		}
 		win.show()
+
+		val done = {
+			chosen = true
+			callback()
+		}
 
 		AppScope.launch l@{
 
@@ -787,10 +798,10 @@ open class FileBrowser(
 			}
 
 			val ui = when (task) {
-				is PickFile -> FileUI(task, win, init, callback)
-				is PickFolder -> FolderUI(task, win, init, callback)
-				is PickFileGlob -> FileGlobUI(task, win, init, callback)
-				is PickFolderGlob -> FolderGlobUI(task, win, init, callback)
+				is PickFile -> FileUI(task, win, init, done)
+				is PickFolder -> FolderUI(task, win, init, done)
+				is PickFileGlob -> FileGlobUI(task, win, init, done)
+				is PickFolderGlob -> FolderGlobUI(task, win, init, done)
 			}
 			ui.launch(initialFolder)
 		}

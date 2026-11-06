@@ -11,6 +11,14 @@ self.onmessage = function (event) {
 		volumes[message.slot] = message;
 		return;
 	}
+	if (message.type === 'pixel') {
+		const volume = volumes[message.slot];
+		if (!volume) return;
+		volume.voxelX = message.voxelX;
+		volume.voxelY = message.voxelY;
+		volume.voxelZ = message.voxelZ;
+		return;
+	}
 	if (message.type === 'clear') {
 		volumes[message.slot] = null;
 		latest[message.slot] = null;

@@ -532,7 +532,7 @@ class SvaMrcThreeDeeTab(
 	classNums: List<Int>? = null
 ) : Div() {
 
-	private val viewer = IsoViewer()
+	private val viewer = IsoViewer(src.job.common.path)
 
 	init {
 		add(viewer)
@@ -562,7 +562,7 @@ class SvaAveragesThreeDeeTab(
 	numIterations: Int
 ) : Div() {
 
-	private val viewer = IsoViewer()
+	private val viewer = IsoViewer(job.common.path)
 
 	init {
 		add(viewer)
@@ -585,7 +585,7 @@ class SvaReferencesMrcThreeDeeTab(
 	numIterations: Int
 ) : Div() {
 
-	private val viewer = IsoViewer()
+	private val viewer = IsoViewer(job.common.path)
 
 	init {
 		add(viewer)
@@ -607,7 +607,7 @@ class SvaTestMetricFilterMrcThreeDeeTab(
 	job: JobData
 ) : Div() {
 
-	private val viewer = IsoViewer()
+	private val viewer = IsoViewer(job.common.path)
 
 	init {
 		add(viewer)

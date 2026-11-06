@@ -2481,6 +2481,50 @@ div.iso-map-picker .form-group > .form-control {
     box-sizing: border-box;
 }
 
+div.iso-map-picker .form-group > select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-right: 28px;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
+        linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
+    background-position:
+        calc(100% - 16px) 50%,
+        calc(100% - 10px) 50%;
+    background-size: 6px 6px, 6px 6px;
+    background-repeat: no-repeat;
+}
+
+div.iso-map-picker .bootstrap-select > .dropdown-toggle {
+    display: flex;
+    align-items: center;
+    padding-right: 10px;
+}
+
+div.iso-map-picker .bootstrap-select > .dropdown-toggle .filter-option {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    padding-right: 8px;
+}
+
+div.iso-map-picker .bootstrap-select .caret {
+    display: none;
+}
+
+div.iso-map-picker .bootstrap-select > .dropdown-toggle::after {
+    display: inline-block;
+    flex: 0 0 auto;
+    margin-left: auto;
+    vertical-align: middle;
+    content: "";
+    border-top: 5px solid var(--text-secondary);
+    border-right: 4px solid transparent;
+    border-bottom: 0;
+    border-left: 4px solid transparent;
+}
+
 div.iso-map-picker .threeD-status:empty {
     display: none;
 }
@@ -2493,6 +2537,15 @@ div.iso-map-picker .threeD-status:not(:empty):not(.is-loading) {
     width: 100%;
 }
 
+div.iso-map-picker .iso-slot:has(.threeD-status.is-loading) .bootstrap-select > .dropdown-toggle::after,
+div.iso-map-picker .iso-slot:has(.threeD-status.is-loading) .form-group > select {
+    background-image: none;
+}
+
+div.iso-map-picker .iso-slot:has(.threeD-status.is-loading) .bootstrap-select > .dropdown-toggle::after {
+    display: none;
+}
+
 div.iso-map-picker .threeD-status.is-loading {
     position: absolute;
     left: 0;
@@ -2500,47 +2553,125 @@ div.iso-map-picker .threeD-status.is-loading {
     top: 0;
     z-index: 2;
     display: flex;
-    align-items: center;
+    flex-direction: row;
+    align-items: stretch;
     flex-wrap: nowrap;
-    gap: 6px;
-    width: auto;
+    gap: 0;
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
+    max-width: none;
     height: 28px;
     margin: 0;
-    padding: 0 4px 0 6px;
+    padding: 0;
     box-sizing: border-box;
+    overflow: hidden;
+    white-space: nowrap;
+    background: var(--surface-panel);
+    border: none;
+    border-radius: var(--radius-sm);
+}
+
+div.iso-map-picker .threeD-status.is-loading > * {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    white-space: nowrap;
+    line-height: 1;
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: row;
+    align-items: stretch;
+    width: 100%;
+    height: 28px;
+    margin: 0;
+    padding: 0;
     overflow: hidden;
     background: var(--surface-panel);
     border: 1px solid var(--border-edge);
     border-radius: var(--radius-sm);
+    box-shadow: none;
 }
 
-div.iso-map-picker .threeD-status.is-loading .progress {
-    flex: 1 1 auto;
-    width: auto;
-    min-width: 0;
-    height: 14px;
+div.iso-map-picker .threeD-status.is-loading .progress-bar {
+    height: auto;
+    align-self: stretch;
     margin: 0;
-}
-
-div.iso-map-picker .threeD-status.is-loading .progress-label {
-    flex: 0 0 3.2em;
-    width: 3.2em;
-    margin: 0;
-    font-size: 11px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
-
-div.iso-map-picker .threeD-status.is-loading .size-label {
-    flex: 0 0 4.8em;
-    width: 4.8em;
-    margin: 0;
-    font-size: 11px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+    padding: 0;
     overflow: hidden;
+    background-color: var(--accent);
+    background-image: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    transition: width 0.12s linear;
+    font-size: 0;
+    color: transparent;
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress-caption,
+div.iso-map-picker .threeD-status.is-loading .progress-caption-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0 32px 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+    text-shadow: none;
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress-caption {
+    z-index: 1;
+    color: var(--text-primary);
+}
+
+div.iso-map-picker .threeD-status.is-loading .progress-caption-fill {
+    z-index: 2;
+    color: #fff;
+    clip-path: inset(0 calc(100% - var(--load, 0%)) 0 0);
+}
+
+div.iso-map-picker .threeD-status.is-loading button.cancel {
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 3;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-edge);
+    border-radius: var(--radius-sm);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1;
+    box-shadow: none;
+}
+
+div.iso-map-picker .threeD-status.is-loading button.cancel:hover,
+div.iso-map-picker .threeD-status.is-loading button.cancel:focus {
+    background: var(--surface-chrome);
+    color: var(--color-error-icon);
+    border-color: var(--border-edge-strong);
+    outline: none;
+    box-shadow: none;
 }
 
 div.iso-cards {
@@ -2557,6 +2688,7 @@ div.iso-map-title {
 
 div.iso-map-title .iso-map-picker {
     flex: 1 1 auto;
+    width: auto;
     min-width: 0;
 }
 
@@ -2577,8 +2709,8 @@ div.threeD-controls button.iso-move-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 22px;
-    width: 22px;
+    flex: 0 0 16px;
+    width: 16px;
     height: 22px;
     margin: 0;
     padding: 0;
@@ -2625,7 +2757,14 @@ div.threeD-controls button.iso-add {
 }
 
 div.threeD-controls button.iso-close {
-    margin-left: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 28px;
+    width: 28px;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
 }
 
 div.threeD-controls button.iso-close:hover,
@@ -2677,6 +2816,11 @@ div.threeD-controls button {
     margin-top: 2px;
 }
 
+div.threeD-controls:has(> div.iso-controls) > button {
+    margin-top: 0;
+    margin-bottom: 4px;
+}
+
 div.iso-controls {
     display: flex;
     flex-direction: column;
@@ -2685,12 +2829,27 @@ div.iso-controls {
     width: 100%;
     max-width: none;
     margin: 4px 0 12px;
-    padding: 10px 12px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    font-size: 13px;
+}
+
+div.iso-box-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px 8px;
     background: var(--surface-chrome);
     border: 1px solid var(--border-edge);
     border-radius: var(--radius-md);
-    color: var(--text-primary);
-    font-size: 13px;
+}
+
+div.iso-box-panel[hidden] {
+    display: none;
 }
 
 div.iso-global-row,
@@ -2703,6 +2862,38 @@ div.iso-map-head {
 
 div.iso-map-head {
     flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+div.iso-map-head > * {
+    flex-shrink: 0;
+}
+
+div.iso-map-head .iso-level-label {
+    margin-left: auto;
+}
+
+div.iso-map-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+div.iso-map-facts .iso-pixel-label {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-map-facts .iso-fact {
+    white-space: nowrap;
 }
 
 div.iso-global-row {
@@ -2720,18 +2911,6 @@ div.iso-global-row > label {
 div.iso-global-row label[hidden],
 div.threeD-controls button.iso-reset[hidden] {
     display: none;
-}
-
-div.iso-global-row > label.iso-lock {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-}
-
-div.iso-global-row > label.iso-lock input {
-    margin: 0;
 }
 
 div.iso-global-row select {
@@ -2752,7 +2931,8 @@ div.iso-light-row label {
 }
 
 div.iso-controls select,
-div.iso-controls input[type="number"] {
+div.iso-controls input[type="number"],
+div.iso-controls input.iso-level {
     height: 28px;
     margin: 0;
     padding: 0 8px;
@@ -2766,16 +2946,169 @@ div.iso-controls input[type="number"] {
 }
 
 div.iso-controls select:focus,
-div.iso-controls input[type="number"]:focus {
+div.iso-controls input[type="number"]:focus,
+div.iso-controls input.iso-level:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-div.iso-map-row {
+div.iso-context {
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+div.iso-context[hidden],
+details.iso-context-surface[hidden],
+details.iso-context-planes[hidden] {
+    display: none;
+}
+
+details.iso-context-surface,
+details.iso-context-planes {
+    box-sizing: border-box;
+}
+
+.iso-section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+summary.iso-section-title {
+    cursor: pointer;
+    list-style: none;
+}
+
+summary.iso-section-title::-webkit-details-marker {
+    display: none;
+}
+
+summary.iso-section-title::marker {
+    content: "";
+}
+
+summary.iso-section-title::before {
+    content: "\25B8";
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1;
+}
+
+details[open] > summary.iso-section-title::before {
+    content: "\25BE";
+}
+
+.iso-section-title > span {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.iso-section-title button.iso-reset {
+    margin: 0 0 0 auto;
+    height: 22px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 20px;
+}
+
+div.iso-context select {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 22px;
+}
+
+details.iso-context-surface .iso-surface-opacity {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 2px 0 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+}
+
+details.iso-context-surface .iso-surface-opacity span {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+details.iso-context-surface .iso-surface-opacity input[type="range"] {
+    flex: 1 1 auto;
+    width: 1px;
+    height: 16px;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.iso-opacity-readout {
+    flex: 0 0 2.6em;
+    width: 2.6em;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-plane-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+div.iso-planes .iso-plane-opacity {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0 0 0 auto;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+div.iso-planes .iso-plane-opacity input[type="range"] {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 2em;
+    max-width: 6.5em;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+div.iso-planes .iso-opacity-readout {
+    flex: 0 0 2.4em;
+    width: 2.4em;
+}
+
+
+div.iso-map-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 8px 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+div.iso-map-row.is-selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
 }
 
 div.iso-map-row[hidden] {
@@ -2792,9 +3125,21 @@ div.iso-map-row .iso-map-name {
     width: auto;
 }
 
-div.iso-map-row input[type="number"] {
+div.iso-map-facts input.iso-pixel {
+    width: 6em;
+    height: 22px;
+    flex: 0 0 6em;
+    min-width: 0;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 20px;
+}
+
+div.iso-map-row input.iso-level {
     width: 5.2em;
-    flex: 0 0 auto;
+    flex: 0 1 5.2em;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
 }
 
 div.iso-map-head input[type="color"] {
@@ -2807,6 +3152,18 @@ div.iso-map-head input[type="color"] {
     background: var(--surface-panel);
     box-sizing: border-box;
     flex: 0 0 28px;
+}
+
+div.iso-map-head select.iso-style {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+div.iso-map-head .iso-box {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 div.iso-map-row input:disabled,
@@ -2862,8 +3219,8 @@ div.iso-hist-marker {
 div.iso-planes {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-top: 6px;
+    gap: 2px;
+    padding-top: 2px;
 }
 
 div.iso-planes[hidden] {
@@ -2872,30 +3229,29 @@ div.iso-planes[hidden] {
 
 div.iso-planes .iso-plane-filter {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    min-width: 0;
     margin: 0;
     color: var(--text-secondary);
     font-size: 12px;
     font-weight: 400;
+    white-space: nowrap;
 }
 
 div.iso-planes .iso-plane-filter select {
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
-    max-width: none;
+    max-width: 100%;
 }
 
 div.iso-plane-row {
     display: grid;
-    grid-template-columns: auto 1.2em minmax(0, 1fr) 3.2em;
+    grid-template-columns: auto minmax(0, 1fr) 3.2em;
     align-items: center;
     gap: 6px;
-}
-
-div.iso-plane-row input[type="checkbox"] {
-    margin: 0;
 }
 
 div.iso-plane-row span {
@@ -2938,10 +3294,11 @@ details.iso-shade summary {
 }
 
 div.iso-light-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 6px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding-top: 2px;
 }
 
 div.iso-light-row[hidden] {
@@ -2970,8 +3327,10 @@ details.iso-shade .iso-colormap select {
 
 div.iso-light-row label {
     display: grid;
-    grid-template-columns: 4.8em minmax(0, 1fr);
-    width: 100%;
+    grid-template-columns: 4.4em minmax(0, 1fr) 2.6em;
+    align-items: center;
+    width: auto;
+    min-width: 0;
 }
 
 div.iso-light-row input[type="range"] {
@@ -2979,6 +3338,131 @@ div.iso-light-row input[type="range"] {
     min-width: 0;
     margin: 0;
     accent-color: var(--accent);
+}
+
+div.iso-clip {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    box-sizing: border-box;
+}
+
+div.iso-section-title .iso-clip-toggle {
+    margin-left: auto;
+}
+
+span.iso-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+div.threeD-controls button.iso-switch {
+    position: relative;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: var(--border-edge-strong);
+    cursor: pointer;
+}
+
+div.threeD-controls button.iso-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.12s ease;
+}
+
+div.threeD-controls button.iso-switch.is-on {
+    background: var(--accent);
+}
+
+div.threeD-controls button.iso-switch.is-on::after {
+    transform: translateX(12px);
+}
+
+label.iso-clip-toggle,
+label.iso-silhouette-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+div.iso-silhouette {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 2.2em;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+div.iso-silhouette[hidden] {
+    display: none;
+}
+
+label.iso-clip-toggle input,
+label.iso-silhouette-toggle input {
+    margin: 0;
+}
+
+div.iso-silhouette input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+div.iso-silhouette .iso-silhouette-readout {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-clip-line {
+    display: grid;
+    grid-template-columns: 4.8em minmax(0, 1fr) 3.6em;
+    align-items: center;
+    gap: 6px;
+}
+
+div.iso-clip-line span {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+div.iso-clip-line input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+div.iso-clip-line input[type="range"]:disabled {
+    opacity: 0.45;
+}
+
+div.iso-clip-readout {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
 }
 
 div.threeD-controls button.iso-reset {
@@ -3009,7 +3493,7 @@ div.threeD-controls button.iso-eye {
     flex: 0 0 28px;
     width: 28px;
     height: 28px;
-    margin: 0;
+    margin: 0 0 0 auto;
     padding: 0;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
@@ -3044,6 +3528,26 @@ div.threeD-controls button.iso-eye:hover {
 div.threeD-controls button.iso-eye.is-off {
     background: var(--surface-inside);
     color: var(--text-muted);
+}
+
+div.iso-map-row.is-selected button.iso-eye,
+div.iso-map-row.is-selected button.iso-close {
+    background: var(--surface-panel);
+    border-color: var(--border-edge-strong);
+    color: var(--accent);
+}
+
+div.iso-map-row.is-selected button.iso-eye:hover,
+div.iso-map-row.is-selected button.iso-close:hover {
+    background: var(--surface-chrome);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+div.iso-map-row.is-selected button.iso-eye.is-off {
+    background: var(--surface-panel);
+    border-color: var(--border-edge-strong);
+    color: var(--text-primary);
 }
 
 /* Override dat.gui styles for 3D VIEW */

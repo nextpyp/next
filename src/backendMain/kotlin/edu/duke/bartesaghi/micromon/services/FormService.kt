@@ -18,6 +18,7 @@ import edu.duke.bartesaghi.micromon.emdb.CountingInputStream
 import edu.duke.bartesaghi.micromon.emdb.EmdbException
 import edu.duke.bartesaghi.micromon.emdb.EmdbMaps
 import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
+import edu.duke.bartesaghi.micromon.linux.userprocessor.readerAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writerAs
 import edu.duke.bartesaghi.micromon.use
@@ -39,9 +40,11 @@ import io.ktor.request.*
 import io.ktor.response.*
 import io.ktor.routing.*
 import io.ktor.util.pipeline.*
+import io.ktor.utils.io.*
 import io.ktor.utils.io.core.*
 import io.kvision.remote.RemoteOption
 import io.kvision.remote.ServiceException
+import io.ktor.features.BadRequestException
 import io.ktor.features.NotFoundException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -74,6 +77,12 @@ actual class FormService : IFormService, Service {
 		fun init(routing: Routing) {
 
 			routing.route("kv/form") {
+
+				get("mapFile") {
+					call.respondExceptions {
+						service.respondMapFile()
+					}
+				}
 
 				post("fileBrowserFolderFast") {
 					call.respondExceptions {
@@ -236,6 +245,36 @@ actual class FormService : IFormService, Service {
 				}
 			)
 			Stat.Other -> FileBrowserFile(FileBrowserType.Other)
+		}
+	}
+
+	/** Stream an MRC/MAP/CCP4 file the signed-in user is allowed to read. */
+	suspend fun respondMapFile() {
+		val user = call.authOrThrow()
+		val raw = call.request.queryParameters["path"]?.trim().orEmpty()
+		if (raw.isEmpty()) throw BadRequestException("missing path")
+		val path = raw.allowedPathOrThrow(user)
+		val ext = path.fileName?.toString()?.substringAfterLast('.', "")?.lowercase() ?: ""
+		if (ext !in setOf("mrc", "map", "ccp4")) {
+			throw BadRequestException("Choose an MRC, MAP, or CCP4 file")
+		}
+		val size = when (val stat = path.statAs(user.osUsername)) {
+			is Stat.File -> stat.size.toLong()
+			is Stat.Symlink -> when (val target = stat.response) {
+				is Stat.Symlink.File -> target.size.toLong()
+				else -> throw NotFoundException()
+			}
+			else -> throw NotFoundException()
+		}
+		call.response.header("MRC-FILE-SIZE", size.toString())
+		call.disableDefaultCompression()
+		path.readerAs(user.osUsername).use { reader ->
+			call.respondBytesWriter(contentType = ContentType.Application.OctetStream) {
+				while (true) {
+					val chunk = reader.read() ?: break
+					writeFully(chunk, 0, chunk.size)
+				}
+			}
 		}
 	}
 

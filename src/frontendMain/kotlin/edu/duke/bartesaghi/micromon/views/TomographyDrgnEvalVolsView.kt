@@ -364,7 +364,7 @@ class TomographyDrgnEvalVolsView(override val project: ProjectData, val job: Tom
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = IsoViewer()
+		private val viewer = IsoViewer(job.common.path)
 
 		init {
 
@@ -572,7 +572,7 @@ class TomographyDrgnEvalVolsView(override val project: ProjectData, val job: Tom
 		numClasses: Int
 	) : Div() {
 
-		private val viewer = IsoViewer()
+		private val viewer = IsoViewer(job.common.path)
 
 		init {
 			// layout
