@@ -1,9 +1,12 @@
 Bootstrap: docker
-From: rockylinux:9
+From: debian:12
 
 %post
-    dnf install -y createrepo_c reprepro gnupg2
-    dnf clean all
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends createrepo-c reprepro gnupg ca-certificates
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
 
 %labels
     org.nextpyp.purpose repotools
