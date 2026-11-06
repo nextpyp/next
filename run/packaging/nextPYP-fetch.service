@@ -1,0 +1,18 @@
+[Unit]
+Description=Download the nextPYP compute container
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/nextpyp/install.env
+
+[Service]
+Type=oneshot
+Restart=on-failure
+RestartSec=60
+StartLimitBurst=20
+TimeoutStartSec=infinity
+EnvironmentFile=-/etc/nextpyp/install.env
+ExecStart=/usr/bin/nextpyp fetch-containers
+# Watch the same progress with: nextpyp fetch-status
+
+[Install]
+WantedBy=multi-user.target

@@ -23,14 +23,23 @@ apparmor_hint() {
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'EOF'
 Usage: ./install [--check] [--print-root-steps] [--dry-run] [--force]
+               [--interactive] [--non-interactive] [--yes]
 
   --check             Check this machine and change nothing.
   --print-root-steps  Print the commands that need root, and change nothing.
   --dry-run           Print the plan and the root steps, and change nothing.
   --force             Reinstall even when a version is already recorded.
+  --interactive       Ask the setup questions even when a PYP_* setting is set.
+  --non-interactive   Never ask. Use the PYP_* settings as given.
+  --yes               Accept every setup default.
+  --verify-dist       Check PYP_DIST against SHA256SUMS and change nothing.
   --help              Show this help.
 
 PYP_INSTALL_DEPS=true installs Apptainer and wget as root steps, then continues.
+PYP_STORAGE, PYP_BINDS, PYP_REMOTE, PYP_AUTH, PYP_WEBHOST, PYP_DOMAIN,
+PYP_SLURM_HOST, PYP_SLURM_PATH, PYP_SLURM_LOCAL, PYP_FETCH, PYP_USER_SERVICE,
+PYP_PROFILE, PYP_MIRROR, and PYP_DOWNLOAD_LIMIT choose the install.
+A fresh interactive install downloads the compute container in the background.
 
 The installer downloads nextPYP, writes installed.toml, and starts it.
 After that, upgrade with: nextpyp upgrade <version>
@@ -42,6 +51,43 @@ https://nextpyp.app/docs/start/security.html
 EOF
   exit 0
 fi
+
+# A package owns /usr/bin/nextpyp. The script installer must not replace it.
+if [ -n "${NP_RPM_Q:-}" ]; then
+  if "$NP_RPM_Q" nextpyp >/dev/null 2>&1; then
+    echo "ERROR: This host installed nextPYP from a package."
+    echo "       Use: dnf upgrade nextpyp"
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 8
+  fi
+elif command -v rpm >/dev/null 2>&1 && rpm -q nextpyp >/dev/null 2>&1; then
+  echo "ERROR: This host installed nextPYP from a package."
+  echo "       Use: dnf upgrade nextpyp"
+  echo "       https://nextpyp.app/docs/start/install-web.html"
+  exit 8
+fi
+if [ -n "${NP_DPKG_S:-}" ]; then
+  if "$NP_DPKG_S" nextpyp >/dev/null 2>&1; then
+    echo "ERROR: This host installed nextPYP from a package."
+    echo "       Use: apt install nextpyp"
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 8
+  fi
+elif command -v dpkg >/dev/null 2>&1 && dpkg -s nextpyp >/dev/null 2>&1; then
+  echo "ERROR: This host installed nextPYP from a package."
+  echo "       Use: apt install nextpyp"
+  echo "       https://nextpyp.app/docs/start/install-web.html"
+  exit 8
+fi
+
+for _np_flag in "$@"; do
+  if [ "$_np_flag" = "--verify-dist" ]; then
+    _np_ops=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
+    bash -c 'source "$1"; np_verify_dist' _ "$_np_ops"
+    exit $?
+  fi
+done
+unset _np_flag _np_ops
 
 # Report whether root steps can run without a password prompt. Does not prompt.
 # NP_SUDO replaces sudo in tests. Already-root needs no ticket.
@@ -57,7 +103,7 @@ sudo_preflight() {
   else
     echo "WARN: sudo is not installed."
     echo "       Stopping and starting nextPYP needs root."
-    echo "       Ask IT to install sudo, log in as root with su -, or install in user mode."
+    echo "       Set PYP_SUDO=doas if this machine uses doas, log in as root with su -, or install in user mode."
     echo "       https://nextpyp.app/docs/start/install-web.html"
     return 0
   fi
@@ -170,6 +216,15 @@ if [ -z "${BASH_VERSION:-}" ] && command -v bash >/dev/null 2>&1; then
   exec bash "$0" "$@"
 fi
 
+for _np_arg in "$@"; do
+  case "$_np_arg" in
+    --interactive) PYP_WIZARD=1; export PYP_WIZARD ;;
+    --non-interactive) PYP_NONINTERACTIVE=1; export PYP_NONINTERACTIVE ;;
+    --yes) PYP_YES=1; export PYP_YES ;;
+  esac
+done
+unset _np_arg
+
 # Record the run when this shell is bash. --help and --check exit before this.
 if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
   mkdir -p "$here/logs"
@@ -229,6 +284,29 @@ if [ -L "$canon_link" ]; then
     echo "       Upgrade the existing install with nextpyp upgrade, or set PYP_NEW_INSTALL=true to install a second copy."
     echo "       https://nextpyp.app/docs/start/install-web.html"
     exit 8
+  fi
+fi
+
+if [ -f "$ops_lib" ]; then
+  bash -c 'source "$1"; np_wizard_maybe "$2"' _ "$ops_lib" "$here" || exit $?
+  if [ -f "$here/.wizard.env" ]; then
+    set -a
+    . "$here/.wizard.env"
+    set +a
+  fi
+  if [ -n "${PYP_INSTALL_DIR:-}" ] && [ "$PYP_INSTALL_DIR" != "$here" ]; then
+    mkdir -p "$PYP_INSTALL_DIR/lib"
+    cp -f "$0" "$PYP_INSTALL_DIR/install"
+    cp -f "$ops_lib" "$PYP_INSTALL_DIR/lib/nextpyp-ops.sh"
+    if [ -f "$(dirname "$ops_lib")/nextpyp-phase2.sh" ]; then
+      cp -f "$(dirname "$ops_lib")/nextpyp-phase2.sh" "$PYP_INSTALL_DIR/lib/nextpyp-phase2.sh"
+    fi
+    if [ -f "$(dirname "$0")/nextpyp-config" ]; then
+      cp -f "$(dirname "$0")/nextpyp-config" "$PYP_INSTALL_DIR/nextpyp-config"
+    fi
+    cp -f "$here/.wizard.env" "$PYP_INSTALL_DIR/.wizard.env"
+    cd "$PYP_INSTALL_DIR"
+    exec bash "$PYP_INSTALL_DIR/install" "$@"
   fi
 fi
 
@@ -448,7 +526,7 @@ else
 
   # if doing a new install, use here as the storage folder
   # assume the install is new if there's no local folder here
-  if [ ! -e "$hereLocalDir" ]; then
+  if [ ! -e "$hereLocalDir" ] && [ -z "${PYP_STORAGE:-}" ]; then
     PYP_STORAGE="$here"
   fi
 fi
@@ -899,7 +977,7 @@ mkdir_owned "$sharedExecDir/containers" "$sharedExecOwner" ""
 
 
 # configure downloads
-www="https://nextpyp.app/files/pyp/$version"
+www="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}"
 wget --help | grep -q '\--show-progress' && _PROGRESS_OPT=" --show-progress" || _PROGRESS_OPT=""
 wgetopts="-nv $_PROGRESS_OPT --timeout=60 --tries=10 --waitretry=30"
 # for interactive use, it's helpful to turn on the progress bar to track long downloads
@@ -1009,7 +1087,10 @@ download "$hereDo" "install-rprox" "$here" u=rw,go=r
 #       and then chmod +x later if satisfied
 
 
-# Stage the compute container. It is published with the other files below.
+# Stage the compute container. A fresh interactive install leaves this to nextPYP-fetch.
+if [ "${PYP_FETCH:-}" = "background" ]; then
+  echo "if this window closes, the download continues; run nextpyp fetch-status to watch"
+else
 pyp_stage="$sharedExecDir/containers/.staging/$version"
 pyp_partial="$pyp_stage/pyp.sif.partial"
 $sharedExecDo mkdir -p "$pyp_stage"
@@ -1023,6 +1104,7 @@ else
   [ "$dlrc" = 0 ] || exit "$dlrc"
 fi
 $sharedExecDo mv -f "$pyp_partial" "$pyp_stage/pyp.sif"
+fi
 
 # operations library used by nextpyp upgrade / rollback
 download "$hereDo" "lib/nextpyp-ops.sh" "$here" u=rw,go=r
@@ -1125,6 +1207,11 @@ fi
 # generate the initial configuration, if needed
 if [ -f "$configPath" ]; then
   echo "Using existing configuration file: $configPath"
+  if [ -n "${PYP_BINDS:-}${PYP_REMOTE:-}${PYP_AUTH:-}${PYP_SLURM_HOST:-}${PYP_WEBHOST:-}${PYP_DOMAIN:-}" ]; then
+    echo "These install settings are not applied to an existing configuration."
+    echo "Change them with: nextpyp config set <key> <value>"
+    echo "Then run: nextpyp restart"
+  fi
 else
   lock_config
 
@@ -1160,51 +1247,9 @@ else
     exit 1
   fi
 
-  $sharedExecDo tee "$configPath" > /dev/null << EOF
-
-[pyp]
-
-# fast storage for temporary files, ideally local to the compute node
-scratch = '$scratchDir'
-
-# add folder paths into this list to make your data visible to nextPYP
-binds = []
-
-
-[web]
-
-# Storage space for website files, database, etc.
-# For best performance, this should be on a filesystem local to the web server.
-localDir = '$localDir'
-
-# Storage space for files shared between the web server and the data processing jobs.
-# This area should have a lot of available space for large files
-# and should be writable by the account running nextpyp.
-sharedDir = '$sharedDataDir'
-
-# Storage space for the executables needed by data processing jobs,
-# and the configuration (like this file) shared between the web server and the data processing jobs.
-# This area should be read-only to the account running nextpyp.
-sharedExecDir = '$sharedExecDir'
-
-# directories for workflow files
-workflowDirs = ['$workflowDir']
-
-# authentication mode: how to log into the website
-# disable authentication entirely in single-user mode
-auth = "none"
-
-# How the website becomes the linked operating-system user.
-# setuid keeps a per-user helper on the shared filesystem.
-# sudo is the default for a new install.
-userSwitch = "${PYP_USER_SWITCH:-sudo}"
-
-# PATH for commands the sudo helper runs. secure_path omits /usr/local/bin.
-jobPath = "${PYP_JOB_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
-
-usersGroup = "${PYP_USERS_GROUP:-nextpyp-users}"
-
-EOF
+  rendered=$(bash -c 'source "$1"; np_render_config "$2" "$3" "$4" "$5" "$6" "$7"' _ \
+    "$ops_lib" "$scratchDir" "$localDir" "$sharedDataDir" "$sharedExecDir" "$workflowDir" "$here/templates") || exit $?
+  printf '%s\n' "$rendered" | $sharedExecDo tee "$configPath" > /dev/null
   echo "Created configuration file: $configPath"
   $hereDo ln -s "$configPath" "$hereConfigPath"
 fi
@@ -1349,6 +1394,12 @@ NP_HERE="$here" bash -c 'source "$1"; np_append_tree_checksums "$2"' \
 # Write the file again now that installed.toml exists, so the admin group can read it.
 # Readers must parse this file. They must not source it.
 write_install_env
+
+if [ -f "$ops_lib" ]; then
+  NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
+    NP_OSCAPS="$oscaps" NP_SERVICE_USER="$username" NP_SERVICE_HOME="${home:-}" \
+    bash -c 'source "$1"; np_install_phase2' _ "$ops_lib" || true
+fi
 
 echo ""
 echo "Finished installing nextPYP $version !"

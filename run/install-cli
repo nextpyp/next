@@ -21,6 +21,18 @@ fi
 here=$(pwd)
 hostname=$(hostname)
 
+# Use an existing web install's container instead of downloading another 40 GB copy.
+web_install=""
+if [ -n "${PYP_WEB_INSTALL:-}" ] && [ -e "$PYP_WEB_INSTALL/sharedExec/containers/pyp.sif" ]; then
+  web_install=$PYP_WEB_INSTALL
+elif [ -e /opt/nextpyp/sharedExec/containers/pyp.sif ]; then
+  web_install=/opt/nextpyp
+fi
+if [ -z "$web_install" ]; then
+  echo "No web install was adopted."
+  echo "To reuse a container you already have, re-run with PYP_CONTAINER_SOURCE=/path/to/pyp.sif ./install-cli"
+fi
+
 # get the domain, if any
 if [ -n "$PYP_DOMAIN" ]; then
   domain=$PYP_DOMAIN
@@ -58,6 +70,16 @@ download "$cli" "pyp_rlp.sh" "$wwwcli" ugo=rx
 # wget would follow it and truncate the versioned file under running jobs.
 stage="$here/.staging/$version"
 mkdir -p "$stage"
+container_mode="owned"
+if [ -n "$web_install" ]; then
+  echo "Sharing the web install container at $web_install"
+  ln -sfn "$web_install/sharedExec/containers/pyp.sif" "$here/pyp.sif"
+  if [ -d "$web_install/cli" ]; then
+    rm -rf "$here/cli"
+    ln -sfn "$web_install/cli" "$here/cli"
+  fi
+  container_mode="shared:$web_install"
+else
 download "$stage" "pyp.sif" "$www" a-w
 final="$here/pyp-$version.sif"
 if [ -e "$final" ] && [ ! -L "$final" ]; then
@@ -74,6 +96,7 @@ if [ -f "$live" ] && [ ! -L "$live" ]; then
   mv -f "$live" "$aside"
 fi
 ln -sfn "pyp-$version.sif" "$live"
+fi
 
 # create symlinks to executables
 ln="ln -sf"
@@ -136,18 +159,42 @@ fi
 
 # generate SSH key
 sshdir="$HOME/.ssh"
-keyfile="$sshdir/id_rsa"
+if [ -f "$sshdir/id_ed25519" ]; then
+  keyfile="$sshdir/id_ed25519"
+elif [ -f "$sshdir/id_rsa" ]; then
+  keyfile="$sshdir/id_rsa"
+else
+  keyfile="$sshdir/id_ed25519"
+fi
 if [ ! -d "$sshdir" ]; then
   mkdir -p "$sshdir"
   echo "Created SSH directory: $sshdir"
 fi
 if [ ! -f "$keyfile" ]; then
-  ssh-keygen -t rsa -N "" -f "$keyfile"
+  ssh-keygen -t ed25519 -N "" -f "$keyfile"
   cat "$keyfile.pub" >> "$sshdir/authorized_keys"
   echo "Generated SSH key: $keyfile"
 else
   echo "Using existing SSH key: $keyfile"
 fi
+
+cat > "$here/installed.toml" << EOF
+version = "$version"
+installedAt = "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+previousVersion = ""
+container = "$container_mode"
+EOF
+cat > "$here/rollback" << EOF
+#!/bin/sh
+echo "This install follows the web install at ${web_install:-$here}."
+if [ -n "$web_install" ]; then
+  echo "Roll that back with: nextpyp rollback"
+else
+  echo "Move previous/<version> back into place, then point pyp.sif at the previous container."
+fi
+exit 0
+EOF
+chmod 755 "$here/rollback"
 
 echo ""
 echo "To complete the installation the following steps are required:"
@@ -160,6 +207,10 @@ echo ""
 echo "2) Point PYP_CONFIG to the location of the configuration file, e.g.:"
 echo ""
 echo "\texport PYP_CONFIG=$here/config.toml"
+echo ""
+echo "3) From this directory, roll back a bad CLI install with:"
+echo ""
+echo "\t$here/rollback"
 echo ""
 echo "##############################################################"
 echo "Finished installing PYP $version!"

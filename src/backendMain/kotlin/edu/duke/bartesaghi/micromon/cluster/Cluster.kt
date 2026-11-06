@@ -256,6 +256,25 @@ interface Cluster {
 				)
 			}
 
+			val container = Config.instance.pyp.container
+			if (!java.nio.file.Files.exists(container)) {
+				val status = Config.instance.web.sharedExecDir.resolve("containers").resolve("fetch-status.json")
+				val state = if (java.nio.file.Files.isRegularFile(status)) {
+					try {
+						java.nio.file.Files.readString(status)
+					} catch (t: Throwable) {
+						""
+					}
+				} else {
+					""
+				}
+				throw ClusterJob.ValidationFailedException(
+					"container not ready. The compute container is still downloading." +
+						if (state.isBlank()) "" else "\n$state" +
+						"\nRun: nextpyp fetch-status"
+				)
+			}
+
 			// create the cluster job id
 			if (clusterJob.id != null) {
 				throw IllegalStateException("job already submitted")

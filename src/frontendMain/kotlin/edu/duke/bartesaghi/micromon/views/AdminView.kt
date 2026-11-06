@@ -29,9 +29,13 @@ class AdminView : View {
 			routing.register("^${path()}$") {
 				viewport.setView(AdminView())
 			}
+			routing.register("^/setup$") {
+				viewport.setView(AdminView())
+			}
 		}
 
 		fun path() = "/admin"
+		fun setupPath() = "/setup"
 	}
 
 	override val routed = Companion
@@ -84,9 +88,9 @@ class AdminView : View {
 
 		div(classes = setOf("auth-panel")) {
 
-			h2("First-Time Setup")
+			h2("Create the first administrator")
 			p(
-				"Looks like this is your first time using nextPYP. Let's set up your administrator user account.",
+				"This website has no accounts yet. Create the administrator, then add another user.",
 				classes = setOf("auth-lead")
 			)
 
@@ -171,7 +175,10 @@ class AdminView : View {
 					.replace("\n", "\r\n")
 				}).then(
 					doneCallback = { _, _, _ ->
-						// navigate back to admin to reload the page
+						Alert.show(
+							caption = "Administrator created",
+							text = "Add another user from the Users tab. A web account is not a Linux account."
+						)
 						routing.go(path())
 					},
 					failCallback = { _, _, error ->
@@ -187,6 +194,10 @@ class AdminView : View {
 
 	private fun Container.adminTabs(info: AdminInfo) {
 		lazyTabPanel {
+
+			addTab("Setup", "fas fa-clipboard-check") { lazyTab ->
+				AdminSetupTab(lazyTab.elem)
+			}
 
 			if (info.authType.hasUsers || info.debug) {
 				addTab("Users", "fas fa-users") { lazyTab ->

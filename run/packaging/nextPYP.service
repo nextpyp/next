@@ -1,0 +1,16 @@
+[Unit]
+Description=nextPYP
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=forking
+Restart=always
+RestartSec=1
+User=nextpyp
+EnvironmentFile=-/etc/nextpyp/install.env
+ExecStart=/usr/bin/nextpyp start
+ExecStop=/usr/bin/nextpyp stop
+
+[Install]
+WantedBy=multi-user.target

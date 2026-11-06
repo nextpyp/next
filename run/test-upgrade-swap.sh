@@ -159,7 +159,7 @@ rm -rf "$MANAGED"
 echo "9. a non-interactive upgrade refuses to stop the website when jobs cannot be seen"
 NOBIN=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-nobin.XXXXXX")
 set +e
-( PATH="$NOBIN" np_confirm_upgrade "1.2.0" )
+( PATH="$NOBIN" np_confirm_upgrade "1.2.0" </dev/null )
 rc=$?
 set -e
 rm -rf "$NOBIN"
@@ -314,7 +314,7 @@ printf '%s\n' "$out" | grep -q "Already installed" && fail "showed the installed
 printf '%s\n' "$out" | grep -q "Too new" && fail "showed a version above the target"
 printf '%s\n' "$out" | grep -q "Breaking change" || fail "breaking flag not shown"
 set +e
-( PYP_DIST=$SCRATCH np_show_release_notes "1.2.0" )
+( PYP_DIST=$SCRATCH np_show_release_notes "1.2.0" </dev/null )
 rc=$?
 set -e
 [ "$rc" = 8 ] || fail "breaking note exit $rc, expected 8"
@@ -458,7 +458,7 @@ printf 'user-man\n' > "$MAN/user-processor"
 printf '#!/bin/sh\n' > "$MAN/nextpyp"
 printf 'container-man\n' > "$MAN/pyp.sif"
 printf 'extra workflow\n' > "$MAN/workflows/extra.toml"
-sh "$ROOT/../scripts/release-checksums.sh" "$MAN"
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-checksums.sh" "$MAN"
 grep -q 'workflows/extra.toml' "$MAN/SHA256SUMS" || fail "checksum script omitted the extra file"
 NP_LOCK_HELD=1 PYP_DIST=$MAN np_prefetch "3.0.0"
 [ -f "$(np_staging_dir "3.0.0")/workflows/extra.toml" ] || fail "manifest file was not staged"
@@ -860,14 +860,14 @@ quick=$(np_sha256_file "$SCRATCH/to-hash")
 echo "40. the release script appends a note the upgrade can show"
 NOTES=$SCRATCH/rel-dist
 mkdir -p "$NOTES" "$SCRATCH/rel-empty" "$SCRATCH/bundle-1.2.0"
-sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" \
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-notes.sh" "$NOTES/releases.toml" \
 	--version 1.1.0 --summary "Earlier"
-sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" \
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-notes.sh" "$NOTES/releases.toml" \
 	--version 1.2.0 --summary "The target" --breaking --before "Read the page" \
 	--bundle-dir "$SCRATCH/bundle-1.2.0"
 grep -q 'version = "1.2.0"' "$SCRATCH/bundle-1.2.0/releases.toml" || fail "the version directory did not get its own note"
 set +e
-sh "$ROOT/../scripts/release-notes.sh" "$NOTES/releases.toml" --version 1.2.0 --summary "Again" >/dev/null
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-notes.sh" "$NOTES/releases.toml" --version 1.2.0 --summary "Again" >/dev/null
 rc=$?
 set -e
 [ "$rc" = 2 ] || fail "a duplicate version exit $rc, expected 2"
@@ -1596,7 +1596,7 @@ if command -v gpg >/dev/null 2>&1; then
 	rm -rf "$RK"
 fi
 grep -q 'Installer SHA-256' "$ROOT/install" || fail "install --check does not print its own hash"
-sh "$ROOT/../scripts/release-installer-hash.sh" | grep -Eq '^[0-9a-f]{64}' || fail "the installer hash script did not print a hash"
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-installer-hash.sh" | grep -Eq '^[0-9a-f]{64}' || fail "the installer hash script did not print a hash"
 
 echo "72. drain is the default only when a job's container does not retry"
 NP_JOB_SOURCE=nextpyp NP_JOB_LINES=$'JOB\trunning\t/containers/pyp-1.2.0.sif\trefine' np_jobs_need_drain && fail "a container that retries forced drain"
@@ -1894,7 +1894,7 @@ if grep -q 'TODO: be more detailed' "$REL"; then
 fi
 
 echo "95. the docs coverage check names every installer setting and command"
-sh "$ROOT/../scripts/docs-coverage.sh" >/dev/null
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/docs-coverage.sh" >/dev/null
 
 echo "96. install --help names the install, upgrade, operate, and security pages"
 help=$(sh "$ROOT/install" --help)
@@ -2281,18 +2281,34 @@ echo "111. --nv is used only when a GPU is present"
 GPU=$SCRATCH/nvidia0
 : > "$GPU"
 NONE=$SCRATCH/no-nvidia-device
-if PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv; then
+PROC=$SCRATCH/proc-driver-nvidia
+mkdir -p "$PROC"
+# the test host may have a GPU, so every probe is pointed at scratch
+export NP_NVIDIA_SMI=no-such-nvidia-smi
+if NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE np_want_nv; then
 	fail "a machine without a GPU asked for --nv"
 fi
-PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv || fail "a GPU device did not ask for --nv"
-if PYP_NV=false PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv; then
+NP_NVIDIA_DEV=$GPU NP_NVIDIA_PROC=$NONE np_want_nv || fail "a GPU device did not ask for --nv"
+NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$PROC np_want_nv || fail "a loaded nvidia module did not ask for --nv"
+NP_NVIDIA_SMI=sh NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE np_want_nv || fail "nvidia-smi on PATH did not ask for --nv"
+if PYP_NV=false NP_NVIDIA_DEV=$GPU NP_NVIDIA_PROC=$PROC np_want_nv; then
 	fail "PYP_NV=false still asked for --nv"
 fi
-if PYP_NV=off PATH=/usr/bin NP_NVIDIA_DEV=$GPU np_want_nv; then
+if PYP_NV=off NP_NVIDIA_DEV=$GPU NP_NVIDIA_PROC=$PROC np_want_nv; then
 	fail "PYP_NV=off still asked for --nv"
 fi
-PYP_NV=on PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv || fail "PYP_NV=on did not ask for --nv"
-PYP_NV=true PATH=/usr/bin NP_NVIDIA_DEV=$NONE np_want_nv || fail "PYP_NV=true did not ask for --nv"
+PYP_NV=on NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE np_want_nv || fail "PYP_NV=on did not ask for --nv"
+PYP_NV=true NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE np_want_nv || fail "PYP_NV=true did not ask for --nv"
+grep -q 'np_want_nv; then PYP_NV=true' "$ROOT/install" || fail "install does not record a detected GPU as PYP_NV=true"
+GPUENV=$SCRATCH/gpu-install.env
+: > "$GPUENV"
+PYP_NV=true np_record_install_choices "$GPUENV"
+grep -qx 'PYP_NV=true' "$GPUENV" || fail "PYP_NV=true was not recorded in install.env"
+: > "$GPUENV"
+PYP_NV= np_record_install_choices "$GPUENV"
+if grep -q 'PYP_NV' "$GPUENV"; then
+	fail "an absent GPU was recorded in install.env"
+fi
 grep -q 'np_want_nv' "$ROOT/nextpyp" || fail "start does not use the GPU check"
 if grep -q 'ignore these warnings' "$ROOT/nextpyp"; then
 	fail "start still tells you to ignore GPU warnings"
@@ -2573,7 +2589,7 @@ pkib=$(du -sk "$PEAK" | awk '{print $1}')
 [ "$pkib" -ge 1 ] || fail "the staged container size was $pkib"
 pmid=$((pkib + 1))
 set +e
-( NP_FREE_KIB=$pmid np_confirm_peak_space "$PEAK" >"$SCRATCH/peak-no.out" 2>&1 )
+( NP_FREE_KIB=$pmid np_confirm_peak_space "$PEAK" </dev/null >"$SCRATCH/peak-no.out" 2>&1 )
 rc=$?
 set -e
 [ "$rc" = 3 ] || fail "a non-interactive peak check exited $rc, expected 3"
@@ -2830,7 +2846,7 @@ rc=0
 	NP_WAIT_PROMPT_SEC=0 NP_POLL_SECONDS=30 NP_UPGRADE_TIMEOUT=0 \
 	NP_SCRIPT=$WAITBIN/activejobs NP_WAIT_CALLS=$SCRATCH/wait-hard-calls \
 	NP_JOB_ROW=$'JOB\trunning\t/containers/pyp.sif\trefine\talice' \
-	np_wait_for_jobs >"$SCRATCH/wait-hard.out" 2>&1 ) || rc=$?
+	np_wait_for_jobs </dev/null >"$SCRATCH/wait-hard.out" 2>&1 ) || rc=$?
 [ "$rc" = 8 ] || fail "a non-interactive timeout exited $rc, expected 8"
 grep -q 'when the timeout ended' "$SCRATCH/wait-hard.out" || fail "the non-interactive timeout was not named"
 if grep -q 'Keep waiting' "$SCRATCH/wait-hard.out"; then
@@ -3402,8 +3418,8 @@ ok=$(NP_HERE=$EXPECT NP_SHARED=$EXPECT/shared NP_LOCAL=$EXPECT/local NP_DOCTOR_V
 	np_doctor || true)
 printf '%s\n' "$ok" | grep -q "runs as uid $uid" || fail "doctor did not accept a helper that runs as its owner"
 grep -q 'np_prove_user_processor' "$ROOT/nextpyp" || fail "user-add does not prove the new helper"
-grep -q -- '--expect-uid' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/linux/userprocessor/UserProcessor.kt" || fail "the website does not pass --expect-uid"
-grep -q 'setuid bit did not change the user' "$ROOT/../src/userProcessor/src/main.rs" || fail "user-processor does not refuse a uid mismatch"
+grep -q -- '--expect-uid' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/linux/userprocessor/UserSwitchCommands.kt" || fail "the website does not pass --expect-uid"
+grep -q 'setuid bit did not change the user' "$ROOT/../src/userProcessor/src/identity.rs" || fail "user-processor does not refuse a uid mismatch"
 grep -q -- '--expect-uid' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name --expect-uid"
 
 echo "148. a release check keeps its error text in the install directory"
@@ -3443,5 +3459,37 @@ if find "$PRE" -name '.fetch-*' | grep -q .; then
 	fail "the release-check files were left behind"
 fi
 grep -q 'mode ``0600``' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not say the release check files are mode 0600"
+
+echo "149. doctor warns when a standalone website counted no GPUs on a GPU machine"
+GD=$SCRATCH/gpu-doctor
+mkdir -p "$GD/local/logs" "$GD/containers"
+printf "[web]\nlocalDir = '%s/local'\n" "$GD" > "$GD/config.toml"
+printf 'Configuration:\n[standalone]\n     available cpus:  7\n     available gpus:  0\n' > "$GD/local/logs/micromon"
+gpu_doctor() { # extra env
+	( export NP_HERE=$GD NP_LOCAL=$GD/local NP_SHARED=$GD/shared NP_SHARED_EXEC=$GD NP_NVIDIA_SMI=no-such-nvidia-smi NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$PROC "$@"; np_doctor_gpu )
+}
+out=$(gpu_doctor PYP_NV= 2>&1) && fail "a GPU machine with 0 counted GPUs passed"
+printf '%s\n' "$out" | grep -q 'This machine has a GPU, but the website counted 0 GPUs.' || fail "the zero count was not named: $out"
+printf '%s\n' "$out" | grep -q "Add PYP_NV=true to $GD/install.env and run: nextpyp restart" || fail "the fix was not named: $out"
+out=$(gpu_doctor PYP_NV= NP_NVIDIA_PROC=$NONE 2>&1) || fail "a machine without a GPU was warned: $out"
+[ -z "$out" ] || fail "a machine without a GPU printed: $out"
+out=$(gpu_doctor PYP_NV=false 2>&1) || fail "PYP_NV=false was warned: $out"
+printf 'Configuration:\n     available gpus:  0\nlater\n     available gpus:  2\n' > "$GD/local/logs/micromon"
+out=$(gpu_doctor PYP_NV= 2>&1) || fail "a counted GPU was warned: $out"
+printf '%s\n' "$out" | grep -q 'standalone GPUs: 2' || fail "the last count was not read: $out"
+printf '     available gpus:  0\n' > "$GD/local/logs/micromon"
+printf "[web]\nlocalDir = '%s/local'\n[standalone]\navailableGpus = 0\n" "$GD" > "$GD/config.toml"
+out=$(gpu_doctor PYP_NV= 2>&1) || fail "an explicit availableGpus = 0 was warned: $out"
+printf '%s\n' "$out" | grep -q 'set by \[standalone\] availableGpus' || fail "the explicit setting was not named: $out"
+printf "[web]\nlocalDir = '%s/local'\n[slurm]\nhost = 'login'\n" "$GD" > "$GD/config.toml"
+out=$(gpu_doctor PYP_NV= 2>&1) || fail "a SLURM install was warned: $out"
+[ -z "$out" ] || fail "a SLURM install printed: $out"
+grep -q 'np_doctor_gpu' "$ROOT/lib/nextpyp-ops.sh" && grep -q 'np_doctor_gpu || problems=1' "$ROOT/lib/nextpyp-ops.sh" || fail "doctor does not run the GPU count check"
+grep -q 'counted 0 GPUs' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not quote the GPU count warning"
+
+echo "149. sudo user switching"
+bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
+grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
+grep -q 'userSwitch' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/config.rst" || fail "the config page does not name userSwitch"
 
 echo "all upgrade tests passed"

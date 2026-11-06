@@ -1,0 +1,4 @@
+---
+- name: restart nextPYP
+  ansible.builtin.command: nextpyp restart
+  changed_when: true

@@ -1743,6 +1743,20 @@ fun URL.download(dst: Path) {
 }
 
 
+tasks.register<Exec>("packageDistro") {
+	group = "distribution"
+	description = "Build the nextPYP RPM and DEB with nfpm. No containers."
+	commandLine("bash", "run/packaging/build-packages.sh")
+	environment("NEXTPYP_VERSION", version.toString())
+}
+
+tasks.register<Exec>("publishDistro") {
+	group = "distribution"
+	description = "Print the repository publish steps. Signs nothing by itself."
+	dependsOn("packageDistro")
+	commandLine("bash", "run/packaging/publish-distro.sh")
+}
+
 fun DirectoryProperty.toFile(): File =
 	get().asFile
 

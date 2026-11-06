@@ -366,6 +366,9 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 	}
 
 	init {
+		elem.p(
+			"A web account is not a Linux account. Link an operating-system user when that person runs jobs on the cluster. The link applies to projects created from now on."
+		)
 		// make a fancy table to show all the users
 		proxy.tabulator = Tabulator.create(
 			classes = setOf("table"),

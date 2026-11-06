@@ -1,0 +1,1305 @@
+# Phase 2: wizard, configuration commands, background fetch, status, first-run helpers.
+# Sourced by nextpyp-ops.sh. The installer stays POSIX sh and calls these through bash.
+
+# Older than this, doctor warns. The package pin stays NP_APPTAINER_VERSION.
+NP_APPTAINER_MIN=1.1.0
+
+np_config_bin() {
+	local cand
+	if [ -n "${NP_CONFIG_BIN:-}" ]; then
+		printf '%s\n' "$NP_CONFIG_BIN"
+		return 0
+	fi
+	cand=$(dirname "${BASH_SOURCE[0]}")/../nextpyp-config
+	if [ -f "$cand" ]; then
+		printf '%s\n' "$cand"
+		return 0
+	fi
+	if [ -n "${NP_HERE:-}" ] && [ -f "$NP_HERE/nextpyp-config" ]; then
+		printf '%s\n' "$NP_HERE/nextpyp-config"
+		return 0
+	fi
+	printf '%s\n' nextpyp-config
+}
+
+np_config_target() {
+	local file
+	file=$(np_config_file)
+	[ -f "$file" ] || np_fail "$NP_USAGE" \
+		"Configuration file not found." \
+		"Looked for $file." \
+		"Run this from an installed nextPYP, or pass the file to nextpyp-config directly."
+	printf '%s\n' "$file"
+}
+
+# Edit a copy. The live file and its backups change only after the editor accepts the result.
+np_config_commit() { # editor args after the copy path are in the function via the bin and subcommand
+	local file tmp bin rc=0
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	[ -x "$bin" ] || [ -f "$bin" ] || np_fail "$NP_PREFLIGHT" \
+		"The configuration editor is missing." \
+		"Expected $bin." \
+		"Reinstall nextpyp-config next to the installer."
+	np_require_owner
+	np_config_lock "$file"
+	tmp=$(mktemp "$(dirname -- "$file")/.config.XXXXXX")
+	cp -a -- "$file" "$tmp"
+	"$bin" "$1" "$tmp" "${@:2}" || rc=$?
+	if [ "$rc" != 0 ]; then
+		rm -f -- "$tmp"
+		return "$rc"
+	fi
+	np_backup_config "$file"
+	cat -- "$tmp" > "$file.tmp-$$"
+	cat -- "$file.tmp-$$" > "$file"
+	rm -f -- "$tmp" "$file.tmp-$$"
+	if [ "${NP_SKIP_CONFIG_CHECK:-}" != 1 ] && [ -n "${NP_SCRIPT:-}" ] && [ -x "$NP_SCRIPT" ]; then
+		if ! "$NP_SCRIPT" check; then
+			local bak
+			bak=$(ls -1t -- "$(dirname -- "$file")"/config.toml.bak-* 2>/dev/null | head -n 1)
+			if [ -n "$bak" ]; then
+				cat -- "$bak" > "$file"
+			fi
+			np_fail "$NP_VERIFY" \
+				"The new configuration failed nextpyp check and the previous file was restored." \
+				"The check output is above." \
+				"Fix the value and run the same nextpyp config command again."
+		fi
+	fi
+	return 0
+}
+
+np_config_show() {
+	local file bin
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	"$bin" show "$file"
+}
+
+np_config_get() {
+	local file bin
+	[ -n "${1:-}" ] || np_fail "$NP_USAGE" "Missing key." "nextpyp config get needs a key such as web.auth." "Run: nextpyp config get web.auth"
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	"$bin" get "$file" "$1"
+}
+
+np_config_set() {
+	local key=${1:-} value=${2:-} restart=${3:-}
+	[ -n "$key" ] || np_fail "$NP_USAGE" "Missing key." "Usage: nextpyp config set <key> <value>" "Run: nextpyp config set web.auth login"
+	np_config_commit set "$key" "$value" || return $?
+	np_config_secret_mode "$(np_config_target)" || true
+	if [ "$restart" = "--restart" ]; then
+		np_say "[root] nextpyp restart"
+		"${NP_SCRIPT:-nextpyp}" restart
+	else
+		np_say "restart required: nextpyp restart"
+	fi
+}
+
+np_config_add() {
+	np_config_commit add "$1" "$2" || return $?
+	np_say "restart required: nextpyp restart"
+}
+
+np_config_remove() {
+	np_config_commit remove "$1" "$2" || return $?
+	np_say "restart required: nextpyp restart"
+}
+
+np_config_unset() {
+	np_config_commit unset "$1" || return $?
+	np_say "restart required: nextpyp restart"
+}
+
+np_config_validate() {
+	local file bin
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	"$bin" validate "$file"
+}
+
+np_config_edit() {
+	local file tmp bin editor rc=0
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	editor=${EDITOR:-vi}
+	np_require_owner
+	np_config_lock "$file"
+	tmp=$(mktemp "$(dirname -- "$file")/.config.XXXXXX")
+	cp -a -- "$file" "$tmp"
+	while true; do
+		"$editor" "$tmp" || rc=$?
+		if [ "$rc" != 0 ]; then
+			rm -f -- "$tmp"
+			np_fail "$NP_USAGE" "The editor exited $rc." "Nothing was installed." "Run nextpyp config edit again."
+		fi
+		if "$bin" validate "$tmp"; then
+			break
+		fi
+		np_warn "That edit is not valid. The editor will reopen."
+		if [ ! -t 0 ]; then
+			rm -f -- "$tmp"
+			return 2
+		fi
+	done
+	np_backup_config "$file"
+	cat -- "$tmp" > "$file"
+	rm -f -- "$tmp"
+	np_say "restart required: nextpyp restart"
+}
+
+np_config_apply() {
+	local pending file line key value user when bin
+	np_load_paths
+	pending=${NP_LOCAL:-}/pending/config.toml
+	[ -f "$pending" ] || np_fail "$NP_USAGE" \
+		"No pending configuration." \
+		"Nothing is waiting in ${NP_LOCAL:-local}/pending/config.toml." \
+		"Change a setting on the Setup tab, or run nextpyp config set."
+	np_pending_config_warn || true
+	user=$(grep -m1 '^# user = ' "$pending" | sed 's/^# user = //')
+	when=$(grep -m1 '^# time = ' "$pending" | sed 's/^# time = //')
+	np_say "Pending configuration from ${user:-unknown} at ${when:-unknown}."
+	np_config_diff "$(np_config_file)" "$pending" || true
+	if [ -t 0 ] && [ "${PYP_YES:-}" != 1 ] && [ "${PYP_YES:-}" != true ]; then
+		printf 'Apply these changes? [y/N]: ' >&2
+		IFS= read -r line || line=
+		case "$line" in
+			y | Y | yes | YES) ;;
+			*) np_say "Nothing applied."; return 0 ;;
+		esac
+	fi
+	file=$(np_config_target)
+	bin=$(np_config_bin)
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+			"" | \#*) continue ;;
+			*=*) ;;
+			*) continue ;;
+		esac
+		key=${line%%=*}
+		key=${key//[[:space:]]/}
+		value=${line#*=}
+		value=$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")
+		NP_PENDING=1 np_config_commit set "$key" "$value" || return $?
+	done < "$pending"
+	rm -f -- "$pending"
+	np_say "Applied the pending configuration and removed $pending."
+	np_say "restart required: nextpyp restart"
+}
+
+np_config_migrate() {
+	local rules file
+	rules=${1:-}
+	if [ -z "$rules" ]; then
+		rules=${NP_MIGRATIONS:-${NP_HERE:-}/releases.toml}
+	fi
+	[ -f "$rules" ] || np_fail "$NP_USAGE" \
+		"No migration rules." \
+		"Looked for $rules." \
+		"Pass the release-notes file: nextpyp config migrate <file>"
+	file=$(np_config_target)
+	np_require_owner
+	if [ -t 0 ] && [ "${PYP_YES:-}" != 1 ]; then
+		np_say "Migrations in $rules rename keys only."
+		printf 'Apply migrations? [y/N]: ' >&2
+		IFS= read -r line || line=
+		case "$line" in
+			y | Y | yes | YES) ;;
+			*) np_say "Nothing migrated."; return 0 ;;
+		esac
+	fi
+	np_backup_config "$file"
+	"$(np_config_bin)" migrate "$file" "$rules"
+	np_say "restart required: nextpyp restart"
+}
+
+# Refuse an open website with no login unless the administrator set the override.
+np_remote_auth_guard() {
+	[ "${PYP_REMOTE:-}" = "true" ] || return 0
+	case "${PYP_AUTH:-none}" in
+		none | "")
+			if [ "${PYP_REMOTE_UNAUTHENTICATED_OK:-}" != "true" ]; then
+				np_fail "$NP_REFUSED" \
+					"Remote access without a login is refused." \
+					"PYP_REMOTE=true would publish an unauthenticated website on the network." \
+					"Set PYP_AUTH=login, or set PYP_REMOTE_UNAUTHENTICATED_OK=true if you mean to."
+			fi
+			;;
+	esac
+	PYP_HOST=${PYP_HOST:-0.0.0.0} np_resolve_web_host >/dev/null
+}
+
+np_bind_denied() {
+	case "$1" in
+		/ | /bin | /bin/* | /dev | /dev/* | /etc | /etc/* | /lib | /lib/* | /lib64 | /lib64/* \
+			| /opt | /opt/* | /proc | /proc/* | /root | /root/* | /run | /run/* | /sbin | /sbin/* \
+			| /sys | /sys/* | /usr | /usr/* | /var | /var/* | /tmp | /var/tmp)
+			return 0
+			;;
+	esac
+	return 1
+}
+
+np_quote_list() { # colon-separated words
+	local old=$1 p first=1
+	[ -n "$old" ] || { printf '[]'; return 0; }
+	printf '['
+	while [ -n "$old" ]; do
+		case "$old" in
+			*:*) p=${old%%:*}; old=${old#*:} ;;
+			*) p=$old; old= ;;
+		esac
+		if [ "$first" = 1 ]; then
+			first=0
+		else
+			printf ', '
+		fi
+		printf "'%s'" "$p"
+	done
+	printf ']'
+}
+
+np_format_binds() {
+	local old=$PYP_BINDS p first=1
+	[ -n "$old" ] || { printf '[]'; return 0; }
+	printf '['
+	while [ -n "$old" ]; do
+		case "$old" in
+			*:*) p=${old%%:*}; old=${old#*:} ;;
+			*) p=$old; old= ;;
+		esac
+		case "$p" in
+			"" | /*) ;;
+			*) np_fail "$NP_USAGE" "A data folder must be an absolute path." "Got: $p" "Use a path that starts with /." ;;
+		esac
+		if np_bind_denied "$p"; then
+			np_fail "$NP_REFUSED" \
+				"$p is not allowed as a data folder." \
+				"It covers a system directory." \
+				"Choose the folder that holds the microscopy data."
+		fi
+		if [ "$first" = 1 ]; then
+			first=0
+		else
+			printf ', '
+		fi
+		printf "'%s'" "$p"
+	done
+	printf ']'
+}
+
+# Fresh config.toml. With no extra PYP_* settings the text matches the historical installer.
+np_render_config() { # scratch, local, shared, shared-exec, workflows, templates
+	local scratchDir=$1 localDir=$2 sharedDataDir=$3 sharedExecDir=$4 workflowDir=$5 templates=${6:-}
+	local auth=${PYP_AUTH:-none} host_line="" webhost_line="" binds
+	np_remote_auth_guard
+	binds=$(np_format_binds)
+	if [ "${PYP_REMOTE:-}" = "true" ]; then
+		host_line="host = '0.0.0.0'"
+	elif [ -n "${PYP_HOST:-}" ]; then
+		host_line="host = '$PYP_HOST'"
+	fi
+	if [ "${PYP_AUTH:-}" = "reverse-proxy" ]; then
+		host_line="host = '$(PYP_HOST=${PYP_HOST:-127.0.0.1} np_resolve_web_host | tail -n 1)'"
+	fi
+	if [ -n "${PYP_WEBHOST:-}" ]; then
+		webhost_line="webhost = '${PYP_WEBHOST}'"
+	elif [ -n "${PYP_SLURM_HOST:-}${PYP_SLURM_LOCAL:-}" ]; then
+		webhost_line="webhost = 'http://$(hostname -f 2>/dev/null || hostname):8080'"
+	fi
+	cat << EOF
+[pyp]
+
+# fast storage for temporary files, ideally local to the compute node
+scratch = '$scratchDir'
+
+# add folder paths into this list to make your data visible to nextPYP
+binds = $binds
+
+
+[web]
+
+EOF
+	if [ -n "$host_line" ]; then
+		printf '%s\n\n' "$host_line"
+	fi
+	cat << EOF
+# Storage space for website files, database, etc.
+# For best performance, this should be on a filesystem local to the web server.
+localDir = '$localDir'
+
+# Storage space for files shared between the web server and the data processing jobs.
+# This area should have a lot of available space for large files
+# and should be writable by the account running nextpyp.
+sharedDir = '$sharedDataDir'
+
+# Storage space for the executables needed by data processing jobs,
+# and the configuration (like this file) shared between the web server and the data processing jobs.
+# This area should be read-only to the account running nextpyp.
+sharedExecDir = '$sharedExecDir'
+
+# directories for workflow files
+workflowDirs = ['$workflowDir']
+
+EOF
+	if [ -n "$webhost_line" ]; then
+		printf '%s\n\n' "$webhost_line"
+	fi
+	cat << EOF
+# authentication mode: how to log into the website
+# disable authentication entirely in single-user mode
+auth = "$auth"
+
+# How the website becomes the linked operating-system user.
+# setuid keeps a per-user helper on the shared filesystem.
+# sudo is the default for a new install.
+userSwitch = "${PYP_USER_SWITCH:-sudo}"
+
+# PATH for commands the sudo helper runs. secure_path omits /usr/local/bin.
+jobPath = "${PYP_JOB_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+
+usersGroup = "${PYP_USERS_GROUP:-nextpyp-users}"
+EOF
+	if [ -n "${PYP_SLURM_HOST:-}" ] || [ "${PYP_SLURM_LOCAL:-}" = "true" ]; then
+		printf '\n[slurm]\n\n'
+		printf "templatesDir = '%s'\n" "${templates:-$NP_HERE/templates}"
+		if [ "${PYP_SLURM_LOCAL:-}" = "true" ]; then
+			printf '%s\n' "# This machine submits with local sbatch. No login host is set."
+		else
+			printf "host = '%s'\n" "$PYP_SLURM_HOST"
+		fi
+		if [ -n "${PYP_SLURM_PATH:-}" ]; then
+			printf "path = '%s'\n" "$PYP_SLURM_PATH"
+		fi
+		if [ -n "${PYP_QUEUES:-}" ]; then
+			printf 'queues = %s\n' "$(np_quote_list "$PYP_QUEUES")"
+		fi
+		if [ -n "${PYP_GPU_QUEUES:-}" ]; then
+			printf 'gpuQueues = %s\n' "$(np_quote_list "$PYP_GPU_QUEUES")"
+		fi
+	fi
+}
+
+np_installer_vars_set() {
+	local key
+	for key in PYP_USER PYP_GROUP PYP_STORAGE PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC \
+		PYP_SCRATCH PYP_CREATE PYP_DOMAIN PYP_WEBHOST PYP_REMOTE PYP_AUTH PYP_BINDS \
+		PYP_SLURM_HOST PYP_SLURM_PATH PYP_SLURM_LOCAL PYP_ADMIN PYP_ADMIN_GROUP \
+		PYP_ALLOW_ROOT_OWNER PYP_INSTALL_DEPS PYP_NEW_INSTALL PYP_DIST PYP_FETCH \
+		PYP_USER_SERVICE PYP_PROFILE PYP_CONTAINER_SOURCE PYP_NV PYP_HOST \
+		PYP_TRUSTED_PROXIES PYP_QUEUES PYP_GPU_QUEUES
+	do
+		if [ -n "${!key:-}" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+np_ask() { # prompt, default
+	local prompt=$1 def=$2 ans
+	if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
+		printf '%s\n' "$def"
+		return 0
+	fi
+	if [ ! -t 0 ]; then
+		printf '%s\n' "$def"
+		return 0
+	fi
+	printf '%s [%s]: ' "$prompt" "$def" >&2
+	IFS= read -r ans || ans=
+	if [ -z "$ans" ]; then
+		printf '%s\n' "$def"
+	else
+		printf '%s\n' "$ans"
+	fi
+}
+
+np_location_ephemeral() {
+	case "$1" in
+		/tmp | /tmp/* | /var/tmp | /var/tmp/* | */Downloads | */Downloads/*) return 0 ;;
+	esac
+	if command -v findmnt >/dev/null 2>&1; then
+		case "$(findmnt -T "$1" -no FSTYPE 2>/dev/null || true)" in
+			tmpfs | devtmpfs) return 0 ;;
+		esac
+	fi
+	return 1
+}
+
+np_list_filesystems() {
+	if [ -n "${NP_DF:-}" ]; then
+		cat "$NP_DF"
+		return 0
+	fi
+	df -Pk -x tmpfs -x devtmpfs 2>/dev/null | awk 'NR>1 { print $1, $6, $2, $4 }'
+}
+
+# Recommend the largest filesystem with at least 1 TiB. Refuse a root disk under 200 GiB.
+np_pick_storage() {
+	local src mnt cap free best_cap=0 best="" line
+	while read -r src mnt cap free; do
+		[ -n "$mnt" ] || continue
+		np_say "$mnt has $cap KiB capacity and $free KiB free ($src)"
+		if [ "$mnt" = "/" ] && [ "$cap" -lt 209715200 ]; then
+			np_warn "/ is a system disk under 200 GiB. nextPYP will not use it for data."
+			continue
+		fi
+		if [ "$cap" -ge 1073741824 ] && [ "$cap" -gt "$best_cap" ]; then
+			best=$mnt
+			best_cap=$cap
+		fi
+	done < <(np_list_filesystems)
+	if [ -z "$best" ]; then
+		best=${NP_HERE:-$PWD}
+		np_warn "No filesystem has 1 TiB free to recommend. The default is $best."
+		PYP_STORAGE_OK=true
+		export PYP_STORAGE_OK
+	fi
+	printf '%s\n' "$best"
+}
+
+np_wizard_cluster() {
+	if [ -n "${PYP_SLURM_HOST:-}${PYP_SLURM_PATH:-}${PYP_SLURM_LOCAL:-}" ]; then
+		return 0
+	fi
+	if [ "${PYP_PROFILE:-}" = "cluster" ]; then
+		return 0
+	fi
+	if [ "${PYP_PROFILE:-}" = "workstation" ]; then
+		return 1
+	fi
+	command -v sbatch >/dev/null 2>&1
+}
+
+np_wizard_write() { # file
+	local file=$1 key
+	: > "$file"
+	for key in PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_STORAGE \
+		PYP_STORAGE_OK PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC PYP_SCRATCH PYP_BINDS \
+		PYP_REMOTE PYP_AUTH PYP_WEBHOST PYP_DOMAIN PYP_SLURM_LOCAL PYP_SLURM_HOST \
+		PYP_SLURM_PATH PYP_GPU_QUEUES PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
+		PYP_CONTAINER_SOURCE PYP_CLI_SHARE
+	do
+		[ -n "${!key:-}" ] || continue
+		printf '%s=%q\n' "$key" "${!key}" >> "$file"
+	done
+}
+
+np_wizard_maybe() { # directory for the answer file's parent
+	local here=$1 answers=$1/.wizard.env
+	if [ "${PYP_NONINTERACTIVE:-}" = 1 ]; then
+		if np_location_ephemeral "$here"; then
+			np_warn "$here is not a permanent location. A wizard install would offer /opt/nextpyp."
+		fi
+		return 0
+	fi
+	if [ "${PYP_WIZARD_DONE:-}" = 1 ]; then
+		return 0
+	fi
+	if [ -d "$here/local" ] || [ -d "$here/shared" ] || [ -f "$here/config.toml" ]; then
+		np_say "Adopting the existing local and shared folders. The fresh-install questions are skipped."
+		return 0
+	fi
+	local explicit=0
+	if [ "${PYP_WIZARD:-}" = 1 ] || [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
+		explicit=1
+	fi
+	if [ "$explicit" != 1 ]; then
+		[ -t 0 ] || return 0
+		np_installer_vars_set && return 0
+	fi
+	NP_HERE=$here np_run_wizard "$answers"
+}
+
+np_run_wizard() {
+	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu=""
+	np_say "nextPYP setup. Press Enter to accept a default. --yes accepts every default."
+	if ! command -v apptainer >/dev/null 2>&1 || ! command -v wget >/dev/null 2>&1; then
+		ans=$(np_ask "Install Apptainer and wget now? [Y/n]" "Y")
+		case "$ans" in
+			n | N | no) ;;
+			*) PYP_INSTALL_DEPS=true ;;
+		esac
+	fi
+	if [ -d /opt/nextpyp ] || [ -w /opt ] 2>/dev/null || [ "$(id -u)" = 0 ]; then
+		def=/opt/nextpyp
+	else
+		def=$here
+	fi
+	while true; do
+		dir=$(np_ask "Install directory" "$def")
+		case "$dir" in
+			/*) ;;
+			*) np_warn "The install directory must be an absolute path."; [ "${PYP_YES:-}" = 1 ] && return 2; continue ;;
+		esac
+		if np_location_ephemeral "$dir"; then
+			np_warn "$dir is not permanent (Downloads, /tmp, or a temporary filesystem)."
+			if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
+				if [ -w /opt ] || [ "$(id -u)" = 0 ]; then
+					dir=/opt/nextpyp
+					np_say "Using /opt/nextpyp instead."
+				else
+					np_fail "$NP_USAGE" \
+						"$dir is not a permanent install directory." \
+						"Downloads and /tmp are cleared." \
+						"Choose another directory, or create /opt/nextpyp."
+				fi
+			else
+				ans=$(np_ask "Use it anyway? [y/N]" "N")
+				case "$ans" in
+					y | Y | yes) ;;
+					*) continue ;;
+				esac
+			fi
+		fi
+		break
+	done
+	PYP_INSTALL_DIR=$dir
+	PYP_WIZARD_DONE=1
+	if np_wizard_cluster; then
+		cluster=1
+		PYP_PROFILE=cluster
+		np_say "This machine has sbatch, so this is a cluster install. Service account, SLURM, and shared folders follow."
+	else
+		PYP_PROFILE=workstation
+		np_say "This is a workstation install. A service account named nextpyp will be created. Cluster questions are skipped."
+	fi
+	PYP_CREATE=true
+	PYP_USER=${PYP_USER:-nextpyp}
+	if [ "$cluster" = 1 ] && [ "${PYP_ADVANCED:-}" = 1 ]; then
+		PYP_USER=$(np_ask "Service account" "$PYP_USER")
+	fi
+	if [ "$cluster" = 0 ]; then
+		np_say "Local filesystems:"
+		def=$(np_pick_storage)
+		while true; do
+			ans=$(np_ask "Storage folder" "$def")
+			case "$ans" in
+				/*) ;;
+				*) np_warn "Storage must be an absolute path."; continue ;;
+			esac
+			if [ "$ans" = "/" ]; then
+				np_warn "Refusing /. A system disk is not a place for microscopy data."
+				[ "${PYP_YES:-}" = 1 ] && return 2
+				continue
+			fi
+			break
+		done
+		PYP_STORAGE=$ans
+	else
+		def=${PYP_SHARED_DATA:-/opt/nextpyp/shared}
+		PYP_SHARED_DATA=$(np_ask "Shared data folder" "$def")
+		PYP_SHARED_EXEC=$(np_ask "Shared programs folder" "${PYP_SHARED_EXEC:-/opt/nextpyp/sharedExec}")
+		PYP_LOCAL=$(np_ask "Local website folder" "${PYP_LOCAL:-/opt/nextpyp/local}")
+		np_say "Scratch must exist on every compute node. The installer creates it only on this machine."
+		ans=$(np_ask "Scratch folder (must exist on every node)" "${PYP_SCRATCH:-/scratch/nextpyp}")
+		confirm=$(np_ask "Confirm that path exists on every compute node? [y/N]" "y")
+		case "$confirm" in
+			y | Y | yes) PYP_SCRATCH=$ans ;;
+			*) np_fail "$NP_USAGE" "Scratch was not confirmed." "The path was $ans." "Re-run and confirm the path, or set PYP_SCRATCH." ;;
+		esac
+	fi
+	ans=$(np_ask "Data folders, separated by colons (blank for none)" "${PYP_BINDS:-}")
+	PYP_BINDS=$ans
+	if [ -n "${SSH_CONNECTION:-}" ]; then
+		def=Y
+	else
+		def=Y
+	fi
+	ans=$(np_ask "Will people use nextPYP only from this network? [Y/n]" "$def")
+	case "$ans" in
+		n | N | no)
+			PYP_REMOTE=true
+			PYP_DOMAIN=$(np_ask "Public domain name for HTTPS (blank for none)" "")
+			;;
+		*)
+			PYP_REMOTE=false
+			PYP_AUTH=login
+			;;
+	esac
+	if [ "${PYP_REMOTE:-}" = "true" ] && [ -z "${PYP_AUTH:-}" ]; then
+		PYP_AUTH=login
+	fi
+	PYP_AUTH=${PYP_AUTH:-login}
+	if [ "$cluster" = 1 ]; then
+		ans=$(np_ask "SLURM login host, or 'local' if this machine is the controller" "local")
+		if [ "$ans" = "local" ]; then
+			PYP_SLURM_LOCAL=true
+		else
+			PYP_SLURM_HOST=$ans
+			PYP_SLURM_PATH=$(np_ask "Folder containing sbatch" "/usr/bin")
+		fi
+		if command -v sinfo >/dev/null 2>&1 && sinfo -o '%G' 2>/dev/null | grep -q gpu; then
+			PYP_GPU_QUEUES=$(np_ask "GPU partition (blank to skip)" "gpu")
+		fi
+		PYP_WEBHOST=$(np_ask "URL the cluster will use" "http://$(hostname -f 2>/dev/null || hostname):8080")
+	fi
+	if [ "$(id -u)" != 0 ]; then
+		ans=$(np_ask "Start nextPYP when you log in? [Y/n]" "Y")
+		case "$ans" in
+			n | N | no) ;;
+			*) PYP_USER_SERVICE=true ;;
+		esac
+	fi
+	PYP_FETCH=background
+	np_say "URL: ${PYP_WEBHOST:-http://localhost:8080/}"
+	np_say "First login: open that address and create the administrator account."
+	np_say "Data folders: ${PYP_BINDS:-"(add them later with nextpyp config add pyp.binds <folder>)"}"
+	if [ "${PYP_REMOTE:-}" = "true" ]; then
+		np_say "Listen address: reachable from other computers on your network."
+	else
+		np_say "Listen address: this computer only, until you turn remote access on."
+	fi
+	np_say "Authentication: $PYP_AUTH"
+	ans=$(np_ask "Proceed? [Y/n]" "Y")
+	case "$ans" in
+		n | N | no) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;
+	esac
+	np_wizard_write "$answers"
+	if [ ! -f "${here}/install.env" ]; then
+		cp -- "$answers" "${here}/install.env" 2>/dev/null || cp -- "$answers" "$answers.install.env"
+		np_say "Saved answers to install.env so a stopped run does not ask again."
+	fi
+}
+
+np_status_text() {
+	local ver state free dbkib
+	np_load_paths
+	ver=$(np_installed_get version)
+	printf 'nextPYP status\n'
+	printf 'version: %s\n' "${ver:-unknown}"
+	printf 'mode: %s\n' "$(np_installed_get mode)"
+	if [ -n "${NP_SYSTEMCTL:-}" ]; then
+		state=$("$NP_SYSTEMCTL" is-active nextPYP 2>/dev/null || true)
+		printf 'service: %s\n' "${state:-unknown}"
+	elif command -v systemctl >/dev/null 2>&1; then
+		state=$(systemctl is-active nextPYP 2>/dev/null || true)
+		printf 'service: %s\n' "${state:-unknown}"
+	else
+		printf 'service: not managed by systemd\n'
+	fi
+	if [ -f "$NP_HERE/maintenance" ]; then
+		printf 'maintenance: on\n'
+	else
+		printf 'maintenance: off\n'
+	fi
+	np_fetch_status_show | sed 's/^/fetch: /'
+	if [ -f "${NP_LOCAL:-}/pending/config.toml" ]; then
+		printf 'pending config: %s\n' "$NP_LOCAL/pending/config.toml"
+	else
+		printf 'pending config: none\n'
+	fi
+	np_report_new_files || true
+	free=$(np_free_kib "$NP_CONTAINERS" || true)
+	if [ -n "$free" ]; then
+		printf 'free space for containers: %s KiB\n' "$free"
+		printf 'next upgrade peak is about 120 GiB while the previous container is kept\n'
+	fi
+	if [ -n "${NP_LOCAL:-}" ] && [ -d "$NP_LOCAL/db" ]; then
+		dbkib=$(np_fs_run "$NP_LOCAL/db" du -sk "$NP_LOCAL/db" | awk '{print $1}') || dbkib=
+		[ -n "$dbkib" ] && printf 'database: %s KiB\n' "$dbkib"
+	fi
+	if [ -f "$NP_HERE/installed.toml" ]; then
+		printf 'installed at: %s\n' "$(np_installed_get installedAt)"
+	fi
+	local log
+	log=$(ls -1t "$NP_HERE"/logs/upgrade-*.log "$NP_HERE"/logs/install-*.log 2>/dev/null | head -n 1 || true)
+	[ -n "$log" ] && printf 'last transcript: %s\n' "$log"
+}
+
+np_status() {
+	if [ "${1:-}" = "--json" ]; then
+		np_status_text | awk '
+			BEGIN { print "{" }
+			{
+				n = index($0, ": ")
+				if (n == 0) next
+				k = substr($0, 1, n - 1)
+				v = substr($0, n + 2)
+				gsub(/"/, "\\\"", v)
+				gsub(/ /, "_", k)
+				printf "  \"%s\": \"%s\",\n", k, v
+			}
+			END { print "  \"ok\": true }" }
+		'
+		return 0
+	fi
+	np_status_text
+}
+
+np_fetch_progress_loop() { # partial file
+	local part=$1 last=-1 bytes total pct
+	total=${NP_FETCH_TOTAL:-0}
+	while [ ! -f "${NP_FETCH_DONE:-/nonexistent}" ]; do
+		bytes=0
+		if [ -f "$part" ]; then
+			bytes=$(stat -c '%s' "$part" 2>/dev/null || echo 0)
+		elif [ -f "${part%.partial}" ]; then
+			bytes=$(stat -c '%s' "${part%.partial}" 2>/dev/null || echo 0)
+		fi
+		np_write_fetch_status downloading "$bytes" "$total" "" || true
+		if [ "$total" -gt 0 ]; then
+			pct=$((bytes * 100 / total))
+			if [ "$pct" -ge $((last + 5)) ]; then
+				np_say "pyp.sif $bytes/$total bytes ${pct}%"
+				last=$pct
+			fi
+		fi
+		sleep 2
+	done
+}
+
+np_publish_fetched_container() { # staged file, version
+	local src=$1 ver=$2 final
+	final=$NP_CONTAINERS/pyp-$ver.sif
+	chmod 0444 "$src" 2>/dev/null || true
+	mv -f "$src" "$final"
+	ln -sfn "pyp-$ver.sif" "$NP_CONTAINERS/pyp.sif"
+	chmod 0444 "$final" 2>/dev/null || true
+	np_say "Compute container is $final"
+}
+
+np_fetch_containers() {
+	local ver url dest dir partial bytes
+	np_load_paths
+	np_require_owner
+	np_package_fetch_gate
+	ver=$(np_installed_get version)
+	[ -n "$ver" ] || ver=${NP_VERSION:-testing}
+	dir=$NP_CONTAINERS/.staging/$ver
+	mkdir -p "$dir"
+	partial=$dir/pyp.sif.partial
+	dest=$dir/pyp.sif
+	url=${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/pyp.sif
+	np_write_fetch_status downloading 0 "${NP_FETCH_TOTAL:-0}" ""
+	rm -f "${NP_FETCH_DONE:-}"
+	NP_FETCH_DONE=$dir/.done np_fetch_progress_loop "$partial" &
+	local loop=$!
+	if ! np_fetch_file "$url" "$dest" "pyp.sif" 1; then
+		touch "$dir/.done"
+		wait "$loop" 2>/dev/null || true
+		np_write_fetch_status failed 0 0 "download failed"
+		return 4
+	fi
+	touch "$dir/.done"
+	wait "$loop" 2>/dev/null || true
+	bytes=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
+	np_write_fetch_status verifying "$bytes" "$bytes" ""
+	np_say "verifying pyp.sif"
+	np_publish_fetched_container "$dest" "$ver"
+	np_write_fetch_status verified "$bytes" "$bytes" ""
+	np_say "container download: verified"
+}
+
+np_fetch_status_watch() {
+	local path state
+	np_load_paths
+	np_say "Download continues in the background; press Ctrl-C to leave it running."
+	while true; do
+		np_fetch_status_show || true
+		path=$(np_fetch_status_path)
+		state=$(np_json_field "$path" state 2>/dev/null || true)
+		case "$state" in
+			verified | failed) return 0 ;;
+		esac
+		sleep 2
+	done
+}
+
+np_enable_background_fetch() {
+	[ "${PYP_FETCH:-}" = "background" ] || return 0
+	np_say "if this window closes, the download continues; run nextpyp fetch-status to watch"
+	if [ "${NP_OSCAPS:-}" = "root" ] || [ "$(id -u)" = 0 ]; then
+		np_say "[root] enable the container download so it resumes after a reboot"
+		np_systemctl enable --now nextPYP-fetch || np_warn "Could not enable nextPYP-fetch. Run: nextpyp fetch-containers"
+		return 0
+	fi
+	if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+		systemd-run --user --unit nextpyp-fetch "$(np_config_bin >/dev/null; printf '%s' "${NP_SCRIPT:-$NP_HERE/nextpyp}")" fetch-containers \
+			|| np_warn "Could not start a user download. Run: nextpyp fetch-containers"
+	else
+		np_say "Run nextpyp fetch-containers to resume the download. A user service is not available."
+	fi
+}
+
+np_write_user_unit() {
+	local dir=$HOME/.config/systemd/user
+	mkdir -p "$dir"
+	cat > "$dir/nextpyp.service" << EOF
+[Unit]
+Description=nextPYP
+
+[Service]
+Type=forking
+ExecStart=$NP_HERE/nextpyp start
+ExecStop=$NP_HERE/nextpyp stop
+
+[Install]
+WantedBy=default.target
+EOF
+	np_say "Wrote $dir/nextpyp.service"
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl --user enable --now nextpyp || np_warn "Could not enable the user service."
+		command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" || true
+	else
+		np_say "systemd --user is not available. Start nextPYP with: $NP_HERE/nextpyp start"
+	fi
+}
+
+np_write_logrotate() {
+	local dest=${1:-$NP_HERE/nextpyp.logrotate} localdir=${NP_LOCAL:-$NP_HERE/local}
+	cat > "$dest" << EOF
+$localdir/logs/*.log $localdir/logs/micromon $localdir/logs/superd $localdir/logs/mongod {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
+EOF
+	np_say "Log rotation snippet: $dest"
+	if [ "$(id -u)" = 0 ] && [ -d /etc/logrotate.d ]; then
+		cp -f "$dest" /etc/logrotate.d/nextpyp
+		np_say "[root] Installed /etc/logrotate.d/nextpyp"
+	fi
+}
+
+np_firewall_rules() {
+	local open8080=0
+	if [ "${PYP_REMOTE:-}" = "true" ]; then
+		case "${PYP_AUTH:-none}" in
+			none | "")
+				[ "${PYP_REMOTE_UNAUTHENTICATED_OK:-}" = "true" ] && open8080=1
+				;;
+			*) open8080=1 ;;
+		esac
+	fi
+	np_say "Cloud security groups and a corporate firewall are separate from this machine's firewall."
+	if [ "$open8080" = 1 ]; then
+		np_say "[root] Open port 8080 for nextPYP."
+		if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
+			firewall-cmd --permanent --add-port=8080/tcp && firewall-cmd --reload
+		elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q active; then
+			ufw allow 8080/tcp
+		else
+			np_say "No firewalld or ufw is active. Open 8080 yourself if this machine filters it."
+		fi
+	fi
+	if [ -n "${PYP_DOMAIN:-}" ]; then
+		np_say "[root] Open http and https for ${PYP_DOMAIN}. Port 80 must be reachable for the certificate."
+		np_say "A corporate TLS inspection proxy needs its CA installed with update-ca-trust or ca-certificates."
+		if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
+			firewall-cmd --permanent --add-service=http
+			firewall-cmd --permanent --add-service=https
+			firewall-cmd --reload
+		elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q active; then
+			ufw allow 80/tcp
+			ufw allow 443/tcp
+		else
+			np_say "No firewalld or ufw is active. Open ports 80 and 443 yourself."
+		fi
+	fi
+}
+
+np_install_rprox_inline() {
+	[ -n "${PYP_DOMAIN:-}" ] || return 0
+	[ "${NP_OSCAPS:-}" = "root" ] || [ "$(id -u)" = 0 ] || return 0
+	local unit=/lib/systemd/system/nextPYP-rprox.service
+	np_say "[root] Install the HTTPS reverse proxy for $PYP_DOMAIN."
+	if [ ! -x /usr/bin/nextpyp-startrprox ] && [ -f "$NP_HERE/startrprox" ]; then
+		install -m 755 "$NP_HERE/startrprox" /usr/bin/nextpyp-startrprox
+		install -m 755 "$NP_HERE/stoprprox" /usr/bin/nextpyp-stoprprox
+	fi
+	cat > "$unit" << EOF
+[Unit]
+Description=nextPYP-rprox
+
+[Service]
+Type=forking
+Restart=always
+RestartSec=1
+WorkingDirectory=$NP_HERE
+ExecStart=/usr/bin/nextpyp-startrprox $PYP_DOMAIN
+ExecStop=/usr/bin/nextpyp-stoprprox
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	np_systemctl daemon-reload || true
+	np_systemctl enable --now nextPYP-rprox || np_warn "Could not start nextPYP-rprox."
+}
+
+np_slurm_ssh() {
+	[ -n "${PYP_SLURM_HOST:-}" ] || return 0
+	[ "${PYP_SLURM_LOCAL:-}" = "true" ] && return 0
+	local home=${NP_SERVICE_HOME:-} user=${NP_SERVICE_USER:-} key
+	[ -n "$home" ] && [ -n "$user" ] || return 0
+	key=$home/.ssh/id_ed25519
+	if [ ! -f "$key" ] && [ ! -f "$home/.ssh/id_rsa" ]; then
+		np_say "[root] Create an ed25519 key for $user so the website can reach $PYP_SLURM_HOST."
+		mkdir -p "$home/.ssh"
+		if [ "$(id -u)" = 0 ]; then
+			sudo -u "$user" ssh-keygen -t ed25519 -N "" -f "$key"
+		else
+			np_say "Run: sudo -u $user ssh-keygen -t ed25519 -N \"\" -f $key"
+			return 0
+		fi
+	else
+		np_say "Using the existing SSH key for $user."
+		[ -f "$key" ] || key=$home/.ssh/id_rsa
+	fi
+	if [ -f "$key.pub" ]; then
+		touch "$home/.ssh/authorized_keys"
+		grep -q -F -f "$key.pub" "$home/.ssh/authorized_keys" 2>/dev/null || cat "$key.pub" >> "$home/.ssh/authorized_keys"
+		chown -R "$user:" "$home/.ssh" 2>/dev/null || true
+		chmod 700 "$home/.ssh"
+		chmod 600 "$home/.ssh/authorized_keys" "$key" 2>/dev/null || true
+	fi
+	np_say "Add this public key to $user@$PYP_SLURM_HOST if it is not this machine."
+	if [ -t 0 ]; then
+		local ans
+		ans=$(np_ask "Record $PYP_SLURM_HOST in known_hosts now? [Y/n]" "Y")
+		case "$ans" in
+			n | N | no) return 0 ;;
+		esac
+	fi
+	if command -v ssh-keyscan >/dev/null 2>&1; then
+		np_say "Host key for $PYP_SLURM_HOST:"
+		ssh-keyscan -t ed25519 "$PYP_SLURM_HOST" 2>/dev/null | tee -a "$home/.ssh/known_hosts" || \
+			np_warn "ssh-keyscan did not reach $PYP_SLURM_HOST."
+		chown "$user:" "$home/.ssh/known_hosts" 2>/dev/null || true
+	fi
+}
+
+np_install_phase2() {
+	np_slurm_ssh || true
+	np_firewall_rules || true
+	np_install_rprox_inline || true
+	np_write_logrotate "$NP_HERE/nextpyp.logrotate" || true
+	if [ "${PYP_USER_SERVICE:-}" = "true" ] && [ "${NP_OSCAPS:-}" != "root" ]; then
+		np_write_user_unit || true
+	fi
+	np_enable_background_fetch || true
+	if [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ "${PYP_FETCH:-}" != "background" ] && [ -t 1 ]; then
+		np_say "This download can take longer than ten minutes. Use tmux or screen, or set PYP_FETCH=background."
+	fi
+}
+
+np_apptainer_old() {
+	local have min=${NP_APPTAINER_MIN:-1.1.0}
+	command -v apptainer >/dev/null 2>&1 || return 0
+	have=$(apptainer --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n 1)
+	[ -n "$have" ] || return 0
+	np_version_ge "$have" "$min" && return 0
+	np_warn "Apptainer $have is older than $min."
+	np_say "On Debian and Ubuntu, install the apptainer-suid package when the setuid starter is missing."
+	return 1
+}
+
+np_doctor_known_hosts() {
+	local home host file
+	home=${NP_SERVICE_HOME:-}
+	[ -n "$home" ] || return 0
+	file=$home/.ssh/known_hosts
+	host=$(np_toml_get "$(np_config_file)" host || true)
+	[ -n "$host" ] || return 0
+	if [ ! -f "$file" ] || ! grep -q "$host" "$file"; then
+		np_warn "$host is not in $file."
+		np_say "Run ssh-keyscan -t ed25519 $host as the service account and append the line to known_hosts."
+		return 1
+	fi
+	np_say "known_hosts includes $host"
+	return 0
+}
+
+np_doctor_selinux_nfs() {
+	local enforce execdir
+	command -v getenforce >/dev/null 2>&1 || return 0
+	enforce=$(getenforce 2>/dev/null || true)
+	[ "$enforce" = "Enforcing" ] || return 0
+	execdir=${NP_SHARED_EXEC:-}
+	[ -n "$execdir" ] || return 0
+	if command -v findmnt >/dev/null 2>&1; then
+		case "$(findmnt -T "$execdir" -no FSTYPE 2>/dev/null || true)" in
+			nfs | nfs4)
+				np_say "SELinux is Enforcing and $execdir is on NFS."
+				command -v getsebool >/dev/null 2>&1 && getsebool virt_use_nfs || true
+				;;
+		esac
+	fi
+	if command -v ausearch >/dev/null 2>&1; then
+		np_say "Recent Apptainer SELinux denials, if any:"
+		ausearch -m avc -c apptainer --just-one 2>/dev/null | tail -n 5 || true
+	fi
+	return 0
+}
+
+np_doctor_phase2() {
+	local problems=0
+	np_apptainer_old || problems=1
+	np_doctor_known_hosts || problems=1
+	np_doctor_selinux_nfs || true
+	if [ -f "${NP_LOCAL:-}/pending/config.toml" ]; then
+		np_say "pending configuration: ${NP_LOCAL}/pending/config.toml"
+		np_say "Apply it with: nextpyp config apply"
+	fi
+	[ "$problems" -eq 0 ]
+}
+
+np_configure() {
+	local binds auth remote
+	if np_package_managed; then
+		np_package_configure
+		return
+	fi
+	np_load_paths
+	np_require_owner
+	np_say "This updates the pending configuration. It does not reinstall nextPYP."
+	binds=$(np_ask "Data folders, separated by colons" "${PYP_BINDS:-}")
+	if [ -n "$binds" ]; then
+		np_pending_config_put "pyp.binds" "$binds"
+	fi
+	remote=$(np_ask "Let other computers on this network connect? [y/N]" "N")
+	case "$remote" in
+		y | Y | yes) np_pending_config_put "web.host" "0.0.0.0" ;;
+	esac
+	auth=$(np_ask "Authentication (none, login, reverse-proxy)" "${PYP_AUTH:-login}")
+	case "$auth" in
+		none | login | reverse-proxy) np_pending_config_put "web.auth" "$auth" ;;
+		*) np_warn "Leaving authentication unchanged." ;;
+	esac
+	np_say "Run: nextpyp config apply"
+}
+
+np_cli_web_container() {
+	local root sif
+	if [ -n "${PYP_WEB_INSTALL:-}" ] && [ -e "$PYP_WEB_INSTALL/containers/pyp.sif" ]; then
+		printf '%s\n' "$PYP_WEB_INSTALL"
+		return 0
+	fi
+	for root in /opt/nextpyp "$HOME"; do
+		[ -n "$root" ] || continue
+		if [ -e "$root/sharedExec/containers/pyp.sif" ]; then
+			printf '%s\n' "$root"
+			return 0
+		fi
+		if [ -L "$root" ] && [ -e "$root/sharedExec/containers/pyp.sif" ]; then
+			printf '%s\n' "$(readlink "$root")"
+			return 0
+		fi
+	done
+	return 1
+}
+
+np_package_managed() {
+	[ "${NP_PACKAGE:-}" = 1 ] && return 0
+	if [ -n "${NP_RPM_Q:-}" ]; then
+		"$NP_RPM_Q" nextpyp >/dev/null 2>&1 && return 0
+	elif command -v rpm >/dev/null 2>&1 && rpm -q nextpyp >/dev/null 2>&1; then
+		return 0
+	fi
+	if [ -n "${NP_DPKG_S:-}" ]; then
+		"$NP_DPKG_S" nextpyp >/dev/null 2>&1 && return 0
+	elif command -v dpkg >/dev/null 2>&1 && dpkg -s nextpyp >/dev/null 2>&1; then
+		return 0
+	fi
+	return 1
+}
+
+np_refuse_package() {
+	np_package_managed || return 0
+	np_fail "$NP_REFUSED" \
+		"This host installed nextPYP from a package." \
+		"The package owns /usr/bin/nextpyp and the units." \
+		"Upgrade with: dnf upgrade nextpyp    or    apt install nextpyp"
+}
+
+np_path_free_kib() {
+	if [ -n "${NP_PACKAGE_FREE:-}" ]; then
+		printf '%s\n' "$NP_PACKAGE_FREE"
+		return 0
+	fi
+	df -Pk "$1" 2>/dev/null | awk 'NR==2 { print $4 }'
+}
+
+# 80 GiB free. A package install on a small root disk must not start the download.
+np_package_storage_ok() {
+	local path=$1 free
+	[ -d "$path" ] || return 1
+	free=$(np_path_free_kib "$path")
+	[ "${free:-0}" -ge 83886080 ]
+}
+
+np_package_fetch_gate() {
+	np_package_managed || return 0
+	local env=${NP_INSTALL_ENV:-/etc/nextpyp/install.env} path storage shared fstype admin group
+	if [ ! -f "$env" ]; then
+		np_fail "$NP_PREFLIGHT" \
+			"The container download has no install.env." \
+			"Without storage paths it would fill the root disk." \
+			"Run: sudo nextpyp configure"
+	fi
+	storage=$(sed -n 's/^PYP_STORAGE=//p' "$env")
+	shared=$(sed -n 's/^PYP_SHARED_EXEC=//p' "$env")
+	path=${shared:-$storage}
+	path=${path#\"}
+	path=${path%\"}
+	if [ -z "$path" ] || [ ! -d "$path" ]; then
+		np_fail "$NP_PREFLIGHT" \
+			"install.env does not name storage that exists." \
+			"The download stays stopped until it does." \
+			"Run: sudo nextpyp configure"
+	fi
+	if ! np_package_storage_ok "$path"; then
+		np_fail "$NP_PREFLIGHT" \
+			"$path has less than 80 GiB free." \
+			"The compute container does not fit." \
+			"Choose a larger disk in /etc/nextpyp/install.env and run sudo nextpyp configure."
+	fi
+	if ! np_probe_write "$path"; then
+		np_quota_explain "$path" || true
+		np_fail "$NP_PREFLIGHT" \
+			"Cannot write in $path." \
+			"A disk quota is a likely cause." \
+			"Raise the quota, then run: nextpyp fetch-containers"
+	fi
+	if [ -n "${NP_FSTYPE:-}" ]; then
+		fstype=$NP_FSTYPE
+	elif command -v findmnt >/dev/null 2>&1; then
+		fstype=$(findmnt -T "$path" -no FSTYPE 2>/dev/null || true)
+	fi
+	case "$fstype" in
+		nfs | nfs4)
+			admin=$(sed -n 's/^PYP_ADMIN=//p' "$env")
+			group=$(sed -n 's/^PYP_ADMIN_GROUP=//p' "$env")
+			if [ -z "$admin" ] && [ -z "$group" ]; then
+				np_fail "$NP_REFUSED" \
+					"$path is on NFS." \
+					"A root download fails on a root-squashed export." \
+					"Set PYP_ADMIN or PYP_ADMIN_GROUP in $env."
+			fi
+			;;
+	esac
+}
+
+np_package_configure() {
+	local storage env here ver
+	env=${NP_INSTALL_ENV:-/etc/nextpyp/install.env}
+	here=${NP_PACKAGE_ROOT:-/opt/nextpyp}
+	storage=$(np_ask "Storage folder" "${PYP_STORAGE:-$here}")
+	case "$storage" in
+		/*) ;;
+		*)
+			np_fail "$NP_USAGE" \
+				"Storage must be an absolute path." \
+				"Got: $storage" \
+				"Run: sudo nextpyp configure"
+			;;
+	esac
+	mkdir -p "$(dirname "$env")" "$storage"
+	{
+		printf 'PYP_STORAGE=%s\n' "$storage"
+		printf 'PYP_USER=%s\n' "${PYP_USER:-nextpyp}"
+		printf 'PYP_AUTH=%s\n' "${PYP_AUTH:-login}"
+		printf 'PYP_FETCH=background\n'
+		printf 'PYP_ALLOW_ROOT_OWNER=true\n'
+		[ -n "${PYP_DIST:-}" ] && printf 'PYP_DIST=%s\n' "$PYP_DIST"
+		[ -n "${PYP_ADMIN:-}" ] && printf 'PYP_ADMIN=%s\n' "$PYP_ADMIN"
+		[ -n "${PYP_ADMIN_GROUP:-}" ] && printf 'PYP_ADMIN_GROUP=%s\n' "$PYP_ADMIN_GROUP"
+	} > "$env"
+	chmod 0640 "$env" 2>/dev/null || true
+	if ! np_package_storage_ok "$storage"; then
+		np_fail "$NP_PREFLIGHT" \
+			"$storage does not pass the capacity check." \
+			"A package install must not fill a small root disk." \
+			"Choose a larger directory and run sudo nextpyp configure again."
+	fi
+	ver=${NP_VERSION:-}
+	if [ -z "$ver" ] && [ -f "$here/installed.toml" ]; then
+		ver=$(sed -n 's/^version = "//p' "$here/installed.toml" | sed 's/"$//')
+	fi
+	[ -n "$ver" ] || ver=testing
+	mkdir -p "$here"
+	if [ ! -f "$here/nextPYP.sif" ]; then
+		NP_HERE=$here np_fetch_file \
+			"${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/nextPYP.sif" \
+			"$here/nextPYP.sif" nextPYP.sif 1
+	fi
+	np_say "Website container is in place."
+	np_say "Watch the compute container with: nextpyp fetch-status --watch"
+	np_say "Setup tab: http://127.0.0.1:8080/#/setup"
+	if [ "${NP_PACKAGE_DRY:-}" = 1 ]; then
+		np_say "[root] systemctl enable --now nextPYP"
+		np_say "[root] systemctl enable --now nextPYP-fetch"
+		return 0
+	fi
+	np_systemctl enable --now nextPYP || np_warn "Could not enable nextPYP."
+	np_systemctl enable --now nextPYP-fetch || np_warn "Could not enable the container download."
+}
+
+np_verify_dist() {
+	local dir=${PYP_DIST:-} sum name got
+	if [ ! -d "$dir" ]; then
+		np_fail "$NP_USAGE" \
+			"PYP_DIST is not a directory." \
+			"Got: ${dir:-empty}" \
+			"Unpack the bundle and set PYP_DIST to that directory."
+	fi
+	if [ ! -f "$dir/SHA256SUMS" ]; then
+		np_fail "$NP_VERIFY" \
+			"SHA256SUMS is missing from $dir." \
+			"The offline bundle is incomplete." \
+			"Copy SHA256SUMS into that directory and run ./install --verify-dist again."
+	fi
+	while read -r sum name || [ -n "$sum" ]; do
+		case "$sum" in
+			"" | \#*) continue ;;
+		esac
+		name=${name# }
+		if [ ! -f "$dir/$name" ]; then
+			np_fail "$NP_VERIFY" \
+				"$name is missing from $dir." \
+				"SHA256SUMS lists it. pyp.sif stays beside the unpacked bundle, not inside the tar." \
+				"Place $name in $dir and run ./install --verify-dist again."
+		fi
+		if command -v sha256sum >/dev/null 2>&1; then
+			got=$(sha256sum "$dir/$name" | awk '{ print $1 }')
+		else
+			got=$(shasum -a 256 "$dir/$name" | awk '{ print $1 }')
+		fi
+		if [ "$got" != "$sum" ]; then
+			np_fail "$NP_VERIFY" \
+				"$name does not match SHA256SUMS." \
+				"Expected $sum." \
+				"Replace the file and run ./install --verify-dist again."
+		fi
+	done < "$dir/SHA256SUMS"
+	np_say "Distribution verified. pyp.sif is not inside the bundle tarball."
+}
+
+np_find_cli_container() {
+	local cand dir
+	if [ -n "${PYP_CONTAINER_SOURCE:-}" ] && [ -e "$PYP_CONTAINER_SOURCE" ]; then
+		printf '%s\n' "$PYP_CONTAINER_SOURCE"
+		return 0
+	fi
+	for cand in "$HOME"/pyp.sif "$HOME"/*/pyp.sif /opt/*/pyp.sif; do
+		[ -e "$cand" ] || continue
+		printf '%s\n' "$cand"
+		return 0
+	done
+	dir=$(command -v pyp 2>/dev/null || true)
+	if [ -n "$dir" ]; then
+		dir=$(dirname "$dir")
+		if [ -e "$dir/pyp.sif" ]; then
+			printf '%s\n' "$dir/pyp.sif"
+			return 0
+		fi
+	fi
+	return 1
+}

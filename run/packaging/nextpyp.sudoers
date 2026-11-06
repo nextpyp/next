@@ -1,0 +1,4 @@
+# Substituted by the installer. nextpyp is the service account.
+# nextpyp-users is the Runas group. One program, no SETENV, no shell.
+Defaults!/usr/libexec/nextpyp/user-processor !requiretty, !use_pty, env_reset
+nextpyp ALL=(%nextpyp-users) NOPASSWD: /usr/libexec/nextpyp/user-processor

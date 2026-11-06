@@ -1,0 +1,17 @@
+---
+nextpyp_version: "0.7.4"
+nextpyp_user: nextpyp
+nextpyp_storage: /opt/nextpyp
+nextpyp_create: "true"
+nextpyp_auth: login
+nextpyp_profile: workstation
+nextpyp_fetch: background
+nextpyp_remote: "false"
+nextpyp_binds: ""
+nextpyp_webhost: ""
+nextpyp_domain: ""
+nextpyp_slurm_host: ""
+nextpyp_slurm_local: ""
+nextpyp_slurm_path: ""
+nextpyp_dist: ""
+nextpyp_install_dir: /opt/nextpyp

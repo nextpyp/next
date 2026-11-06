@@ -19,8 +19,8 @@ NP_DOCS_UPGRADE="https://nextpyp.app/docs/start/upgrade.html"
 np_command_names() {
 	printf '%s\n' \
 		start stop restart check version doctor logs activejobs support-bundle \
-		upgrade rollback maintenance prune config fetch-status backup-db \
-		user-add user-remove upgrade-users install-login-node migrate-user-switch
+		upgrade rollback maintenance prune config fetch-status fetch-containers backup-db \
+		status configure user-add user-remove upgrade-users install-login-node migrate-user-switch
 }
 
 # Single-character edits between two short words. A length gap above 2 is far enough.
@@ -208,11 +208,8 @@ np_fail() { # code, what, why, fix
 
 # sudo, or NP_SUDO when a test supplies a stand-in.
 np_sudo_cmd() {
-	if [ -n "${NP_SUDO:-}" ]; then
-		"$NP_SUDO" "$@"
-	else
-		sudo "$@"
-	fi
+	local bin=${NP_SUDO:-${PYP_SUDO:-sudo}}
+	"$bin" "$@"
 }
 
 # dns, tls, proxy, http, or network. Proxy is tested first because its text also says "resolve".
@@ -1604,7 +1601,11 @@ np_fetch_file() { # url, dest, dist-relative, required
 		local rc=0 fetch
 		if [ -n "${NP_WGET:-}" ] || command -v wget >/dev/null 2>&1; then
 		fetch=${NP_WGET:-wget}
-		"$fetch" -c --timeout=60 --tries=10 --waitretry=30 --show-progress -O "$part" "$url" || rc=$?
+		local limit=()
+		if [ -n "${PYP_DOWNLOAD_LIMIT:-}" ]; then
+			limit=(--limit-rate "$PYP_DOWNLOAD_LIMIT")
+		fi
+		"$fetch" -c --timeout=60 --tries=10 --waitretry=30 --show-progress "${limit[@]}" -O "$part" "$url" || rc=$?
 		if [ "$rc" = 130 ]; then
 			np_download_paused "$rel" "$part" "$url"
 		fi
@@ -2634,7 +2635,10 @@ np_record_install_choices() { # install.env path
 	local file=$1 key value
 	[ -f "$file" ] || return 0
 	for key in PYP_STORAGE PYP_SCRATCH PYP_ADMIN PYP_ADMIN_GROUP PYP_BACKUP_DB \
-		PYP_BACKUP_DB_MAX_GB PYP_KEEP_PREVIOUS PYP_NV PYP_WWW PYP_REQUIRE_SIGNATURE PYP_PRUNE_TIMER
+		PYP_BACKUP_DB_MAX_GB PYP_KEEP_PREVIOUS PYP_NV PYP_WWW PYP_REQUIRE_SIGNATURE PYP_PRUNE_TIMER \
+		PYP_BINDS PYP_REMOTE PYP_WEBHOST PYP_AUTH PYP_SLURM_HOST PYP_SLURM_PATH PYP_SLURM_LOCAL \
+		PYP_FETCH PYP_PROFILE PYP_DOMAIN PYP_USER_SERVICE PYP_QUEUES PYP_GPU_QUEUES \
+		PYP_MIRROR PYP_DOWNLOAD_LIMIT PYP_CONTAINER_SOURCE PYP_CLI_SHARE PYP_TRUSTED_PROXIES
 	do
 		value=${!key:-}
 		[ -n "$value" ] || continue
@@ -2710,11 +2714,13 @@ np_install_env_apply_mode() { # file -> prints the mode
 # Downloaded text. Remove terminal escape sequences and other control bytes, then
 # keep 500 characters. The result is only printed. It is never executed.
 np_clean_note() {
-	printf '%s' "$1" | sed \
+	# LC_ALL=C keeps the @-~ range in byte order. In en_US.UTF-8 that range
+	# does not match the final byte of a color sequence, so the code is left behind.
+	printf '%s' "$1" | LC_ALL=C sed \
 		-e $'s/\033\\[[0-9;:?]*[ -/]*[@-~]//g' \
 		-e $'s/\033\\][^\007]*\007//g' \
 		-e $'s/\033.//g' \
-		| tr -d '\000-\010\012-\037\177' | cut -c 1-500
+		| LC_ALL=C tr -d '\000-\010\012-\037\177' | cut -c 1-500
 }
 
 # Second field of each checksum line. A comment is not a file name.
@@ -4763,22 +4769,33 @@ np_unit_environment_file() { # install.env path
 	printf 'EnvironmentFile=-%s\n' "$1"
 }
 
-# The container-download unit. Not enabled: starting it only prints the download status.
-# The same EnvironmentFile line is what a later download command will inherit.
+# The container-download unit. A fresh install enables it only for a background fetch.
+# ExecStart downloads. nextpyp fetch-status reads the same progress file.
 np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account
-	local dir=$1 bin=$2 env=$3 user=$4
+	local dir=$1 bin=$2 env=$3 user=$4 execdir
 	mkdir -p "$dir"
+	execdir=$(sed -n 's/^PYP_SHARED_EXEC=//p' "$env" 2>/dev/null || true)
 	{
 		printf '%s\n' '[Unit]'
-		printf '%s\n' 'Description=Show the nextPYP container download status'
+		printf '%s\n' 'Description=Download the nextPYP compute container'
+		printf '%s\n' 'After=network-online.target'
+		printf '%s\n' 'Wants=network-online.target'
+		if [ -n "$execdir" ]; then
+			printf 'ConditionPathExists=!%s/containers/pyp.sif\n' "$execdir"
+		fi
 		printf '\n'
 		printf '%s\n' '[Service]'
 		printf '%s\n' 'Type=oneshot'
+		printf '%s\n' 'Restart=on-failure'
+		printf '%s\n' 'RestartSec=60'
+		printf '%s\n' 'StartLimitBurst=20'
+		printf '%s\n' 'TimeoutStartSec=infinity'
 		np_unit_environment_file "$env"
 		if [ -n "$user" ] && [ "$user" != "root" ]; then
 			printf 'User=%s\n' "$user"
 		fi
-		printf 'ExecStart=%s fetch-status\n' "$bin"
+		printf 'ExecStart=%s fetch-containers\n' "$bin"
+		printf '%s\n' '# Watch the same progress with: nextpyp fetch-status'
 	} > "$dir/nextPYP-fetch.service"
 	chmod 0644 "$dir/nextPYP-fetch.service"
 }
@@ -5156,6 +5173,9 @@ np_doctor_report() {
 	np_report_new_files || problems=1
 	np_doctor_ownership || problems=1
 	np_doctor_version_info || problems=1
+	if declare -F np_doctor_phase2 >/dev/null; then
+		np_doctor_phase2 || problems=1
+	fi
 	[ "$problems" -eq 0 ]
 }
 
@@ -5232,7 +5252,7 @@ np_doctor_gpu() {
 # One likely reason a container did not start. NP_APPARMOR_RESTRICT, NP_APPARMOR_PROFILE,
 # NP_GETENFORCE, and NP_APPTAINER_STARTER stand in for the host in tests.
 np_smoke_start_hint() {
-	local profile starter mode apparmor=0
+	local profile starter mode="" apparmor=0
 	profile=${NP_APPARMOR_PROFILE:-/etc/apparmor.d/apptainer}
 	starter=${NP_APPTAINER_STARTER:-/usr/libexec/apptainer/bin/starter-suid}
 	if [ "${NP_APPARMOR_RESTRICT:-}" = 1 ]; then
@@ -6857,3 +6877,11 @@ np_install_publish_tree() { # here, version, shared-exec
 		np_retarget_container "pyp-$ver.sif" "$execdir/containers"
 	fi
 }
+
+# Wizard, config commands, background fetch, and status.
+_np_phase2=${BASH_SOURCE[0]%/*}/nextpyp-phase2.sh
+if [ -f "$_np_phase2" ]; then
+	# shellcheck source=nextpyp-phase2.sh
+	source "$_np_phase2"
+fi
+unset _np_phase2

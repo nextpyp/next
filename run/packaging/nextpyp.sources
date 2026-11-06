@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://nextpyp.app/files/pyp/deb
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/nextpyp-archive-keyring.gpg

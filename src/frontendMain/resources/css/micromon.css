@@ -347,6 +347,12 @@ form,
 	border-top: 1px solid #c4a85a;
 }
 
+.setup-banner {
+	background: #e7f0fa;
+	color: #16324f;
+	padding: 0.6rem 1rem;
+}
+
 .viewport .navbar {
 	flex-grow: 1;
 	padding: 2px;

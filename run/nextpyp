@@ -621,6 +621,8 @@ case "$1" in
     fi
 
     echo "Added user: $2"
+    echo "This link applies to projects created from now on."
+    echo "A web account is not a Linux account. A linked operating-system user is needed when that person runs jobs."
 
     ;;
 
@@ -791,6 +793,10 @@ case "$1" in
     trap 'rm -f "${NP_EXEC_COPY_PATH:-}"' EXIT
     np_load_ops
     np_prepare_here
+    case " $* " in
+      *" --help "*|*" -h "*) ;;
+      *) np_refuse_package ;;
+    esac
     np_apply_install_env
     upgrade_dry=0
     for _np_arg in "$@"; do
@@ -965,9 +971,19 @@ case "$1" in
     np_load_ops
     np_prepare_here
     case "${2:-}" in
+      show) np_config_show ;;
+      get) np_config_get "${3:-}" ;;
+      set) np_config_set "${3:-}" "${4:-}" "${5:-}" ;;
+      add) np_config_add "${3:-}" "${4:-}" ;;
+      remove) np_config_remove "${3:-}" "${4:-}" ;;
+      unset) np_config_unset "${3:-}" ;;
       diff) np_config_diff "${3:-}" "${4:-}" ;;
+      validate) np_config_validate ;;
+      edit) np_config_edit ;;
+      apply) np_config_apply ;;
+      migrate) np_config_migrate "${3:-}" ;;
       *)
-        echo "Usage: nextpyp config diff [current.toml] [pending.toml]" >&2
+        echo "Usage: nextpyp config <show|get|set|add|remove|unset|diff|validate|edit|apply|migrate>" >&2
         exit 2
         ;;
     esac
@@ -977,7 +993,32 @@ case "$1" in
   fetch-status)
     np_load_ops
     np_prepare_here
-    np_fetch_status_show
+    case "${2:-}" in
+      --watch) np_fetch_status_watch ;;
+      *) np_fetch_status_show ;;
+    esac
+    ;;
+
+
+  fetch-containers)
+    np_load_ops
+    np_prepare_here
+    NP_SCRIPT=$(realpath "$0")
+    np_fetch_containers
+    ;;
+
+
+  status)
+    np_load_ops
+    np_prepare_here
+    np_status "${2:-}"
+    ;;
+
+
+  configure)
+    np_load_ops
+    np_prepare_here
+    np_configure
     ;;
 
 
@@ -1024,14 +1065,21 @@ case "$1" in
     echo "   nextpyp rollback [--with-db | --accept-migrated-db | --print-root-steps]"
     echo "   nextpyp maintenance [on [reason] | off]"
     echo "   nextpyp prune [--force | --when-idle | --print-root-steps]"
-    echo "   nextpyp config diff [current.toml] [pending.toml]"
-    echo "   nextpyp fetch-status"
+    echo "   nextpyp config <show|get|set|add|remove|unset|diff|validate|edit|apply|migrate>"
+    echo "   nextpyp fetch-status [--watch]"
+    echo "   nextpyp fetch-containers"
+    echo "   nextpyp status [--json]"
+    echo "   nextpyp configure"
     echo "   nextpyp backup-db [destination]"
     echo "   sudo nextpyp <user-add | user-remove> <username>"
     echo "   sudo nextpyp upgrade-users"
     echo "   https://nextpyp.app/docs/start/operate.html"
-    echo "While someone else is covering: 'nextpyp upgrade <version> --prefetch' is safe,"
-    echo "roll back with 'nextpyp rollback', and do not download pyp.sif by hand."
+    echo "While someone else is covering:"
+    echo "  nextpyp upgrade <version> --prefetch is safe while the website stays up."
+    echo "  Drain is the suggested choice when a running job cannot retry."
+    echo "  Roll back with: nextpyp rollback"
+    echo "  Read the log with: nextpyp logs"
+    echo "  Do not download pyp.sif by hand."
     exit 1
     ;;
 

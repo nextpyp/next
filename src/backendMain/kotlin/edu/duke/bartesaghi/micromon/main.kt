@@ -309,6 +309,7 @@ fun Application.main(config: Config.Web) {
 	// finally, call initializers for singleton/companion objects
 	// TODO: instance-ize the singletons?
 	Database.init()
+	UpdateCheck.start()
 	JobRunner.init()
 	Cluster.startReconcileLoop()
 	AdminService.init()

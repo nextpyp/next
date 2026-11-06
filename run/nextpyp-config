@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+"""Edit nextPYP config.toml without dropping comments or unrelated lines.
+
+This is the host-side editor nextpyp config calls. A release build may replace
+it with the Rust nextpyp-config binary; the arguments stay the same.
+"""
+
+import os
+import re
+import stat
+import sys
+
+DENY_PREFIXES = (
+    "/bin/", "/dev/", "/environment/", "/etc/", "/lib/", "/lib64/",
+    "/opt/", "/proc/", "/root/", "/run/", "/sbin/", "/scif/",
+    "/singularity/", "/apptainer/", "/srv/", "/sys/", "/usr/", "/var/",
+)
+DENY_EXACT = {
+    "/", "/bin", "/dev", "/environment", "/etc", "/lib", "/lib64", "/opt",
+    "/proc", "/root", "/run", "/sbin", "/scif", "/singularity", "/apptainer",
+    "/srv", "/sys", "/usr", "/var",
+}
+
+# type: string, int, bool, path, array, enum
+SCHEMA = {
+    "pyp.scratch": ("path", "Fast storage for temporary files."),
+    "pyp.binds": ("array", "Folders the compute container can see."),
+    "pyp.container": ("path", "Compute container. Leave the live symlink unless you mean to."),
+    "web.host": ("string", "Address the website binds. 127.0.0.1 is this machine only."),
+    "web.port": ("int", "Website port."),
+    "web.auth": ("enum:none,login,reverse-proxy", "How people log in."),
+    "web.webhost": ("string", "URL the cluster uses to reach the website."),
+    "web.trustedProxies": ("array", "Addresses allowed to send the user header."),
+    "web.authHeader": ("string", "Header that carries an already-authenticated user."),
+    "web.updateCheck": ("bool", "Daily check for a newer nextPYP. false skips it."),
+    "web.sendmail": ("secret", "Mail command. Set it from the shell, not the website."),
+    "web.userSwitch": ("enum:setuid,sudo", "How the website becomes a linked operating-system user."),
+    "web.jobPath": ("string", "PATH for commands the sudo helper runs."),
+    "web.usersGroup": ("string", "Group allowed to be the target of the helper."),
+    "slurm.templatesDir": ("path", "Folder of SLURM job templates."),
+    "slurm.host": ("string", "SLURM login host. Omit it when this machine submits jobs."),
+    "slurm.path": ("path", "Folder that contains sbatch."),
+    "slurm.queues": ("array", "SLURM partitions for ordinary jobs."),
+    "slurm.gpuQueues": ("array", "SLURM partitions that have GPUs."),
+    "slurm.user": ("string", "Account used on the SLURM login host."),
+}
+
+SECRET_LEAVES = ("password", "secret", "token", "sendmail")
+
+
+def die(msg, code=2):
+    print(msg, file=sys.stderr)
+    raise SystemExit(code)
+
+
+def leaf(key):
+    return key.rsplit(".", 1)[-1]
+
+
+def is_secret(key):
+    low = leaf(key).lower()
+    if low.endswith("length"):
+        return False
+    if key in SCHEMA and SCHEMA[key][0] == "secret":
+        return True
+    return any(part in low for part in SECRET_LEAVES)
+
+
+def nearest(word):
+    best = None
+    best_d = 3
+    for key in SCHEMA:
+        d = _distance(word, key)
+        if d < best_d:
+            best, best_d = key, d
+    return best
+
+
+def _distance(a, b):
+    if abs(len(a) - len(b)) > 2:
+        return 9
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(
+                prev[j] + 1,
+                cur[j - 1] + 1,
+                prev[j - 1] + (ca != cb),
+            ))
+        prev = cur
+    return prev[-1]
+
+
+def denied(path):
+    if path in DENY_EXACT:
+        return True
+    return any(path.startswith(prefix) for prefix in DENY_PREFIXES)
+
+
+def check_value(key, value, kind):
+    if kind == "secret":
+        return
+    if kind == "int":
+        if not re.fullmatch(r"-?\d+", value):
+            die(f"ERROR: {key} must be an integer.\n       Got: {value}", 2)
+        return
+    if kind == "bool":
+        if value not in ("true", "false"):
+            die(f"ERROR: {key} must be true or false.\n       Got: {value}", 2)
+        return
+    if kind == "path" or (kind == "array" and key == "pyp.binds"):
+        paths = split_assign(value) if kind == "array" else [value]
+        for path in paths:
+            if not path.startswith("/"):
+                die(f"ERROR: {key} must be an absolute path.\n       Got: {path}", 2)
+            if key == "pyp.binds" and denied(path):
+                die(
+                    f"ERROR: {path} is not allowed as a data folder.\n"
+                    "       It covers a system directory.\n"
+                    "       Choose a data folder outside /usr, /etc, /opt, and the other system paths.",
+                    8,
+                )
+        return
+    if kind.startswith("enum:"):
+        allowed = kind.split(":", 1)[1].split(",")
+        if value not in allowed:
+            die(f"ERROR: {key} must be one of: {', '.join(allowed)}.\n       Got: {value}", 2)
+
+
+def quote(value, style="'"):
+    if style == "'" and "'" not in value:
+        return "'" + value + "'"
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
+
+
+def format_scalar(key, value):
+    kind = SCHEMA.get(key, ("string",))[0]
+    if kind == "int" or kind == "bool":
+        return value
+    if kind.startswith("enum:"):
+        return quote(value, '"')
+    if kind == "array":
+        parts = split_assign(value) if not value.startswith("[") else parse_array(value)
+        return "[ " + ", ".join(quote(p) for p in parts) + " ]" if parts else "[]"
+    return quote(value, "'")
+
+
+def parse_array(text):
+    text = text.strip()
+    if text == "[]":
+        return []
+    if not (text.startswith("[") and text.endswith("]")):
+        return [unquote(text)]
+    body = text[1:-1].strip()
+    if not body:
+        return []
+    out = []
+    cur = ""
+    quote_ch = ""
+    for ch in body:
+        if quote_ch:
+            if ch == quote_ch:
+                quote_ch = ""
+            else:
+                cur += ch
+            continue
+        if ch in "'\"":
+            quote_ch = ch
+            continue
+        if ch == ",":
+            if cur.strip():
+                out.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def unquote(text):
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+        return text[1:-1]
+    return text
+
+
+def split_assign(value):
+    if value.startswith("["):
+        return parse_array(value)
+    return [part for part in value.split(":") if part != ""]
+
+
+def section_of(key):
+    if "." not in key:
+        die(f"ERROR: {key} needs a section, for example web.auth.", 2)
+    return key.split(".", 1)
+
+
+def line_key(line):
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or stripped.startswith("["):
+        return None
+    if "=" not in stripped:
+        return None
+    return stripped.split("=", 1)[0].strip()
+
+
+def find_sections(lines):
+    """Return list of (header_line_index or -1, section name, end exclusive)."""
+    marks = []
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            name = stripped.strip("[]").strip()
+            marks.append(i)
+    spans = []
+    if not marks or marks[0] != 0:
+        spans.append((-1, "", marks[0] if marks else len(lines)))
+    for n, start in enumerate(marks):
+        name = lines[start].strip().strip("[]").strip()
+        end = marks[n + 1] if n + 1 < len(marks) else len(lines)
+        spans.append((start, name, end))
+    return spans
+
+
+def span_for(lines, section):
+    for start, name, end in find_sections(lines):
+        if name == section:
+            return start, end
+    return None
+
+
+def read_lines(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read().splitlines(keepends=True)
+
+
+def write_lines(path, lines):
+    data = "".join(lines)
+    if data and not data.endswith("\n"):
+        data += "\n"
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(data)
+    mode = stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def replace_value(line, rendered):
+    match = re.match(r"^(\s*[^=]+=\s*)(.*?)(\s*(#.*)?)(\r?\n)?$", line)
+    if not match:
+        return None
+    return match.group(1) + rendered + (match.group(3) or "") + (match.group(5) or "\n")
+
+
+def set_key(lines, key, value):
+    if key not in SCHEMA:
+        guess = nearest(key)
+        extra = f"\n       Did you mean: {guess}" if guess else ""
+        die(f"ERROR: Unknown setting {key}.{extra}\n       Run: nextpyp config show", 2)
+    kind = SCHEMA[key][0]
+    if kind == "array" and not str(value).startswith("["):
+        stored = value
+    else:
+        stored = value
+    check_value(key, stored if kind != "array" else stored, kind if kind != "array" else "array")
+    if kind == "array":
+        rendered = format_scalar(key, stored)
+    else:
+        check_value(key, stored, kind)
+        rendered = format_scalar(key, stored)
+    section, name = section_of(key)
+    span = span_for(lines, section)
+    if span is None:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] = lines[-1] + "\n"
+        if lines and lines[-1].strip() != "":
+            lines.append("\n")
+        lines.append(f"[{section}]\n")
+        lines.append(f"{name} = {rendered}\n")
+        return lines
+    start, end = span
+    for i in range(start + 1, end):
+        if line_key(lines[i]) == name:
+            updated = replace_value(lines[i], rendered)
+            if updated is None:
+                die(f"ERROR: Could not rewrite {key}.\n       The line is {lines[i].rstrip()}", 2)
+            lines[i] = updated
+            return lines
+    insert = f"{name} = {rendered}\n"
+    lines.insert(end, insert)
+    return lines
+
+
+def get_key(lines, key):
+    section, name = section_of(key)
+    span = span_for(lines, section)
+    if span is None:
+        return None
+    start, end = span
+    for i in range(start + 1, end):
+        if line_key(lines[i]) == name:
+            raw = lines[i].split("=", 1)[1]
+            raw = raw.split("#", 1)[0].strip()
+            return raw
+    return None
+
+
+def unset_key(lines, key):
+    section, name = section_of(key)
+    span = span_for(lines, section)
+    if span is None:
+        die(f"ERROR: {key} is not set.\n       Nothing was changed.", 2)
+    start, end = span
+    for i in range(start + 1, end):
+        if line_key(lines[i]) == name:
+            del lines[i]
+            return lines
+    die(f"ERROR: {key} is not set.\n       Nothing was changed.", 2)
+
+
+def array_edit(lines, key, value, remove):
+    if key not in SCHEMA or not SCHEMA[key][0].startswith("array"):
+        die(f"ERROR: {key} is not a list.\n       Use nextpyp config set for a single value.", 2)
+    current = get_key(lines, key)
+    items = parse_array(current) if current else []
+    if remove:
+        if value not in items:
+            die(f"ERROR: {value} is not in {key}.\n       Nothing was changed.", 2)
+        items = [item for item in items if item != value]
+    else:
+        check_value(key, value, "array" if key == "pyp.binds" else "string")
+        if key == "pyp.binds":
+            check_value(key, value, "path")
+            if denied(value):
+                die(f"ERROR: {value} is not allowed as a data folder.", 8)
+        if value not in items:
+            items.append(value)
+    rendered_items = ", ".join(quote(item) for item in items)
+    rendered = "[]" if not items else "[ " + rendered_items + " ]"
+    if current is None:
+        return set_key(lines, key, rendered if items else "[]")
+    # set_key reformats; pass a bracket string
+    return set_key(lines, key, rendered)
+
+
+def enforce_rules(lines):
+    auth = unquote(get_key(lines, "web.auth") or "")
+    host = unquote(get_key(lines, "web.host") or "127.0.0.1")
+    proxies = parse_array(get_key(lines, "web.trustedProxies") or "[]")
+    if not proxies:
+        proxies = ["127.0.0.1", "::1"]
+    loopback = all(item in ("127.0.0.1", "::1", "localhost") for item in proxies)
+    if auth == "reverse-proxy" and loopback and host not in ("127.0.0.1", "::1", "localhost"):
+        die(
+            "ERROR: Reverse-proxy login with the default trusted list must bind 127.0.0.1.\n"
+            "       web.host is " + host + ".\n"
+            "       Set web.trustedProxies to the proxy, or set web.host to 127.0.0.1.",
+            8,
+        )
+
+
+def show(lines):
+    print("# path follows. Defaults are unmarked values the website uses when a key is absent.")
+    for key, (kind, doc) in SCHEMA.items():
+        raw = get_key(lines, key)
+        mark = "" if raw is None else "set"
+        shown = "(default)" if raw is None else ("(secret)" if is_secret(key) else raw)
+        print(f"{key}\t{kind}\t{mark}\t{shown}\t{doc}")
+
+
+KNOWN_EXTRA = {
+    "pyp.sources", "pyp.cudaLibs", "pyp.mock",
+    "web.localDir", "web.sharedDir", "web.sharedExecDir", "web.workflowDirs",
+    "web.debug", "web.heapMiB", "web.databaseGB", "web.jmx", "web.oomdump",
+    "web.demo", "web.maxProjectsPerUser", "web.allowParallelJobRuns",
+    "web.minPasswordLength", "slurm.mpirun", "slurm.key", "slurm.port",
+    "slurm.defaultLogin", "standalone.availableCpus",
+    "standalone.availableMemoryGiB", "standalone.availableGpus",
+}
+
+
+def validate(lines):
+    problems = 0
+    for start, name, end in find_sections(lines):
+        begin = 0 if start < 0 else start + 1
+        for i in range(begin, end):
+            keyname = line_key(lines[i])
+            if not keyname or not name:
+                continue
+            if name.startswith("slurm.login"):
+                continue
+            full = f"{name}.{keyname}"
+            if full not in SCHEMA and full not in KNOWN_EXTRA and not full.startswith("web.filesystem"):
+                guess = nearest(full)
+                extra = f" Did you mean: {guess}" if guess else ""
+                print(f"WARN: unknown key {full}.{extra}", file=sys.stderr)
+                problems += 1
+            if full in SCHEMA:
+                raw = lines[i].split("=", 1)[1].split("#", 1)[0].strip()
+                kind = SCHEMA[full][0]
+                try:
+                    if kind == "array" and full == "pyp.binds":
+                        for item in parse_array(raw):
+                            check_value(full, item, "path")
+                    elif kind == "secret":
+                        pass
+                    elif kind == "array":
+                        pass
+                    else:
+                        check_value(full, unquote(raw), kind)
+                except SystemExit:
+                    problems += 1
+    try:
+        enforce_rules(lines)
+    except SystemExit:
+        problems += 1
+    if problems:
+        raise SystemExit(2)
+    print("configuration is valid")
+
+
+def migrate(path, rules_path):
+    text = open(rules_path, encoding="utf-8").read()
+    if re.search(r"(?m)^\s*value\s*=", text):
+        die("ERROR: A config migration can rename a key, not set a value.\n       Remove the value line from " + rules_path, 8)
+    rules = []
+    current = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[[") and "config_migrations" in stripped:
+            if current.get("from") and current.get("to"):
+                rules.append(current)
+            current = {}
+            continue
+        if stripped.startswith("from ") or stripped.startswith("from="):
+            current["from"] = unquote(stripped.split("=", 1)[-1])
+        elif stripped.startswith("to ") or stripped.startswith("to="):
+            current["to"] = unquote(stripped.split("=", 1)[-1])
+    if current.get("from") and current.get("to"):
+        rules.append(current)
+    if not rules:
+        print("No config migrations.")
+        return
+    lines = read_lines(path)
+    changed = False
+    for rule in rules:
+        src, dst = rule["from"], rule["to"]
+        if src not in SCHEMA and dst not in SCHEMA:
+            # Renames of known or unknown keys are still applied when the source exists.
+            pass
+        raw = get_key(lines, src)
+        if raw is None:
+            print(f"{src} is absent")
+            continue
+        if get_key(lines, dst) is not None:
+            die(f"ERROR: {dst} is already set, so {src} was not renamed.", 8)
+        lines = unset_key(lines, src)
+        if dst not in SCHEMA:
+            # Insert literally so a rename to a new key still works.
+            SCHEMA[dst] = ("string", "Renamed setting.")
+        lines = set_key(lines, dst, unquote(raw) if not raw.startswith("[") else raw)
+        print(f"renamed {src} -> {dst}")
+        changed = True
+    if changed:
+        enforce_rules(lines)
+        write_lines(path, lines)
+
+
+def schema_text():
+    for key, (kind, doc) in SCHEMA.items():
+        print(f"{key}\t{kind}\t{doc}")
+
+
+def main(argv):
+    if len(argv) < 2:
+        die("Usage: nextpyp-config <show|get|set|add|remove|unset|validate|schema|migrate> ...", 2)
+    cmd = argv[1]
+    if cmd == "schema":
+        schema_text()
+        return
+    if len(argv) < 3:
+        die("Usage: nextpyp-config " + cmd + " <file> ...", 2)
+    path = argv[2]
+    if cmd == "migrate":
+        if len(argv) != 4:
+            die("Usage: nextpyp-config migrate <file> <rules.toml>", 2)
+        migrate(path, argv[3])
+        return
+    if not os.path.isfile(path):
+        die(f"ERROR: Configuration file not found: {path}", 2)
+    lines = read_lines(path)
+    if cmd == "show":
+        print(path)
+        show(lines)
+        return
+    if cmd == "validate":
+        validate(lines)
+        return
+    if cmd == "get":
+        if len(argv) != 4:
+            die("Usage: nextpyp-config get <file> <key>", 2)
+        raw = get_key(lines, argv[3])
+        if raw is None:
+            die(f"ERROR: {argv[3]} is not set.", 2)
+        if is_secret(argv[3]):
+            print("(secret)")
+        else:
+            print(raw)
+        return
+    if cmd == "set":
+        if len(argv) != 5:
+            die("Usage: nextpyp-config set <file> <key> <value>", 2)
+        if is_secret(argv[3]) and os.environ.get("NP_PENDING") == "1":
+            die(f"ERROR: A secret cannot be saved in the pending configuration.\n       Set it with: nextpyp config set {argv[3]}", 8)
+        lines = set_key(lines, argv[3], argv[4])
+        enforce_rules(lines)
+        write_lines(path, lines)
+        return
+    if cmd in ("add", "remove"):
+        if len(argv) != 5:
+            die(f"Usage: nextpyp-config {cmd} <file> <key> <value>", 2)
+        lines = array_edit(lines, argv[3], argv[4], cmd == "remove")
+        enforce_rules(lines)
+        write_lines(path, lines)
+        return
+    if cmd == "unset":
+        if len(argv) != 4:
+            die("Usage: nextpyp-config unset <file> <key>", 2)
+        lines = unset_key(lines, argv[3])
+        write_lines(path, lines)
+        return
+    die("Usage: nextpyp-config <show|get|set|add|remove|unset|validate|schema|migrate> ...", 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

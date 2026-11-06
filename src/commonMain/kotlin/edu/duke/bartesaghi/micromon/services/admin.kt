@@ -90,7 +90,46 @@ interface IAdminService {
 
 	@KVBindingRoute("admin/clusterTemplate/delete")
 	suspend fun deleteClusterTemplate(path: String)
+
+	@KVBindingRoute("admin/setup")
+	suspend fun getSetupStatus(): SetupStatus
+
+	@KVBindingRoute("admin/setup/pending")
+	suspend fun savePendingConfig(changes: List<PendingChange>)
 }
+
+@Serializable
+data class PendingChange(
+	val key: String,
+	val value: String
+)
+
+@Serializable
+data class SetupItem(
+	val id: String,
+	val title: String,
+	val pending: Boolean,
+	val detail: String,
+	val command: String,
+	/** True when this item has no form and the command is the only way to finish it. */
+	val manual: Boolean
+)
+
+@Serializable
+data class SetupStatus(
+	val configPath: String,
+	val bindsEmpty: Boolean,
+	val hostIsLocalOnly: Boolean,
+	val authType: AuthType,
+	val formsEnabled: Boolean,
+	val slurmConfigured: Boolean,
+	val webhostWarning: String?,
+	val installedVersion: String?,
+	val latestVersion: String?,
+	val fetchState: String?,
+	val pendingConfig: Boolean,
+	val items: List<SetupItem>
+)
 
 
 @Serializable

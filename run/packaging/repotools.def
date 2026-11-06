@@ -1,0 +1,9 @@
+Bootstrap: docker
+From: rockylinux:9
+
+%post
+    dnf install -y createrepo_c reprepro gnupg2
+    dnf clean all
+
+%labels
+    org.nextpyp.purpose repotools

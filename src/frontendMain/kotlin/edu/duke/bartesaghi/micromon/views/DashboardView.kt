@@ -241,6 +241,10 @@ class DashboardView : View {
 				AppScope.launch {
 
 					val info = Admin.info.get()
+					if (info.needsBootstrap) {
+						routing.go(AdminView.setupPath())
+						return@launch
+					}
 					when (info.authType) {
 
 						AuthType.Login -> {
@@ -285,6 +289,47 @@ class DashboardView : View {
 			return
 		}
 
+		val setupBanner = Div(classes = setOf("setup-banner")).apply { visible = false }
+		elem.add(setupBanner)
+		AppScope.launch {
+			val info = try {
+				Admin.info.get()
+			} catch (t: Throwable) {
+				return@launch
+			}
+			if (!info.adminLoggedIn) {
+				return@launch
+			}
+			if (kotlinx.browser.window.localStorage.getItem("nextpyp-hide-setup-banner") == "1") {
+				return@launch
+			}
+			val status = try {
+				Services.admin.getSetupStatus()
+			} catch (t: Throwable) {
+				return@launch
+			}
+			if (!status.bindsEmpty && status.fetchState.let { it == null || it == "verified" } && !status.pendingConfig) {
+				return@launch
+			}
+			setupBanner.removeAll()
+			setupBanner.span(
+				if (status.bindsEmpty) {
+					"nextPYP can't see any data folders yet."
+				} else if (status.pendingConfig) {
+					"configuration changes pending: run nextpyp config apply"
+				} else {
+					"The compute container is still downloading."
+				}
+			)
+			setupBanner.button("Setup", "fas fa-clipboard-check").onClick {
+				routing.go(AdminView.setupPath())
+			}
+			setupBanner.button("Dismiss").onClick {
+				kotlinx.browser.window.localStorage.setItem("nextpyp-hide-setup-banner", "1")
+				setupBanner.visible = false
+			}
+			setupBanner.visible = true
+		}
 		val mainRow = Div(classes = setOf("panel-host-row"))
 		val mainLeft = Div(classes = setOf("panel-host-left"))
 		mainLeft.div(classes = setOf("dock-window")) {

@@ -732,6 +732,20 @@ actual class AdminService : IAdminService {
 				.takeIf { it.isNotBlank() }
 		}
 	}
+
+	override suspend fun getSetupStatus(): SetupStatus = sanitizeExceptions {
+		call.authOrThrow().adminOrThrow()
+		return SetupChecklist.read()
+	}
+
+	override suspend fun savePendingConfig(changes: List<PendingChange>) = sanitizeExceptions {
+		val user = call.authOrThrow()
+		user.adminOrThrow()
+		if (Config.instance.web.auth == AuthType.None) {
+			throw ServiceException("Setup forms are disabled when authentication is off. Use nextpyp config set.")
+		}
+		SetupChecklist.savePending(user.id, changes)
+	}
 }
 
 

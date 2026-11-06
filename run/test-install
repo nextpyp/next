@@ -27,6 +27,14 @@ if [ "$(whoami)" != "root" ]; then
   exit 1
 fi
 
+# The sudo user-switch cases that do not need this VM's disks live in
+# test-upgrade-swap.sh. Live sudo, nosuid, PAM, and a second login VM are
+# run/test-userswitch.sh and run only when asked for:
+#   ./test-install userswitch
+if [ "${1:-}" = userswitch ]; then
+  exec bash "$(dirname "$0")/test-userswitch.sh"
+fi
+
 
 appDaemon="nextPYP"
 

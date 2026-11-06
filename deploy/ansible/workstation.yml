@@ -1,0 +1,10 @@
+---
+- name: nextPYP workstation
+  hosts: workstations
+  become: true
+  roles:
+    - role: nextpyp
+      vars:
+        nextpyp_profile: workstation
+        nextpyp_auth: login
+        nextpyp_fetch: background

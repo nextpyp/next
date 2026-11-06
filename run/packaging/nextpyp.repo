@@ -1,0 +1,6 @@
+[nextpyp]
+name=nextPYP
+baseurl=https://nextpyp.app/files/pyp/rpm/el9/x86_64
+enabled=1
+gpgcheck=1
+gpgkey=https://nextpyp.app/files/pyp/RPM-GPG-KEY-nextpyp

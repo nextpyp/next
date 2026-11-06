@@ -214,7 +214,9 @@ class Config(toml: String) {
 		/** PATH given to commands the sudo helper runs. */
 		val jobPath: String,
 		/** Group allowed to be the target of the helper. */
-		val usersGroup: String
+		val usersGroup: String,
+		/** Daily check for a newer release. Air-gapped sites set this false. */
+		val updateCheck: Boolean = true
 	) {
 
 		data class Filesystem(
@@ -290,7 +292,8 @@ class Config(toml: String) {
 					}
 				},
 				jobPath = getString("jobPath")?.trim()?.takeIf { it.isNotEmpty() } ?: UserSwitchCommands.DEFAULT_JOB_PATH,
-				usersGroup = getString("usersGroup")?.trim()?.takeIf { it.isNotEmpty() } ?: UserSwitchCommands.DEFAULT_USERS_GROUP
+				usersGroup = getString("usersGroup")?.trim()?.takeIf { it.isNotEmpty() } ?: UserSwitchCommands.DEFAULT_USERS_GROUP,
+				updateCheck = getBoolean("updateCheck") ?: true
 			)
 		}
 

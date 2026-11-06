@@ -1,0 +1,11 @@
+---
+- name: nextPYP cluster
+  hosts: clusters
+  become: true
+  roles:
+    - role: nextpyp
+      vars:
+        nextpyp_profile: cluster
+        nextpyp_slurm_local: "true"
+        nextpyp_auth: login
+        nextpyp_remote: "true"

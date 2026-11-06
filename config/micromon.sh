@@ -38,4 +38,20 @@ fi
 # turn on headless mode so the JVM doesn't try to look for a display/GPU
 jvmargs="$jvmargs -Djava.awt.headless=true"
 
+# The JVM does not read https_proxy. install.env is passed in by systemd.
+proxy_url=${https_proxy:-${HTTPS_PROXY:-}}
+case "$proxy_url" in
+  *://*)
+    proxy_host=$(printf '%s' "$proxy_url" | sed -e 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##' -e 's/@.*//' -e 's#/.*##' -e 's/:.*//')
+    proxy_port=$(printf '%s' "$proxy_url" | sed -n 's#.*:\([0-9][0-9]*\).*#\1#p')
+    if [ -n "$proxy_host" ]; then
+      jvmargs="$jvmargs -Dhttps.proxyHost=$proxy_host"
+      [ -n "$proxy_port" ] && jvmargs="$jvmargs -Dhttps.proxyPort=$proxy_port"
+    fi
+    ;;
+esac
+if [ -n "${no_proxy:-${NO_PROXY:-}}" ]; then
+  jvmargs="$jvmargs -Dhttp.nonProxyHosts=$(printf '%s' "${no_proxy:-$NO_PROXY}" | tr ',' '|')"
+fi
+
 java $jvmargs @bin/classpath.txt edu.duke.bartesaghi.micromon.MainKt
