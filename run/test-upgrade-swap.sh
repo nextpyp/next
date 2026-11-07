@@ -1128,6 +1128,7 @@ kill "$holder" 2>/dev/null || true
 wait "$holder" 2>/dev/null || true
 [ "$rc" = 8 ] || fail "a second config edit took the lock, exit $rc"
 grep -q 'lock_config' "$ROOT/install" || fail "install does not lock config.toml"
+grep -q 'update_local_symlink "$configPath" "$hereConfigPath"' "$ROOT/install" || fail "install does not replace an existing config symlink"
 PEND=$SCRATCH/pending-old
 mkdir -p "$PEND/local/pending"
 printf 'live\n' > "$PEND/config.toml"
