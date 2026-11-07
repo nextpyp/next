@@ -68,6 +68,7 @@ actual class AdminService : IAdminService {
 			clusterMode = Cluster.instance.clusterMode,
 			groups = user?.groups ?: emptySet(),
 			maintenance = MaintenanceNotice.read(),
+			containerNotice = ContainerFetch.notice(),
 			retainedContainers = SetupContainerCounts.read(),
 			databaseSnapshot = if (user?.isAdmin == true) DatabaseSnapshot.read() else null
 		)

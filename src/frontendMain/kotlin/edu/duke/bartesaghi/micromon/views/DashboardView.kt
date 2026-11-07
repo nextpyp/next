@@ -308,17 +308,15 @@ class DashboardView : View {
 			} catch (t: Throwable) {
 				return@launch
 			}
-			if (!status.bindsEmpty && status.fetchState.let { it == null || it == "verified" } && !status.pendingConfig) {
+			if (!status.bindsEmpty && !status.pendingConfig) {
 				return@launch
 			}
 			setupBanner.removeAll()
 			setupBanner.span(
 				if (status.bindsEmpty) {
 					"nextPYP can't see any data folders yet."
-				} else if (status.pendingConfig) {
-					"configuration changes pending: run nextpyp config apply"
 				} else {
-					"The compute container is still downloading."
+					"configuration changes pending: run nextpyp config apply"
 				}
 			)
 			setupBanner.div(classes = setOf("setup-banner-actions")) {

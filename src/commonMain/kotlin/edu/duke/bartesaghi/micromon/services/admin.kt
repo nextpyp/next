@@ -160,6 +160,8 @@ data class AdminInfo(
 	val groups: Set<Group> = emptySet(),
 	/** Set while new jobs are paused. Includes the recorded reason and how to clear it. */
 	val maintenance: String? = null,
+	/** Set while the compute container is downloading, being checked, or missing. */
+	val containerNotice: String? = null,
 	/** Versioned containers and how many running or queued jobs are pinned to each. */
 	val retainedContainers: List<RetainedContainer> = emptyList(),
 	/** Size of the website database and whether a snapshot copy would be instant. */

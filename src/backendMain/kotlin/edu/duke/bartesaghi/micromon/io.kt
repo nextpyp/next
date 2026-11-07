@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon
 
+import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.linux.Filesystem
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
 import edu.duke.bartesaghi.micromon.services.FileDownloadData
@@ -601,6 +602,12 @@ inline fun <T> sanitizeExceptions(block: () -> T): T {
 
 			// let plain authentication exceptions though
 			is AuthException -> throw t.cleanupStackTrace()
+
+			// Validation failures are written for the person who launched the job.
+			is ClusterJob.ValidationFailedException -> {
+				LoggerFactory.getLogger("Service").warn("Request refused: ${t.message}")
+				throw ServiceException(t.message ?: "The job could not be started").cleanupStackTrace()
+			}
 
 			// but sanitize everything else
 			else -> {

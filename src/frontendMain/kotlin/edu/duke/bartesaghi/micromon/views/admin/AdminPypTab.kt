@@ -50,7 +50,12 @@ class AdminPypTab(val elem: Container) {
 				}
 
 			} catch (ex: ServiceException) {
-				win.p("The ping request could not be sent: ${ex.message?.takeIf { it.isNotBlank() } ?: "(no reason)"}}")
+				val message = ex.message?.takeIf { it.isNotBlank() } ?: "(no reason)"
+				if (message.contains("compute container")) {
+					win.p(message)
+				} else {
+					win.p("The ping request could not be sent: $message")
+				}
 			} finally {
 
 				win.remove(loading)

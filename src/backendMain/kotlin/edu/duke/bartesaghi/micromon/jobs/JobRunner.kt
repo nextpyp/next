@@ -334,6 +334,10 @@ class JobRunner(val project: Project) {
 					Backend.log.debug("Job failed to launch with user error", t.cleanupStackTrace())
 					t.message
 				}
+				is ClusterJob.ValidationFailedException -> {
+					Backend.log.warn("Job failed to launch: ${t.message}")
+					t.message
+				}
 				else -> {
 					Backend.log.error("Job failed to launch", t.cleanupStackTrace())
 					null

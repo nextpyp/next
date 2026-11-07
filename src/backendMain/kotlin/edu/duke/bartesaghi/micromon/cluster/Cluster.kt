@@ -13,6 +13,7 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
+import edu.duke.bartesaghi.micromon.services.ContainerFetch
 import edu.duke.bartesaghi.micromon.services.StreamLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -256,23 +257,17 @@ interface Cluster {
 				)
 			}
 
-			val container = Config.instance.pyp.container
-			if (!java.nio.file.Files.exists(container)) {
-				val status = Config.instance.web.sharedExecDir.resolve("containers").resolve("fetch-status.json")
-				val state = if (java.nio.file.Files.isRegularFile(status)) {
-					try {
-						java.nio.file.Files.readString(status)
-					} catch (t: Throwable) {
-						""
-					}
-				} else {
-					""
+			if (Config.instance.pyp.mock == null) {
+				val status = try {
+					ContainerFetch.read(Config.instance.web.sharedExecDir.resolve("containers"))
+				} catch (t: Throwable) {
+					null
 				}
-				throw ClusterJob.ValidationFailedException(
-					"container not ready. The compute container is still downloading." +
-						if (state.isBlank()) "" else "\n$state" +
-						"\nRun: nextpyp fetch-status"
-				)
+				val exists = java.nio.file.Files.exists(Config.instance.pyp.container)
+				val blocked = ContainerFetch.blockMessage(status, exists)
+				if (blocked != null) {
+					throw ClusterJob.ValidationFailedException(blocked)
+				}
 			}
 
 			// create the cluster job id

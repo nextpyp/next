@@ -347,6 +347,20 @@ form,
 	border-top: 1px solid #c4a85a;
 }
 
+.viewport .container-banner {
+	background: #e7f0fa;
+	color: #16324f;
+	padding: 0.6rem 1rem;
+	white-space: pre-wrap;
+	border-top: 1px solid #b7cbe4;
+}
+
+.viewport .container-banner.failed {
+	background: #f4e4b3;
+	color: #3a2f00;
+	border-top-color: #c4a85a;
+}
+
 .setup-banner {
 	display: flex;
 	flex-direction: row;

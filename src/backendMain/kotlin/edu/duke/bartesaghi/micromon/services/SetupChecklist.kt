@@ -21,7 +21,8 @@ object SetupChecklist {
 		fetchState: String?,
 		pending: Boolean,
 		latest: String?,
-		installed: String?
+		installed: String?,
+		fetch: ContainerFetch.Status? = null
 	): List<SetupItem> {
 		val out = ArrayList<SetupItem>()
 		out.add(SetupItem(
@@ -79,8 +80,12 @@ object SetupChecklist {
 				id = "fetch",
 				title = "Compute container",
 				pending = true,
-				detail = "The compute container is $fetchState. Jobs wait until it is verified.",
-				command = "nextpyp fetch-status --watch",
+				detail = ContainerFetch.explain(fetch ?: ContainerFetch.Status(fetchState)),
+				command = if (fetchState == "failed") {
+					ContainerFetch.resumeCommand
+				} else {
+					ContainerFetch.watchCommand
+				},
 				manual = true
 			))
 		}
@@ -117,7 +122,8 @@ object SetupChecklist {
 		} else {
 			null
 		}
-		val fetchState = readFetchState(config)
+		val fetch = readFetch(config)
+		val fetchState = fetch?.state
 		val pending = Files.isRegularFile(config.web.localDir.resolve("pending").resolve("config.toml"))
 		val installed = readInstalledVersion(config)
 		val latest = readLatest(config, installed)
@@ -133,7 +139,7 @@ object SetupChecklist {
 			latestVersion = latest,
 			fetchState = fetchState,
 			pendingConfig = pending,
-			items = items(bindsEmpty, hostLocal, config.web.auth, slurm, webhostWarning, fetchState, pending, latest, installed)
+			items = items(bindsEmpty, hostLocal, config.web.auth, slurm, webhostWarning, fetchState, pending, latest, installed, fetch)
 		)
 	}
 
@@ -179,19 +185,12 @@ object SetupChecklist {
 		}
 	}
 
-	private fun readFetchState(config: Config): String? {
-		val path = config.web.sharedExecDir.resolve("containers").resolve("fetch-status.json")
-		if (!Files.isRegularFile(path)) {
-			return null
-		}
-		val text = try {
-			Files.readString(path)
+	private fun readFetch(config: Config): ContainerFetch.Status? =
+		try {
+			ContainerFetch.read(config.web.sharedExecDir.resolve("containers"))
 		} catch (t: Throwable) {
-			return null
+			null
 		}
-		val match = Regex(""""state"\s*:\s*"([^"]+)"""").find(text) ?: return null
-		return match.groupValues[1]
-	}
 
 	private fun readInstalledVersion(config: Config): String? {
 		val path = config.web.sharedExecDir.resolve("installed.toml")

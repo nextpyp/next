@@ -49,6 +49,15 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	val maintenanceElem = div(classes = setOf("maintenance-banner")).apply {
 		visible = false
 	}
+	val containerElem = div(classes = setOf("container-banner")).apply {
+		visible = false
+	}
+
+	init {
+		// Keep the download notice under the header, ahead of the page.
+		remove(containerElem)
+		add(1, containerElem)
+	}
 
 	private var currentView: View? = null
 	private var projectJobsHost: ProjectJobsPanelHost? = null
@@ -72,22 +81,36 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	fun updateMaintenanceBanner() {
 		val generation = ++maintenanceGeneration
 		AppScope.launch {
-			val text = try {
-				Services.admin.getInfo().maintenance
+			val info = try {
+				Services.admin.getInfo()
 			} catch (t: Throwable) {
 				null
 			}
 			if (generation != maintenanceGeneration) {
 				return@launch
 			}
-			maintenanceElem.removeAll()
-			if (text.isNullOrBlank()) {
-				maintenanceElem.visible = false
-			} else {
-				maintenanceElem.span(text)
-				maintenanceElem.visible = true
-			}
+			showNotice(maintenanceElem, info?.maintenance, failed = false)
+			val container = info?.containerNotice
+			showNotice(
+				containerElem,
+				container,
+				failed = container?.startsWith("The compute container download failed") == true
+			)
 		}
+	}
+
+	private fun showNotice(elem: Div, text: String?, failed: Boolean) {
+		elem.removeAll()
+		elem.removeCssClass("failed")
+		if (text.isNullOrBlank()) {
+			elem.visible = false
+			return
+		}
+		if (failed) {
+			elem.addCssClass("failed")
+		}
+		elem.span(text)
+		elem.visible = true
 	}
 
 	fun updateUserChrome() {
