@@ -486,6 +486,78 @@ np_list_filesystems() {
 	df -Pk -x tmpfs -x devtmpfs 2>/dev/null | awk 'NR>1 { print $1, $6, $2, $4 }'
 }
 
+# UID_MIN from login.defs. Accounts at or above this are ordinary logins.
+np_login_uid_min() {
+	local min=${NP_LOGIN_UID_MIN:-}
+	if [ -z "$min" ] && [ -f /etc/login.defs ]; then
+		min=$(awk '$1 == "UID_MIN" { print $2; exit }' /etc/login.defs 2>/dev/null || true)
+	fi
+	case "$min" in
+		"" | *[!0-9]*) min=1000 ;;
+	esac
+	printf '%s\n' "$min"
+}
+
+# missing, service, system-login, or login.
+# A service account is a system uid whose shell is nologin or false.
+# NP_GETENT replaces getent in tests.
+np_account_record() { # name
+	if [ -n "${NP_GETENT:-}" ]; then
+		"$NP_GETENT" passwd "$1" 2>/dev/null || true
+		return 0
+	fi
+	getent passwd "$1" 2>/dev/null || true
+}
+
+np_account_kind() { # name
+	local row uid shell base min
+	row=$(np_account_record "$1")
+	[ -n "$row" ] || { printf '%s\n' missing; return 0; }
+	uid=$(printf '%s\n' "$row" | cut -d: -f3)
+	shell=$(printf '%s\n' "$row" | cut -d: -f7)
+	base=$(basename "$shell")
+	min=$(np_login_uid_min)
+	if [ "$uid" -gt 0 ] && [ "$uid" -lt "$min" ]; then
+		case "$base" in
+			nologin | false)
+				printf '%s\n' service
+				return 0
+				;;
+		esac
+		printf '%s\n' system-login
+		return 0
+	fi
+	printf '%s\n' login
+}
+
+np_account_field() { # name, field number
+	np_account_record "$1" | cut -d: -f"$2"
+}
+
+# Fail when this name is an existing login. A missing name will be created.
+np_require_service_account() { # name
+	local kind uid shell
+	kind=$(np_account_kind "$1")
+	case "$kind" in
+		missing | service) return 0 ;;
+		system-login)
+			uid=$(np_account_field "$1" 3)
+			shell=$(np_account_field "$1" 7)
+			np_fail "$NP_USAGE" \
+				"$1 is a system account (uid $uid) but it can log in." \
+				"Its shell is $shell." \
+				"A service account uses nologin or false. Choose another name."
+			;;
+		login)
+			uid=$(np_account_field "$1" 3)
+			np_fail "$NP_USAGE" \
+				"$1 is a normal login (uid $uid)." \
+				"The service account must be a system account that cannot log in." \
+				"Choose another name."
+			;;
+	esac
+}
+
 # Recommend the largest filesystem with at least 1 TiB. Refuse a root disk under 200 GiB.
 np_pick_storage() {
 	local src mnt cap free best_cap=0 best="" line
@@ -619,24 +691,38 @@ np_run_wizard() {
 	done
 	PYP_INSTALL_DIR=$dir
 	PYP_WIZARD_DONE=1
+	PYP_CREATE=true
+	# Only root can create a service account. A user-mode install runs as the current login.
+	if [ "$(id -u)" = 0 ]; then
+		PYP_USER=${PYP_USER:-nextpyp}
+	fi
 	if np_wizard_cluster; then
 		cluster=1
 		PYP_PROFILE=cluster
-		np_say "This machine has sbatch, so this is a cluster install. Service account, SLURM, and shared folders follow."
+		np_say "This machine has sbatch, so this is a cluster install. SLURM and shared folders follow."
 	else
 		PYP_PROFILE=workstation
-		np_say "This is a workstation install. A service account named nextpyp will be created. Cluster questions are skipped."
+		np_say "This is a workstation install. Cluster questions are skipped."
 	fi
-	PYP_CREATE=true
-	PYP_USER=${PYP_USER:-nextpyp}
-	if [ "$cluster" = 1 ] && [ "${PYP_ADVANCED:-}" = 1 ]; then
+	if [ "$(id -u)" = 0 ]; then
 		while true; do
 			ans=$(np_ask "Service account" "$PYP_USER")
-			if printf '%s' "$ans" | grep -Eq '^[A-Za-z_][A-Za-z0-9_-]*$'; then
-				PYP_USER=$ans
-				break
+			if ! printf '%s' "$ans" | grep -Eq '^[A-Za-z_][A-Za-z0-9_-]*$'; then
+				np_warn "Enter an account name: a letter or underscore, then letters, digits, _ or -."
+				np_wizard_give_up
+				continue
 			fi
-			np_warn "Enter an account name: a letter or underscore, then letters, digits, _ or -."
+			PYP_USER=$ans
+			case "$(np_account_kind "$PYP_USER")" in
+				missing | service) break ;;
+				system-login)
+					np_warn "$PYP_USER is a system account (uid $(np_account_field "$PYP_USER" 3)) but its shell is $(np_account_field "$PYP_USER" 7), so it can log in."
+					np_warn "A service account uses nologin or false. Choose another name."
+					;;
+				login)
+					np_warn "$PYP_USER is a normal login (uid $(np_account_field "$PYP_USER" 3)). Choose another name."
+					;;
+			esac
 			np_wizard_give_up
 		done
 	fi
@@ -796,7 +882,14 @@ np_run_wizard() {
 			np_say "- Install wget"
 		fi
 	fi
-	np_say "- Create the service account ${PYP_USER}"
+	if [ "$(id -u)" = 0 ]; then
+		case "$(np_account_kind "$PYP_USER")" in
+			service) np_say "- Use the existing service account ${PYP_USER}" ;;
+			*) np_say "- Create the service account ${PYP_USER}" ;;
+		esac
+	else
+		np_say "- Run as the current account $(id -un)"
+	fi
 	np_say "- Install nextPYP in ${PYP_INSTALL_DIR}"
 	if [ "$cluster" = 0 ]; then
 		np_say "- Store data in ${PYP_STORAGE} (local, shared, and scratch under it)"

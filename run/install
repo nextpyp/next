@@ -515,7 +515,7 @@ if [ "$whoami" = "root" ]; then
     username="nextpyp"
     if ! getent passwd "$username" >/dev/null 2>&1; then
       echo "Creating service account $username"
-      useradd --system --user-group "$username"
+      useradd --system --user-group --shell /usr/sbin/nologin "$username"
     fi
     echo "Using service account $username"
   else

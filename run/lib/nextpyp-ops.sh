@@ -6697,7 +6697,7 @@ np_plan_install_root_steps() {
 		fi
 	fi
 	np_root_add "Create the service account $user when it does not exist." \
-		useradd --system --user-group "$user"
+		useradd --system --user-group --shell /usr/sbin/nologin "$user"
 	np_root_when_missing getent passwd "$user"
 	np_root_phase early
 	if [ -n "${PYP_STORAGE:-}" ]; then

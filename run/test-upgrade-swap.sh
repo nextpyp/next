@@ -486,7 +486,7 @@ echo "24. root steps are printed as arguments, and root drops to the recorded ow
 STEPS=$SCRATCH/root-steps.out
 PYP_ADMIN=alice PYP_ADMIN_GROUP=nextpypadm PYP_STORAGE="/tmp/nextpyp storage" \
 	NP_HERE=$SCRATCH np_install_root_steps > "$STEPS"
-grep -q 'useradd --system --user-group nextpyp' "$STEPS" || fail "root steps omitted useradd"
+grep -q 'useradd --system --user-group --shell /usr/sbin/nologin nextpyp' "$STEPS" || fail "root steps omitted useradd"
 grep -q 'nextpyp\\ storage' "$STEPS" || fail "a path with a space was not kept as one argument"
 grep -q 'chmod 2775' "$STEPS" || fail "admin group did not get a 2775 step"
 set +e
@@ -531,7 +531,7 @@ set -e
 INST=$(mktemp -d)
 ( cd "$INST" && PYP_STORAGE="/tmp/nextpyp storage" "$ROOT/install" --print-root-steps > "$INST/steps" )
 [ ! -f "$INST/installed.toml" ] || fail "print-root-steps wrote installed.toml"
-grep -q 'useradd --system --user-group nextpyp' "$INST/steps" || fail "install --print-root-steps omitted useradd"
+grep -q 'useradd --system --user-group --shell /usr/sbin/nologin nextpyp' "$INST/steps" || fail "install --print-root-steps omitted useradd"
 rm -rf "$INST"
 
 echo "25. a root step that is already done is skipped"
@@ -639,7 +639,7 @@ before=$(find "$DRY" -print | sort)
 after=$(find "$DRY" -print | sort)
 [ "$before" = "$after" ] || fail "install --dry-run changed $DRY"
 grep -q 'Nothing was changed' "$SCRATCH/dry-install.out" || fail "install dry-run did not say nothing changed"
-grep -q 'useradd --system --user-group nextpyp' "$SCRATCH/dry-install.out" || fail "install dry-run omitted the account step"
+grep -q 'useradd --system --user-group --shell /usr/sbin/nologin nextpyp' "$SCRATCH/dry-install.out" || fail "install dry-run omitted the account step"
 grep -q 'Before the download' "$SCRATCH/dry-install.out" || fail "install dry-run did not mark the early steps"
 rm -rf "$DRY"
 UP=$SCRATCH/dry-upgrade
@@ -3035,6 +3035,30 @@ out=$(
 ) 2>"$SCRATCH/path.err"
 assert_eq "$(printf '%s\n' "$out" | tail -n 1)" "/opt/nextpyp"
 printf '%s\n' "$out" | grep -q 'absolute path' || fail "a relative path was not rejected: $out"
+grep -q 'getent passwd' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard summary does not check for an existing service account"
+grep -q 'Use the existing service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "an existing service account is still described as created"
+grep -q 'np_ask "Service account"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask for the service account"
+grep -q 'Only root can create a service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "the service-account question is not limited to root"
+if grep -q 'PYP_ADVANCED' "$ROOT/lib/nextpyp-phase2.sh"; then
+	fail "the service-account question is still limited to PYP_ADVANCED"
+fi
+printf '%s\n' 'nextpyp:x:999:988::/home/nextpyp:/bin/sh' > "$SCRATCH/getent-loginsh"
+printf '%s\n' 'svc:x:998:988::/nonexistent:/usr/sbin/nologin' > "$SCRATCH/getent-nologin"
+printf '%s\n' 'person:x:1001:1001::/home/person:/bin/bash' > "$SCRATCH/getent-person"
+cat > "$SCRATCH/getent-kind" << 'EOF'
+#!/bin/sh
+case "$2" in
+	nextpyp) cat "$NP_GETENT_ROW" ;;
+	svc) printf '%s\n' 'svc:x:998:988::/nonexistent:/usr/sbin/nologin' ;;
+	person) printf '%s\n' 'person:x:1001:1001::/home/person:/bin/bash' ;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/getent-kind"
+assert_eq "$(NP_GETENT=$SCRATCH/getent-kind NP_GETENT_ROW=$SCRATCH/getent-loginsh np_account_kind nextpyp)" "system-login"
+assert_eq "$(NP_GETENT=$SCRATCH/getent-kind np_account_kind svc)" "service"
+assert_eq "$(NP_GETENT=$SCRATCH/getent-kind NP_LOGIN_UID_MIN=1000 np_account_kind person)" "login"
+assert_eq "$(NP_GETENT=$SCRATCH/getent-kind np_account_kind nobody-here)" "missing"
 printf 'efivarfs /sys/firmware/efi/efivars 131072 131033\nrootdev / 197062656 185632160\nbig /mnt/data 2000000000 1900000000\n' > "$SCRATCH/df-storage"
 store=$(NP_DF=$SCRATCH/df-storage np_pick_storage 2>"$SCRATCH/df-storage.err")
 assert_eq "$store" "/mnt/data"
