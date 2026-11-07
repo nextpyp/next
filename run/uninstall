@@ -10,16 +10,16 @@ if [ -n "${NP_UNINSTALL_HERE:-}" ]; then
 else
 canonDir="/opt/nextpyp"
 scriptDir="$(dirname "$(realpath "$0")")"
-if [ -L "$canonDir" ]; then
-  # canonical location is a link: follow it
+if [ -e "$scriptDir/config.toml" ] && [ "$scriptDir" != "/usr/bin" ]; then
+  installDir="$scriptDir"
+  echo "Found installation folder using script location: $installDir"
+elif [ -L "$canonDir" ]; then
   installDir="$(readlink "$canonDir")"
   echo "Found installation folder from canonical link: $installDir"
-elif [ -d "$canonDir" ]; then
-  # canonical location is a real folder: just use that
+elif [ -e "$canonDir/config.toml" ]; then
   installDir="$canonDir"
   echo "Found installation folder in canonical location: $installDir"
 elif [ -d "$scriptDir" ] && [ "$scriptDir" != "/usr/bin" ]; then
-  # canonical location not found: use the folder containing this script
   installDir="$scriptDir"
   echo "Found installation folder using script location: $installDir"
 else

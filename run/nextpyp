@@ -98,19 +98,21 @@ setup()
   # find the installation folder, if needed
   if [ -z "$installdir" ]; then
     # NOTE: this logic is re-used in the uninstall script, so changes here should be synchronized there too
-    # first, look for it using the symlink in a canonical location
+    # A copy of nextpyp that sits beside its own config.toml is that install.
+    # /opt/nextpyp is only the fallback used by /usr/bin/nextpyp. An empty
+    # directory there must not hide a user-mode install started by its own script.
     canondir="/opt/nextpyp"
     scriptdir="$(dirname "$(realpath "$0")")"
-    if [ -L "$canondir" ]; then
-      # canonical location is a link: follow it
+    if [ -e "$scriptdir/config.toml" ] && [ "$scriptdir" != "/usr/bin" ]; then
+      installdir="$scriptdir"
+      echo "Found installation folder using script location: $installdir"
+    elif [ -L "$canondir" ]; then
       installdir="$(readlink "$canondir")"
       echo "Found installation folder from canonical link: $installdir"
-    elif [ -d "$canondir" ]; then
-      # canonical location is a real folder: just use that
+    elif [ -e "$canondir/config.toml" ]; then
       installdir="$canondir"
       echo "Found installation folder in canonical location: $installdir"
     elif [ -d "$scriptdir" ] && [ "$scriptdir" != "/usr/bin" ]; then
-      # canonical location not found: use the folder containing this script
       installdir="$scriptdir"
       echo "Found installation folder using script location: $installdir"
     else
