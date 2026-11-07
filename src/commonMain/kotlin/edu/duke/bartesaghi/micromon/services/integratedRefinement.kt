@@ -32,7 +32,46 @@ interface IIntegratedRefinementService {
 
 	@KVBindingRoute("refinements/bildData")
 	suspend fun getBildData(jobId: String, reconstructionId: String): Option<FileDownloadData>
+
+	/** Latest helix inimodel2d summed-classes and reprojection stacks. Counts are 0 when a file is missing. */
+	@KVBindingRoute("refinements/getHelixReprojections")
+	suspend fun getHelixReprojections(jobId: String): HelixReprojectionsData
 }
+
+
+/** One of the two MRC stacks shown on the helical initial-model Reprojections tab. */
+enum class HelixReprojectionKind(val id: String, val fileSuffix: String) {
+	Summed("summed", "summed_classes"),
+	Reprojections("reprojections", "reprojections");
+
+	fun filename(iteration: Int, width: Int = 3): String {
+		val label = iteration.toString().padStart(width, '0')
+		return "run_it${label}_${fileSuffix}.mrcs"
+	}
+
+	companion object {
+		operator fun get(id: String): HelixReprojectionKind? =
+			values().find { it.id == id }
+	}
+}
+
+
+@Serializable
+data class HelixReprojectionIteration(
+	val iteration: Int,
+	val summedCount: Int = 0,
+	val summedWidth: Int = 0,
+	val summedHeight: Int = 0,
+	val reprojectionCount: Int = 0,
+	val reprojectionWidth: Int = 0,
+	val reprojectionHeight: Int = 0,
+)
+
+@Serializable
+data class HelixReprojectionsData(
+	/** File iterations under `relion/HelixInimodel2d`, lowest first. */
+	val iterations: List<HelixReprojectionIteration> = emptyList(),
+)
 
 
 @Serializable

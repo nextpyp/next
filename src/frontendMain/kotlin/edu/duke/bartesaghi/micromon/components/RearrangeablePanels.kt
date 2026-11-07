@@ -39,6 +39,7 @@ class RearrangeablePanels(
 		const val REFINEMENT_MAPS = "refinement:maps"
 		const val REFINEMENT_MAP = "refinement:map"
 		const val REFINEMENT_CLASSES = "refinement:classes"
+		const val REFINEMENT_HELIX_MRCS = "refinement:helix-mrcs"
 
 		fun mergeOrder(
 			saved: List<String>,

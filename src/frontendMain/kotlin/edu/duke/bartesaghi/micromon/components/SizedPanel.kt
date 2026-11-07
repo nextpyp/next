@@ -122,7 +122,7 @@ open class SizedPanel(
 	protected open fun panelWidthPx(): Int =
 		size.approxWidth
 
-	private fun updateSize() {
+	protected fun updateSize() {
 
 		// update the panel size
 		width = panelWidthPx().px

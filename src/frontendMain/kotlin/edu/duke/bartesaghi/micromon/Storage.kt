@@ -104,6 +104,8 @@ object Storage {
 	class GainCheckLayerStorageItem(id: String) : EnumStorageItem<GainCheckLayer>(id, GainCheckLayer.values())
 
 	var micrographSize by ImageSizeStorageItem("micrographSize")
+	/** Helical summed-class and reprojection cards. Null uses the large default. */
+	var helixMrcPanelSize by ImageSizeStorageItem("helixMrcPanelSize")
 	/** Amyloid / fiber-analysis style panel in single-particle preprocessing (separate from main micrograph). */
 	var preprocessingFiberAnalysisSize by ImageSizeStorageItem("preprocessingFiberAnalysisSize")
 	var tiltSeriesSize by ImageSizeStorageItem("tiltSeriesSize")

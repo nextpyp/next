@@ -5434,6 +5434,68 @@ div.sized-panel img {
 	box-sizing: border-box;
 }
 
+/* Helical summed classes and reprojections are tall and narrow. Fill the card, which is sized to that shape. */
+.helix-mrc-panel.sized-panel {
+	/* inline-size containment sizes the card as if it were empty and clips the image */
+	container-type: normal;
+	overflow: visible;
+}
+
+.helix-mrc-panel.sized-panel > .buttons {
+	overflow: visible;
+}
+
+.helix-mrc-panel.sized-panel > .buttons .title {
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip;
+}
+
+.helix-mrc-panel .helix-mrc-row {
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+	gap: 16px;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.helix-mrc-panel .helix-mrc-figure {
+	flex: 0 0 auto;
+	min-width: 0;
+	padding-left: 0;
+	padding-right: 0;
+}
+
+.helix-mrc-panel .helix-mrc-caption {
+	min-height: 2.5em;
+	margin-bottom: 6px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.25;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.helix-mrc-panel.sized-panel img {
+	width: 100%;
+}
+
+.helix-reprojections {
+	display: flex;
+	flex-direction: column;
+}
+
+.helix-reprojections > .tabnav {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex-shrink: 0;
+	margin-top: 16px;
+	margin-bottom: 8px;
+}
+
 /* Small size (256px) cannot fit title + download chip + ruler + move + zoom on one row.
    Tighten spacing so the chrome can contain a wrapped header without clipping controls. */
 @container sized-panel (max-width: 360px) {

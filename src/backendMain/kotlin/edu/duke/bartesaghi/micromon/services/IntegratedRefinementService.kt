@@ -15,6 +15,8 @@ import edu.duke.bartesaghi.micromon.jobs.TomographyRelionRefinementJob
 import edu.duke.bartesaghi.micromon.jobs.authJob
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.pyp.Class3dModelCatalog
+import edu.duke.bartesaghi.micromon.pyp.HelixReprojectionImages
+import edu.duke.bartesaghi.micromon.pyp.HelixReprojections
 import edu.duke.bartesaghi.micromon.pyp.RelionRefinementSync
 import edu.duke.bartesaghi.micromon.pyp.Reconstruction
 import edu.duke.bartesaghi.micromon.pyp.Refinement
@@ -273,6 +275,45 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 				}
 			}
 
+			routing.route("kv/jobs/{jobId}/helixReprojections/{iteration}/{kind}/{index}") {
+				get("image/{size}") {
+					call.respondExceptions {
+						val job = authJob(ProjectPermission.Read).job
+						val iteration = call.parameters.getOrFail("iteration").toIntOrNull()
+							?: throw BadRequestException("iteration must be an integer")
+						val kind = HelixReprojectionKind[call.parameters.getOrFail("kind")]
+							?: throw BadRequestException("unrecognized reprojection kind")
+						val index = call.parameters.getOrFail("index").toIntOrNull()
+							?: throw BadRequestException("index must be an integer")
+						val size = parseSize()
+						val located = HelixReprojections.iterations(HelixReprojections.dir(job.dir))
+							.find { it.iteration == iteration }
+						val path = when (kind) {
+							HelixReprojectionKind.Summed -> located?.summed
+							HelixReprojectionKind.Reprojections -> located?.reprojections
+						}
+						if (path == null) {
+							ImageType.Webp.respondPlaceholder(call, size)
+							return@respondExceptions
+						}
+						val cachePath = HelixReprojectionImages.slice(
+							wwwDir = job.wwwDir,
+							path = path,
+							username = job.projectOrThrow().osUsername,
+							cacheId = "${kind.id}-it$iteration",
+							index = index,
+							size = size,
+						)
+						if (cachePath == null) {
+							ImageType.Webp.respondPlaceholder(call, size)
+							return@respondExceptions
+						}
+						ImageType.Webp.respond(call, cachePath)
+							?.respondPlaceholder(call, size)
+					}
+				}
+			}
+
 			routing.route("kv/refinements/{jobId}") {
 
 				route("refinement/{dataId}") {
@@ -427,6 +468,30 @@ actual class IntegratedRefinementService : IIntegratedRefinementService, Service
 
 		return RefinementBundle.getAll(jobId)
 			.map { it.toData() }
+	}
+
+	override suspend fun getHelixReprojections(jobId: String): HelixReprojectionsData = sanitizeExceptions {
+		val job = jobId.authJob(ProjectPermission.Read).job
+		if (job !is SingleParticleHelixInimodel2dJob) {
+			return HelixReprojectionsData()
+		}
+		val username = job.projectOrThrow().osUsername
+		val iterations = HelixReprojections.iterations(HelixReprojections.dir(job.dir))
+			.mapNotNull { located ->
+				val iteration = located.iteration ?: return@mapNotNull null
+				val summed = located.summed?.let { HelixReprojectionImages.info(it, username) }
+				val reprojections = located.reprojections?.let { HelixReprojectionImages.info(it, username) }
+				HelixReprojectionIteration(
+					iteration = iteration,
+					summedCount = summed?.count ?: 0,
+					summedWidth = summed?.width ?: 0,
+					summedHeight = summed?.height ?: 0,
+					reprojectionCount = reprojections?.count ?: 0,
+					reprojectionWidth = reprojections?.width ?: 0,
+					reprojectionHeight = reprojections?.height ?: 0,
+				)
+			}
+		return HelixReprojectionsData(iterations)
 	}
 
 	override suspend fun getBildData(jobId: String, reconstructionId: String): Option<FileDownloadData> = sanitizeExceptions {

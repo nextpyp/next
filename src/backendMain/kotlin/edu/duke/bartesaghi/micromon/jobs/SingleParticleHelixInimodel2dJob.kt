@@ -174,9 +174,19 @@ class SingleParticleHelixInimodel2dJob(
 		update()
 	}
 
-	fun diagramImageURL(): String =
-		representativeImage()?.let { representativeImageUrl(it) }
+	fun diagramImageURL(): String {
+		val latest = try {
+			HelixReprojections.locate(HelixReprojections.dir(dir))
+		} catch (_: Throwable) {
+			HelixReprojections.Located.EMPTY
+		}
+		val iteration = latest.iteration
+		if (iteration != null && latest.summed != null) {
+			return "/kv/jobs/${idOrThrow}/helixReprojections/$iteration/summed/0/image/${ImageSize.Small.id}"
+		}
+		return representativeImage()?.let { representativeImageUrl(it) }
 			?: "img/placeholder/${ImageSize.Small.id}"
+	}
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values

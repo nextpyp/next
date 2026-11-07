@@ -2,6 +2,8 @@ package edu.duke.bartesaghi.micromon.components.refinement
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleHelixInimodel2dNode
+import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.services.*
 import edu.duke.bartesaghi.micromon.views.*
 import io.kvision.core.Container
@@ -197,6 +199,11 @@ class MapsTab(
 			addTab(selectionTitle) { lazyTab ->
 				this@MapsTab.addReconstructionContent(lazyTab.elem, reconstruction)
 			}
+			if (this@MapsTab.job.clientInfo == SingleParticleHelixInimodel2dNode) {
+				addTab("Reprojections", "fas fa-images") { lazyTab ->
+					lazyTab.elem.add(HelixReprojectionsPanels(this@MapsTab.job, reconstruction.iteration))
+				}
+			}
 			addLogTab("Processed on ${Date(reconstruction.timestamp).toLocaleString()}") {
 				Services.integratedRefinement.getLog(this@MapsTab.job.jobId, reconstruction.id)
 			}
@@ -234,7 +241,7 @@ class MapsTab(
 			null
 		}
 		val hist = OrientationDefocusPlots()
-		val distribution = if (showClass3dMetrics) {
+		val distribution = if (showClass3dMetrics || job.clientInfo == SingleParticleHelixInimodel2dNode) {
 			null
 		} else {
 			OrientationDistributionPlot().apply {
