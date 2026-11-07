@@ -2164,6 +2164,11 @@ grep -q 'mkdir_owned "$sharedExecDir/containers" "$fetch_owner"' "$ROOT/install"
 if grep -q 'systemctl enable nextPYP-fetch' "$ROOT/install"; then
 	fail "install enables the fetch unit"
 fi
+if grep -q 'enable --now nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh"; then
+	fail "the installer waits while the fetch unit is enabled"
+fi
+grep -q 'start --no-block nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh" || fail "the fetch unit is not started in the background"
+grep -q 'This installer will not wait for it' "$ROOT/lib/nextpyp-phase2.sh" || fail "the installer does not say it is leaving the download running"
 envline=$(grep -n '^write_install_env$' "$ROOT/install" | head -n 1 | cut -d: -f1)
 unitline=$(grep -n 'EnvironmentFile=-' "$ROOT/install" | head -n 1 | cut -d: -f1)
 [ -n "$envline" ] && [ -n "$unitline" ] && [ "$envline" -lt "$unitline" ] || fail "install.env is written after the unit"

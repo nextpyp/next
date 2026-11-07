@@ -1223,11 +1223,20 @@ np_fetch_status_watch() {
 }
 
 np_enable_background_fetch() {
+	local watch
 	[ "${PYP_FETCH:-}" = "background" ] || return 0
-	np_say "if this window closes, the download continues; run nextpyp fetch-status to watch"
+	if [ -n "${NP_HERE:-}" ]; then
+		watch="\"$NP_HERE/nextpyp\" fetch-status"
+	else
+		watch="nextpyp fetch-status"
+	fi
+	np_say "The compute container is about 44 GiB. This installer will not wait for it."
+	np_say "Watch the download with: $watch"
 	if [ "${NP_OSCAPS:-}" = "root" ] || [ "$(id -u)" = 0 ]; then
-		np_say "[root] enable the container download so it resumes after a reboot"
-		np_systemctl enable --now nextPYP-fetch || np_warn "Could not enable nextPYP-fetch. Run: nextpyp fetch-containers"
+		# The fetch unit has no [Install] section, so enable prints a long notice and
+		# does not survive a reboot. --now would also wait here for the whole download.
+		np_say "[root] starting the container download in the background"
+		np_systemctl start --no-block nextPYP-fetch || np_warn "Could not start nextPYP-fetch. Run: nextpyp fetch-containers"
 		return 0
 	fi
 	if [ "${NP_USER_SYSTEMD:-}" = 1 ] || { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }; then
@@ -1653,11 +1662,11 @@ np_package_configure() {
 	np_say "Setup tab: http://127.0.0.1:8080/#/setup"
 	if [ "${NP_PACKAGE_DRY:-}" = 1 ]; then
 		np_say "[root] systemctl enable --now nextPYP"
-		np_say "[root] systemctl enable --now nextPYP-fetch"
+		np_say "[root] systemctl start --no-block nextPYP-fetch"
 		return 0
 	fi
 	np_systemctl enable --now nextPYP || np_warn "Could not enable nextPYP."
-	np_systemctl enable --now nextPYP-fetch || np_warn "Could not enable the container download."
+	np_systemctl start --no-block nextPYP-fetch || np_warn "Could not start the container download."
 }
 
 np_verify_dist() {

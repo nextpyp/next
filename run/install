@@ -1193,7 +1193,8 @@ download "$hereDo" "install-rprox" "$here" u=rwx,go=rx
 
 # Stage the compute container. A fresh interactive install leaves this to nextPYP-fetch.
 if [ "${PYP_FETCH:-}" = "background" ]; then
-  echo "if this window closes, the download continues; run nextpyp fetch-status to watch"
+  echo "The compute container is about 44 GiB. This installer will not wait for it."
+  echo "Watch the download with: \"$here/nextpyp\" fetch-status"
 else
 pyp_stage="$sharedExecDir/containers/.staging/$version"
 pyp_partial="$pyp_stage/pyp.sif.partial"

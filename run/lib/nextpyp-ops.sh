@@ -3764,6 +3764,7 @@ np_summary() { # version
 	done < <(printf '%s\n' "$extra")
 	if [ -n "${NP_CONTAINERS:-}" ] && [ ! -e "$NP_CONTAINERS/pyp.sif" ]; then
 		rows+=("pending: the compute container is not installed yet")
+		rows+=("watch: $(np_summary_invoke fetch-status)")
 	fi
 	[ -n "${NP_TRANSCRIPT:-}" ] && rows+=("transcript: $NP_TRANSCRIPT")
 	extra=$(np_command_path_note || true)
