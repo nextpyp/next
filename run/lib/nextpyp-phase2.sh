@@ -1209,8 +1209,14 @@ np_enable_background_fetch() {
 		np_systemctl enable --now nextPYP-fetch || np_warn "Could not enable nextPYP-fetch. Run: nextpyp fetch-containers"
 		return 0
 	fi
-	if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
-		systemd-run --user --unit nextpyp-fetch "$(np_config_bin >/dev/null; printf '%s' "${NP_SCRIPT:-$NP_HERE/nextpyp}")" fetch-containers \
+	if [ "${NP_USER_SYSTEMD:-}" = 1 ] || { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }; then
+		# A failed transient unit stays loaded. systemd-run then refuses the same name.
+		if "${NP_SYSTEMCTL_USER:-systemctl}" --user cat nextpyp-fetch >/dev/null 2>&1; then
+			np_say "Replacing the previous nextpyp-fetch service."
+			"${NP_SYSTEMCTL_USER:-systemctl}" --user stop nextpyp-fetch >/dev/null 2>&1 || true
+			"${NP_SYSTEMCTL_USER:-systemctl}" --user reset-failed nextpyp-fetch >/dev/null 2>&1 || true
+		fi
+		"${NP_SYSTEMD_RUN:-systemd-run}" --user --unit nextpyp-fetch "$(np_config_bin >/dev/null; printf '%s' "${NP_SCRIPT:-$NP_HERE/nextpyp}")" fetch-containers \
 			|| np_warn "Could not start a user download. Run: nextpyp fetch-containers"
 	else
 		np_say "Run nextpyp fetch-containers to resume the download. A user service is not available."

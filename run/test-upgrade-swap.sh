@@ -3798,6 +3798,40 @@ printf '%s\n' "$out" | grep -q 'DIR=/opt/nextpyp' || fail "an unset answer was n
 grep -q 'np_wizard_load' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not load saved answers"
 grep -q 'The next ``./install`` uses those answers' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say a re-run uses the saved answers"
 
+echo "154. a command outside the install tree finds the library, and a failed fetch unit is replaced"
+FIND=$SCRATCH/find-install
+mkdir -p "$FIND/bin" "$FIND/install/lib" "$FIND/home/.config/systemd/user"
+ln -s "$ROOT/lib/nextpyp-ops.sh" "$FIND/install/lib/nextpyp-ops.sh"
+ln -s "$ROOT/lib/nextpyp-phase2.sh" "$FIND/install/lib/nextpyp-phase2.sh"
+printf 'version = "test"\n' > "$FIND/install/installed.toml"
+cp "$ROOT/nextpyp" "$FIND/bin/nextpyp"
+chmod 0755 "$FIND/bin/nextpyp"
+printf 'ExecStart=%s/nextpyp start\n' "$FIND/install" > "$FIND/home/.config/systemd/user/nextpyp.service"
+out=$(HOME=$FIND/home XDG_CONFIG_HOME=$FIND/home/.config NP_CANON_DIR=$FIND/missing \
+	"$FIND/bin/nextpyp" fetch-status 2>&1) || fail "fetch-status could not find the install: $out"
+printf '%s\n' "$out" | grep -q 'No container download is recorded.' || fail "the user install was not used: $out"
+printf '%s\n' "$out" | grep -q 'operations library not found' && fail "the library was still missing: $out"
+cat > "$SCRATCH/userctl" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_USERCTL_LOG"
+exit 0
+EOF
+cat > "$SCRATCH/systemd-run" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$NP_RUN_LOG"
+exit 0
+EOF
+chmod 0755 "$SCRATCH/userctl" "$SCRATCH/systemd-run"
+: > "$SCRATCH/userctl.log"
+PYP_FETCH=background NP_USER_SYSTEMD=1 NP_HERE=$FIND/install NP_SCRIPT=$FIND/install/nextpyp \
+	NP_SYSTEMCTL_USER=$SCRATCH/userctl NP_USERCTL_LOG=$SCRATCH/userctl.log \
+	NP_SYSTEMD_RUN=$SCRATCH/systemd-run NP_RUN_LOG=$SCRATCH/systemd-run.log \
+	np_enable_background_fetch >"$SCRATCH/fetch-replace.out"
+grep -q 'Replacing the previous nextpyp-fetch service.' "$SCRATCH/fetch-replace.out" || fail "a loaded fetch unit was not replaced"
+grep -q -- '--user stop nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old fetch unit was not stopped"
+grep -q -- '--user reset-failed nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old fetch unit was not cleared"
+grep -q -- '--unit nextpyp-fetch' "$SCRATCH/systemd-run.log" || fail "the download was not started again: $(cat "$SCRATCH/systemd-run.log")"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
