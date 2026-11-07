@@ -3418,6 +3418,69 @@ np_health_poll() {
 	return 1
 }
 
+# MongoDB 4.4 puts its socket in /tmp unless the config says otherwise.
+np_mongo_sock() {
+	printf '%s' "${NP_MONGO_SOCK:-/tmp/mongodb-27017.sock}"
+}
+
+np_mongo_listening() {
+	if [ -n "${NP_MONGO_LISTEN:-}" ]; then
+		[ "$NP_MONGO_LISTEN" = 1 ]
+		return
+	fi
+	timeout 1 bash -c 'echo >/dev/tcp/127.0.0.1/27017' >/dev/null 2>&1
+}
+
+# A leftover socket in sticky /tmp is removed when this account can. A live database is left alone.
+np_clear_mongo_socket() {
+	local sock owner
+	sock=$(np_mongo_sock)
+	[ -e "$sock" ] || return 0
+	if np_mongo_listening; then
+		np_warn "MongoDB is already listening on port 27017. Its socket was left in place: $sock"
+		return 0
+	fi
+	np_say "Removing a leftover MongoDB socket: $sock"
+	rm -f "$sock" 2>/dev/null || true
+	if [ -e "$sock" ]; then
+		owner=$(stat -c '%U' "$sock" 2>/dev/null || echo unknown)
+		np_warn "$sock is owned by $owner and was not removed."
+		np_say "Only $owner can delete a file in /tmp. Run: sudo rm -f $sock"
+	fi
+}
+
+# The container's init script substitutes these two tokens. The socket stays in the install tree.
+np_write_mongo_template() { # destination
+	local dest=$1
+	mkdir -p "$(dirname "$dest")"
+	cat > "$dest" << 'EOF'
+systemLog:
+  destination: file
+  logAppend: true
+  logRotate: reopen
+  path: $NEXTPYP_LOCAL/logs/mongod.log
+
+storage:
+  dbPath: $NEXTPYP_LOCAL/db
+  journal:
+    enabled: true
+  wiredTiger:
+    engineConfig:
+      cacheSizeGB: $NEXTPYP_DATABASE_MEMGB
+
+processManagement:
+  fork: false
+  timeZoneInfo: /usr/share/zoneinfo
+
+net:
+  port: 27017
+  bindIp: localhost
+  bindIpAll: false
+  unixDomainSocket:
+    pathPrefix: $NEXTPYP_LOCAL/db
+EOF
+}
+
 # The instance process is up before MongoDB and the website listen.
 # Wait, then print the address. On failure, show the startup logs.
 np_start_show_boot_log() {
