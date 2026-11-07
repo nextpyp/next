@@ -32,7 +32,11 @@ fi
 
 
 # determine what capabilities we have
-if [ "$(whoami)" = "root" ]; then
+me=$(whoami)
+if [ -n "${NP_WHOAMI:-}" ]; then
+  me=$NP_WHOAMI
+fi
+if [ "$me" = "root" ]; then
 
   admin="$SUDO_USER"
   echo "Uninstalling in root mode (admin=$admin): Will remove OS integrations"
@@ -160,7 +164,32 @@ fi
 echo "Uninstalling nextPYP ..."
 
 
-if [ "$oscaps" = "root" ]; then
+# Unlinking a directory needs write permission on its parent. local and shared
+# belong to the service account, and a root-owned install directory does not let
+# that account remove them. Root removes the path when the owner cannot.
+remove_path() { # path
+  path=$1
+  parent=$(dirname "$path")
+  do=
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    do=$(folder_do "$path")
+  else
+    return 0
+  fi
+  if [ "$oscaps" = "root" ] && [ -n "$do" ]; then
+    owner=$(folder_owner "$path")
+    if ! sudo -u "$owner" test -w "$parent" 2>/dev/null; then
+      do=
+    fi
+  fi
+  # shellcheck disable=SC2086
+  if ! $do rm -rf "$path"; then
+    echo "ERROR: could not delete $path" >&2
+    return 1
+  fi
+}
+
+if [ "$oscaps" = "root" ] && [ -z "${NP_UNINSTALL_HERE:-}" ]; then
 
   # uninstall systemd integrations. The unit names live in one list with doctor and support-bundle.
   ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
@@ -182,8 +211,10 @@ fi
 
 
 # delete the executables from the bin dir
-rm "$binDir/nextpyp" 2> /dev/null
-rm "$binDir/nextpyp-host-processor" 2> /dev/null
+if [ -z "${NP_UNINSTALL_HERE:-}" ]; then
+  rm "$binDir/nextpyp" 2> /dev/null
+  rm "$binDir/nextpyp-host-processor" 2> /dev/null
+fi
 
 
 # delete the files the installer downloaded
@@ -217,13 +248,17 @@ for failed in "$installDir"/failed-*; do
 done
 
 if [ "$purge" = 1 ]; then
-  localDo=$(folder_do "$localDir")
-  $localDo rm -rf "$localDir"
-  $sharedDataDo rm -rf "$sharedDataDir"
-  $sharedExecDo rm -f "$sharedExecDir/config.toml"
-  $installDo rm -rf "$installDir/workflows"
+  purge_ok=0
+  remove_path "$localDir" || purge_ok=1
+  remove_path "$sharedDataDir" || purge_ok=1
+  remove_path "$sharedExecDir/config.toml" || purge_ok=1
+  remove_path "$installDir/workflows" || purge_ok=1
   if [ -d "$installDir/logs" ]; then
-    $installDo rm -rf "$installDir/logs"
+    remove_path "$installDir/logs" || purge_ok=1
+  fi
+  if [ "$purge_ok" != 0 ]; then
+    echo "ERROR: Some data folders are still present." >&2
+    exit 1
   fi
   echo "Deleted the data folders named above."
   if [ -f "$installDir/uninstall" ]; then

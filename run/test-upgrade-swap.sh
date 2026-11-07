@@ -1979,6 +1979,19 @@ NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=purge sh "$ROOT/uninstall" --purge > "$TR
 [ ! -e "$TREE/workflows" ] || fail "a confirmed purge left workflows"
 rm -rf "$TREE"
 
+echo "98b. a root purge removes service folders whose parent is not writable by that account"
+TREE=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-purge-root.XXXXXX")
+mkdir -p "$TREE/local" "$TREE/shared" "$TREE/sharedExec" "$TREE/bin"
+printf 'cfg' > "$TREE/sharedExec/config.toml"
+printf '#!/bin/sh\nif [ "$1" = "-u" ]; then shift 2; fi\nif [ "$1" = "test" ]; then exit 1; fi\nexec "$@"\n' > "$TREE/bin/sudo"
+chmod 0755 "$TREE/bin/sudo"
+PATH="$TREE/bin:$PATH" NP_WHOAMI=root NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=purge \
+	sh "$ROOT/uninstall" --purge > "$TREE/yes"
+[ ! -e "$TREE/local" ] || fail "root purge left local/: $(cat "$TREE/yes")"
+[ ! -e "$TREE/shared" ] || fail "root purge left shared/"
+[ ! -f "$TREE/sharedExec/config.toml" ] || fail "root purge left config.toml"
+rm -rf "$TREE"
+
 echo "99. restorecon runs only when SELinux is enforcing"
 GE=$SCRATCH/getenforce
 RC=$SCRATCH/restorecon
