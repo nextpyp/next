@@ -101,7 +101,7 @@ data class StandaloneRequest(
 
 		if (numGpus != null && numGpus > config.availableGpus) {
 			val hint = if (config.availableGpus == 0) {
-				" The website counted no GPUs. If this machine has one, add PYP_NV=true to install.env and run nextpyp restart," +
+				" The website counted no GPUs. If this machine has one, add PYP_NV=true or PYP_ROCM=true to install.env and run nextpyp restart," +
 				" or set availableGpus under [standalone] in config.toml."
 			} else {
 				" Lower the job's GPU count, or raise availableGpus under [standalone] in config.toml."

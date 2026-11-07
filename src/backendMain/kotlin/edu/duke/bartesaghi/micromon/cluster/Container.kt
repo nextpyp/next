@@ -97,7 +97,7 @@ sealed interface Container {
 				|
 				|show_help() {
 				|	echo "nextpyp container launcher usage:"
-				|	echo "  launcher [--id <id>] [--sif <sif_path>] [--pwd <pwd_path>] [--nv] [--host-srun] -- <cmd>"
+				|	echo "  launcher [--id <id>] [--sif <sif_path>] [--pwd <pwd_path>] [--nv] [--rocm] [--host-srun] -- <cmd>"
 				|	echo "where:"
 				|	echo "  <id> is the id of the container"
 				|	echo "    one of: [${all.joinToString(", ") { it.id }}]"
@@ -107,6 +107,7 @@ sealed interface Container {
 				|	echo "  <pwd_path> is the working directory of the process to be launched."
 				|	echo "             If no path is given, the path \`/tmp\` is used."
 				|	echo "  --nv turns on apptainer's NVidia support."
+				|	echo "  --rocm turns on apptainer's AMD ROCm support."
 				|	echo "  --host-srun binds the host SLURM client into the container, so multi-node"
 				|	echo "             MPI jobs can start remote daemons with srun."
 				|	echo "  <cmd> is the command (including arguments) of the process to run inside the container."
@@ -122,6 +123,7 @@ sealed interface Container {
 				|sif_path=
 				|pwd_path=/tmp
 				|use_nv=0
+				|use_rocm=0
 				|use_host_srun=0
 				|
 				|# parse arguments
@@ -167,6 +169,10 @@ sealed interface Container {
 				|			use_nv=1
 				|			;;
 				|
+				|		--rocm)
+				|			use_rocm=1
+				|			;;
+				|
 				|		--host-srun)
 				|			use_host_srun=1
 				|			;;
@@ -193,6 +199,9 @@ sealed interface Container {
 				|extra_apptainer_args=
 				|if [ "${d}use_nv" = 1 ]; then
 				|	extra_apptainer_args="${d}extra_apptainer_args --nv"
+				|fi
+				|if [ "${d}use_rocm" = 1 ]; then
+				|	extra_apptainer_args="${d}extra_apptainer_args --rocm"
 				|fi
 				|
 				|host_slurm_libdir=

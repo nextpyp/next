@@ -482,6 +482,9 @@ case "$1" in
     if np_want_nv; then
       apptainerargs+=(--nv)
     fi
+    if np_want_rocm; then
+      apptainerargs+=(--rocm)
+    fi
 
     # set the container path
     apptainerargs+=("$container")

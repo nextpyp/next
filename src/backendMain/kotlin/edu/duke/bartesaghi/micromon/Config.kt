@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon
 
 import com.sun.management.UnixOperatingSystemMXBean
 import edu.duke.bartesaghi.micromon.cluster.Commands
+import edu.duke.bartesaghi.micromon.linux.countAmdGpus
 import edu.duke.bartesaghi.micromon.linux.countCudaGpus
 import edu.duke.bartesaghi.micromon.linux.userprocessor.UserSwitchCommands
 import edu.duke.bartesaghi.micromon.services.AuthType
@@ -179,7 +180,7 @@ class Config(toml: String) {
 				val totalBytes = (os.totalPhysicalMemorySize*0.8).toLong()
 				(totalBytes/1024/1024/1024).toInt()
 			}
-			val defaultAvailableGpus = countCudaGpus()
+			val defaultAvailableGpus = countCudaGpus() + countAmdGpus()
 		}
 	}
 	val standalone: Standalone?

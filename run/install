@@ -1292,7 +1292,7 @@ EOF
     PYP_STORAGE="${storageDir:-${PYP_STORAGE:-}}" \
     PYP_SCRATCH="${scratchDir:-${PYP_SCRATCH:-}}" \
     PYP_ADMIN="${admin:-${PYP_ADMIN:-}}" \
-      bash -c 'source "$1"; if [ -z "${PYP_NV:-}" ] && np_want_nv; then PYP_NV=true; echo "GPU detected: the containers will start with --nv (PYP_NV=true in install.env)"; fi; np_record_install_choices "$2"; np_share_admin_file "$3" >/dev/null; np_install_env_add_proxies "$2"' \
+      bash -c 'source "$1"; if [ -z "${PYP_NV:-}" ] && np_want_nv; then PYP_NV=true; echo "GPU detected: the containers will start with --nv (PYP_NV=true in install.env)"; fi; if [ -z "${PYP_ROCM:-}" ] && np_want_rocm; then PYP_ROCM=true; echo "AMD GPU detected: the containers will start with --rocm (PYP_ROCM=true in install.env)"; fi; np_record_install_choices "$2"; np_share_admin_file "$3" >/dev/null; np_install_env_add_proxies "$2"' \
       _ "$ops_lib" "$here/install.env" "$here/installed.toml"
   fi
 }

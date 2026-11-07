@@ -2611,7 +2611,7 @@ np_apply_install_env() {
 				;;
 		esac
 		case "$key" in
-			PYP_USER | PYP_GROUP | PYP_LOCAL | PYP_SHARED_DATA | PYP_SHARED_EXEC | PYP_STORAGE | PYP_SCRATCH | PYP_WWW | PYP_DIST | PYP_BACKUP_DB | PYP_BACKUP_DB_MAX_GB | PYP_KEEP_PREVIOUS | PYP_ALLOW_DOWNGRADE | PYP_REQUIRE_SIGNATURE | PYP_RELEASE_KEYRING | PYP_PRUNE_TIMER | PYP_ADMIN | PYP_ADMIN_GROUP | PYP_NV | http_proxy | https_proxy | HTTP_PROXY | HTTPS_PROXY | no_proxy | NO_PROXY)
+			PYP_USER | PYP_GROUP | PYP_LOCAL | PYP_SHARED_DATA | PYP_SHARED_EXEC | PYP_STORAGE | PYP_SCRATCH | PYP_WWW | PYP_DIST | PYP_BACKUP_DB | PYP_BACKUP_DB_MAX_GB | PYP_KEEP_PREVIOUS | PYP_ALLOW_DOWNGRADE | PYP_REQUIRE_SIGNATURE | PYP_RELEASE_KEYRING | PYP_PRUNE_TIMER | PYP_ADMIN | PYP_ADMIN_GROUP | PYP_NV | PYP_ROCM | http_proxy | https_proxy | HTTP_PROXY | HTTPS_PROXY | no_proxy | NO_PROXY)
 				if [ -z "${!key:-}" ]; then
 					export "$key=$value"
 				fi
@@ -2635,7 +2635,7 @@ np_record_install_choices() { # install.env path
 	local file=$1 key value
 	[ -f "$file" ] || return 0
 	for key in PYP_STORAGE PYP_SCRATCH PYP_ADMIN PYP_ADMIN_GROUP PYP_BACKUP_DB \
-		PYP_BACKUP_DB_MAX_GB PYP_KEEP_PREVIOUS PYP_NV PYP_WWW PYP_REQUIRE_SIGNATURE PYP_PRUNE_TIMER \
+		PYP_BACKUP_DB_MAX_GB PYP_KEEP_PREVIOUS PYP_NV PYP_ROCM PYP_WWW PYP_REQUIRE_SIGNATURE PYP_PRUNE_TIMER \
 		PYP_BINDS PYP_REMOTE PYP_WEBHOST PYP_AUTH PYP_SLURM_HOST PYP_SLURM_PATH PYP_SLURM_LOCAL \
 		PYP_FETCH PYP_PROFILE PYP_DOMAIN PYP_USER_SERVICE PYP_QUEUES PYP_GPU_QUEUES \
 		PYP_MIRROR PYP_DOWNLOAD_LIMIT PYP_CONTAINER_SOURCE PYP_CLI_SHARE PYP_TRUSTED_PROXIES
@@ -5215,6 +5215,43 @@ np_want_nv() {
 	[ -d "${NP_NVIDIA_PROC:-/proc/driver/nvidia}" ]
 }
 
+# 0 when the container should be started with --rocm.
+# PYP_ROCM=true or on forces it. PYP_ROCM=false or off forces it off.
+# Otherwise a GPU is rocm-smi on PATH, /dev/kfd, or an AMD /dev/dri/renderD* node.
+# NVIDIA cards also create render nodes, so a node counts only when its sysfs
+# vendor is 1002, unless NP_ROCM_DRI points the probe at a test directory.
+# NP_ROCM_SMI, NP_ROCM_KFD, and NP_ROCM_DRI replace those names in tests.
+np_want_rocm() {
+	case "${PYP_ROCM:-}" in
+		true | on | yes) return 0 ;;
+		false | off | no) return 1 ;;
+	esac
+	if command -v "${NP_ROCM_SMI:-rocm-smi}" >/dev/null 2>&1; then
+		return 0
+	fi
+	if [ -e "${NP_ROCM_KFD:-/dev/kfd}" ]; then
+		return 0
+	fi
+	np_rocm_render
+}
+
+np_rocm_render() {
+	local dri node base vendor
+	dri=${NP_ROCM_DRI:-/dev/dri}
+	for node in "$dri"/renderD*; do
+		[ -e "$node" ] || continue
+		if [ -n "${NP_ROCM_DRI:-}" ]; then
+			return 0
+		fi
+		base=$(basename "$node")
+		vendor=$(cat "/sys/class/drm/$base/device/vendor" 2>/dev/null || true)
+		case "$vendor" in
+			0x1002 | 0X1002) return 0 ;;
+		esac
+	done
+	return 1
+}
+
 # Standalone only: warn when this machine has a GPU but the website counted none.
 # The website prints its [standalone] summary at startup; the last one in the log is read.
 # A value set in config.toml is the administrator's choice and is not questioned.
@@ -5226,7 +5263,9 @@ np_doctor_gpu() {
 	if grep -q '^[[:space:]]*\[slurm\]' "$config" 2>/dev/null; then
 		return 0
 	fi
-	np_want_nv || return 0
+	if ! np_want_nv && ! np_want_rocm; then
+		return 0
+	fi
 	log=${NP_LOCAL:-}/logs/micromon
 	[ -f "$log" ] || return 0
 	count=$(LC_ALL=C grep 'available gpus:' "$log" | tail -n 1 | sed 's/.*available gpus:[[:space:]]*//' | tr -cd '0-9')
@@ -5241,7 +5280,13 @@ np_doctor_gpu() {
 	fi
 	np_warn "This machine has a GPU, but the website counted 0 GPUs."
 	np_say "Jobs that ask for a GPU will wait forever for one."
-	np_say "Add PYP_NV=true to $NP_HERE/install.env and run: nextpyp restart"
+	if np_want_rocm && ! np_want_nv; then
+		np_say "Add PYP_ROCM=true to $NP_HERE/install.env and run: nextpyp restart"
+	elif np_want_nv && np_want_rocm; then
+		np_say "Add PYP_NV=true and PYP_ROCM=true to $NP_HERE/install.env and run: nextpyp restart"
+	else
+		np_say "Add PYP_NV=true to $NP_HERE/install.env and run: nextpyp restart"
+	fi
 	np_say "Or set availableGpus under [standalone] in config.toml."
 	np_say "https://nextpyp.app/docs/help/troubleshooting.html"
 	return 1
@@ -5337,6 +5382,19 @@ np_smoke() {
 			if [ -n "$driver" ] || [ -n "$cuda" ]; then
 				np_say "GPU driver: ${driver:-unknown}. CUDA: ${cuda:-unknown}."
 			fi
+		fi
+	fi
+	if np_want_rocm || [ "${NP_SMOKE_ROCM:-}" = 1 ]; then
+		local rocm_rc=0
+		np_say "smoke: AMD GPU device in $pyp"
+		"$runner" exec --no-home --rocm "$pyp" test -e /dev/kfd || rocm_rc=$?
+		if [ "$rocm_rc" != 0 ]; then
+			np_warn "The compute container did not see the AMD GPU."
+			np_say "Expected /dev/kfd inside the container."
+			np_say "PYP_ROCM=true forces --rocm. PYP_ROCM=false leaves it off."
+			failed=1
+		else
+			np_say "AMD GPU: /dev/kfd is visible."
 		fi
 	fi
 	if [ "$failed" = 1 ]; then

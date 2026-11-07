@@ -2315,6 +2315,47 @@ if grep -q 'ignore these warnings' "$ROOT/nextpyp"; then
 fi
 grep -q '/dev/nvidia0' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name the GPU device"
 
+echo "111b. --rocm is used only when an AMD GPU is present"
+KFD=$SCRATCH/kfd
+: > "$KFD"
+ROCMDIR=$SCRATCH/dri
+mkdir -p "$ROCMDIR"
+: > "$ROCMDIR/renderD128"
+export NP_ROCM_SMI=no-such-rocm-smi
+if NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm; then
+	fail "a machine without an AMD GPU asked for --rocm"
+fi
+NP_ROCM_KFD=$KFD NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm || fail "a kfd device did not ask for --rocm"
+NP_ROCM_KFD=$NONE NP_ROCM_DRI=$ROCMDIR np_want_rocm || fail "a render node did not ask for --rocm"
+NP_ROCM_SMI=sh NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm || fail "rocm-smi on PATH did not ask for --rocm"
+if PYP_ROCM=false NP_ROCM_KFD=$KFD NP_ROCM_DRI=$ROCMDIR np_want_rocm; then
+	fail "PYP_ROCM=false still asked for --rocm"
+fi
+if PYP_ROCM=off NP_ROCM_KFD=$KFD np_want_rocm; then
+	fail "PYP_ROCM=off still asked for --rocm"
+fi
+PYP_ROCM=on NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm || fail "PYP_ROCM=on did not ask for --rocm"
+PYP_ROCM=true NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm || fail "PYP_ROCM=true did not ask for --rocm"
+if PYP_ROCM=true NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE np_want_nv; then
+	fail "PYP_ROCM=true asked for --nv"
+fi
+if PYP_NV=true NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri np_want_rocm; then
+	fail "PYP_NV=true asked for --rocm"
+fi
+grep -q 'np_want_rocm; then PYP_ROCM=true' "$ROOT/install" || fail "install does not record a detected AMD GPU as PYP_ROCM=true"
+: > "$GPUENV"
+PYP_ROCM=true np_record_install_choices "$GPUENV"
+grep -qx 'PYP_ROCM=true' "$GPUENV" || fail "PYP_ROCM=true was not recorded in install.env"
+: > "$GPUENV"
+PYP_ROCM= np_record_install_choices "$GPUENV"
+if grep -q 'PYP_ROCM' "$GPUENV"; then
+	fail "an absent AMD GPU was recorded in install.env"
+fi
+grep -q 'np_want_rocm' "$ROOT/nextpyp" || fail "start does not use the AMD GPU check"
+grep -q 'PYP_ROCM' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/cluster/Commands.kt" || fail "GPU jobs do not read PYP_ROCM"
+grep -q -- '--rocm' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/cluster/Container.kt" || fail "the launcher has no --rocm flag"
+grep -q 'PYP_ROCM' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/computing.rst" || fail "the computing page does not name PYP_ROCM"
+
 echo "112. a server without resume is named, and a partial file says where it continues"
 unset NP_RANGES_CHECKED
 HDR=$SCRATCH/headers-none
@@ -3183,6 +3224,38 @@ out=$(NP_HERE=$GPUH NP_CONTAINERS=$GPUH/containers NP_APPTAINER=$SCRATCH/smi-bad
 printf '%s\n' "$out" | grep -q 'The driver inside the container must match the host driver.' || fail "a GPU failure did not name the driver"
 grep -q 'GPU driver:' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the GPU driver line"
 
+echo "138b. the AMD smoke test checks /dev/kfd"
+cat > "$SCRATCH/rocm-ok" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_APPTAINER_LOG"
+exit 0
+EOF
+chmod 0755 "$SCRATCH/rocm-ok"
+: > "$SCRATCH/rocm-smoke.log"
+out=$(NP_HERE=$GPUH NP_CONTAINERS=$GPUH/containers NP_APPTAINER=$SCRATCH/rocm-ok \
+	NP_APPTAINER_LOG=$SCRATCH/rocm-smoke.log NP_SMOKE_ROCM=1 \
+	NP_NVIDIA_SMI=no-such-nvidia-smi NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE \
+	NP_ROCM_SMI=no-such-rocm-smi NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri \
+	np_smoke)
+printf '%s\n' "$out" | grep -q 'AMD GPU: /dev/kfd is visible.' || fail "a visible AMD device was not reported: $out"
+grep -q -- '--rocm' "$SCRATCH/rocm-smoke.log" || fail "the AMD smoke did not pass --rocm"
+grep -q 'test -e /dev/kfd' "$SCRATCH/rocm-smoke.log" || fail "the AMD smoke did not check /dev/kfd"
+cat > "$SCRATCH/rocm-bad" << 'EOF'
+#!/bin/sh
+case "$*" in
+	*--rocm*) exit 1 ;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/rocm-bad"
+out=$(NP_HERE=$GPUH NP_CONTAINERS=$GPUH/containers NP_APPTAINER=$SCRATCH/rocm-bad NP_SMOKE_ROCM=1 \
+	NP_NVIDIA_SMI=no-such-nvidia-smi NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$NONE \
+	NP_ROCM_SMI=no-such-rocm-smi NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri \
+	np_smoke || true)
+printf '%s\n' "$out" | grep -q 'The compute container did not see the AMD GPU.' || fail "a missing AMD device was not named: $out"
+printf '%s\n' "$out" | grep -q 'Expected /dev/kfd inside the container.' || fail "the AMD smoke did not name /dev/kfd: $out"
+grep -q 'did not see the AMD GPU' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name the AMD GPU smoke warning"
+
 echo "139. activation refuses a live socket, a user service, or an Apptainer instance"
 LIVE=$SCRATCH/live-svc
 mkdir -p "$LIVE/local/sock"
@@ -3466,7 +3539,7 @@ mkdir -p "$GD/local/logs" "$GD/containers"
 printf "[web]\nlocalDir = '%s/local'\n" "$GD" > "$GD/config.toml"
 printf 'Configuration:\n[standalone]\n     available cpus:  7\n     available gpus:  0\n' > "$GD/local/logs/micromon"
 gpu_doctor() { # extra env
-	( export NP_HERE=$GD NP_LOCAL=$GD/local NP_SHARED=$GD/shared NP_SHARED_EXEC=$GD NP_NVIDIA_SMI=no-such-nvidia-smi NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$PROC "$@"; np_doctor_gpu )
+	( export NP_HERE=$GD NP_LOCAL=$GD/local NP_SHARED=$GD/shared NP_SHARED_EXEC=$GD NP_NVIDIA_SMI=no-such-nvidia-smi NP_NVIDIA_DEV=$NONE NP_NVIDIA_PROC=$PROC NP_ROCM_SMI=no-such-rocm-smi NP_ROCM_KFD=$NONE NP_ROCM_DRI=$SCRATCH/no-such-dri "$@"; np_doctor_gpu )
 }
 out=$(gpu_doctor PYP_NV= 2>&1) && fail "a GPU machine with 0 counted GPUs passed"
 printf '%s\n' "$out" | grep -q 'This machine has a GPU, but the website counted 0 GPUs.' || fail "the zero count was not named: $out"
@@ -3474,6 +3547,8 @@ printf '%s\n' "$out" | grep -q "Add PYP_NV=true to $GD/install.env and run: next
 out=$(gpu_doctor PYP_NV= NP_NVIDIA_PROC=$NONE 2>&1) || fail "a machine without a GPU was warned: $out"
 [ -z "$out" ] || fail "a machine without a GPU printed: $out"
 out=$(gpu_doctor PYP_NV=false 2>&1) || fail "PYP_NV=false was warned: $out"
+out=$(gpu_doctor PYP_NV=false PYP_ROCM= NP_NVIDIA_PROC=$NONE NP_ROCM_KFD=$GPU 2>&1) && fail "an AMD machine with 0 counted GPUs passed"
+printf '%s\n' "$out" | grep -q "Add PYP_ROCM=true to $GD/install.env and run: nextpyp restart" || fail "the AMD fix was not named: $out"
 printf 'Configuration:\n     available gpus:  0\nlater\n     available gpus:  2\n' > "$GD/local/logs/micromon"
 out=$(gpu_doctor PYP_NV= 2>&1) || fail "a counted GPU was warned: $out"
 printf '%s\n' "$out" | grep -q 'standalone GPUs: 2' || fail "the last count was not read: $out"

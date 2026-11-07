@@ -377,6 +377,22 @@ class CommandsGrid(
 }
 
 
+internal fun gpuApptainerFlags(): List<String> {
+	val rocm = envFlag("PYP_ROCM")
+	val nv = envFlag("PYP_NV")
+	return when {
+		rocm && nv -> listOf("--nv", "--rocm")
+		rocm -> listOf("--rocm")
+		else -> listOf("--nv")
+	}
+}
+
+private fun envFlag(name: String): Boolean =
+	when (System.getenv(name)?.lowercase()) {
+		"true", "on", "yes" -> true
+		else -> false
+	}
+
 /**
  * Returns a function that wraps a command within a apptainer launch command
  */
@@ -395,14 +411,16 @@ private fun apptainerWrapper(job: ClusterJob, container: Container): (String) ->
 	prefix.add("--pwd")
 	prefix.add("\"${job.dir}\"")
 
-	// turn on NVidia support if the job requested a GPU specifically
+	// Bind the GPU vendor this install recorded. PYP_ROCM without PYP_NV is AMD.
+	// Both set passes both flags. Neither set keeps --nv, which is what existing
+	// NVIDIA clusters already do.
 	val requestedGpu = job.argsParsed
 		.firstOrNull { (name, _) -> name == "gres" }
 		?.let { (_, value) -> Gres.parseAll(value) }
 		?.any { it.isGpu }
 		?: false
 	if (requestedGpu) {
-		prefix.add("--nv")
+		prefix.addAll(gpuApptainerFlags())
 	}
 
 	// multi-node jobs start their remote MPI daemons with the host srun,
