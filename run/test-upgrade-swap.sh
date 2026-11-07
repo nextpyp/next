@@ -3067,6 +3067,8 @@ grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/defa
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
+[ "$(np_prompt_without_yesno_hint 'Install Apptainer now? [Y/n]')" = "Install Apptainer now?" ] || fail "a yes/no question keeps two defaults"
+[ "$(np_prompt_without_yesno_hint 'Use it anyway? [y/N]')" = "Use it anyway?" ] || fail "a no-default question keeps two defaults"
 printf '0\n' > "$SCRATCH/yn.count"
 out=$(
 	np_ask() {

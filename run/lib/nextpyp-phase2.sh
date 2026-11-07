@@ -399,8 +399,19 @@ np_installer_vars_set() {
 	return 1
 }
 
+# Questions used to carry their own [Y/n]. np_ask also prints the real default,
+# so a saved "no" was shown as [Y/n] [N].
+np_prompt_without_yesno_hint() {
+	case "$1" in
+		*' [Y/n]') printf '%s' "${1% \[Y/n\]}" ;;
+		*' [y/N]') printf '%s' "${1% \[y/N\]}" ;;
+		*) printf '%s' "$1" ;;
+	esac
+}
+
 np_ask() { # prompt, default
 	local prompt=$1 def=$2 ans
+	prompt=$(np_prompt_without_yesno_hint "$prompt")
 	if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
 		printf '%s\n' "$def"
 		return 0
