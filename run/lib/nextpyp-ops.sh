@@ -3418,6 +3418,38 @@ np_health_poll() {
 	return 1
 }
 
+# The instance process is up before MongoDB and the website listen.
+# Wait, then print the address. On failure, show the startup logs.
+np_start_show_boot_log() {
+	local log
+	for log in "${NP_LOCAL:-}/logs/init.log" "${NP_LOCAL:-}/logs/micromon" "${NP_LOCAL:-}/logs/mongod"; do
+		if [ -f "$log" ]; then
+			np_say "Last lines of $log:"
+			tail -n 20 "$log" || true
+		fi
+	done
+}
+
+np_start_wait() { # local dir
+	local port
+	if [ -n "${1:-}" ]; then
+		NP_LOCAL=$1
+	fi
+	port=$(np_toml_get "$(np_config_file)" port)
+	[ -n "$port" ] || port=8080
+	if [ -z "${NP_HEALTH_MAX:-}" ]; then
+		NP_HEALTH_MAX=180
+	fi
+	if np_health_poll; then
+		return 0
+	fi
+	np_start_show_boot_log
+	np_say "ERROR: The instance started, but nothing answered at http://127.0.0.1:${port}/."
+	np_say "       The website was still starting, or it stopped during startup."
+	np_say "       Read ${NP_LOCAL:-}/logs/init.log, ${NP_LOCAL:-}/logs/micromon, and ${NP_LOCAL:-}/logs/mongod."
+	return 1
+}
+
 np_health_timeout() {
 	local log
 	np_load_paths

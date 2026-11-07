@@ -1356,6 +1356,8 @@ EOF
 chmod +x "$SCRATCH/health-ok"
 out=$(NP_HERE=$HEALTH NP_LOCAL=$HEALTH NP_HEALTH_FETCH=$SCRATCH/health-ok NP_TRANSCRIPT=$HEALTH/upgrade.log PYP_DOMAIN=next.example.edu SSH_CONNECTION="1 2 22 3" np_health_poll)
 printf '%s\n' "$out" | grep -q 'Open: https://next.example.edu/' || fail "the configured address was not printed"
+printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "the first-login hint was missing"
+printf '%s\n' "$out" | grep -q "transcript: $HEALTH/upgrade.log" || fail "the transcript path was missing"
 unset PYP_DOMAIN
 url=$(NP_HERE=$HEALTH np_health_open_url 8080)
 [ "$url" = "https://next.example.edu/" ] || fail "webhost was ignored without PYP_DOMAIN: $url"
@@ -1365,14 +1367,25 @@ url=$(NP_HERE=$HEALTH np_health_open_url 8080)
 printf 'host = "0.0.0.0"\nport = "9090"\n' > "$HEALTH/config.toml"
 url=$(NP_HERE=$HEALTH np_health_open_url 9090)
 [ "$url" = "http://$(hostname -f 2>/dev/null || hostname):9090/" ] || fail "an open bind did not use this machine: $url"
-grep -q 'np_health_announce' "$ROOT/nextpyp" || fail "start does not print the address"
-printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "the first-login hint was missing"
-printf '%s\n' "$out" | grep -q "transcript: $HEALTH/upgrade.log" || fail "the transcript path was missing"
+grep -q 'np_start_wait' "$ROOT/nextpyp" || fail "start does not wait for the website"
+WAIT=$SCRATCH/start-wait
+mkdir -p "$WAIT/logs"
+printf 'port = "8080"\nauth = "login"\n' > "$WAIT/config.toml"
+printf 'booting\n' > "$WAIT/logs/init.log"
+out=$(NP_HERE=$WAIT NP_LOCAL=$WAIT NP_HEALTH_FETCH=$SCRATCH/health-ok NP_HEALTH_MAX=1 np_start_wait)
+printf '%s\n' "$out" | grep -q 'Open: http://127.0.0.1:8080/' || fail "start did not print the address after the site answered: $out"
 cat > "$SCRATCH/health-no" << 'EOF'
 #!/bin/sh
 exit 1
 EOF
 chmod +x "$SCRATCH/health-no"
+set +e
+out=$(NP_HERE=$WAIT NP_LOCAL=$WAIT NP_HEALTH_FETCH=$SCRATCH/health-no NP_HEALTH_MAX=1 np_start_wait)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a silent website exited $rc, expected 1"
+printf '%s\n' "$out" | grep -q 'nothing answered at http://127.0.0.1:8080/' || fail "a silent website was not named: $out"
+printf '%s\n' "$out" | grep -q 'booting' || fail "the startup log was not shown: $out"
 i=1
 while [ "$i" -le 25 ]; do
 	printf 'log line %s\n' "$i" >> "$HEALTH/logs/micromon"
