@@ -187,8 +187,8 @@ rm "$binDir/nextpyp-host-processor" 2> /dev/null
 
 
 # delete the files the installer downloaded
+# uninstall stays until --purge, so the follow-up command still exists
 $installDo rm "$installDir/nextPYP.sif" 2> /dev/null
-$installDo rm "$installDir/uninstall" 2> /dev/null
 $installDo rm "$installDir/install-rprox" 2> /dev/null
 $installDo rm "$installDir/user-processor" 2> /dev/null
 $sharedExecDo rm -rf "$sharedExecDir/containers" 2> /dev/null
@@ -226,6 +226,9 @@ if [ "$purge" = 1 ]; then
     $installDo rm -rf "$installDir/logs"
   fi
   echo "Deleted the data folders named above."
+  if [ -f "$installDir/uninstall" ]; then
+    $installDo rm -f "$installDir/uninstall"
+  fi
 else
   echo "Left in place:"
   echo "  $localDir"
@@ -237,7 +240,7 @@ else
       echo "  database backup: $snap"
     fi
   done
-  echo "To delete these as well, run: ./uninstall --purge"
+  echo "To delete these as well, run: sh \"$(realpath "$0")\" --purge"
 fi
 
 echo "Finished uninstalling nextPYP"

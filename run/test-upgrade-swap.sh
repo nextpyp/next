@@ -235,13 +235,17 @@ printf 'live' > "$TREE/local/db/mongod.lock"
 printf 'old' > "$TREE/local/db.previous-1/mongod.lock"
 printf 'ver' > "$TREE/installed.toml"
 printf 'ops' > "$TREE/lib/nextpyp-ops.sh"
+printf 'keep\n' > "$TREE/uninstall"
 NP_UNINSTALL_HERE="$TREE" sh "$ROOT/uninstall" > "$TREE/out"
 [ ! -f "$TREE/installed.toml" ] || fail "installed.toml was kept"
 [ ! -d "$TREE/previous" ] || fail "previous/ was kept"
 [ ! -d "$TREE/.staging" ] || fail "staging was kept"
+[ -f "$TREE/uninstall" ] || fail "uninstall removed itself before purge"
 [ -e "$TREE/local/db.previous-1" ] || fail "database backup was removed"
 [ -f "$TREE/local/db/mongod.lock" ] || fail "live database was removed"
 grep -q 'database backup' "$TREE/out" || fail "database backup was not listed"
+grep -q "sh \"$(realpath "$ROOT/uninstall")\" --purge" "$TREE/out" || fail "the purge command does not name this script: $(cat "$TREE/out")"
+grep -q './uninstall --purge' "$TREE/out" && fail "the purge command depends on the current directory"
 rm -rf "$TREE"
 
 echo "14. doctor reports a healthy tree, and a second process cannot take the lock"
@@ -1919,6 +1923,7 @@ mkdir -p "$TREE/local/db.manual-1" "$TREE/shared" "$TREE/sharedExec" "$TREE/work
 printf 'cfg' > "$TREE/sharedExec/config.toml"
 printf 'old' > "$TREE/local/db.manual-1/mongod.lock"
 printf 'flow' > "$TREE/workflows/a.toml"
+printf 'keep\n' > "$TREE/uninstall"
 if NP_UNINSTALL_HERE="$TREE" sh "$ROOT/uninstall" --purge > "$TREE/refused" 2>&1; then
 	fail "purge without a terminal succeeded"
 fi
@@ -1928,7 +1933,9 @@ if NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=no sh "$ROOT/uninstall" --purge > "$TR
 	fail "a wrong confirmation succeeded"
 fi
 [ -f "$TREE/workflows/a.toml" ] || fail "a wrong confirmation deleted workflows"
+[ -f "$TREE/uninstall" ] || fail "an unconfirmed purge removed uninstall"
 NP_UNINSTALL_HERE="$TREE" NP_READ_LINE=purge sh "$ROOT/uninstall" --purge > "$TREE/yes"
+[ ! -f "$TREE/uninstall" ] || fail "a confirmed purge left uninstall"
 [ ! -e "$TREE/local" ] || fail "a confirmed purge left local/"
 [ ! -e "$TREE/shared" ] || fail "a confirmed purge left shared/"
 [ ! -f "$TREE/sharedExec/config.toml" ] || fail "a confirmed purge left config.toml"
@@ -3731,6 +3738,7 @@ chmod 644 "$CONF/apptainer.conf"
 out=$(NP_EUID=0 NP_APPTAINER=$SCRATCH/apptainer-ok NP_APPTAINER_CONF=$CONF/apptainer.conf np_require_apptainer)
 printf '%s\n' "$out" | grep -q 'Apptainer: apptainer version 1.3.4' || fail "a readable configuration was refused: $out"
 grep -q 'np_require_apptainer' "$ROOT/install" || fail "install does not check that Apptainer runs"
+grep -q 'for script in uninstall install-rprox' "$ROOT/install" || fail "install does not make uninstall executable"
 grep -q 'apptainer --version' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say Apptainer is run"
 
 echo "152. an administrator start runs as the service account"

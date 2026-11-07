@@ -1182,12 +1182,8 @@ download "$hereDo" "nextPYP.sif" "$here" u=rw,go=r
 download "$hereDo" "host-processor" "$here" u=rw,go=r
 download "$hereDo" "user-processor" "$here" u=rw,go=r
 download "$hereDo" "nextpyp" "$here" u=rw,go=r
-download "$hereDo" "uninstall" "$here" u=rw,go=r
-download "$hereDo" "install-rprox" "$here" u=rw,go=r
-
-# NOTE: we don't make the local scripts (eg other installers/uninstallers) in $here executable
-#       instead, the installation instructions ask the user to inspect them first
-#       and then chmod +x later if satisfied
+download "$hereDo" "uninstall" "$here" u=rwx,go=rx
+download "$hereDo" "install-rprox" "$here" u=rwx,go=rx
 
 
 # Stage the compute container. A fresh interactive install leaves this to nextPYP-fetch.
@@ -1253,6 +1249,12 @@ install() { #(filename, dest filename)
 # install executables
 install "nextpyp"
 install "host-processor" "nextpyp-host-processor"
+# These stay in the install directory. A later install still fixes a copy that was left non-executable.
+for script in uninstall install-rprox; do
+  if [ -f "$here/$script" ]; then
+    $hereDo chmod u=rwx,go=rx "$here/$script"
+  fi
+done
 if [ "$bindir" != "$here" ] && [ -f "$ops_lib" ]; then
   bash -c 'source "$1"; np_restorecon_if_enforcing "$2" && np_restorecon_if_enforcing "$3"' \
     _ "$ops_lib" "$bindir/nextpyp" "$bindir/nextpyp-host-processor" || exit 1
