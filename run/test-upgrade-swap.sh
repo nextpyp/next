@@ -2052,15 +2052,20 @@ plain=$(NP_OS_ID=ubuntu NP_OS_VERSION=24.04 NP_HERE=$SCRATCH np_install_root_ste
 if printf '%s\n' "$plain" | grep -q 'apt-get install'; then
 	fail "dependency steps were added without PYP_INSTALL_DEPS"
 fi
-rocky=$(PYP_INSTALL_DEPS=true NP_OS_ID=rocky NP_OS_LIKE=rhel NP_HERE=$SCRATCH np_install_root_steps)
+rocky=$(PYP_INSTALL_DEPS=true NP_HAVE_WGET=0 NP_HAVE_CURL=0 NP_OS_ID=rocky NP_OS_LIKE=rhel NP_HERE=$SCRATCH np_install_root_steps)
 printf '%s\n' "$rocky" | grep -q 'dnf install -y epel-release' || fail "EPEL was not a root step"
 printf '%s\n' "$rocky" | grep -q 'dnf install -y apptainer wget' || fail "Apptainer was not a dnf root step"
 if printf '%s\n' "$rocky" | grep -q 'apt-get install'; then
 	fail "a Red Hat install planned apt"
 fi
-deb=$(PYP_INSTALL_DEPS=true NP_OS_ID=debian NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
+deb=$(PYP_INSTALL_DEPS=true NP_HAVE_WGET=0 NP_HAVE_CURL=0 NP_OS_ID=debian NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
 printf '%s\n' "$deb" | grep -q "apptainer_${ver}_amd64.deb" || fail "the pinned deb was not planned"
 printf '%s\n' "$deb" | grep -q 'apt-get install -y wget' || fail "wget was not an apt root step"
+curldeb=$(PYP_INSTALL_DEPS=true NP_HAVE_WGET=0 NP_HAVE_CURL=1 NP_OS_ID=debian NP_OS_LIKE=debian NP_HERE=$SCRATCH np_install_root_steps)
+if printf '%s\n' "$curldeb" | grep -q 'apt-get install -y wget'; then
+	fail "wget was planned even though curl is available"
+fi
+printf '%s\n' "$curldeb" | grep -q 'curl -fsSL' || fail "curl was not used to download Apptainer"
 if printf '%s\n' "$deb" | grep -q 'apparmor.d/apptainer'; then
 	fail "Debian planned the Ubuntu AppArmor profile"
 fi

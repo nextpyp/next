@@ -564,10 +564,20 @@ np_wizard_maybe() { # directory for the answer file's parent
 }
 
 np_run_wizard() {
-	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu="" bad oldifs part
+	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu="" bad oldifs part need_apptainer need_wget
 	np_say "nextPYP setup. Press Enter to accept a default. --yes accepts every default."
-	if ! command -v apptainer >/dev/null 2>&1 || ! command -v wget >/dev/null 2>&1; then
-		ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "Y")
+	need_apptainer=0
+	need_wget=0
+	command -v apptainer >/dev/null 2>&1 || need_apptainer=1
+	np_downloader >/dev/null || need_wget=1
+	if [ "$need_apptainer" = 1 ] || [ "$need_wget" = 1 ]; then
+		if [ "$need_apptainer" = 1 ] && [ "$need_wget" = 1 ]; then
+			ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "Y")
+		elif [ "$need_apptainer" = 1 ]; then
+			ans=$(np_ask_yesno "Install Apptainer now? [Y/n]" "Y")
+		else
+			ans=$(np_ask_yesno "Install wget now? [Y/n]" "Y")
+		fi
 		case "$ans" in
 			N) ;;
 			*) PYP_INSTALL_DEPS=true ;;
@@ -772,15 +782,46 @@ np_run_wizard() {
 		esac
 	fi
 	PYP_FETCH=background
-	np_say "URL: ${PYP_WEBHOST:-http://localhost:8080/}"
-	np_say "First login: open that address and create the administrator account."
-	np_say "Data folders: ${PYP_BINDS:-"(add them later with nextpyp config add pyp.binds <folder>)"}"
-	if [ "${PYP_REMOTE:-}" = "true" ]; then
-		np_say "Listen address: reachable from other computers on your network."
-	else
-		np_say "Listen address: this computer only, until you turn remote access on."
+	np_say "The installer will:"
+	if [ "${PYP_INSTALL_DEPS:-}" = "true" ]; then
+		if ! command -v apptainer >/dev/null 2>&1; then
+			np_say "- Install Apptainer ${NP_APPTAINER_VERSION}"
+		fi
+		if ! np_downloader >/dev/null; then
+			np_say "- Install wget"
+		fi
 	fi
-	np_say "Authentication: $PYP_AUTH"
+	np_say "- Create the service account ${PYP_USER}"
+	np_say "- Install nextPYP in ${PYP_INSTALL_DIR}"
+	if [ "$cluster" = 0 ]; then
+		np_say "- Store data in ${PYP_STORAGE} (local, shared, and scratch under it)"
+	else
+		np_say "- Shared data: ${PYP_SHARED_DATA}"
+		np_say "- Shared programs: ${PYP_SHARED_EXEC}"
+		np_say "- Website files: ${PYP_LOCAL}"
+		np_say "- Scratch: ${PYP_SCRATCH}"
+		if [ "${PYP_SLURM_LOCAL:-}" = "true" ]; then
+			np_say "- Submit jobs to SLURM on this machine"
+		else
+			np_say "- Submit jobs to SLURM on ${PYP_SLURM_HOST}"
+		fi
+	fi
+	if [ -n "${PYP_BINDS:-}" ]; then
+		np_say "- Open these data folders in the container: ${PYP_BINDS}"
+	else
+		np_say "- Add data folders later with: nextpyp config add pyp.binds <folder>"
+	fi
+	np_say "- Open the website at ${PYP_WEBHOST:-http://localhost:8080/}"
+	if [ "${PYP_REMOTE:-}" = "true" ]; then
+		np_say "- Listen on the network. Authentication: ${PYP_AUTH}"
+	else
+		np_say "- Listen on this computer only. Authentication: ${PYP_AUTH}"
+	fi
+	np_say "- Download the containers in the background"
+	if [ "${PYP_USER_SERVICE:-}" = "true" ]; then
+		np_say "- Start nextPYP when you log in"
+	fi
+	np_say "First login: open that address and create the administrator account."
 	ans=$(np_ask_yesno "Proceed? [Y/n]" "Y")
 	case "$ans" in
 		N) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;

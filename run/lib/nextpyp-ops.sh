@@ -6307,10 +6307,32 @@ np_ubuntu_apparmor() {
 	[ "$major" -eq 23 ] && [ "$minor" -ge 10 ]
 }
 
+# wget, or curl when wget is absent. NP_HAVE_WGET and NP_HAVE_CURL override the
+# lookup in tests: 1 means present, 0 means absent.
+np_downloader() {
+	if [ "${NP_HAVE_WGET:-}" = 1 ]; then
+		printf '%s\n' wget
+		return 0
+	fi
+	if [ "${NP_HAVE_WGET:-}" != 0 ] && command -v wget >/dev/null 2>&1; then
+		printf '%s\n' wget
+		return 0
+	fi
+	if [ "${NP_HAVE_CURL:-}" = 1 ]; then
+		printf '%s\n' curl
+		return 0
+	fi
+	if [ "${NP_HAVE_CURL:-}" != 0 ] && command -v curl >/dev/null 2>&1; then
+		printf '%s\n' curl
+		return 0
+	fi
+	return 1
+}
+
 # Package installs requested with PYP_INSTALL_DEPS=true. They run before the download.
 # The wizard question that would set this flag is not part of this step.
 np_plan_install_deps() {
-	local family id ver deb url cache
+	local family id ver deb url cache tool
 	[ "${PYP_INSTALL_DEPS:-}" = "true" ] || return 0
 	family=$(np_os_family)
 	id=$(np_os_value ID)
@@ -6321,25 +6343,40 @@ np_plan_install_deps() {
 				dnf install -y epel-release
 			np_root_when_missing sh -c 'rpm -q epel-release >/dev/null 2>&1 || command -v apptainer >/dev/null 2>&1'
 			np_root_phase deps
-			np_root_add "Install Apptainer and wget." \
-				dnf install -y apptainer wget
-			np_root_when_missing sh -c 'command -v apptainer >/dev/null 2>&1 && command -v wget >/dev/null 2>&1'
+			if np_downloader >/dev/null; then
+				np_root_add "Install Apptainer." \
+					dnf install -y apptainer
+				np_root_when_missing command -v apptainer
+			else
+				np_root_add "Install Apptainer and wget." \
+					dnf install -y apptainer wget
+				np_root_when_missing sh -c 'command -v apptainer >/dev/null 2>&1 && command -v wget >/dev/null 2>&1'
+			fi
 			np_root_phase deps
 			;;
 		debian)
 			deb="apptainer_${ver}_amd64.deb"
 			url="https://github.com/apptainer/apptainer/releases/download/v${ver}/${deb}"
 			cache=/var/cache/nextpyp
-			np_root_add "Install wget, used to download Apptainer." \
-				apt-get install -y wget
-			np_root_when_missing command -v wget
-			np_root_phase deps
+			tool=$(np_downloader || true)
+			if [ -z "$tool" ]; then
+				np_root_add "Install wget, used to download Apptainer." \
+					apt-get install -y wget
+				np_root_when_missing command -v wget
+				np_root_phase deps
+				tool=wget
+			fi
 			np_root_add "Create the cache folder for the Apptainer package." \
 				mkdir -p -- "$cache"
 			np_root_when_missing sh -c "command -v apptainer >/dev/null 2>&1 || test -d '$cache'"
 			np_root_phase deps
-			np_root_add "Download Apptainer ${ver}." \
-				wget -O "$cache/$deb" "$url"
+			if [ "$tool" = curl ]; then
+				np_root_add "Download Apptainer ${ver}." \
+					curl -fsSL -o "$cache/$deb" "$url"
+			else
+				np_root_add "Download Apptainer ${ver}." \
+					wget -O "$cache/$deb" "$url"
+			fi
 			np_root_when_missing sh -c "command -v apptainer >/dev/null 2>&1 || test -f '$cache/$deb'"
 			np_root_phase deps
 			np_root_add "Install Apptainer ${ver}." \
@@ -6349,7 +6386,7 @@ np_plan_install_deps() {
 			;;
 		*)
 			np_warn "PYP_INSTALL_DEPS=true does not know how to install Apptainer on ${id:-this operating system}."
-			np_warn "Install Apptainer ${ver} and wget by hand, then re-run ./install."
+			np_warn "Install Apptainer ${ver} by hand, then re-run ./install. curl can download the files when wget is absent."
 			;;
 	esac
 	if np_ubuntu_apparmor; then
@@ -6817,7 +6854,11 @@ np_run_install_deps() {
 		NP_ROOT_DIR=""
 		return 0
 	fi
-	np_say "Installing Apptainer $NP_APPTAINER_VERSION and wget before the download."
+	if np_downloader >/dev/null; then
+		np_say "Installing Apptainer $NP_APPTAINER_VERSION before the download."
+	else
+		np_say "Installing Apptainer $NP_APPTAINER_VERSION and wget before the download."
+	fi
 	if [ "$(np_euid)" != 0 ]; then
 		np_sudo_keepalive_start
 	fi
