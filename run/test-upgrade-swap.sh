@@ -2998,6 +2998,7 @@ cmp -s "$PEBHOME/nextpyp-config" <(printf 'config\n') \
 [ ! -f "$PEBHOME/.staging/9/lib/nextpyp-phase2.sh" ] || fail "the staged wizard library was not moved"
 NP_HERE=$saved_here
 grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
+grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish templates/default.peb"
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
@@ -3039,6 +3040,9 @@ grep -q 'getent passwd' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard summar
 grep -q 'Use the existing service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "an existing service account is still described as created"
 grep -q 'np_ask "Service account"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask for the service account"
 grep -q 'Only root can create a service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "the service-account question is not limited to root"
+grep -q 'Use ${PYP_USER} anyway?' "$ROOT/lib/nextpyp-phase2.sh" || fail "a non-service account is not confirmed"
+grep -q 'np_ask "Service group"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask for the service group"
+grep -q 'Create the group' "$ROOT/lib/nextpyp-phase2.sh" || fail "creating a group is not confirmed"
 if grep -q 'PYP_ADVANCED' "$ROOT/lib/nextpyp-phase2.sh"; then
 	fail "the service-account question is still limited to PYP_ADVANCED"
 fi

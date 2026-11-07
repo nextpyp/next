@@ -599,7 +599,7 @@ np_wizard_cluster() {
 np_wizard_write() { # file
 	local file=$1 key
 	: > "$file"
-	for key in PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_STORAGE \
+	for key in PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_GROUP PYP_STORAGE \
 		PYP_STORAGE_OK PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC PYP_SCRATCH PYP_BINDS \
 		PYP_REMOTE PYP_AUTH PYP_WEBHOST PYP_DOMAIN PYP_SLURM_LOCAL PYP_SLURM_HOST \
 		PYP_SLURM_PATH PYP_GPU_QUEUES PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
@@ -717,14 +717,49 @@ np_run_wizard() {
 				missing | service) break ;;
 				system-login)
 					np_warn "$PYP_USER is a system account (uid $(np_account_field "$PYP_USER" 3)) but its shell is $(np_account_field "$PYP_USER" 7), so it can log in."
-					np_warn "A service account uses nologin or false. Choose another name."
+					np_warn "A service account uses nologin or false."
 					;;
 				login)
-					np_warn "$PYP_USER is a normal login (uid $(np_account_field "$PYP_USER" 3)). Choose another name."
+					np_warn "$PYP_USER is a normal login (uid $(np_account_field "$PYP_USER" 3))."
 					;;
+			esac
+			ans=$(np_ask_yesno "Use ${PYP_USER} anyway? [y/N]" "N")
+			case "$ans" in
+				Y) break ;;
 			esac
 			np_wizard_give_up
 		done
+		# A matching group already exists. Otherwise ask before any group is created.
+		if getent group "$PYP_USER" >/dev/null 2>&1; then
+			PYP_GROUP=$PYP_USER
+		else
+			def=$(np_account_field "$PYP_USER" 4)
+			if [ -n "$def" ]; then
+				def=$(getent group "$def" 2>/dev/null | cut -d: -f1)
+			fi
+			[ -n "$def" ] || def=$PYP_USER
+			while true; do
+				ans=$(np_ask "Service group" "$def")
+				if ! printf '%s' "$ans" | grep -Eq '^[A-Za-z_][A-Za-z0-9_-]*$'; then
+					np_warn "Enter a group name: a letter or underscore, then letters, digits, _ or -."
+					np_wizard_give_up
+					continue
+				fi
+				if getent group "$ans" >/dev/null 2>&1; then
+					PYP_GROUP=$ans
+					break
+				fi
+				np_warn "Group $ans does not exist."
+				ans_yes=$(np_ask_yesno "Create the group ${ans}? [y/N]" "N")
+				case "$ans_yes" in
+					Y)
+						PYP_GROUP=$ans
+						break
+						;;
+				esac
+				np_wizard_give_up
+			done
+		fi
 	fi
 	if [ "$cluster" = 0 ]; then
 		np_say "Local filesystems:"
@@ -885,8 +920,16 @@ np_run_wizard() {
 	if [ "$(id -u)" = 0 ]; then
 		case "$(np_account_kind "$PYP_USER")" in
 			service) np_say "- Use the existing service account ${PYP_USER}" ;;
-			*) np_say "- Create the service account ${PYP_USER}" ;;
+			missing) np_say "- Create the service account ${PYP_USER}" ;;
+			*) np_say "- Use the existing account ${PYP_USER}. It is not a service account." ;;
 		esac
+		if [ -n "${PYP_GROUP:-}" ]; then
+			if getent group "$PYP_GROUP" >/dev/null 2>&1; then
+				np_say "- Use the service group ${PYP_GROUP}"
+			else
+				np_say "- Create the service group ${PYP_GROUP}"
+			fi
+		fi
 	else
 		np_say "- Run as the current account $(id -un)"
 	fi

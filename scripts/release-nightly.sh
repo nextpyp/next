@@ -319,7 +319,7 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/workflows/spr_tutorial.toml" workflows/spr_tutorial.toml
 	stage_file "$NEXT_DIR/run/workflows/tomo_tutorial.toml" workflows/tomo_tutorial.toml
 	stage_file "$NEXT_DIR/run/workflows/class_tutorial.toml" workflows/class_tutorial.toml
-	stage_file "$NEXT_DIR/run/cluster-templates/default.peb" default.peb
+	stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb
 	stage_file "$NEXT_DIR/run/nextPYP.sif" nextPYP.sif
 	stage_file "$SCRATCH_SIF" pyp.sif
 

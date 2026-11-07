@@ -507,6 +507,20 @@ if [ "$whoami" = "root" ]; then
   # get the username for the service account
   if [ -n "$PYP_USER" ]; then
     username="$PYP_USER"
+    # The wizard records the name before the account exists. Create it here,
+    # with a group of the same name, the way a fresh nextpyp account is created.
+    if ! getent passwd "$username" >/dev/null 2>&1; then
+      echo "Creating service account $username"
+      if [ -n "$PYP_GROUP" ] && [ "$PYP_GROUP" != "$username" ]; then
+        if ! getent group "$PYP_GROUP" >/dev/null 2>&1; then
+          echo "Creating service group $PYP_GROUP"
+          groupadd --system "$PYP_GROUP"
+        fi
+        useradd --system --gid "$PYP_GROUP" --shell /usr/sbin/nologin "$username"
+      else
+        useradd --system --user-group --shell /usr/sbin/nologin "$username"
+      fi
+    fi
   # no username explicitly set: try to get it from the shared folder
   elif [ -d "$hereSharedDataDir" ]; then
     username=$(folder_owner "$hereSharedDataDir")
@@ -528,16 +542,21 @@ if [ "$whoami" = "root" ]; then
   # get the groupname for the service account
   if [ -n "$PYP_GROUP" ]; then
     groupname="$PYP_GROUP"
+    if ! getent group "$groupname" >/dev/null 2>&1; then
+      echo "Creating service group $groupname"
+      groupadd --system "$groupname"
+    fi
   # no groupname explicitly set: try to get it from the shared folder
   elif [ -d "$hereSharedDataDir" ]; then
     groupname=$(folder_group "$hereSharedDataDir")
     echo "Found existing nextPYP service group $groupname"
   # see if the username is also a valid groupname
-  elif getent group "$username" > /dev/null; then
+  elif getent group "$username" >/dev/null 2>&1; then
     groupname=$username
   else
-    echo "Service account $username is not a valid group."
-    echo "Choose the nextPYP service group by setting PYP_GROUP."
+    echo "ERROR: $username has no group of the same name."
+    echo "       Re-run and choose a service group, or set PYP_GROUP."
+    echo "       https://nextpyp.app/docs/start/install-web.html"
     exit 1
   fi
 
