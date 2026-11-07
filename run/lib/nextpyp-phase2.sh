@@ -633,6 +633,17 @@ np_wizard_write() { # file
 	done
 }
 
+# done=1 marks a questionnaire the user accepted. A cancelled one is kept as defaults.
+np_wizard_save() { # file, done
+	local file=$1 done=$2
+	if [ "$done" = 1 ]; then
+		PYP_WIZARD_DONE=1
+	else
+		unset PYP_WIZARD_DONE
+	fi
+	np_wizard_write "$file"
+}
+
 # Fill any wizard answer that this run did not already set. A value on the
 # command line wins over the saved file.
 np_wizard_load() { # file
@@ -661,12 +672,17 @@ np_wizard_load() { # file
 }
 
 np_wizard_maybe() { # directory for the answer file's parent
-	local here=$1 answers=$1/.wizard.env already=${PYP_WIZARD_DONE:-}
+	local here=$1 answers=$1/.wizard.env already=${PYP_WIZARD_DONE:-} preset=0
 	if [ "${PYP_NONINTERACTIVE:-}" = 1 ]; then
 		if np_location_ephemeral "$here"; then
 			np_warn "$here is not a permanent location. A wizard install would offer /opt/nextpyp."
 		fi
 		return 0
+	fi
+	# A value set before the file is loaded came from the command line. Values
+	# that the file itself fills are defaults for the questions, not a reason to skip them.
+	if np_installer_vars_set; then
+		preset=1
 	fi
 	np_wizard_load "$answers"
 	if [ "${PYP_WIZARD:-}" != 1 ] && [ "${PYP_WIZARD_DONE:-}" = 1 ]; then
@@ -686,7 +702,7 @@ np_wizard_maybe() { # directory for the answer file's parent
 	fi
 	if [ "$explicit" != 1 ]; then
 		[ -t 0 ] || return 0
-		np_installer_vars_set && return 0
+		[ "$preset" = 1 ] && return 0
 	fi
 	NP_HERE=$here np_run_wizard "$answers"
 }
@@ -755,7 +771,6 @@ np_run_wizard() {
 		break
 	done
 	PYP_INSTALL_DIR=$dir
-	PYP_WIZARD_DONE=1
 	PYP_CREATE=true
 	# Only root can create a service account. A user-mode install runs as the current login.
 	if [ "$(id -u)" = 0 ]; then
@@ -1047,9 +1062,15 @@ np_run_wizard() {
 	np_say "First login: open that address and create the administrator account."
 	ans=$(np_ask_yesno "Proceed? [Y/n]" "Y")
 	case "$ans" in
-		N) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;
+		N)
+			np_wizard_save "$answers" 0
+			np_fail "$NP_USAGE" \
+				"Setup was cancelled." \
+				"Your answers were saved in $answers." \
+				"Re-run ./install when you are ready. Those answers are the defaults."
+			;;
 	esac
-	np_wizard_write "$answers"
+	np_wizard_save "$answers" 1
 	np_say "Saved answers to $answers."
 	np_say "The next ./install uses them. Run ./install --interactive to change them."
 	if [ ! -f "${here}/install.env" ]; then

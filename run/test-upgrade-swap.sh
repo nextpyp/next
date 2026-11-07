@@ -3817,6 +3817,22 @@ out=$(
 printf '%s\n' "$out" | grep -q 'STORAGE=/keep' || fail "a command-line answer was replaced by the saved file: $out"
 printf '%s\n' "$out" | grep -q 'DIR=/opt/nextpyp' || fail "an unset answer was not filled from the saved file: $out"
 grep -q 'np_wizard_load' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not load saved answers"
+CANCEL=$SCRATCH/wizard-cancel
+mkdir -p "$CANCEL"
+(
+	unset PYP_WIZARD_DONE
+	PYP_INSTALL_DIR=/tmp/nextpyp PYP_STORAGE=/tmp/nextpyp PYP_AUTH=login PYP_WIZARD_DONE=1 \
+		np_wizard_save "$CANCEL/.wizard.env" 0
+)
+grep -q 'PYP_INSTALL_DIR=/tmp/nextpyp' "$CANCEL/.wizard.env" || fail "a cancelled wizard did not keep the install directory"
+grep -q 'PYP_WIZARD_DONE=' "$CANCEL/.wizard.env" && fail "a cancelled wizard was marked finished"
+out=$(
+	unset PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_STORAGE PYP_AUTH PYP_WIZARD PYP_YES PYP_NONINTERACTIVE
+	np_wizard_maybe "$CANCEL"
+	printf 'DIR=%s\n' "${PYP_INSTALL_DIR:-}"
+)
+printf '%s\n' "$out" | grep -q 'DIR=/tmp/nextpyp' || fail "a cancelled wizard did not restore the install directory: $out"
+printf '%s\n' "$out" | grep -q 'Using the answers saved' && fail "a cancelled wizard skipped the questions"
 grep -q 'The next ``./install`` uses those answers' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say a re-run uses the saved answers"
 
 echo "154. a command outside the install tree finds the library, and a failed fetch unit is replaced"
