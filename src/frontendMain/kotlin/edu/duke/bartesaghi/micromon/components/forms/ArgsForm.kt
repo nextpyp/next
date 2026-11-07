@@ -936,7 +936,8 @@ class ArgsInputs(
 					is ArgInput.TxtFile -> ArgInputFile(arg, "*.txt", outNodes) { Paths.join(it.jobDir, "frealign") }
 					is ArgInput.InitialModel -> {
 						val stackInput = blockId == "spr_tomo_stack_handler" && arg.fullId == "image_handler_input"
-						val mapInput = blockId == "spr_tomo_image_handler" && arg.fullId == "image_handler_input"
+						val mapInput = (blockId == "spr_tomo_image_handler" && arg.fullId == "image_handler_input")
+							|| (blockId == "spr_helix_toolbox" && arg.fullId == "helix_toolbox_input")
 						ArgInputFile(
 							arg,
 							when {

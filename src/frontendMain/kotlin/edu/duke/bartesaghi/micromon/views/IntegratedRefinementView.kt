@@ -23,6 +23,7 @@ private val refinementNodes = listOf(
 	SingleParticlePostprocessingNode,
 	SingleParticleMaskingNode,
 	SingleParticleImageHandlerNode,
+	SingleParticleHelixToolboxNode,
 	SingleParticleStackHandlerNode,
 	TomographyInitialRefinementNode,
 	TomographyRelionRefinementNode,
@@ -369,6 +370,7 @@ class IntegratedRefinementView(
 			SingleParticlePostprocessingNode,
 			SingleParticleMaskingNode,
 			SingleParticleImageHandlerNode,
+			SingleParticleHelixToolboxNode,
 			SingleParticleStackHandlerNode
 		)
 

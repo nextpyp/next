@@ -96,4 +96,51 @@ class TestArgConditions : FunSpec({
 			Args.fromToml(broken)
 		}
 	}
+
+	test("a required field hidden by its condition is not missing") {
+		val args = Args.fromToml("""
+			|
+			|[blocks.toolbox]
+			|name = "Toolbox"
+			|description = "one operation at a time"
+			|tabs = [ "helix" ]
+			|
+			|[tabs.helix]
+			|_name = "Helix"
+			|_description = "helix"
+			|
+			|[tabs.helix.operation]
+			|name = "Operation"
+			|description = "which call to run"
+			|type = "enum"
+			|enum = { impose="Impose", search="Search" }
+			|default = "impose"
+			|required = true
+			|
+			|[tabs.helix.rise]
+			|name = "Rise"
+			|description = "impose only"
+			|type = "float"
+			|required = true
+			|condition = { arg="operation", value="impose" }
+			|
+			|[tabs.helix.rise_min]
+			|name = "Minimum rise"
+			|description = "search only"
+			|type = "float"
+			|required = true
+			|condition = { arg="operation", value="search" }
+			|
+		""".trimMargin()).filter("toolbox")
+		val values = ArgValues(args)
+		val rise = args.argOrThrow("helix_rise")
+		val riseMin = args.argOrThrow("helix_rise_min")
+
+		rise.isActivelyRequired(values, "toolbox") shouldBe true
+		riseMin.isActivelyRequired(values, "toolbox") shouldBe false
+
+		values[args.argOrThrow("helix_operation")] = "search"
+		rise.isActivelyRequired(values, "toolbox") shouldBe false
+		riseMin.isActivelyRequired(values, "toolbox") shouldBe true
+	}
 })

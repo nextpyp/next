@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.services.SingleParticleClass2dRefinementData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClass3dSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
+import edu.duke.bartesaghi.micromon.services.SingleParticleHelixToolboxData
 import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
 import edu.duke.bartesaghi.micromon.services.SingleParticleStackHandlerData
 import edu.duke.bartesaghi.micromon.services.SingleParticleInitialRefineRelionData
@@ -86,17 +87,18 @@ internal fun JobData.metaInfoLines(): List<String> {
 	val d = asDynamic()
 	val lines = mutableListOf<String>()
 
-	fun addHandlerLines(mapSize: String, densityRange: String) {
+	fun addHandlerLines(mapSize: String, helicalSymmetry: String = "") {
 		if (mapSize.isNotBlank()) {
 			lines.add(mapSize)
 		}
-		if (densityRange.isNotBlank()) {
-			lines.add(densityRange)
+		if (helicalSymmetry.isNotBlank()) {
+			lines.add(helicalSymmetry)
 		}
 	}
 	when (this) {
-		is SingleParticleImageHandlerData -> addHandlerLines(mapSize, densityRange)
-		is SingleParticleStackHandlerData -> addHandlerLines(mapSize, densityRange)
+		is SingleParticleImageHandlerData -> addHandlerLines(mapSize)
+		is SingleParticleHelixToolboxData -> addHandlerLines(mapSize, helicalSymmetry)
+		is SingleParticleStackHandlerData -> addHandlerLines(mapSize)
 		else -> {}
 	}
 

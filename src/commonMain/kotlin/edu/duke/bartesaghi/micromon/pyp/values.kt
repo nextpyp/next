@@ -1156,6 +1156,7 @@ private val RELION_CLUSTER_JOB_NAMES = setOf(
 	"relion_class_ranker",
 	"relion_helix_inimodel2d",
 	"relion_image_handler",
+	"relion_helix_toolbox",
 )
 
 private val WARP_CLUSTER_JOB_NAMES = setOf(

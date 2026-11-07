@@ -279,6 +279,41 @@ class Arg(
 			relionFlag = relionFlag,
 			relionOmitIf = relionOmitIf,
 		)
+
+	/**
+	 * A required argument counts only when this block shows it.
+	 * A condition that is not met, such as impose-only fields during a search, leaves it optional.
+	 * An unset parent uses that argument's default, the same value the form shows.
+	 */
+	fun isActivelyRequired(values: ArgValues, blockId: String): Boolean {
+		if (!required || !hidden.isVisibleInBlock(blockId)) {
+			return false
+		}
+		return isConditionMet(values, mutableSetOf())
+	}
+
+	private fun isConditionMet(values: ArgValues, seen: MutableSet<String>): Boolean {
+		val condition = condition ?: return true
+		if (!seen.add(fullId)) {
+			return true
+		}
+		val parent = values.args.arg(condition.targetFullId(groupId))
+			?: return condition.groupId != null
+		val token = parent.conditionToken(values)
+		if (token !in condition.values) {
+			return false
+		}
+		return parent.isConditionMet(values, seen)
+	}
+
+	private fun conditionToken(values: ArgValues): String {
+		val raw = values[this] ?: default?.value
+		return when (raw) {
+			null -> ""
+			is Boolean -> raw.toString()
+			else -> raw.toString()
+		}
+	}
 }
 
 class ArgCheckException(val msg: String) : RuntimeException(msg)

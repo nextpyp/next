@@ -209,6 +209,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(SingleParticlePostprocessingServiceManager)
 		applyRoutes(SingleParticleMaskingServiceManager)
 		applyRoutes(SingleParticleImageHandlerServiceManager)
+		applyRoutes(SingleParticleHelixToolboxServiceManager)
 		applyRoutes(SingleParticleStackHandlerServiceManager)
 		applyRoutes(Tomography3DAVGServiceManager)
 		applyRoutes(TomographySvaCenterServiceManager)

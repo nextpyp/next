@@ -30,6 +30,7 @@ enum class Pyp(private val cmdName: String) {
 	pcl("pcl"),
 	pmk("pmk"),
 	rih("rih"),
+	rht("rht"),
 	psp("psp"),
 	pex("pex"),
 	webrpc("webrpc"),

@@ -28,6 +28,13 @@ private fun formatMapDensity(value: Double): String =
 		else -> String.format(Locale.US, "%.4g", value)
 	}
 
+private fun formatHelicalSymmetry(metadata: ObjectNode): String {
+	val rise = metadata.getDouble("helical_rise") ?: return ""
+	val twist = metadata.getDouble("helical_twist") ?: return ""
+	val prefix = if (metadata.path("helical_refined").asBoolean(false)) "Refined rise" else "Rise"
+	return "$prefix ${formatMapDensity(rise)} Å, twist ${formatMapDensity(twist)}°"
+}
+
 
 // this warning is incorrect here, the linter is probably confused by the reflection
 @Suppress("RedundantSuspendModifier")
@@ -423,6 +430,9 @@ object PypService {
 						""
 					}
 				}
+				if (job is HelixToolboxStatus) {
+					job.helicalSymmetry = formatHelicalSymmetry(mapMetadata)
+				}
 				val jobInfoString = when {
 					job is ImageHandlerStatus -> null
 					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
@@ -444,7 +454,11 @@ object PypService {
 				if (job is ImageHandlerStatus) {
 					jobUpdates.add(set("mapSize", job.mapSize.orEmpty()))
 					jobUpdates.add(set("densityRange", job.densityRange.orEmpty()))
-				} else if (jobInfoString != null) {
+				}
+				if (job is HelixToolboxStatus) {
+					jobUpdates.add(set("helicalSymmetry", job.helicalSymmetry.orEmpty()))
+				}
+				if (job !is ImageHandlerStatus && jobInfoString != null) {
 					// TODO: we should store structured data in the database, and do presentation formatting in the UI
 					jobUpdates.add(set("jobInfoString", jobInfoString))
 				}

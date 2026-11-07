@@ -102,10 +102,7 @@ class SingleParticleStackHandlerNode(
 			if (job.mapSize.isNotBlank()) {
 				div { text(job.mapSize) }
 			}
-			if (job.densityRange.isNotBlank()) {
-				div { text(job.densityRange) }
-			}
-			if (job.mapSize.isBlank() && job.densityRange.isBlank()) {
+			if (job.mapSize.isBlank()) {
 				div { text("Stack") }
 			}
 		}

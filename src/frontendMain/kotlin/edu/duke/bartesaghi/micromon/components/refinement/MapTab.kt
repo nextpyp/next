@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.RearrangeablePanels
 import edu.duke.bartesaghi.micromon.components.addRearrangeablePanels
 import edu.duke.bartesaghi.micromon.errorMessage
+import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleHelixToolboxNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleImageHandlerNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleMaskingNode
 import edu.duke.bartesaghi.micromon.diagram.nodes.SingleParticleStackHandlerNode
@@ -77,6 +78,7 @@ open class MapTab(
 				listOf(MRCType.STACK)
 			job.clientInfo == SingleParticleMaskingNode
 				|| job.clientInfo == SingleParticleImageHandlerNode
+				|| job.clientInfo == SingleParticleHelixToolboxNode
 				|| job.clientInfo == SingleParticleStackHandlerNode ->
 				listOf(MRCType.CROP, MRCType.FULL)
 			else ->

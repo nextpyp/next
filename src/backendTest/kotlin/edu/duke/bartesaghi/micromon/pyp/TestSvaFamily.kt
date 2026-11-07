@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConf
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFlexibleRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixToolboxNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleImageHandlerNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMaskingNodeConfig
@@ -217,6 +218,19 @@ class TestSvaFamily : FunSpec({
 	test("map operations has no downstream connections") {
 		for (consumer in NodeConfigs.nodes) {
 			feeds(SingleParticleImageHandlerNodeConfig, consumer) shouldBe false
+		}
+	}
+
+	test("helix toolbox accepts the same parents as map operations") {
+		for (parent in NodeConfigs.nodes) {
+			feeds(parent, SingleParticleHelixToolboxNodeConfig) shouldBe
+				feeds(parent, SingleParticleImageHandlerNodeConfig)
+		}
+	}
+
+	test("helix toolbox has no downstream connections") {
+		for (consumer in NodeConfigs.nodes) {
+			feeds(SingleParticleHelixToolboxNodeConfig, consumer) shouldBe false
 		}
 	}
 

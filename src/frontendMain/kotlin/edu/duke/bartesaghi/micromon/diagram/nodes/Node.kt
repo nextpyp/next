@@ -710,7 +710,7 @@ abstract class Node(
 
 		// just check for missing required values for now
 		return args.args.none { arg ->
-			arg.required && argValues[arg] == null
+			arg.isActivelyRequired(argValues, config.configId) && argValues[arg] == null
 		}
 	}
 
@@ -719,13 +719,13 @@ abstract class Node(
 	 *
 	 * Unlike [validate], a block with no saved arguments at all isn't automatically a
 	 * failure here: it only counts as missing something if the block actually has
-	 * required arguments.
+	 * required arguments. Fields hidden by a condition are not required.
 	 */
 	suspend fun missingRequiredArgs(): List<Arg> {
 		val args = config.clientInfo.pypArgs.get()
 		val argValues = (newestArgValues() ?: "").toArgValues(args)
 		return args.args.filter { arg ->
-			arg.required && argValues[arg] == null
+			arg.isActivelyRequired(argValues, config.configId) && argValues[arg] == null
 		}
 	}
 
