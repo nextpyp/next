@@ -1461,6 +1461,7 @@ else
   echo "NOTE: Since you did not run the installer as root, nextPYP will not start automatically"
   echo "      To start manually, run: \"$here/nextpyp\" start"
   echo "      To stop nextPYP, run: \"$here/nextpyp\" stop"
+  echo "      To restart nextPYP, run: \"$here/nextpyp\" restart"
 fi
 
 # The hourly timer is opt-in. The website does not install it on its own.

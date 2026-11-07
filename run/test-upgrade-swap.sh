@@ -887,7 +887,9 @@ box=$(NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM
 printf '%s\n' "$box" | grep -q 'nextPYP 1.2.0 is installed.' || fail "summary omitted the version"
 printf '%s\n' "$box" | grep -q 'mode: script' || fail "summary omitted the mode"
 printf '%s\n' "$box" | grep -q 'url: http://127.0.0.1:8080' || fail "summary omitted the url"
-printf '%s\n' "$box" | grep -q 'start: nextpyp start' || fail "summary omitted how to start"
+printf '%s\n' "$box" | grep -q "start: \"$SUM/nextpyp\" start" || fail "summary omitted how to start"
+printf '%s\n' "$box" | grep -q "stop: \"$SUM/nextpyp\" stop" || fail "summary omitted how to stop"
+printf '%s\n' "$box" | grep -q "restart: \"$SUM/nextpyp\" restart" || fail "summary omitted how to restart"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
 
@@ -2838,7 +2840,7 @@ case "$first" in
 esac
 [ "$first" = "$last" ] || fail "the summary rules differ"
 printf '%s\n' "$box" | grep -q '^| nextPYP 1.2.0 is installed\. *|$' || fail "the version line is not inside the box"
-printf '%s\n' "$box" | grep -q '^| start: nextpyp start *|$' || fail "the start line is not inside the box"
+printf '%s\n' "$box" | grep -q "^| start: \"$SUMBOX/nextpyp\" start *|$" || fail "the start line is not inside the box"
 width=$(printf '%s' "$first" | wc -c)
 while IFS= read -r line || [ -n "$line" ]; do
 	[ "$(printf '%s' "$line" | wc -c)" = "$width" ] || fail "a summary line is a different width [$line]"

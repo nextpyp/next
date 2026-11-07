@@ -3524,6 +3524,16 @@ np_activate() { # version
 	np_summary "$ver"
 }
 
+# A non-root install leaves nextpyp in the install directory, which is not on PATH.
+np_summary_invoke() { # verb
+	local bin=${NP_HERE:-}
+	if [ -n "$bin" ]; then
+		printf '"%s/nextpyp" %s' "$bin" "$1"
+	else
+		printf 'nextpyp %s' "$1"
+	fi
+}
+
 # Draw one box with +, -, and |. No box-drawing characters, so a plain terminal can show it.
 np_summary_box() {
 	local line max=0 dashes pad
@@ -3559,9 +3569,9 @@ np_summary() { # version
 		url=$(np_toml_get "$config" webhost)
 		[ -n "$url" ] && rows+=("url: $url")
 	fi
-	rows+=("start: nextpyp start")
-	rows+=("stop: nextpyp stop")
-	rows+=("restart: nextpyp restart")
+	rows+=("start: $(np_summary_invoke start)")
+	rows+=("stop: $(np_summary_invoke stop)")
+	rows+=("restart: $(np_summary_invoke restart)")
 	extra=$(np_report_new_files || true)
 	while IFS= read -r line || [ -n "$line" ]; do
 		[ -n "$line" ] || continue
