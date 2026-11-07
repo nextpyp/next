@@ -530,6 +530,10 @@ case "$1" in
 
     # set general args to apptainer
     #printf "\t%s\n" "${binds[@]}" # DEBUG
+    np_clear_mongo_socket || true
+    mkdir -p "$localdir/db"
+    np_write_mongo_template "$localdir/db/mongod.conf.template"
+    addbind "$localdir/db/mongod.conf.template" "/etc/mongod.conf.template"
     apptainerargs=("${binds[@]}" --writable-tmpfs --no-home)
 
     # Bind the GPU libraries only when this machine has one, or when asked.

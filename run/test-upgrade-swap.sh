@@ -1386,6 +1386,19 @@ set -e
 [ "$rc" = 1 ] || fail "a silent website exited $rc, expected 1"
 printf '%s\n' "$out" | grep -q 'nothing answered at http://127.0.0.1:8080/' || fail "a silent website was not named: $out"
 printf '%s\n' "$out" | grep -q 'booting' || fail "the startup log was not shown: $out"
+SOCK=$SCRATCH/mongodb-27017.sock
+SOCK=$SOCK python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.bind(os.environ["SOCK"])'
+out=$(NP_MONGO_SOCK=$SOCK NP_MONGO_LISTEN=0 np_clear_mongo_socket)
+[ ! -e "$SOCK" ] || fail "a leftover MongoDB socket was kept"
+printf '%s\n' "$out" | grep -q 'Removing a leftover MongoDB socket' || fail "the leftover socket was not announced: $out"
+SOCK=$SOCK python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.bind(os.environ["SOCK"])'
+out=$(NP_MONGO_SOCK=$SOCK NP_MONGO_LISTEN=1 np_clear_mongo_socket)
+[ -S "$SOCK" ] || fail "a live MongoDB socket was removed"
+printf '%s\n' "$out" | grep -q 'already listening on port 27017' || fail "a live database was not named: $out"
+rm -f "$SOCK"
+np_write_mongo_template "$SCRATCH/mongod.conf.template"
+grep -q 'pathPrefix: $NEXTPYP_LOCAL/db' "$SCRATCH/mongod.conf.template" || fail "the MongoDB socket is still placed in /tmp"
+grep -q 'mongod.conf.template' "$ROOT/nextpyp" || fail "start does not bind the MongoDB socket directory"
 i=1
 while [ "$i" -le 25 ]; do
 	printf 'log line %s\n' "$i" >> "$HEALTH/logs/micromon"
