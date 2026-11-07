@@ -287,6 +287,56 @@ if [ -L "$canon_link" ]; then
   fi
 fi
 
+# The wizard is lib/nextpyp-phase2.sh, loaded by lib/nextpyp-ops.sh.
+# A release directory already has these files. A copy that only brought
+# ./install fetches them before any question, so the wizard can run.
+scriptdir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+fetch_installer_file() { # path relative to the installer
+  dest="$scriptdir/$1"
+  if [ -f "$dest" ]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  if [ -n "${PYP_DIST:-}" ]; then
+    if [ ! -f "$PYP_DIST/$1" ]; then
+      echo "ERROR: $1 is not next to this installer."
+      echo "       It is also missing from $PYP_DIST."
+      echo "       The wizard and nextpyp config need this file."
+      echo "       https://nextpyp.app/docs/start/install-web.html"
+      exit 3
+    fi
+    cp -f "$PYP_DIST/$1" "$dest"
+    return 0
+  fi
+  url="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}/$1"
+  echo "Fetching $1"
+  dlrc=0
+  if command -v wget >/dev/null 2>&1; then
+    wget -q -O "$dest.partial" "$url" || dlrc=$?
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsS -o "$dest.partial" --max-time 60 "$url" || dlrc=$?
+  else
+    echo "ERROR: $1 is not next to this installer."
+    echo "       Neither wget nor curl is installed, so it could not be fetched."
+    echo "       Install wget, or set PYP_DIST to a release directory that contains $1."
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 3
+  fi
+  if [ "$dlrc" != 0 ] || [ ! -s "$dest.partial" ]; then
+    rm -f "$dest.partial"
+    echo "ERROR: $1 is not next to this installer, and $url was not available."
+    echo "       The wizard and nextpyp config need this file."
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 3
+  fi
+  mv -f "$dest.partial" "$dest"
+}
+fetch_installer_file "lib/nextpyp-ops.sh"
+fetch_installer_file "lib/nextpyp-phase2.sh"
+fetch_installer_file "nextpyp-config"
+chmod a+r "$scriptdir/lib/nextpyp-ops.sh" "$scriptdir/lib/nextpyp-phase2.sh" "$scriptdir/nextpyp-config"
+chmod a+x "$scriptdir/nextpyp-config"
+ops_lib=$scriptdir/lib/nextpyp-ops.sh
 if [ -f "$ops_lib" ]; then
   bash -c 'source "$1"; np_wizard_maybe "$2"' _ "$ops_lib" "$here" || exit $?
   if [ -f "$here/.wizard.env" ]; then
@@ -1108,6 +1158,8 @@ fi
 
 # operations library used by nextpyp upgrade / rollback
 download "$hereDo" "lib/nextpyp-ops.sh" "$here" u=rw,go=r
+download "$hereDo" "lib/nextpyp-phase2.sh" "$here" u=rw,go=r
+download "$hereDo" "nextpyp-config" "$here" u=rwx,go=rx
 
 # download the workflow files
 workflowDir="$here/workflows"

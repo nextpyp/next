@@ -239,6 +239,8 @@ require_next_inputs() {
 		run/stoprprox \
 		run/uninstall-rprox \
 		run/lib/nextpyp-ops.sh \
+		run/lib/nextpyp-phase2.sh \
+		run/nextpyp-config \
 		run/workflows/spr_tutorial.toml \
 		run/workflows/tomo_tutorial.toml \
 		run/workflows/class_tutorial.toml \
@@ -312,6 +314,8 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/stoprprox" stoprprox
 	stage_file "$NEXT_DIR/run/uninstall-rprox" uninstall-rprox
 	stage_file "$NEXT_DIR/run/lib/nextpyp-ops.sh" lib/nextpyp-ops.sh
+	stage_file "$NEXT_DIR/run/lib/nextpyp-phase2.sh" lib/nextpyp-phase2.sh
+	stage_file "$NEXT_DIR/run/nextpyp-config" nextpyp-config
 	stage_file "$NEXT_DIR/run/workflows/spr_tutorial.toml" workflows/spr_tutorial.toml
 	stage_file "$NEXT_DIR/run/workflows/tomo_tutorial.toml" workflows/tomo_tutorial.toml
 	stage_file "$NEXT_DIR/run/workflows/class_tutorial.toml" workflows/class_tutorial.toml
@@ -423,6 +427,7 @@ check_release() {
 		"$NIGHTLY/stoprprox" \
 		"$NIGHTLY/uninstall-rprox" \
 		"$NIGHTLY/lib/nextpyp-ops.sh" \
+		"$NIGHTLY/lib/nextpyp-phase2.sh" \
 		"$NIGHTLY"/cli/*.sh
 	do
 		[ -f "$f" ] || continue

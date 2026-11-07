@@ -1975,7 +1975,7 @@ np_prefetch() { # version
 		np_verify_signature "$stage/SHA256SUMS"
 		files=$(np_manifest_files "$stage/SHA256SUMS")
 	else
-		files="$NP_SMALL_FILES workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml templates/default.peb"
+		files="$NP_SMALL_FILES lib/nextpyp-ops.sh lib/nextpyp-phase2.sh nextpyp-config workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml templates/default.peb"
 	fi
 	for rel in $files; do
 		case "$rel" in
@@ -6892,7 +6892,8 @@ np_install_publish_tree() { # here, version, shared-exec
 	stage=$here/.staging/$ver
 	cstage=$execdir/containers/.staging/$ver
 	for rel in nextPYP.sif host-processor user-processor nextpyp uninstall install-rprox \
-		lib/nextpyp-ops.sh workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml \
+		lib/nextpyp-ops.sh lib/nextpyp-phase2.sh nextpyp-config \
+		workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml \
 		templates/default.peb
 	do
 		[ -f "$stage/$rel" ] || continue

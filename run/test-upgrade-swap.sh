@@ -2978,14 +2978,25 @@ cmp -s "$(np_staging_dir 5.0.1)/templates/default.peb" "$PEBDIST/templates/defau
 rm -rf "$PEBDIST/templates"
 NP_LOCK_HELD=1 PYP_DIST=$PEBDIST np_prefetch 5.0.2
 [ ! -f "$(np_staging_dir 5.0.2)/templates/default.peb" ] || fail "a missing template stopped being optional"
-mkdir -p "$PEBHOME/.staging/9/templates" "$PEBHOME/exec"
+mkdir -p "$PEBHOME/.staging/9/templates" "$PEBHOME/.staging/9/lib" "$PEBHOME/exec"
 printf '#SBATCH --account=lab\n' > "$PEBHOME/.staging/9/templates/default.peb"
+printf 'phase2\n' > "$PEBHOME/.staging/9/lib/nextpyp-phase2.sh"
+printf 'config\n' > "$PEBHOME/.staging/9/nextpyp-config"
 np_install_publish_tree "$PEBHOME" 9 "$PEBHOME/exec"
 cmp -s "$PEBHOME/templates/default.peb" <(printf '#SBATCH --account=lab\n') \
 	|| fail "publishing did not put the template in the install directory"
 [ ! -f "$PEBHOME/.staging/9/templates/default.peb" ] || fail "the staged template was not moved"
+cmp -s "$PEBHOME/lib/nextpyp-phase2.sh" <(printf 'phase2\n') \
+	|| fail "publishing did not put the wizard library in the install directory"
+cmp -s "$PEBHOME/nextpyp-config" <(printf 'config\n') \
+	|| fail "publishing did not put nextpyp-config in the install directory"
+[ ! -f "$PEBHOME/.staging/9/lib/nextpyp-phase2.sh" ] || fail "the staged wizard library was not moved"
 NP_HERE=$saved_here
 grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
+grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
+grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
+grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
+grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish the wizard library"
 grep -q 'templates/default.peb' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name the installed template"
 
 echo "133. a second install names the lock holder's pid"
