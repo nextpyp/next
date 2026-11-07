@@ -489,11 +489,12 @@ np_list_filesystems() {
 # Recommend the largest filesystem with at least 1 TiB. Refuse a root disk under 200 GiB.
 np_pick_storage() {
 	local src mnt cap free best_cap=0 best="" line
+	# Messages go to stderr. The caller captures stdout, and that must be the path only.
 	while read -r src mnt cap free; do
 		[ -n "$mnt" ] || continue
-		np_say "$mnt has $cap KiB capacity and $free KiB free ($src)"
+		np_say "$mnt has $cap KiB capacity and $free KiB free ($src)" >&2
 		if [ "$mnt" = "/" ] && [ "$cap" -lt 209715200 ]; then
-			np_warn "/ is a system disk under 200 GiB. nextPYP will not use it for data."
+			np_warn "/ is a system disk under 200 GiB. nextPYP will not use it for data." >&2
 			continue
 		fi
 		if [ "$cap" -ge 1073741824 ] && [ "$cap" -gt "$best_cap" ]; then
@@ -503,7 +504,7 @@ np_pick_storage() {
 	done < <(np_list_filesystems)
 	if [ -z "$best" ]; then
 		best=${NP_HERE:-$PWD}
-		np_warn "No filesystem has 1 TiB free to recommend. The default is $best."
+		np_warn "No filesystem has 1 TiB free to recommend. The default is $best." >&2
 		PYP_STORAGE_OK=true
 		export PYP_STORAGE_OK
 	fi
@@ -645,6 +646,10 @@ np_run_wizard() {
 		while true; do
 			ans=$(np_ask "Storage folder" "$def")
 			case "$ans" in
+				*" "* | *$'\n'*)
+					np_warn "Enter one directory."
+					continue
+					;;
 				/*) ;;
 				*) np_warn "Storage must be an absolute path."; continue ;;
 			esac

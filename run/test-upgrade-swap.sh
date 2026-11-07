@@ -3035,6 +3035,13 @@ out=$(
 ) 2>"$SCRATCH/path.err"
 assert_eq "$(printf '%s\n' "$out" | tail -n 1)" "/opt/nextpyp"
 printf '%s\n' "$out" | grep -q 'absolute path' || fail "a relative path was not rejected: $out"
+printf 'efivarfs /sys/firmware/efi/efivars 131072 131033\nrootdev / 197062656 185632160\nbig /mnt/data 2000000000 1900000000\n' > "$SCRATCH/df-storage"
+store=$(NP_DF=$SCRATCH/df-storage np_pick_storage 2>"$SCRATCH/df-storage.err")
+assert_eq "$store" "/mnt/data"
+grep -q '/sys/firmware/efi/efivars has' "$SCRATCH/df-storage.err" || fail "the disk survey was not shown separately"
+if printf '%s\n' "$store" | grep -q 'KiB'; then
+	fail "the recommended storage path included the disk survey"
+fi
 grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
 grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
 grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish the wizard library"
