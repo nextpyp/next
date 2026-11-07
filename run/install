@@ -236,6 +236,8 @@ if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
   if [ -f "$ops_lib" ]; then
     bash -c 'source "$1"; np_trim_transcripts "$2"' _ "$ops_lib" "$here/logs"
   fi
+  echo "This is the nextPYP installation."
+  echo "This is the nextPYP installation." >> "$NP_INSTALL_LOG"
   echo "Transcript: $NP_INSTALL_LOG"
   # stdbuf -o0: sed and tee otherwise fill a block buffer, so the next line
   # (and every wizard prompt) stays invisible while the install waits for input.

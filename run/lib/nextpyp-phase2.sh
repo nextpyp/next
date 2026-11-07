@@ -420,6 +420,52 @@ np_ask() { # prompt, default
 	fi
 }
 
+# Stop a retry loop when --yes already supplied the only answer this run will get.
+np_wizard_give_up() {
+	if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
+		np_fail "$NP_USAGE" \
+			"The answer was not valid." \
+			"This run accepted the default and cannot ask again." \
+			"Set the value with a PYP_ setting, or re-run without --yes."
+	fi
+}
+
+# Y or N. Anything else is asked again. Enter accepts the default.
+np_ask_yesno() { # prompt, default Y or N
+	local prompt=$1 def=$2 ans norm
+	def=$(printf '%s' "$def" | tr '[:lower:]' '[:upper:]')
+	case "$def" in
+		Y | YES) def=Y ;;
+		*) def=N ;;
+	esac
+	while true; do
+		ans=$(np_ask "$prompt" "$def")
+		norm=$(printf '%s' "$ans" | tr '[:upper:]' '[:lower:]')
+		case "$norm" in
+			y | yes) printf '%s\n' Y; return 0 ;;
+			n | no) printf '%s\n' N; return 0 ;;
+		esac
+		np_warn "Answer y or n."
+		np_wizard_give_up
+	done
+}
+
+# An absolute path. A relative path is asked again.
+np_ask_abs_path() { # prompt, default
+	local prompt=$1 def=$2 ans
+	while true; do
+		ans=$(np_ask "$prompt" "$def")
+		case "$ans" in
+			/*)
+				printf '%s\n' "$ans"
+				return 0
+				;;
+		esac
+		np_warn "Enter an absolute path, starting with /."
+		np_wizard_give_up
+	done
+}
+
 np_location_ephemeral() {
 	case "$1" in
 		/tmp | /tmp/* | /var/tmp | /var/tmp/* | */Downloads | */Downloads/*) return 0 ;;
@@ -518,12 +564,12 @@ np_wizard_maybe() { # directory for the answer file's parent
 }
 
 np_run_wizard() {
-	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu=""
+	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu="" bad oldifs part
 	np_say "nextPYP setup. Press Enter to accept a default. --yes accepts every default."
 	if ! command -v apptainer >/dev/null 2>&1 || ! command -v wget >/dev/null 2>&1; then
-		ans=$(np_ask "Install Apptainer and wget now? [Y/n]" "Y")
+		ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "Y")
 		case "$ans" in
-			n | N | no) ;;
+			N) ;;
 			*) PYP_INSTALL_DEPS=true ;;
 		esac
 	fi
@@ -551,9 +597,9 @@ np_run_wizard() {
 						"Choose another directory, or create /opt/nextpyp."
 				fi
 			else
-				ans=$(np_ask "Use it anyway? [y/N]" "N")
+				ans=$(np_ask_yesno "Use it anyway? [y/N]" "N")
 				case "$ans" in
-					y | Y | yes) ;;
+					Y) ;;
 					*) continue ;;
 				esac
 			fi
@@ -573,7 +619,15 @@ np_run_wizard() {
 	PYP_CREATE=true
 	PYP_USER=${PYP_USER:-nextpyp}
 	if [ "$cluster" = 1 ] && [ "${PYP_ADVANCED:-}" = 1 ]; then
-		PYP_USER=$(np_ask "Service account" "$PYP_USER")
+		while true; do
+			ans=$(np_ask "Service account" "$PYP_USER")
+			if printf '%s' "$ans" | grep -Eq '^[A-Za-z_][A-Za-z0-9_-]*$'; then
+				PYP_USER=$ans
+				break
+			fi
+			np_warn "Enter an account name: a letter or underscore, then letters, digits, _ or -."
+			np_wizard_give_up
+		done
 	fi
 	if [ "$cluster" = 0 ]; then
 		np_say "Local filesystems:"
@@ -594,29 +648,66 @@ np_run_wizard() {
 		PYP_STORAGE=$ans
 	else
 		def=${PYP_SHARED_DATA:-/opt/nextpyp/shared}
-		PYP_SHARED_DATA=$(np_ask "Shared data folder" "$def")
-		PYP_SHARED_EXEC=$(np_ask "Shared programs folder" "${PYP_SHARED_EXEC:-/opt/nextpyp/sharedExec}")
-		PYP_LOCAL=$(np_ask "Local website folder" "${PYP_LOCAL:-/opt/nextpyp/local}")
+		PYP_SHARED_DATA=$(np_ask_abs_path "Shared data folder" "$def")
+		PYP_SHARED_EXEC=$(np_ask_abs_path "Shared programs folder" "${PYP_SHARED_EXEC:-/opt/nextpyp/sharedExec}")
+		PYP_LOCAL=$(np_ask_abs_path "Local website folder" "${PYP_LOCAL:-/opt/nextpyp/local}")
 		np_say "Scratch must exist on every compute node. The installer creates it only on this machine."
-		ans=$(np_ask "Scratch folder (must exist on every node)" "${PYP_SCRATCH:-/scratch/nextpyp}")
-		confirm=$(np_ask "Confirm that path exists on every compute node? [y/N]" "y")
-		case "$confirm" in
-			y | Y | yes) PYP_SCRATCH=$ans ;;
-			*) np_fail "$NP_USAGE" "Scratch was not confirmed." "The path was $ans." "Re-run and confirm the path, or set PYP_SCRATCH." ;;
-		esac
+		while true; do
+			ans=$(np_ask_abs_path "Scratch folder (must exist on every node)" "${PYP_SCRATCH:-/scratch/nextpyp}")
+			confirm=$(np_ask_yesno "Confirm that path exists on every compute node? [y/N]" "Y")
+			case "$confirm" in
+				Y) PYP_SCRATCH=$ans; break ;;
+				N)
+					np_fail "$NP_USAGE" \
+						"Scratch was not confirmed." \
+						"The path was $ans." \
+						"Re-run and confirm the path, or set PYP_SCRATCH."
+					;;
+			esac
+		done
 	fi
-	ans=$(np_ask "Data folders, separated by colons (blank for none)" "${PYP_BINDS:-}")
-	PYP_BINDS=$ans
+	while true; do
+		ans=$(np_ask "Data folders, separated by colons (blank for none)" "${PYP_BINDS:-}")
+		if [ -z "$ans" ]; then
+			PYP_BINDS=
+			break
+		fi
+		bad=0
+		oldifs=$IFS
+		IFS=:
+		for part in $ans; do
+			case "$part" in
+				/*) ;;
+				*) bad=1 ;;
+			esac
+		done
+		IFS=$oldifs
+		if [ "$bad" = 0 ]; then
+			PYP_BINDS=$ans
+			break
+		fi
+		np_warn "Each data folder must be an absolute path, separated by colons."
+		np_wizard_give_up
+	done
 	if [ -n "${SSH_CONNECTION:-}" ]; then
 		def=Y
 	else
 		def=Y
 	fi
-	ans=$(np_ask "Will people use nextPYP only from this network? [Y/n]" "$def")
+	ans=$(np_ask_yesno "Will people use nextPYP only from this network? [Y/n]" "$def")
 	case "$ans" in
-		n | N | no)
+		N)
 			PYP_REMOTE=true
-			PYP_DOMAIN=$(np_ask "Public domain name for HTTPS (blank for none)" "")
+			while true; do
+				PYP_DOMAIN=$(np_ask "Public domain name for HTTPS (blank for none)" "")
+				case "$PYP_DOMAIN" in
+					*[[:space:]]* | */* | *@*)
+						np_warn "Enter a domain name, or leave it blank."
+						np_wizard_give_up
+						;;
+					*) break ;;
+				esac
+			done
 			;;
 		*)
 			PYP_REMOTE=false
@@ -628,22 +719,55 @@ np_run_wizard() {
 	fi
 	PYP_AUTH=${PYP_AUTH:-login}
 	if [ "$cluster" = 1 ]; then
-		ans=$(np_ask "SLURM login host, or 'local' if this machine is the controller" "local")
-		if [ "$ans" = "local" ]; then
-			PYP_SLURM_LOCAL=true
-		else
-			PYP_SLURM_HOST=$ans
-			PYP_SLURM_PATH=$(np_ask "Folder containing sbatch" "/usr/bin")
-		fi
+		while true; do
+			ans=$(np_ask "SLURM login host, or 'local' if this machine is the controller" "local")
+			case "$ans" in
+				local)
+					PYP_SLURM_LOCAL=true
+					break
+					;;
+				"" | *[[:space:]/]*)
+					np_warn "Enter local, or the login host name."
+					np_wizard_give_up
+					;;
+				*)
+					PYP_SLURM_HOST=$ans
+					PYP_SLURM_PATH=$(np_ask_abs_path "Folder containing sbatch" "/usr/bin")
+					break
+					;;
+			esac
+		done
 		if command -v sinfo >/dev/null 2>&1 && sinfo -o '%G' 2>/dev/null | grep -q gpu; then
-			PYP_GPU_QUEUES=$(np_ask "GPU partition (blank to skip)" "gpu")
+			while true; do
+				ans=$(np_ask "GPU partition (blank to skip)" "gpu")
+				case "$ans" in
+					*[!A-Za-z0-9_.-]*)
+						np_warn "Enter a partition name, or leave it blank."
+						np_wizard_give_up
+						;;
+					*)
+						PYP_GPU_QUEUES=$ans
+						break
+						;;
+				esac
+			done
 		fi
-		PYP_WEBHOST=$(np_ask "URL the cluster will use" "http://$(hostname -f 2>/dev/null || hostname):8080")
+		while true; do
+			ans=$(np_ask "URL the cluster will use" "http://$(hostname -f 2>/dev/null || hostname):8080")
+			case "$ans" in
+				http://* | https://*)
+					PYP_WEBHOST=$ans
+					break
+					;;
+			esac
+			np_warn "Enter a URL starting with http:// or https://."
+			np_wizard_give_up
+		done
 	fi
 	if [ "$(id -u)" != 0 ]; then
-		ans=$(np_ask "Start nextPYP when you log in? [Y/n]" "Y")
+		ans=$(np_ask_yesno "Start nextPYP when you log in? [Y/n]" "Y")
 		case "$ans" in
-			n | N | no) ;;
+			N) ;;
 			*) PYP_USER_SERVICE=true ;;
 		esac
 	fi
@@ -657,9 +781,9 @@ np_run_wizard() {
 		np_say "Listen address: this computer only, until you turn remote access on."
 	fi
 	np_say "Authentication: $PYP_AUTH"
-	ans=$(np_ask "Proceed? [Y/n]" "Y")
+	ans=$(np_ask_yesno "Proceed? [Y/n]" "Y")
 	case "$ans" in
-		n | N | no) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;
+		N) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;
 	esac
 	np_wizard_write "$answers"
 	if [ ! -f "${here}/install.env" ]; then

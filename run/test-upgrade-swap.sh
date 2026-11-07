@@ -2996,6 +2996,40 @@ grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not 
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
+printf '0\n' > "$SCRATCH/yn.count"
+out=$(
+	np_ask() {
+		n=$(cat "$SCRATCH/yn.count")
+		n=$((n + 1))
+		printf '%s\n' "$n" > "$SCRATCH/yn.count"
+		if [ "$n" = 1 ]; then
+			printf '%s\n' k
+		else
+			printf '%s\n' n
+		fi
+	}
+	unset PYP_YES
+	np_ask_yesno "Install Apptainer and wget now?" Y
+) 2>"$SCRATCH/yn.err"
+assert_eq "$(printf '%s\n' "$out" | tail -n 1)" "N"
+printf '%s\n' "$out" | grep -q 'Answer y or n' || fail "an invalid yes/no answer was not rejected: $out"
+printf '0\n' > "$SCRATCH/yn.count"
+out=$(
+	np_ask() {
+		n=$(cat "$SCRATCH/yn.count")
+		n=$((n + 1))
+		printf '%s\n' "$n" > "$SCRATCH/yn.count"
+		if [ "$n" = 1 ]; then
+			printf '%s\n' relative
+		else
+			printf '%s\n' /opt/nextpyp
+		fi
+	}
+	unset PYP_YES
+	np_ask_abs_path "Install directory" /opt/nextpyp
+) 2>"$SCRATCH/path.err"
+assert_eq "$(printf '%s\n' "$out" | tail -n 1)" "/opt/nextpyp"
+printf '%s\n' "$out" | grep -q 'absolute path' || fail "a relative path was not rejected: $out"
 grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
 grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
 grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish the wizard library"
