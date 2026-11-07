@@ -246,6 +246,10 @@ if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
   else
     exec > >(sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | tee -a "$NP_INSTALL_LOG") 2>&1
   fi
+  # The log writer is a background pipeline. Without this, exit can kill it
+  # before "Nothing to do" reaches the terminal or the log.
+  NP_TRANSCRIPT_PID=$!
+  trap 'exec >&- 2>&- || true; wait "$NP_TRANSCRIPT_PID" || true' EXIT
 fi
 
 if command -v flock >/dev/null 2>&1; then
