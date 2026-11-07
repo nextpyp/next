@@ -26,7 +26,6 @@ class AdminStandaloneTab(val elem: Container) {
 
 		AppScope.launch {
 
-			// load the standalone data
 			val loading = elem.loading("Loading ...")
 			val data = try {
 				Services.admin.standaloneData().unwrap()
@@ -37,31 +36,30 @@ class AdminStandaloneTab(val elem: Container) {
 				elem.remove(loading)
 			}
 
-			// show nothing if we're not in standalone mode
 			if (data == null) {
-				elem.p("Standalone mode is not running")
+				elem.div("Standalone mode is not running", classes = setOf("admin-notice"))
 				return@launch
 			}
 
-			// show a refresh button
-			elem.div {
+			elem.div(classes = setOf("tab-button-bar")) {
 				button("Refresh")
-					.onClick {  update() }
+					.onClick { update() }
 			}
 
-			// show the resources
-			elem.h1("Resources")
-			elem.indent {
+			val sheet = elem.div(classes = setOf("admin-sheet"))
+
+			sheet.div(classes = setOf("admin-card")) {
+				h3("Resources")
 				for (resource in data.resources) {
-					h2(resource.name)
-					indent {
-						div("Available: ${resource.available}")
-						div("Used: ${resource.used}")
-						div("Total: ${resource.total}")
+					div(classes = setOf("admin-section")) {
+						h4(resource.name)
+						adminKv("Available", resource.available.toString())
+						adminKv("Used", resource.used.toString())
+						adminKv("Total", resource.total.toString())
 					}
 				}
-				h2("Available GPU IDs")
-				indent {
+				div(classes = setOf("admin-section")) {
+					h4("Available GPU IDs")
 					val gpuIds = data.availableGpus
 						.takeIf { it.isNotEmpty() }
 						?.joinToString(", ")
@@ -70,9 +68,8 @@ class AdminStandaloneTab(val elem: Container) {
 				}
 			}
 
-			// running tasks
-			elem.h1("Running Tasks")
-			elem.indent {
+			sheet.div(classes = setOf("admin-card")) {
+				h3("Running Tasks")
 				if (data.tasksRunning.isEmpty()) {
 					div("(none)", classes = setOf("empty"))
 				} else {
@@ -85,9 +82,8 @@ class AdminStandaloneTab(val elem: Container) {
 				}
 			}
 
-			// waiting tasks
-			elem.h1("Waiting Tasks")
-			elem.indent {
+			sheet.div(classes = setOf("admin-card")) {
+				h3("Waiting Tasks")
 				if (data.tasksWaiting.isEmpty()) {
 					div("(none)", classes = setOf("empty"))
 				} else {
@@ -100,57 +96,52 @@ class AdminStandaloneTab(val elem: Container) {
 				}
 			}
 
-			// show the jobs
-			elem.h1("Jobs")
-			elem.indent {
+			sheet.div(classes = setOf("admin-card")) {
+				h3("Jobs")
 				if (data.jobs.isEmpty()) {
 					div("(none)", classes = setOf("empty"))
 				} else {
 					for (job in data.jobs) {
-						h2("${job.name} (${job.standaloneId})")
-						indent {
-							div("Cluster ID: ${job.clusterId}")
-							div("Owner ID: ${job.ownerId}")
-							div("Waiting Reason: ${job.waitingReason}")
-							div("Canceled: ${job.canceled}")
+						div(classes = setOf("admin-section")) {
+							h4("${job.name} (${job.standaloneId})")
+							adminKv("Cluster ID", job.clusterId)
+							adminKv("Owner ID", job.ownerId ?: "(none)")
+							adminKv("Waiting Reason", job.waitingReason)
+							adminKv("Canceled", job.canceled.toString())
 
-							h3("Resources Requested:")
-							indent {
+							div(classes = setOf("admin-section")) {
+								h5("Resources Requested")
 								if (job.resources.isEmpty()) {
 									div("(none)", classes = setOf("empty"))
 								} else {
 									for ((name, num) in job.resources) {
-										div("$name: $num")
+										adminKv(name, num.toString())
 									}
 								}
 							}
 
-							h3("Tasks:")
+							h5("Tasks")
 							for (task in job.tasks) {
-								indent {
+								div(classes = setOf("admin-section")) {
 									id = job.ref(task).taskUid()
-
-									h4("Task ${task.taskId}")
-									indent {
-										div("Array Element: ${task.arrayId ?: "(none)"}")
-										div("Process ID: ${task.pid ?: "(none)"}")
-										div("Waiting Reason: ${task.waitingReason ?: "(none)"}")
-										div("Finished: ${task.finished}")
-
-										h5("Resources Currently Reserved:")
-										indent {
-											if (task.resources.isEmpty()) {
-												div("(none)", classes = setOf("empty"))
-											} else {
-												for ((resource, num) in task.resources) {
-													div("$resource: $num")
-												}
-												task.reservedGpus
-													.takeIf { it.isNotEmpty() }
-													?.let { gpuIds ->
-														div("GPU IDs: ${gpuIds.joinToString(", ")}")
-													}
+									h5("Task ${task.taskId}")
+									adminKv("Array Element", task.arrayId?.toString() ?: "(none)")
+									adminKv("Process ID", task.pid?.toString() ?: "(none)")
+									adminKv("Waiting Reason", task.waitingReason ?: "(none)")
+									adminKv("Finished", task.finished.toString())
+									div(classes = setOf("admin-section")) {
+										h5("Resources Currently Reserved")
+										if (task.resources.isEmpty()) {
+											div("(none)", classes = setOf("empty"))
+										} else {
+											for ((resource, num) in task.resources) {
+												adminKv(resource, num.toString())
 											}
+											task.reservedGpus
+												.takeIf { it.isNotEmpty() }
+												?.let { gpuIds ->
+													adminKv("GPU IDs", gpuIds.joinToString(", "))
+												}
 										}
 									}
 								}
@@ -161,9 +152,6 @@ class AdminStandaloneTab(val elem: Container) {
 			}
 		}
 	}
-
-	private fun Container.indent(block: Div.() -> Unit) =
-		div(classes = setOf("indent"), init = block)
 
 	private fun StandaloneData.TaskRef.taskUid(): String =
 		"task-${jobId}-${taskId}"

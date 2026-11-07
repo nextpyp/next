@@ -39,14 +39,12 @@ class AdminJobsTab(
 				elem.remove(loading)
 			}
 
-			// show a refresh button
 			elem.div(classes = setOf("tab-button-bar")) {
 				button("Refresh")
-					.onClick {  update() }
+					.onClick { update() }
 			}
 
-			// show the project runs
-			elem.indent {
+			elem.div(classes = setOf("admin-sheet")) {
 				if (jobs.projectRuns.isEmpty()) {
 					div("(none)", classes = setOf("empty"))
 				} else {
@@ -62,19 +60,19 @@ class AdminJobsTab(
 
 		val clusterJobs = projectRun.clusterJobs.associateBy { it.clusterJobId }
 
-		elem.h2("Project Run")
-		elem.indent {
-
-			div("User Id: ${projectRun.userId}")
-			div("User Name: ${projectRun.userName}")
-			div("Project Id: ${projectRun.projectId}")
-			div {
-				span("Project Name: ")
+		elem.div(classes = setOf("admin-card")) {
+			div(classes = setOf("admin-card-head")) {
+				h3("Project Run")
+				adminStatus(projectRun.data.status)
+			}
+			adminKv("User Id", projectRun.userId)
+			adminKv("User Name", projectRun.userName)
+			adminKv("Project Id", projectRun.projectId)
+			adminKv("Project Name") {
 				link("${projectRun.projectName}").onGo("/project/${projectRun.userId}/${projectRun.projectId}")
 			}
-			div("Run Id: ${projectRun.data.runId}")
-			div("Started at: ${Date(projectRun.data.timestamp).toLocaleString()}")
-			div("Status: ${projectRun.data.status}")
+			adminKv("Run Id", projectRun.data.runId.toString())
+			adminKv("Started at", Date(projectRun.data.timestamp).toLocaleString())
 			if (projectRun.data.jobs.isEmpty()) {
 				div("(no jobs)", classes = setOf("empty"))
 			} else {
@@ -87,12 +85,12 @@ class AdminJobsTab(
 
 	private fun showJobRun(elem: Container, jobRun: JobRunData, clusterJobs: Map<String,ClusterJobAdminData>) {
 
-		elem.h3("Job")
-		elem.indent {
-
-			div("Job Id: ${jobRun.jobId}")
-			div("Status: ${jobRun.status}")
-
+		elem.div(classes = setOf("admin-section")) {
+			div(classes = setOf("admin-card-head")) {
+				h4("Job")
+				adminStatus(jobRun.status)
+			}
+			adminKv("Job Id", jobRun.jobId)
 			if (jobRun.clusterJobs.isEmpty()) {
 				div("(no cluster jobs)", classes = setOf("empty"))
 			} else {
@@ -105,34 +103,38 @@ class AdminJobsTab(
 
 	private fun showClusterJob(elem: Container, clusterJob: ClusterJobData, clusterJobAdmin: ClusterJobAdminData) {
 
-		elem.h4("Cluster Job")
-		elem.indent {
-
-			div("Cluster Job Id: ${clusterJob.clusterJobId}")
-			div("Web Name: ${clusterJob.webName}")
-			div("Cluster Name: ${clusterJob.clusterName}")
-			div("Status: ${clusterJob.status}")
-			div("Array Info: ${clusterJob.arraySummary()}")
-			div("${adminInfo.clusterMode} Id: ${clusterJobAdmin.clusterId ?: "(no id available, cluster job not launched)"}")
-			div("Launch command:")
+		elem.div(classes = setOf("admin-section")) {
+			div(classes = setOf("admin-card-head")) {
+				h5("Cluster Job")
+				adminStatus(clusterJob.status)
+			}
+			adminKv("Cluster Job Id", clusterJob.clusterJobId)
+			adminKv("Web Name", clusterJob.webName ?: "(none)")
+			adminKv("Cluster Name", clusterJob.clusterName ?: "(none)")
+			adminKv("Array Info", clusterJob.arraySummary())
+			adminKv(
+				"${adminInfo.clusterMode} Id",
+				clusterJobAdmin.clusterId?.toString() ?: "(no id available, cluster job not launched)"
+			)
+			div("Launch command", classes = setOf("admin-kicker"))
 			add(clusterJobAdmin.launchResult?.command
 				?.let { LogView.fromText(it) }
-				?: Span("(none)")
+				?: Span("(none)", classes = setOf("empty"))
 			)
-			div("Launch console output:")
+			div("Launch console output", classes = setOf("admin-kicker"))
 			add(clusterJobAdmin.launchResult?.out
 				?.let { LogView.fromText(it) }
-				?: Span("(none)")
+				?: Span("(none)", classes = setOf("empty"))
 			)
-
 			h5("History")
-			indent {
-				if (clusterJobAdmin.history.isEmpty()) {
-					div("(no history)", classes = setOf("empty"))
-				} else {
-					for (historyEntry in clusterJobAdmin.history) {
-						div("${historyEntry.status} at ${Date(historyEntry.timestamp).toLocaleString()}")
-					}
+			if (clusterJobAdmin.history.isEmpty()) {
+				div("(no history)", classes = setOf("empty"))
+			} else {
+				for (historyEntry in clusterJobAdmin.history) {
+					div(
+						"${historyEntry.status} at ${Date(historyEntry.timestamp).toLocaleString()}",
+						classes = setOf("admin-history")
+					)
 				}
 			}
 		}
@@ -145,7 +147,4 @@ class AdminJobsTab(
 
 		return "Started ${arrayInfo.started}, Finished ${arrayInfo.ended}, of Total: ${arrayInfo.size}"
 	}
-
-	private fun Container.indent(block: Div.() -> Unit) =
-		div(classes = setOf("indent"), init = block)
 }

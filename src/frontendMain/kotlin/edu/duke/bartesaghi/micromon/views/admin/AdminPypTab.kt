@@ -68,9 +68,9 @@ class AdminPypTab(val elem: Container) {
 		elem.div(classes = setOf("tab-button-bar")) {
 			add(pingButton)
 		}
-		elem.div {
-			add(p("Launches a PYP command that just sends a ping request to the website over the RPC channel."))
-			add(p("Useful for determining if PYP can access the website API or not."))
+		elem.div(classes = setOf("admin-card")) {
+			p("Launches a PYP command that just sends a ping request to the website over the RPC channel.")
+			p("Useful for determining if PYP can access the website API or not.")
 		}
 	}
 }

@@ -9,10 +9,9 @@ import edu.duke.bartesaghi.micromon.services.SetupStatus
 import io.kvision.core.Container
 import io.kvision.form.text.Text
 import io.kvision.form.text.text
-import io.kvision.html.Button
 import io.kvision.html.button
 import io.kvision.html.div
-import io.kvision.html.h2
+import io.kvision.html.h3
 import io.kvision.html.p
 import io.kvision.html.span
 import io.kvision.modal.Alert
@@ -36,45 +35,53 @@ class AdminSetupTab(val elem: Container) {
 	}
 
 	private fun Container.showStatus(status: SetupStatus) {
-		h2("Setup")
-		p("Configuration file: ${status.configPath}")
-		if (status.latestVersion != null) {
-			p("nextPYP ${status.latestVersion} is available (this install is ${status.installedVersion ?: "unknown"}). Run sudo nextpyp upgrade.")
-		}
-		if (status.fetchState != null && status.fetchState != "verified") {
-			p("Compute container: ${status.fetchState}. Run nextpyp fetch-status --watch.")
-		}
-		if (!status.formsEnabled) {
-			p("Sign-in is off, so these forms are disabled. Use the nextpyp config commands below.")
-		}
-		status.items.forEach { item ->
-			div {
-				h2(item.title)
-				p(item.detail)
-				p(item.command)
-				if (item.pending) {
-					span("Still to do")
+		addCssClass("tab")
+		div(classes = setOf("admin-sheet")) {
+			p("Configuration file: ${status.configPath}", classes = setOf("admin-meta"))
+			if (!status.formsEnabled) {
+				div(
+					"Sign-in is off, so these forms are disabled. Use the nextpyp config commands below.",
+					classes = setOf("admin-notice")
+				)
+			}
+			status.items.forEach { item ->
+				val classes = if (item.pending) {
+					setOf("admin-card", "pending")
+				} else {
+					setOf("admin-card")
+				}
+				div(classes = classes) {
+					div(classes = setOf("admin-card-head")) {
+						h3(item.title)
+						if (item.pending) {
+							span("Still to do", classes = setOf("admin-status", "todo"))
+						}
+					}
+					p(item.detail)
+					div(item.command, classes = setOf("admin-command"))
 				}
 			}
-		}
-		if (status.formsEnabled) {
-			val binds: Text = text {
-				label = "Data folder to add"
-			}
-			button("Save data folder", "fas fa-save").onClick {
-				val path = binds.value ?: ""
-				if (path.isBlank()) {
-					return@onClick
-				}
-				AppScope.launch {
-					try {
-						Services.admin.savePendingConfig(listOf(PendingChange("pyp.binds", path)))
-						Alert.show(
-							caption = "Saved",
-							text = "Run nextpyp config apply, then nextpyp restart."
-						)
-					} catch (t: Throwable) {
-						errorMessage(t)
+			if (status.formsEnabled) {
+				div(classes = setOf("admin-card", "admin-setup-form")) {
+					val binds: Text = text {
+						label = "Data folder to add"
+					}
+					button("Save data folder", "fas fa-save").onClick {
+						val path = binds.value ?: ""
+						if (path.isBlank()) {
+							return@onClick
+						}
+						AppScope.launch {
+							try {
+								Services.admin.savePendingConfig(listOf(PendingChange("pyp.binds", path)))
+								Alert.show(
+									caption = "Saved",
+									text = "Run nextpyp config apply, then nextpyp restart."
+								)
+							} catch (t: Throwable) {
+								errorMessage(t)
+							}
+						}
 					}
 				}
 			}

@@ -126,28 +126,37 @@ class YourAccountView : View {
 							return@accountLoad
 						}
 						lazyTab.elem.div(classes = setOf("tab")) {
-							h2("Connect cluster account")
-							p("Login-node switching is ${account.mode}.")
-							val line = account.authorizedKeysLine
-							if (line != null) {
-								p("On the login node, append this line to ~/.ssh/authorized_keys:")
-								p(line)
-								val os = account.osUser
-								if (os != null) {
-									button("Verify").onClick {
-										AppScope.launch {
-											val check = Services.admin.checkUserProcessor(os)
-											if (check.problems.isNullOrEmpty()) {
-												p("Verified as ${check.username}.")
-											} else {
-												p(check.problems.joinToString("\n"))
+							div(classes = setOf("admin-sheet")) {
+								val card = div(classes = setOf("admin-card"))
+								card.apply {
+									h3("Connect cluster account")
+									p("Login-node switching is ${account.mode}.")
+									val line = account.authorizedKeysLine
+									if (line != null) {
+										p("On the login node, append this line to ~/.ssh/authorized_keys:")
+										div(line, classes = setOf("admin-command"))
+										val os = account.osUser
+										if (os != null) {
+											button("Verify").onClick {
+												AppScope.launch {
+													val check = Services.admin.checkUserProcessor(os)
+													val problems = check.problems
+													if (problems.isNullOrEmpty()) {
+														card.p("Verified as ${check.username}.")
+													} else {
+														card.div(
+															problems.joinToString("\n"),
+															classes = setOf("admin-notice", "warn")
+														)
+													}
+												}
 											}
 										}
 									}
+									for (problem in account.problems) {
+										div(problem, classes = setOf("admin-notice", "warn"))
+									}
 								}
-							}
-							for (problem in account.problems) {
-								p(problem)
 							}
 						}
 					})

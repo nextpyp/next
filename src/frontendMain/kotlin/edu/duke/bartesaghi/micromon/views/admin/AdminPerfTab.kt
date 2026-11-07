@@ -16,7 +16,7 @@ import io.kvision.html.div
 
 class AdminPerfTab(val elem: Container) {
 
-	val out = Tag(TAG.PRE)
+	val out = Tag(TAG.PRE, classes = setOf("admin-report"))
 
 	init {
 		elem.addCssClass("tab")
