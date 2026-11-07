@@ -459,6 +459,13 @@ case "$1" in
     np_load_ops
     np_clean_stale_sockets "$sockdir"
 
+    # A live instance already owns the name. Starting again would fail after a new host processor.
+    if ! np_clear_stale_instance; then
+      echo "nextPYP is already running (pid $NP_INSTANCE_PID)."
+      echo "To start it again, run: \"$0\" restart"
+      exit 0
+    fi
+
     # start the host processor unless explicitly asked not to
     if [ -z "$PYP_HOSTPROCESSOR_OFF" ]; then
 
@@ -570,7 +577,29 @@ case "$1" in
     else
 
       # start the production website instance
-      apptainer instance start "${apptainerargs[@]}" nextPYP
+      set +e
+      np_instance_start "${apptainerargs[@]}"
+      rc=$?
+      set -e
+      if [ "$rc" = 2 ]; then
+        if [ -n "$hppid" ]; then
+          kill -s TERM "$hppid" 2>/dev/null || true
+          echo "Stopped the host processor started for this attempt (pid=$hppid)."
+        fi
+        echo "nextPYP is already running (pid $NP_INSTANCE_PID)."
+        echo "To start it again, run: \"$0\" restart"
+        exit 0
+      fi
+      if [ "$rc" != 0 ]; then
+        if [ -n "$hppid" ]; then
+          kill -s TERM "$hppid" 2>/dev/null || true
+          echo "Stopped the host processor started for this attempt (pid=$hppid)."
+        fi
+        echo "ERROR: the nextPYP instance did not start." >&2
+        echo "       Run: \"$0\" stop" >&2
+        echo "       Then: \"$0\" start" >&2
+        exit 1
+      fi
     fi
 
     ;;

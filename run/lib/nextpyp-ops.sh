@@ -3150,6 +3150,85 @@ np_apptainer_instance_running() {
 	printf '%s\n' "$out" | grep -q 'nextPYP'
 }
 
+# Pid of a listed nextPYP instance. Empty when none is listed.
+# A non-numeric pid is reported as 0 so a reserved name is treated as leftover.
+np_nextpyp_instance_pid() {
+	local out line name pid runner
+	if [ -n "${NP_INSTANCE_LIST:-}" ]; then
+		out=$("$NP_INSTANCE_LIST" 2>/dev/null || true)
+	else
+		runner=${NP_APPTAINER:-apptainer}
+		command -v "$runner" >/dev/null 2>&1 || return 0
+		out=$("$runner" instance list 2>/dev/null || true)
+	fi
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		# shellcheck disable=SC2086
+		set -- $line
+		name=${1:-}
+		pid=${2:-}
+		[ "$name" = "nextPYP" ] || continue
+		case "$pid" in
+			'' | *[!0-9]*) printf '%s\n' 0 ;;
+			*) printf '%s\n' "$pid" ;;
+		esac
+		return 0
+	done << EOF
+$out
+EOF
+}
+
+np_pid_alive() {
+	[ -n "${1:-}" ] || return 1
+	[ -d "/proc/$1" ]
+}
+
+# 0 when start may create the instance. A dead listing is removed first.
+# 1 when the instance process is still running. NP_INSTANCE_PID is that pid.
+np_clear_stale_instance() {
+	local pid runner
+	NP_INSTANCE_PID=
+	NP_INSTANCE_CLEARED=0
+	pid=$(np_nextpyp_instance_pid || true)
+	[ -n "$pid" ] || return 0
+	if np_pid_alive "$pid"; then
+		NP_INSTANCE_PID=$pid
+		return 1
+	fi
+	runner=${NP_APPTAINER:-apptainer}
+	np_say "Replacing a leftover nextPYP instance."
+	"$runner" instance stop nextPYP >/dev/null 2>&1 || true
+	NP_INSTANCE_CLEARED=1
+	return 0
+}
+
+# Start the website instance. A name left behind by a dead process is cleared once.
+# Returns 2 when a live instance is already using the name.
+np_instance_start() {
+	local runner=${NP_APPTAINER:-apptainer} rc
+	set +e
+	"$runner" instance start "$@" nextPYP
+	rc=$?
+	if [ "$rc" = 0 ]; then
+		set -e
+		return 0
+	fi
+	np_clear_stale_instance
+	rc=$?
+	if [ "$rc" != 0 ]; then
+		set -e
+		return 2
+	fi
+	if [ "${NP_INSTANCE_CLEARED:-0}" != 1 ]; then
+		np_say "Replacing a leftover nextPYP instance."
+		"$runner" instance stop nextPYP >/dev/null 2>&1 || true
+	fi
+	"$runner" instance start "$@" nextPYP
+	rc=$?
+	set -e
+	return "$rc"
+}
+
 # 0 when local/sock has a processor socket whose pid is still running.
 np_live_processor_socket() {
 	local dir sock base pid

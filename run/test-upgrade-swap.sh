@@ -3834,6 +3834,59 @@ grep -q -- '--user stop nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old f
 grep -q -- '--user reset-failed nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old fetch unit was not cleared"
 grep -q -- '--unit nextpyp-fetch' "$SCRATCH/systemd-run.log" || fail "the download was not started again: $(cat "$SCRATCH/systemd-run.log")"
 
+echo "155. a live nextPYP instance is left alone, and a leftover name is replaced"
+dead=999999
+while [ -d "/proc/$dead" ]; do
+	dead=$((dead + 1))
+done
+cat > "$SCRATCH/instance-list" << EOF
+#!/bin/sh
+printf '%s\n' "\$NP_INSTANCE_ROW"
+EOF
+cat > "$SCRATCH/instance-bin" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_APPTAINER_LOG"
+case "$*" in
+	"instance start "*)
+		n=$(grep -c 'instance start' "$NP_APPTAINER_LOG" || true)
+		if [ "$n" = 1 ] && [ "${NP_START_FAIL:-}" = 1 ]; then
+			echo "FATAL: instance nextPYP already exists" >&2
+			exit 255
+		fi
+		;;
+esac
+exit 0
+EOF
+chmod 0755 "$SCRATCH/instance-list" "$SCRATCH/instance-bin"
+: > "$SCRATCH/instance.log"
+rc=0
+NP_INSTANCE_LIST=$SCRATCH/instance-list NP_INSTANCE_ROW="nextPYP $$ img" \
+	NP_APPTAINER=$SCRATCH/instance-bin NP_APPTAINER_LOG=$SCRATCH/instance.log \
+	np_clear_stale_instance >"$SCRATCH/instance-live.out" || rc=$?
+[ "$rc" = 1 ] || fail "a live instance returned $rc, expected 1"
+[ "$NP_INSTANCE_PID" = "$$" ] || fail "the live pid was $NP_INSTANCE_PID"
+[ ! -s "$SCRATCH/instance.log" ] || fail "a live instance was stopped: $(cat "$SCRATCH/instance.log")"
+: > "$SCRATCH/instance.log"
+NP_INSTANCE_LIST=$SCRATCH/instance-list NP_INSTANCE_ROW="nextPYP $dead img" \
+	NP_APPTAINER=$SCRATCH/instance-bin NP_APPTAINER_LOG=$SCRATCH/instance.log \
+	np_clear_stale_instance >"$SCRATCH/instance-dead.out"
+grep -q 'Replacing a leftover nextPYP instance.' "$SCRATCH/instance-dead.out" || fail "a dead instance was not replaced"
+grep -q 'instance stop nextPYP' "$SCRATCH/instance.log" || fail "the leftover instance was not stopped"
+: > "$SCRATCH/instance.log"
+NP_INSTANCE_LIST=$SCRATCH/instance-list NP_INSTANCE_ROW="" \
+	NP_APPTAINER=$SCRATCH/instance-bin NP_APPTAINER_LOG=$SCRATCH/instance.log NP_START_FAIL=1 \
+	np_instance_start --no-home >"$SCRATCH/instance-retry.out"
+grep -q 'Replacing a leftover nextPYP instance.' "$SCRATCH/instance-retry.out" || fail "a reserved name was not replaced"
+grep -q 'instance stop nextPYP' "$SCRATCH/instance.log" || fail "the reserved name was not stopped"
+[ "$(grep -c 'instance start' "$SCRATCH/instance.log")" = 2 ] || fail "the instance was not started again: $(cat "$SCRATCH/instance.log")"
+: > "$SCRATCH/instance.log"
+rc=0
+NP_INSTANCE_LIST=$SCRATCH/instance-list NP_INSTANCE_ROW="nextPYP $$ img" \
+	NP_APPTAINER=$SCRATCH/instance-bin NP_APPTAINER_LOG=$SCRATCH/instance.log NP_START_FAIL=1 \
+	np_instance_start --no-home >"$SCRATCH/instance-busy.out" || rc=$?
+[ "$rc" = 2 ] || fail "a live name returned $rc, expected 2"
+grep -q 'instance stop nextPYP' "$SCRATCH/instance.log" && fail "a live name was stopped on retry"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
