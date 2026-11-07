@@ -883,10 +883,24 @@ np_require_service_caller() {
 		"Run it as $owner, as ${service:-the service account}, or with sudo."
 }
 
-# Apptainer enters the caller's working directory. The service account cannot
-# enter another user's home, so start and stop move to / first.
-np_use_service_cwd() {
-	cd / 2>/dev/null || true
+# A directory Apptainer can enter. / makes it warn "No current working directory set".
+np_cwd_ok() {
+	[ -n "$1" ] && [ "$1" != / ] && [ -d "$1" ] && [ -x "$1" ] && [ -r "$1" ]
+}
+
+# Apptainer enters the caller's working directory. Another account cannot enter
+# a private home, so start and stop leave that directory. A usable directory is
+# kept: moving to / is what prints the repeated mount warning.
+np_use_service_cwd() { # account, empty when this user will keep running
+	local account=${1:-} cwd dir
+	cwd=$(pwd -P 2>/dev/null || true)
+	if [ -z "$account" ] && np_cwd_ok "$cwd"; then
+		return 0
+	fi
+	for dir in "${NP_HERE:-}" /tmp; do
+		np_cwd_ok "$dir" || continue
+		cd "$dir" 2>/dev/null && return 0
+	done
 }
 
 # start, stop, and restart change files owned by the service account. The
@@ -908,7 +922,7 @@ np_reexec_as_service() {
 		return 0
 	fi
 	np_say "Running as $service."
-	np_use_service_cwd
+	np_use_service_cwd "$service"
 	if [ "$me" = "root" ] && [ -z "${NP_SUDO:-}" ] && command -v runuser >/dev/null 2>&1; then
 		export NP_AS_SERVICE=1
 		exec runuser -u "$service" -- "$0" "$@"
@@ -3413,19 +3427,22 @@ np_health_poll() {
 	spin='|/-\\'
 	while [ "$i" -lt "$max" ]; do
 		if np_health_probe "http://127.0.0.1:${port}/"; then
-			[ -t 1 ] && printf '\n'
+			[ -t 1 ] && printf '\r\033[K' >&2
 			np_say "Website is answering."
 			np_health_announce "$port"
 			return 0
 		fi
 		i=$((i + 1))
-		if [ -t 1 ] || [ "${NP_HEALTH_SPIN:-}" = 1 ]; then
+		if [ -t 1 ]; then
+			printf '\rWaiting for the website %s (%ss) ' "${spin:$((i % 4)):1}" "$i" >&2
+		elif [ "${NP_HEALTH_SPIN:-}" = 1 ]; then
 			np_progress "waiting for the website ${spin:$((i % 4)):1} (${i}s)"
 		elif [ $((i % 5)) -eq 0 ]; then
 			np_progress "waiting for the website (${i}s)"
 		fi
 		sleep 1
 	done
+	[ -t 1 ] && printf '\r\033[K' >&2
 	return 1
 }
 

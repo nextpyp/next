@@ -105,16 +105,16 @@ setup()
     scriptdir="$(dirname "$(realpath "$0")")"
     if [ -e "$scriptdir/config.toml" ] && [ "$scriptdir" != "/usr/bin" ]; then
       installdir="$scriptdir"
-      echo "Found installation folder using script location: $installdir"
+      [ "${NP_QUIET_SETUP:-}" = 1 ] || echo "Found installation folder using script location: $installdir"
     elif [ -L "$canondir" ]; then
       installdir="$(readlink "$canondir")"
-      echo "Found installation folder from canonical link: $installdir"
+      [ "${NP_QUIET_SETUP:-}" = 1 ] || echo "Found installation folder from canonical link: $installdir"
     elif [ -e "$canondir/config.toml" ]; then
       installdir="$canondir"
-      echo "Found installation folder in canonical location: $installdir"
+      [ "${NP_QUIET_SETUP:-}" = 1 ] || echo "Found installation folder in canonical location: $installdir"
     elif [ -d "$scriptdir" ] && [ "$scriptdir" != "/usr/bin" ]; then
       installdir="$scriptdir"
-      echo "Found installation folder using script location: $installdir"
+      [ "${NP_QUIET_SETUP:-}" = 1 ] || echo "Found installation folder using script location: $installdir"
     else
       echo "ERROR: Failed to find installation folder, checked:"
       echo " * $canondir"
@@ -129,7 +129,7 @@ setup()
     if [ -L "$configpath" ]; then
       # resovle the symlink
       configpath="$(readlink "$configpath")"
-      echo "Using configuration from shared folder: $configpath"
+      [ "${NP_QUIET_SETUP:-}" = 1 ] || echo "Using configuration from shared folder: $configpath"
       if [ ! -f "$configpath" ]; then
         echo "ERROR: Config file symlink points to non-existent path: $configpath"
         exit 1
@@ -626,8 +626,10 @@ case "$1" in
     # ok to fail here, keep going so we can cleanup
     set +e
 
-    # stop the website container
-    apptainer instance stop nextPYP
+    # stop the website container. A restart of an already stopped site is not an error.
+    if apptainer instance list 2>/dev/null | awk 'NR>1 { print $1 }' | grep -qx 'nextPYP'; then
+      apptainer instance stop nextPYP
+    fi
 
     # stop any running user processors
     # NOTE: tragically, the JVM can't shut them down, so we'll have to do it here
@@ -831,12 +833,12 @@ case "$1" in
     np_prepare_here
     np_require_service_caller
     np_reexec_as_service "$@"
-    if ! "$0" check; then
+    if ! NP_QUIET_SETUP=1 "$0" check; then
       echo "ERROR: nextpyp check failed. The running instance was not restarted." >&2
       echo "       Fix the problem, then run: nextpyp restart" >&2
       exit 7
     fi
-    "$0" stop
+    NP_QUIET_SETUP=1 "$0" stop
     "$0" start
     ;;
 

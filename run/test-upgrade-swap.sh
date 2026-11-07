@@ -3848,7 +3848,13 @@ chmod 0755 "$SCRATCH/sudo-cwd"
 		NP_USER_NAME=alice NP_HERE=$SW \
 		np_reexec_as_service stop
 )
-grep -qx '/' "$SCRATCH/cwd.txt" || fail "stop kept the caller's directory: $(cat "$SCRATCH/cwd.txt")"
+grep -qx "$SW" "$SCRATCH/cwd.txt" || fail "stop kept the caller's directory: $(cat "$SCRATCH/cwd.txt")"
+got=$(
+	cd "$SW"
+	NP_USER_NAME=nextpyp NP_HERE=$SW np_reexec_as_service stop
+	pwd
+)
+[ "$got" = "$SW" ] || fail "a usable directory was replaced: $got"
 
 echo "153. a second install uses the saved wizard answers"
 MEM=$SCRATCH/wizard-memory
