@@ -19,6 +19,12 @@ class TestContainerFetch : DescribeSpec({
 			text.shouldContain("Jobs cannot start")
 			text.shouldContain("nextpyp fetch-status --watch")
 			text.shouldNotContain("{")
+			val banner = ContainerFetch.banner(status, containerExists = false)
+			banner!!.message.shouldContain("still downloading")
+			banner.message.shouldNotContain("Watch it")
+			banner.message.shouldNotContain("fetch-status")
+			banner.bytes.shouldBe(3221225472)
+			banner.total.shouldBe(47244640256)
 		}
 
 		it("names a failed download instead of calling it a download in progress") {

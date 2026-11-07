@@ -54,6 +54,10 @@ actual class AdminService : IAdminService {
 		}
 	}
 
+	override suspend fun containerFetch(): Option<ContainerNotice> = sanitizeExceptions {
+		return ContainerFetch.notice().toOption()
+	}
+
 	override suspend fun getInfo(): AdminInfo = sanitizeExceptions {
 
 		val user = call.auth()

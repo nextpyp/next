@@ -262,6 +262,12 @@ actual class ProjectsService : IProjectsService {
 		val user = call.authOrThrow()
 		val project = user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
 
+		// Refuse before a run exists. The cluster check still runs later, but that one
+		// only fires after the job is already queued, so the jobs monitor shows a failure.
+		ContainerFetch.notice()?.let { notice ->
+			throw ServiceException(notice.message)
+		}
+
 		// make the runner and wait for the result, so the jobs monitor populates with the run
 		val runner = JobRunner(project)
 		runner.init(jobIds)

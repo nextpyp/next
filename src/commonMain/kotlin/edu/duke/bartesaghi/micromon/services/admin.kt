@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.User
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToLong
 
 
 /**
@@ -15,6 +16,10 @@ interface IAdminService {
 
 	@KVBindingRoute("admin/info")
 	suspend fun getInfo(): AdminInfo
+
+	/** Download progress for the banner. Cheap enough to poll while a fetch is running. */
+	@KVBindingRoute("admin/containerFetch")
+	suspend fun containerFetch(): Option<ContainerNotice>
 
 	@KVBindingRoute("admin/users")
 	suspend fun getUsers(): List<User>
@@ -161,12 +166,35 @@ data class AdminInfo(
 	/** Set while new jobs are paused. Includes the recorded reason and how to clear it. */
 	val maintenance: String? = null,
 	/** Set while the compute container is downloading, being checked, or missing. */
-	val containerNotice: String? = null,
+	val containerNotice: ContainerNotice? = null,
 	/** Versioned containers and how many running or queued jobs are pinned to each. */
 	val retainedContainers: List<RetainedContainer> = emptyList(),
 	/** Size of the website database and whether a snapshot copy would be instant. */
 	val databaseSnapshot: DatabaseSnapshotReport? = null
 )
+
+@Serializable
+data class ContainerNotice(
+	val message: String,
+	val state: String,
+	val bytes: Long = 0,
+	val total: Long = 0
+)
+
+fun formatFetchBytes(bytes: Long): String {
+	val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+	if (gib >= 1.0) {
+		val tenths = (gib * 10.0).roundToLong() / 10.0
+		val text = if (tenths == tenths.toLong().toDouble()) {
+			tenths.toLong().toString()
+		} else {
+			tenths.toString()
+		}
+		return "$text GiB"
+	}
+	val mib = (bytes.toDouble() / (1024.0 * 1024.0)).roundToLong()
+	return "$mib MiB"
+}
 
 @Serializable
 data class DatabaseSnapshotReport(

@@ -6,13 +6,19 @@ import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
 import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
 import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
 import edu.duke.bartesaghi.micromon.services.AuthType
+import edu.duke.bartesaghi.micromon.services.ContainerNotice
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.Services
+import edu.duke.bartesaghi.micromon.services.formatFetchBytes
+import edu.duke.bartesaghi.micromon.services.unwrap
 import edu.duke.bartesaghi.micromon.views.admin.Admin
 import org.w3c.dom.get
+import io.kvision.core.CssSize
+import io.kvision.core.UNIT
 import io.kvision.html.*
 import io.kvision.panel.Root
 import kotlinx.browser.document
+import kotlinx.coroutines.delay
 import kotlinx.dom.addClass
 import kotlinx.dom.removeClass
 
@@ -90,13 +96,56 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 				return@launch
 			}
 			showNotice(maintenanceElem, info?.maintenance, failed = false)
-			val container = info?.containerNotice
-			showNotice(
-				containerElem,
-				container,
-				failed = container?.startsWith("The compute container download failed") == true
+			var notice = info?.containerNotice
+			while (generation == maintenanceGeneration) {
+				showContainer(notice)
+				if (notice?.state != "downloading" && notice?.state != "verifying") {
+					break
+				}
+				delay(2000)
+				if (generation != maintenanceGeneration) {
+					return@launch
+				}
+				notice = try {
+					Services.admin.containerFetch().unwrap()
+				} catch (t: Throwable) {
+					notice
+				}
+			}
+		}
+	}
+
+	private fun showContainer(notice: ContainerNotice?) {
+		containerElem.removeAll()
+		containerElem.removeCssClass("failed")
+		if (notice == null) {
+			containerElem.visible = false
+			return
+		}
+		if (notice.state == "failed") {
+			containerElem.addCssClass("failed")
+		}
+		containerElem.span(notice.message)
+		if (notice.state == "downloading" && notice.total > 0) {
+			val fraction = (notice.bytes.toDouble() / notice.total.toDouble()).coerceIn(0.0, 1.0)
+			containerElem.div(classes = setOf("container-progress")) {
+				div(classes = setOf("container-progress-track")) {
+					div(classes = setOf("container-progress-fill")).apply {
+						width = CssSize(fraction * 100.0, UNIT.perc)
+					}
+				}
+				span(
+					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)}",
+					classes = setOf("container-progress-label")
+				)
+			}
+		} else if (notice.state == "downloading" && notice.bytes > 0) {
+			containerElem.span(
+				"${formatFetchBytes(notice.bytes)} downloaded",
+				classes = setOf("container-progress-label")
 			)
 		}
+		containerElem.visible = true
 	}
 
 	private fun showNotice(elem: Div, text: String?, failed: Boolean) {

@@ -348,11 +348,49 @@ form,
 }
 
 .viewport .container-banner {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
 	background: #e7f0fa;
 	color: #16324f;
 	padding: 0.6rem 1rem;
 	white-space: pre-wrap;
 	border-top: 1px solid #b7cbe4;
+}
+
+.viewport .container-progress {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+	max-width: 560px;
+}
+
+.viewport .container-progress-track {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 8px;
+	background: #d3e2f6;
+	border-radius: 999px;
+	overflow: hidden;
+}
+
+.viewport .container-progress-fill {
+	position: absolute;
+	left: 0;
+	top: 0;
+	height: 8px;
+	background: var(--accent, #007bff);
+	border-radius: 999px;
+}
+
+.viewport .container-progress-label {
+	flex-shrink: 0;
+	font-size: 0.85em;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 .viewport .container-banner.failed {

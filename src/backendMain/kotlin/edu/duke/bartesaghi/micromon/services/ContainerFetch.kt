@@ -3,7 +3,6 @@ package edu.duke.bartesaghi.micromon.services
 import edu.duke.bartesaghi.micromon.Config
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.math.roundToLong
 
 /**
  * What the website says while the compute container is not ready to run.
@@ -78,7 +77,43 @@ object ContainerFetch {
 		}
 	}
 
-	fun notice(): String? {
+	/** Banner text. The watch command stays off this; the progress bar carries the amounts. */
+	fun banner(status: Status?, containerExists: Boolean): ContainerNotice? {
+		if (status == null) {
+			if (containerExists) {
+				return null
+			}
+			return ContainerNotice(
+				message = "The compute container is not installed yet. Jobs cannot start until it is downloaded and verified.",
+				state = "missing"
+			)
+		}
+		val message = when (status.state) {
+			"downloading" -> "The compute container is still downloading. Jobs cannot start until it is verified."
+			"verifying" -> "The compute container download finished and is being checked. Jobs cannot start until that check passes."
+			"failed" -> explain(status)
+			"verified" -> {
+				if (containerExists) {
+					return null
+				}
+				"The compute container was marked verified, but the container file is missing."
+			}
+			else -> {
+				if (containerExists) {
+					return null
+				}
+				"The compute container is ${status.state}. Jobs cannot start until it is verified."
+			}
+		}
+		return ContainerNotice(
+			message = message,
+			state = status.state,
+			bytes = status.bytes,
+			total = status.total
+		)
+	}
+
+	fun notice(): ContainerNotice? {
 		val config = try {
 			Config.instance
 		} catch (t: Throwable) {
@@ -97,7 +132,7 @@ object ContainerFetch {
 		} catch (t: Throwable) {
 			false
 		}
-		return blockMessage(status, exists)
+		return banner(status, exists)
 	}
 
 	private fun progress(status: Status): String {
@@ -110,18 +145,6 @@ object ContainerFetch {
 		return ""
 	}
 
-	internal fun formatBytes(bytes: Long): String {
-		val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-		if (gib >= 1.0) {
-			val tenths = (gib * 10.0).roundToLong() / 10.0
-			val text = if (tenths == tenths.toLong().toDouble()) {
-				tenths.toLong().toString()
-			} else {
-				tenths.toString()
-			}
-			return "$text GiB"
-		}
-		val mib = (bytes.toDouble() / (1024.0 * 1024.0)).roundToLong()
-		return "$mib MiB"
-	}
+	internal fun formatBytes(bytes: Long): String =
+		formatFetchBytes(bytes)
 }
