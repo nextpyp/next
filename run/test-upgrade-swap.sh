@@ -3069,6 +3069,8 @@ grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-bu
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
 [ "$(np_prompt_without_yesno_hint 'Install Apptainer now? [Y/n]')" = "Install Apptainer now?" ] || fail "a yes/no question keeps two defaults"
 [ "$(np_prompt_without_yesno_hint 'Use it anyway? [y/N]')" = "Use it anyway?" ] || fail "a no-default question keeps two defaults"
+[ "$(np_yesno_shown Y)" = "Y/n" ] || fail "a yes default hides the no answer"
+[ "$(np_yesno_shown N)" = "y/N" ] || fail "a no default hides the yes answer"
 printf '0\n' > "$SCRATCH/yn.count"
 out=$(
 	np_ask() {

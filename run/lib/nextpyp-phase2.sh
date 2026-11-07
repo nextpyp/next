@@ -409,8 +409,16 @@ np_prompt_without_yesno_hint() {
 	esac
 }
 
-np_ask() { # prompt, default
-	local prompt=$1 def=$2 ans
+# The capital letter is the default. Enter accepts it; the other letter is still an answer.
+np_yesno_shown() {
+	case "$1" in
+		Y) printf '%s\n' 'Y/n' ;;
+		*) printf '%s\n' 'y/N' ;;
+	esac
+}
+
+np_ask() { # prompt, default, optional text shown in the brackets
+	local prompt=$1 def=$2 shown=${3:-$2} ans
 	prompt=$(np_prompt_without_yesno_hint "$prompt")
 	if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
 		printf '%s\n' "$def"
@@ -422,7 +430,7 @@ np_ask() { # prompt, default
 	fi
 	# A newline flushes the prompt. The install log is a pipe, and a prompt
 	# with no newline stays in that buffer while read waits for an answer.
-	printf '%s [%s]:\n' "$prompt" "$def" >&2
+	printf '%s [%s]:\n' "$prompt" "$shown" >&2
 	IFS= read -r ans || ans=
 	if [ -z "$ans" ]; then
 		printf '%s\n' "$def"
@@ -450,7 +458,7 @@ np_ask_yesno() { # prompt, default Y or N
 		*) def=N ;;
 	esac
 	while true; do
-		ans=$(np_ask "$prompt" "$def")
+		ans=$(np_ask "$prompt" "$def" "$(np_yesno_shown "$def")")
 		norm=$(printf '%s' "$ans" | tr '[:upper:]' '[:lower:]')
 		case "$norm" in
 			y | yes) printf '%s\n' Y; return 0 ;;
