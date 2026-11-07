@@ -673,7 +673,11 @@ class UserProcessor(
 	/** Login-node wrap. sshkey and sudo move environment into --env. */
 	fun wrapRemote(cmd: Command, quiet: Boolean = false): Command {
 		val kind = Config.instance.loginUserSwitch()
-		val helper = Config.instance.slurm?.helperPath?.toString() ?: path.toString()
+		val helper = UserSwitchCommands.remoteHelper(
+			kind,
+			path.toString(),
+			Config.instance.slurm?.helperPath?.toString()
+		)
 		return UserSwitchCommands.wrap(
 			kind = kind,
 			username = username,

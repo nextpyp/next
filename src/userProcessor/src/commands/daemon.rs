@@ -39,12 +39,40 @@ pub struct Args {
 	/// Absolute directory the socket is created in. The daemon chdirs here itself.
 	#[options(meta = "DIR")]
 	pub socket_dir: Option<String>,
+
+	/// Words that arrived after `daemon` once the top-level parser had already
+	/// stopped at the subcommand name. `--socket-name` is one of those words
+	/// then, not an option.
+	#[options(free)]
+	pub free: Vec<String>,
+}
+
+/// Flag values, or the same words recovered from [Args::free].
+fn socket_settings(args: &Args) -> (Option<String>, Option<String>) {
+	if args.socket_name.is_some() || args.socket_dir.is_some() {
+		return (args.socket_name.clone(), args.socket_dir.clone());
+	}
+	let mut name = None;
+	let mut dir = None;
+	let mut words = args.free.iter();
+	while let Some(word) = words.next() {
+		match word.as_str() {
+			"--socket-name" | "-s" => name = words.next().cloned(),
+			"--socket-dir" | "-S" => dir = words.next().cloned(),
+			other if !other.starts_with('-') && name.is_none() => name = Some(other.to_string()),
+			other if !other.starts_with('-') && dir.is_none() => dir = Some(other.to_string()),
+			_ => {}
+		}
+	}
+	(name, dir)
 }
 
 
 pub fn run(quiet: bool, args: Args) -> Result<()> {
 
-	if let Some(dir) = &args.socket_dir {
+	let (socket_name, socket_dir) = socket_settings(&args);
+
+	if let Some(dir) = &socket_dir {
 		let path = Path::new(dir);
 		if !path.is_absolute() {
 			bail!("--socket-dir must be absolute");
@@ -76,7 +104,7 @@ pub fn run(quiet: bool, args: Args) -> Result<()> {
 	//       in Linux are *FAR* less than limits on general paths (108 vs 255 bytes)
 	//       see: https://man7.org/linux/man-pages/man7/unix.7.html
 	let socket_path = {
-		let nonce = match &args.socket_name {
+		let nonce = match &socket_name {
 			Some(nonce) => nonce.clone(),
 			None => std::process::id().to_string(),
 		};
@@ -1201,4 +1229,38 @@ async fn dispatch_symlink(socket: Rc<Mutex<OwnedWriteHalf>>, request_id: u32, pa
 	write_response(&socket, request_id, Response::Symlink)
 		.await
 		.ok();
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn args(free: &[&str]) -> Args {
+		Args {
+			socket_name: None,
+			socket_dir: None,
+			free: free.iter().map(|s| s.to_string()).collect(),
+		}
+	}
+
+	#[test]
+	fn flags_swallowed_as_positionals_still_set_the_socket() {
+		let (name, dir) = socket_settings(&args(&[
+			"--socket-name", "abc123",
+			"--socket-dir", "/tmp/sock",
+		]));
+		assert_eq!(name.as_deref(), Some("abc123"));
+		assert_eq!(dir.as_deref(), Some("/tmp/sock"));
+	}
+
+	#[test]
+	fn explicit_flags_win() {
+		let mut parsed = args(&["--socket-name", "ignored"]);
+		parsed.socket_name = Some("kept".to_string());
+		parsed.socket_dir = Some("/opt/sock".to_string());
+		let (name, dir) = socket_settings(&parsed);
+		assert_eq!(name.as_deref(), Some("kept"));
+		assert_eq!(dir.as_deref(), Some("/opt/sock"));
+	}
 }

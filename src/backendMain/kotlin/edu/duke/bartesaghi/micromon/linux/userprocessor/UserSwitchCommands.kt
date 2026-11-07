@@ -26,6 +26,18 @@ object UserSwitchCommands {
 
 	fun socketFile(nonce: String, username: String) = "user-processor-$nonce-$username"
 
+	/**
+	 * Setuid login commands run the per-user binary. Sudo and sshkey use the
+	 * configured login helper, which defaults to the copy installed on the node.
+	 * A configured path is not used for setuid, so each user keeps their own file.
+	 */
+	fun remoteHelper(kind: String, perUserHelper: String, configuredHelper: String?): String =
+		if (kind == "setuid") {
+			perUserHelper
+		} else {
+			configuredHelper ?: DEFAULT_HELPER
+		}
+
 	fun wrap(
 		kind: String,
 		username: String,

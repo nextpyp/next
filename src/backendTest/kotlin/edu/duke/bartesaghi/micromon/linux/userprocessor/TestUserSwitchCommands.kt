@@ -74,6 +74,27 @@ class TestUserSwitchCommands : StringSpec({
 		UserSwitchCommands.loginProblems("login-a", 0, "User alice may run the helper").shouldBeEmpty()
 	}
 
+	"setuid remote commands keep the per-user helper" {
+		val perUser = "/nfs/shared/user-processors/user-processor-alice"
+		UserSwitchCommands.remoteHelper("setuid", perUser, UserSwitchCommands.DEFAULT_HELPER) shouldBe perUser
+		UserSwitchCommands.remoteHelper("setuid", perUser, null) shouldBe perUser
+		UserSwitchCommands.remoteHelper("sudo", perUser, "/shared/user-processor") shouldBe "/shared/user-processor"
+		UserSwitchCommands.remoteHelper("sshkey", perUser, null) shouldBe UserSwitchCommands.DEFAULT_HELPER
+
+		val wrapped = UserSwitchCommands.wrap(
+			kind = "setuid",
+			username = "alice",
+			uid = 1000u,
+			helper = UserSwitchCommands.remoteHelper("setuid", perUser, UserSwitchCommands.DEFAULT_HELPER),
+			quiet = false,
+			cmd = Command("/usr/bin/sbatch", "job.sh"),
+			jobPath = UserSwitchCommands.DEFAULT_JOB_PATH,
+			direct = true
+		)
+		wrapped.program shouldBe perUser
+		wrapped.toShellSafeString() shouldNotContain UserSwitchCommands.DEFAULT_HELPER
+	}
+
 	"the ssh forced command line names the allow directory" {
 		UserSwitchCommands.authorizedKeysLine(
 			"/usr/libexec/nextpyp/user-processor",
