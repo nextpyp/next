@@ -883,6 +883,12 @@ np_require_service_caller() {
 		"Run it as $owner, as ${service:-the service account}, or with sudo."
 }
 
+# Apptainer enters the caller's working directory. The service account cannot
+# enter another user's home, so start and stop move to / first.
+np_use_service_cwd() {
+	cd / 2>/dev/null || true
+}
+
 # start, stop, and restart change files owned by the service account. The
 # administrator may run the command. The work itself runs as that account.
 # NP_REEXEC_LOG records the account and returns, so a test does not call sudo.
@@ -891,13 +897,18 @@ np_reexec_as_service() {
 	me=$(np_user_name)
 	service=$(np_service_account 2>/dev/null || true)
 	[ -n "$service" ] || return 0
-	[ "$me" = "$service" ] && return 0
+	if [ "$me" = "$service" ]; then
+		# A test records the account and keeps its own directory.
+		[ -n "${NP_REEXEC_LOG:-}" ] || np_use_service_cwd
+		return 0
+	fi
 	[ "${NP_AS_SERVICE:-}" = 1 ] && return 0
 	if [ -n "${NP_REEXEC_LOG:-}" ]; then
 		printf '%s\n' "$service" > "$NP_REEXEC_LOG"
 		return 0
 	fi
 	np_say "Running as $service."
+	np_use_service_cwd
 	if [ "$me" = "root" ] && [ -z "${NP_SUDO:-}" ] && command -v runuser >/dev/null 2>&1; then
 		export NP_AS_SERVICE=1
 		exec runuser -u "$service" -- "$0" "$@"

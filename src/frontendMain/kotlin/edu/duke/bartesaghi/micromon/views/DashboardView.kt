@@ -321,12 +321,14 @@ class DashboardView : View {
 					"The compute container is still downloading."
 				}
 			)
-			setupBanner.button("Setup", "fas fa-clipboard-check").onClick {
-				routing.go(AdminView.setupPath())
-			}
-			setupBanner.button("Dismiss").onClick {
-				kotlinx.browser.window.localStorage.setItem("nextpyp-hide-setup-banner", "1")
-				setupBanner.visible = false
+			setupBanner.div(classes = setOf("setup-banner-actions")) {
+				button("Setup", "fas fa-clipboard-check").onClick {
+					routing.go(AdminView.setupPath())
+				}
+				button("Dismiss").onClick {
+					kotlinx.browser.window.localStorage.setItem("nextpyp-hide-setup-banner", "1")
+					setupBanner.visible = false
+				}
 			}
 			setupBanner.visible = true
 		}

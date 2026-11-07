@@ -348,9 +348,25 @@ form,
 }
 
 .setup-banner {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.75rem;
 	background: #e7f0fa;
 	color: #16324f;
 	padding: 0.6rem 1rem;
+}
+
+.setup-banner-actions {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+}
+
+.setup-banner-actions > .btn {
+	margin: 0;
 }
 
 .viewport .navbar {

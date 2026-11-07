@@ -3813,6 +3813,21 @@ chmod 0755 "$SCRATCH/sudo-rm"
 grep -q -- '-u' "$SCRATCH/sudo-rm.log" || fail "the socket was not removed as its owner: $(cat "$SCRATCH/sudo-rm.log")"
 grep -q 'np_reexec_as_service' "$ROOT/nextpyp" || fail "start does not switch to the service account"
 grep -q 'continue as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
+mkdir -p "$SCRATCH/private-cwd"
+chmod 700 "$SCRATCH/private-cwd"
+cat > "$SCRATCH/sudo-cwd" << 'EOF'
+#!/bin/sh
+pwd > "$NP_CWD_LOG"
+exit 0
+EOF
+chmod 0755 "$SCRATCH/sudo-cwd"
+(
+	cd "$SCRATCH/private-cwd"
+	NP_SUDO=$SCRATCH/sudo-cwd NP_CWD_LOG=$SCRATCH/cwd.txt \
+		NP_USER_NAME=alice NP_HERE=$SW \
+		np_reexec_as_service stop
+)
+grep -qx '/' "$SCRATCH/cwd.txt" || fail "stop kept the caller's directory: $(cat "$SCRATCH/cwd.txt")"
 
 echo "153. a second install uses the saved wizard answers"
 MEM=$SCRATCH/wizard-memory
