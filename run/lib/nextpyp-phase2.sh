@@ -617,29 +617,63 @@ np_wizard_cluster() {
 	command -v sbatch >/dev/null 2>&1
 }
 
+# Keys the wizard saves. A later ./install reads them back before asking again.
+NP_WIZARD_KEYS="PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_GROUP PYP_STORAGE \
+PYP_STORAGE_OK PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC PYP_SCRATCH PYP_BINDS \
+PYP_REMOTE PYP_AUTH PYP_WEBHOST PYP_DOMAIN PYP_SLURM_LOCAL PYP_SLURM_HOST \
+PYP_SLURM_PATH PYP_GPU_QUEUES PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
+PYP_CONTAINER_SOURCE PYP_CLI_SHARE"
+
 np_wizard_write() { # file
 	local file=$1 key
 	: > "$file"
-	for key in PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_GROUP PYP_STORAGE \
-		PYP_STORAGE_OK PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC PYP_SCRATCH PYP_BINDS \
-		PYP_REMOTE PYP_AUTH PYP_WEBHOST PYP_DOMAIN PYP_SLURM_LOCAL PYP_SLURM_HOST \
-		PYP_SLURM_PATH PYP_GPU_QUEUES PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
-		PYP_CONTAINER_SOURCE PYP_CLI_SHARE
-	do
+	for key in $NP_WIZARD_KEYS; do
 		[ -n "${!key:-}" ] || continue
 		printf '%s=%q\n' "$key" "${!key}" >> "$file"
 	done
 }
 
+# Fill any wizard answer that this run did not already set. A value on the
+# command line wins over the saved file.
+np_wizard_load() { # file
+	local file=$1 key snapshot
+	[ -f "$file" ] || return 0
+	snapshot=$(mktemp)
+	for key in $NP_WIZARD_KEYS; do
+		if [ -n "${!key:-}" ]; then
+			printf '%s=%q\n' "$key" "${!key}"
+		fi
+	done > "$snapshot"
+	set -a
+	# shellcheck disable=SC1090
+	. "$file" || {
+		set +a
+		rm -f "$snapshot"
+		np_warn "Could not read $file. The questions will be asked again."
+		return 0
+	}
+	set +a
+	set -a
+	# shellcheck disable=SC1090
+	. "$snapshot"
+	set +a
+	rm -f "$snapshot"
+}
+
 np_wizard_maybe() { # directory for the answer file's parent
-	local here=$1 answers=$1/.wizard.env
+	local here=$1 answers=$1/.wizard.env already=${PYP_WIZARD_DONE:-}
 	if [ "${PYP_NONINTERACTIVE:-}" = 1 ]; then
 		if np_location_ephemeral "$here"; then
 			np_warn "$here is not a permanent location. A wizard install would offer /opt/nextpyp."
 		fi
 		return 0
 	fi
-	if [ "${PYP_WIZARD_DONE:-}" = 1 ]; then
+	np_wizard_load "$answers"
+	if [ "${PYP_WIZARD:-}" != 1 ] && [ "${PYP_WIZARD_DONE:-}" = 1 ]; then
+		if [ "$already" != 1 ]; then
+			np_say "Using the answers saved in $answers."
+			np_say "Run ./install --interactive to change them."
+		fi
 		return 0
 	fi
 	if [ -d "$here/local" ] || [ -d "$here/shared" ] || [ -f "$here/config.toml" ]; then
@@ -665,19 +699,23 @@ np_run_wizard() {
 	command -v apptainer >/dev/null 2>&1 || need_apptainer=1
 	np_downloader >/dev/null || need_wget=1
 	if [ "$need_apptainer" = 1 ] || [ "$need_wget" = 1 ]; then
+		def=Y
+		[ "${PYP_INSTALL_DEPS:-}" = "false" ] && def=N
 		if [ "$need_apptainer" = 1 ] && [ "$need_wget" = 1 ]; then
-			ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "Y")
+			ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "$def")
 		elif [ "$need_apptainer" = 1 ]; then
-			ans=$(np_ask_yesno "Install Apptainer now? [Y/n]" "Y")
+			ans=$(np_ask_yesno "Install Apptainer now? [Y/n]" "$def")
 		else
-			ans=$(np_ask_yesno "Install wget now? [Y/n]" "Y")
+			ans=$(np_ask_yesno "Install wget now? [Y/n]" "$def")
 		fi
 		case "$ans" in
-			N) ;;
+			N) PYP_INSTALL_DEPS=false ;;
 			*) PYP_INSTALL_DEPS=true ;;
 		esac
 	fi
-	if np_can_write_install /opt/nextpyp; then
+	if [ -n "${PYP_INSTALL_DIR:-}" ]; then
+		def=$PYP_INSTALL_DIR
+	elif np_can_write_install /opt/nextpyp; then
 		def=/opt/nextpyp
 	else
 		def=$here
@@ -757,14 +795,18 @@ np_run_wizard() {
 			np_wizard_give_up
 		done
 		# A matching group already exists. Otherwise ask before any group is created.
-		if getent group "$PYP_USER" >/dev/null 2>&1; then
+		if [ -z "${PYP_GROUP:-}" ] && getent group "$PYP_USER" >/dev/null 2>&1; then
 			PYP_GROUP=$PYP_USER
 		else
+			if [ -n "${PYP_GROUP:-}" ]; then
+				def=$PYP_GROUP
+			else
 			def=$(np_account_field "$PYP_USER" 4)
 			if [ -n "$def" ]; then
 				def=$(getent group "$def" 2>/dev/null | cut -d: -f1)
 			fi
 			[ -n "$def" ] || def=$PYP_USER
+			fi
 			while true; do
 				ans=$(np_ask "Service group" "$def")
 				if ! printf '%s' "$ans" | grep -Eq '^[A-Za-z_][A-Za-z0-9_-]*$'; then
@@ -789,8 +831,12 @@ np_run_wizard() {
 		fi
 	fi
 	if [ "$cluster" = 0 ]; then
-		np_say "Local filesystems:"
-		def=$(np_pick_storage)
+		if [ -n "${PYP_STORAGE:-}" ]; then
+			def=$PYP_STORAGE
+		else
+			np_say "Local filesystems:"
+			def=$(np_pick_storage)
+		fi
 		while true; do
 			ans=$(np_ask "Storage folder" "$def")
 			case "$ans" in
@@ -852,8 +898,8 @@ np_run_wizard() {
 		np_warn "Each data folder must be an absolute path, separated by colons."
 		np_wizard_give_up
 	done
-	if [ -n "${SSH_CONNECTION:-}" ]; then
-		def=Y
+	if [ "${PYP_REMOTE:-}" = "true" ]; then
+		def=N
 	else
 		def=Y
 	fi
@@ -862,7 +908,7 @@ np_run_wizard() {
 		N)
 			PYP_REMOTE=true
 			while true; do
-				PYP_DOMAIN=$(np_ask "Public domain name for HTTPS (blank for none)" "")
+				PYP_DOMAIN=$(np_ask "Public domain name for HTTPS (blank for none)" "${PYP_DOMAIN:-}")
 				case "$PYP_DOMAIN" in
 					*[[:space:]]* | */* | *@*)
 						np_warn "Enter a domain name, or leave it blank."
@@ -882,8 +928,13 @@ np_run_wizard() {
 	fi
 	PYP_AUTH=${PYP_AUTH:-login}
 	if [ "$cluster" = 1 ]; then
+		if [ -n "${PYP_SLURM_HOST:-}" ]; then
+			def=$PYP_SLURM_HOST
+		else
+			def=local
+		fi
 		while true; do
-			ans=$(np_ask "SLURM login host, or 'local' if this machine is the controller" "local")
+			ans=$(np_ask "SLURM login host, or 'local' if this machine is the controller" "$def")
 			case "$ans" in
 				local)
 					PYP_SLURM_LOCAL=true
@@ -902,7 +953,7 @@ np_run_wizard() {
 		done
 		if command -v sinfo >/dev/null 2>&1 && sinfo -o '%G' 2>/dev/null | grep -q gpu; then
 			while true; do
-				ans=$(np_ask "GPU partition (blank to skip)" "gpu")
+				ans=$(np_ask "GPU partition (blank to skip)" "${PYP_GPU_QUEUES:-gpu}")
 				case "$ans" in
 					*[!A-Za-z0-9_.-]*)
 						np_warn "Enter a partition name, or leave it blank."
@@ -916,7 +967,7 @@ np_run_wizard() {
 			done
 		fi
 		while true; do
-			ans=$(np_ask "URL the cluster will use" "http://$(hostname -f 2>/dev/null || hostname):8080")
+			ans=$(np_ask "URL the cluster will use" "${PYP_WEBHOST:-http://$(hostname -f 2>/dev/null || hostname):8080}")
 			case "$ans" in
 				http://* | https://*)
 					PYP_WEBHOST=$ans
@@ -928,9 +979,13 @@ np_run_wizard() {
 		done
 	fi
 	if [ "$(id -u)" != 0 ]; then
-		ans=$(np_ask_yesno "Start nextPYP when you log in? [Y/n]" "Y")
+		case "${PYP_USER_SERVICE:-true}" in
+			false) def=N ;;
+			*) def=Y ;;
+		esac
+		ans=$(np_ask_yesno "Start nextPYP when you log in? [Y/n]" "$def")
 		case "$ans" in
-			N) ;;
+			N) PYP_USER_SERVICE=false ;;
 			*) PYP_USER_SERVICE=true ;;
 		esac
 	fi
@@ -995,9 +1050,10 @@ np_run_wizard() {
 		N) np_fail "$NP_USAGE" "Setup was cancelled." "No files were changed." "Re-run ./install when you are ready." ;;
 	esac
 	np_wizard_write "$answers"
+	np_say "Saved answers to $answers."
+	np_say "The next ./install uses them. Run ./install --interactive to change them."
 	if [ ! -f "${here}/install.env" ]; then
 		cp -- "$answers" "${here}/install.env" 2>/dev/null || cp -- "$answers" "$answers.install.env"
-		np_say "Saved answers to install.env so a stopped run does not ask again."
 	fi
 }
 

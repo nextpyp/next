@@ -3767,6 +3767,37 @@ grep -q -- '-u' "$SCRATCH/sudo-rm.log" || fail "the socket was not removed as it
 grep -q 'np_reexec_as_service' "$ROOT/nextpyp" || fail "start does not switch to the service account"
 grep -q 'continue as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
 
+echo "153. a second install uses the saved wizard answers"
+MEM=$SCRATCH/wizard-memory
+mkdir -p "$MEM"
+cat > "$MEM/.wizard.env" << 'EOF'
+PYP_WIZARD_DONE=1
+PYP_INSTALL_DIR=/opt/nextpyp
+PYP_STORAGE=/data/nextpyp
+PYP_PROFILE=workstation
+EOF
+out=$(
+	unset PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_STORAGE PYP_PROFILE PYP_WIZARD PYP_YES PYP_NONINTERACTIVE
+	np_wizard_maybe "$MEM"
+	printf 'STORAGE=%s\n' "${PYP_STORAGE:-}"
+	printf 'DIR=%s\n' "${PYP_INSTALL_DIR:-}"
+)
+printf '%s\n' "$out" | grep -q 'Using the answers saved' || fail "a saved wizard run asked again: $out"
+printf '%s\n' "$out" | grep -q -- '--interactive' || fail "the saved-answer note did not say how to change them"
+printf '%s\n' "$out" | grep -q 'STORAGE=/data/nextpyp' || fail "the saved storage path was not loaded: $out"
+printf '%s\n' "$out" | grep -q 'DIR=/opt/nextpyp' || fail "the saved install directory was not loaded: $out"
+out=$(
+	unset PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_WIZARD
+	PYP_STORAGE=/keep
+	np_wizard_load "$MEM/.wizard.env"
+	printf 'STORAGE=%s\n' "${PYP_STORAGE:-}"
+	printf 'DIR=%s\n' "${PYP_INSTALL_DIR:-}"
+)
+printf '%s\n' "$out" | grep -q 'STORAGE=/keep' || fail "a command-line answer was replaced by the saved file: $out"
+printf '%s\n' "$out" | grep -q 'DIR=/opt/nextpyp' || fail "an unset answer was not filled from the saved file: $out"
+grep -q 'np_wizard_load' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not load saved answers"
+grep -q 'The next ``./install`` uses those answers' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say a re-run uses the saved answers"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
