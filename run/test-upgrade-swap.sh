@@ -3618,7 +3618,7 @@ rc=0
 	PATH="$PRE/bin:/usr/bin:/bin" NP_HERE=$PRE NP_FETCH=$PRE/bin/fetch \
 		NP_MKTEMP_LOG=$SCRATCH/fetch-mktemp.log NP_MODE_LOG=$SCRATCH/fetch-mode.log \
 		NP_HDR_MODE=$SCRATCH/fetch-hdr-mode.log \
-		np_network_preflight "https://example.invalid/SHA256SUMS"
+		np_network_preflight "https://example.invalid/SHA256SUMS" >"$SCRATCH/fetch-preflight.out" 2>&1
 ) || rc=$?
 [ "$rc" != 0 ] || fail "a failed release check succeeded"
 grep -q "$PRE/.fetch-err." "$SCRATCH/fetch-mktemp.log" || fail "the error file was not in the install directory"
