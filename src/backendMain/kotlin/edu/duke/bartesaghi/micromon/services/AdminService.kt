@@ -182,18 +182,25 @@ actual class AdminService : IAdminService {
 		val ownerId = "${me.id}/ping/${Instant.now().toEpochMilli()}"
 
 		// launch a PYP job to send the ping
-		Pyp.webrpc.launch(
-			me.id,
-			me.osUsername,
-			"ping",
-			"ping",
-			ownerId,
-			Companion,
-			Paths.get("/tmp"),
-			args = listOf(
-				"ping"
+		// If this throws (the container is still downloading, for example), the wait
+		// has not started, so drop the listener or the next ping is refused forever.
+		try {
+			Pyp.webrpc.launch(
+				me.id,
+				me.osUsername,
+				"ping",
+				"ping",
+				ownerId,
+				Companion,
+				Paths.get("/tmp"),
+				args = listOf(
+					"ping"
+				)
 			)
-		)
+		} catch (t: Throwable) {
+			listener.remove()
+			throw t
+		}
 
 		return listener.waitForResponse(Duration.ofSeconds(30))
 			.toOption()
