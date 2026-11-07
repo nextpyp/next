@@ -5203,9 +5203,17 @@ div.sized-panel > :not(.buttons):not(.sized-panel-image-frame) {
 	box-sizing: border-box;
 }
 
+/* A short row grows the card. Once the card hits its max width, the row
+   must wrap: max-width:none let the tiles overflow and the panel's
+   overflow:hidden clipped them (STA class reconstructions). */
 div.sized-panel.content-sized > .classes {
+	display: flex;
+	flex-flow: row wrap;
+	align-items: flex-start;
+	align-content: flex-start;
+	gap: 12px 16px;
 	width: max-content;
-	max-width: none;
+	max-width: 100%;
 }
 
 /* Same specificity as the rule above, later so it wins: the playback row must
@@ -5434,11 +5442,13 @@ div.sized-panel img {
 	box-sizing: border-box;
 }
 
-/* Helical summed classes and reprojections are tall and narrow. Fill the card, which is sized to that shape. */
+/* Helical summed classes and reprojections. The card width follows the
+   image size control, then max-width caps it. Figures must shrink with
+   that cap; a fixed flex basis paints the previews past the border. */
 .helix-mrc-panel.sized-panel {
 	/* inline-size containment sizes the card as if it were empty and clips the image */
 	container-type: normal;
-	overflow: visible;
+	overflow: hidden;
 }
 
 .helix-mrc-panel.sized-panel > .buttons {
@@ -5458,14 +5468,17 @@ div.sized-panel img {
 	gap: 16px;
 	width: 100%;
 	max-width: 100%;
+	min-width: 0;
 	box-sizing: border-box;
 }
 
 .helix-mrc-panel .helix-mrc-figure {
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	min-width: 0;
+	max-width: 100%;
 	padding-left: 0;
 	padding-right: 0;
+	box-sizing: border-box;
 }
 
 .helix-mrc-panel .helix-mrc-caption {
@@ -5479,7 +5492,10 @@ div.sized-panel img {
 }
 
 .helix-mrc-panel.sized-panel img {
+	display: block;
 	width: 100%;
+	max-width: 100%;
+	height: auto;
 }
 
 .helix-reprojections {
@@ -21624,6 +21640,7 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 /* Image then download chip inside STA/3DAVG sized panels (Filtered reference, etc.). */
 .reconstruction-tab .classes .class {
 	display: inline-flex;
+	flex: 0 0 auto;
 	flex-direction: column;
 	align-items: center;
 	gap: 8px;
@@ -22746,7 +22763,8 @@ select.native {
 		.classes {
 			.class {
 				display: inline-block;
-				margin: 1em;
+				/* Row spacing comes from the wrapping flex gap on .classes. */
+				margin: 0;
 				text-align: center;
 
 				.frame {
@@ -22824,7 +22842,8 @@ select.native {
 		.classes {
 			.class {
 				display: inline-block;
-				margin: 1em;
+				/* Row spacing comes from the wrapping flex gap on .classes. */
+				margin: 0;
 				text-align: center;
 
 				.frame {
