@@ -1605,7 +1605,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 		if [ -n "${PYP_DOWNLOAD_LIMIT:-}" ]; then
 			limit=(--limit-rate "$PYP_DOWNLOAD_LIMIT")
 		fi
-		"$fetch" -c --timeout=60 --tries=10 --waitretry=30 --show-progress "${limit[@]}" -O "$part" "$url" || rc=$?
+		"$fetch" -c --timeout=60 --tries=10 --waitretry=30 --progress=bar:force "${limit[@]}" -O "$part" "$url" || rc=$?
 		if [ "$rc" = 130 ]; then
 			np_download_paused "$rel" "$part" "$url"
 		fi

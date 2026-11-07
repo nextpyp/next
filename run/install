@@ -1059,10 +1059,9 @@ mkdir_owned "$sharedExecDir/containers" "$sharedExecOwner" ""
 
 # configure downloads
 www="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}"
-wget --help | grep -q '\--show-progress' && _PROGRESS_OPT=" --show-progress" || _PROGRESS_OPT=""
-wgetopts="-nv $_PROGRESS_OPT --timeout=60 --tries=10 --waitretry=30"
-# for interactive use, it's helpful to turn on the progress bar to track long downloads
-#wgetopts="$wgetopts --progress=bar"
+# The install log is a pipe, so wget would otherwise print one line per kilobyte.
+# bar:force keeps a single updating line even when stderr is not a terminal.
+wgetopts="-nv --progress=bar:force --timeout=60 --tries=10 --waitretry=30"
 
 # Everything lands under .staging/<version> first. Live paths are filled only
 # after the whole set is present, by np_install_publish_tree.
