@@ -1057,8 +1057,13 @@ fi
 
 
 # make the shared exec sub-folders
-sharedExecOwner=$(folder_owner "$sharedExecDir")
-mkdir_owned "$sharedExecDir/containers" "$sharedExecOwner" ""
+# nextPYP-fetch runs as the administrator and creates containers/.staging.
+# sharedExec itself often stays root, so this directory must belong to the downloader.
+fetch_owner=${admin:-$username}
+mkdir_owned "$sharedExecDir/containers" "$fetch_owner" ""
+if [ "$oscaps" = "root" ] && [ -n "$fetch_owner" ] && [ "$(folder_owner "$sharedExecDir/containers")" != "$fetch_owner" ]; then
+  chown "$fetch_owner" "$sharedExecDir/containers"
+fi
 
 
 # configure downloads

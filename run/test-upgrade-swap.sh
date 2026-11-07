@@ -2147,6 +2147,7 @@ grep -q 'kept' "$PROF" || fail "an existing profile was replaced"
 echo "105. the service units load install.env, and the fetch unit is not started"
 grep -q 'EnvironmentFile=-$here/install.env' "$ROOT/install" || fail "the nextPYP unit does not load install.env"
 grep -q 'np_write_fetch_unit' "$ROOT/install" || fail "install does not write the fetch unit"
+grep -q 'mkdir_owned "$sharedExecDir/containers" "$fetch_owner"' "$ROOT/install" || fail "the container directory is not owned by the downloader"
 if grep -q 'systemctl enable nextPYP-fetch' "$ROOT/install"; then
 	fail "install enables the fetch unit"
 fi
