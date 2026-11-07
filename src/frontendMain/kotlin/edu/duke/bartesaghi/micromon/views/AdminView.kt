@@ -60,7 +60,7 @@ class AdminView : View {
 			// get the current admin info
 			val loadingElem = content.loading("Fetching info ...")
 			val info = try {
-				Admin.info.get()
+				Admin.infoAfterBootstrap()
 			} catch (t: Throwable) {
 				content.errorMessage(t)
 				return@launch
@@ -70,7 +70,7 @@ class AdminView : View {
 
 			// what should we show?
 			when {
-				info.needsBootstrap -> content.bootstrap(info.authType)
+				info.needsBootstrap -> content.bootstrap(info.authType, viewport)
 				info.adminLoggedIn -> content.adminTabs(info)
 				else -> content.gateMessage(
 					icon = "fas fa-user-shield",
@@ -81,7 +81,7 @@ class AdminView : View {
 		}
 	}
 
-	private fun Container.bootstrap(authType: AuthType) {
+	private fun Container.bootstrap(authType: AuthType, viewport: Viewport) {
 
 		// first-time use of the system
 		// so we need to create the initial administrator
@@ -175,6 +175,9 @@ class AdminView : View {
 					.replace("\n", "\r\n")
 				}).then(
 					doneCallback = { _, _, _ ->
+						// The page loaded before this account existed, so drop that answer.
+						Admin.info.clear()
+						viewport.updateUserChrome()
 						Alert.show(
 							caption = "Administrator created",
 							text = "Add another user from the Users tab. A web account is not a Linux account."

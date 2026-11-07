@@ -240,7 +240,7 @@ class DashboardView : View {
 
 				AppScope.launch {
 
-					val info = Admin.info.get()
+					val info = Admin.infoAfterBootstrap()
 					if (info.needsBootstrap) {
 						routing.go(AdminView.setupPath())
 						return@launch

@@ -271,7 +271,7 @@ class YourAccountView : View {
 
 			val loadingElem = loading("Fetching info ...")
 			val info = try {
-				Admin.info.get()
+				Admin.infoAfterBootstrap()
 			} catch (t: Throwable) {
 				errorMessage(t)
 				return@launch
