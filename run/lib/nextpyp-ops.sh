@@ -2148,7 +2148,7 @@ np_confirm_peak_space() { # staged container
 			np_say "Not enough free space to keep the previous container." >&2
 			np_say "The upgrade peak needs about $(kib_to_gib_local "$need") GiB free; $have KiB is free." >&2
 			np_say "The database snapshot is still kept." >&2
-			printf 'Continue without keeping the previous container? [y/N] ' >&2
+			printf 'Continue without keeping the previous container? [y/N]\n' >&2
 			if [ -n "${NP_READ_LINE+x}" ]; then
 				line=$NP_READ_LINE
 			else
@@ -2846,7 +2846,7 @@ np_show_release_notes() { # target version
 				"There is no terminal to confirm it." \
 				"Read the note above, then re-run with --yes."
 		fi
-		printf 'This upgrade includes a breaking change. Continue? [y/N] '
+		printf 'This upgrade includes a breaking change. Continue? [y/N]\n'
 		read -r line
 		case "$line" in
 			y | Y) ;;
@@ -2991,7 +2991,7 @@ EOF
 		np_say "Pause new jobs and wait for running ones to finish [d]"
 		np_say "Wait without pausing [w]"
 	fi
-	printf 'Choice [%s]: ' "$default" >&2
+	printf 'Choice [%s]:\n' "$default" >&2
 	np_take_answer
 	choice=$REPLY
 	case "${choice:-$default}" in
@@ -3004,7 +3004,7 @@ EOF
 		p | P)
 			if [ "$default" = "d" ]; then
 				np_say "Type $1 to upgrade now."
-				printf 'Version: ' >&2
+				printf 'Version:\n' >&2
 				np_take_answer
 				typed=$REPLY
 				if [ "$typed" != "$1" ]; then

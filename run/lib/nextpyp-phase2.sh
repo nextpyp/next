@@ -164,7 +164,7 @@ np_config_apply() {
 	np_say "Pending configuration from ${user:-unknown} at ${when:-unknown}."
 	np_config_diff "$(np_config_file)" "$pending" || true
 	if [ -t 0 ] && [ "${PYP_YES:-}" != 1 ] && [ "${PYP_YES:-}" != true ]; then
-		printf 'Apply these changes? [y/N]: ' >&2
+		printf 'Apply these changes? [y/N]:\n' >&2
 		IFS= read -r line || line=
 		case "$line" in
 			y | Y | yes | YES) ;;
@@ -204,7 +204,7 @@ np_config_migrate() {
 	np_require_owner
 	if [ -t 0 ] && [ "${PYP_YES:-}" != 1 ]; then
 		np_say "Migrations in $rules rename keys only."
-		printf 'Apply migrations? [y/N]: ' >&2
+		printf 'Apply migrations? [y/N]:\n' >&2
 		IFS= read -r line || line=
 		case "$line" in
 			y | Y | yes | YES) ;;
@@ -409,7 +409,9 @@ np_ask() { # prompt, default
 		printf '%s\n' "$def"
 		return 0
 	fi
-	printf '%s [%s]: ' "$prompt" "$def" >&2
+	# A newline flushes the prompt. The install log is a pipe, and a prompt
+	# with no newline stays in that buffer while read waits for an answer.
+	printf '%s [%s]:\n' "$prompt" "$def" >&2
 	IFS= read -r ans || ans=
 	if [ -z "$ans" ]; then
 		printf '%s\n' "$def"

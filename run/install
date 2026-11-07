@@ -237,7 +237,13 @@ if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
     bash -c 'source "$1"; np_trim_transcripts "$2"' _ "$ops_lib" "$here/logs"
   fi
   echo "Transcript: $NP_INSTALL_LOG"
-  exec > >(sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | tee -a "$NP_INSTALL_LOG") 2>&1
+  # stdbuf -o0: sed and tee otherwise fill a block buffer, so the next line
+  # (and every wizard prompt) stays invisible while the install waits for input.
+  if command -v stdbuf >/dev/null 2>&1; then
+    exec > >(stdbuf -o0 sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | stdbuf -o0 tee -a "$NP_INSTALL_LOG") 2>&1
+  else
+    exec > >(sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | tee -a "$NP_INSTALL_LOG") 2>&1
+  fi
 fi
 
 if command -v flock >/dev/null 2>&1; then
@@ -312,7 +318,7 @@ fetch_installer_file() { # path relative to the installer
   echo "Fetching $1"
   dlrc=0
   if command -v wget >/dev/null 2>&1; then
-    wget -q -O "$dest.partial" "$url" || dlrc=$?
+    wget -q -O "$dest.partial" --timeout=20 --tries=2 "$url" || dlrc=$?
   elif command -v curl >/dev/null 2>&1; then
     curl -fsS -o "$dest.partial" --max-time 60 "$url" || dlrc=$?
   else

@@ -2994,6 +2994,8 @@ cmp -s "$PEBHOME/nextpyp-config" <(printf 'config\n') \
 NP_HERE=$saved_here
 grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
+grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
+grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
 grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
 grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
 grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish the wizard library"
