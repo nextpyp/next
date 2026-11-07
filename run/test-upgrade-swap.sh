@@ -3731,6 +3731,42 @@ printf '%s\n' "$out" | grep -q 'Apptainer: apptainer version 1.3.4' || fail "a r
 grep -q 'np_require_apptainer' "$ROOT/install" || fail "install does not check that Apptainer runs"
 grep -q 'apptainer --version' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say Apptainer is run"
 
+echo "152. an administrator start runs as the service account"
+SW=$SCRATCH/as-service
+mkdir -p "$SW/local/sock"
+printf 'owner = "alice"\n' > "$SW/installed.toml"
+printf 'PYP_USER=nextpyp\n' > "$SW/install.env"
+: > "$SCRATCH/reexec.log"
+PYP_USER= NP_HERE=$SW NP_USER_NAME=alice NP_REEXEC_LOG=$SCRATCH/reexec.log np_reexec_as_service start
+grep -qx 'nextpyp' "$SCRATCH/reexec.log" || fail "start did not switch to the service account: $(cat "$SCRATCH/reexec.log")"
+: > "$SCRATCH/reexec.log"
+PYP_USER= NP_HERE=$SW NP_USER_NAME=nextpyp NP_REEXEC_LOG=$SCRATCH/reexec.log np_reexec_as_service start
+[ ! -s "$SCRATCH/reexec.log" ] || fail "the service account tried to switch again: $(cat "$SCRATCH/reexec.log")"
+dead=999999
+while [ -d "/proc/$dead" ]; do
+	dead=$((dead + 1))
+done
+python3 -c 'import socket; s=socket.socket(socket.AF_UNIX); s.bind("'"$SW"'/local/sock/host-processor-'"$dead"'")'
+chmod +t "$SW/local/sock"
+cat > "$SCRATCH/sudo-rm" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$NP_SUDO_LOG"
+while [ "$#" -gt 1 ]; do
+	shift
+done
+/bin/rm -f -- "$1"
+EOF
+chmod 0755 "$SCRATCH/sudo-rm"
+(
+	rm() { return 1; }
+	id() { printf '%s\n' rapiduser; }
+	NP_SUDO=$SCRATCH/sudo-rm NP_SUDO_LOG=$SCRATCH/sudo-rm.log np_clean_stale_sockets "$SW/local/sock"
+)
+[ ! -S "$SW/local/sock/host-processor-$dead" ] || fail "a socket the current account could not remove was kept"
+grep -q -- '-u' "$SCRATCH/sudo-rm.log" || fail "the socket was not removed as its owner: $(cat "$SCRATCH/sudo-rm.log")"
+grep -q 'np_reexec_as_service' "$ROOT/nextpyp" || fail "start does not switch to the service account"
+grep -q 'continue as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"

@@ -394,6 +394,7 @@ case "$1" in
     np_load_ops
     np_prepare_here
     np_require_service_caller
+    np_reexec_as_service "$@"
     np_recover_journal
     np_maintenance_age || true
 
@@ -536,6 +537,7 @@ case "$1" in
     np_load_ops
     np_prepare_here
     np_require_service_caller
+    np_reexec_as_service "$@"
 
     # handle dev arguments, if any
     setupdev "$2" "$3" "$4"
@@ -749,6 +751,7 @@ case "$1" in
     np_load_ops
     np_prepare_here
     np_require_service_caller
+    np_reexec_as_service "$@"
     if ! "$0" check; then
       echo "ERROR: nextpyp check failed. The running instance was not restarted." >&2
       echo "       Fix the problem, then run: nextpyp restart" >&2

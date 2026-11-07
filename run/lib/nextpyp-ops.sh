@@ -883,6 +883,52 @@ np_require_service_caller() {
 		"Run it as $owner, as ${service:-the service account}, or with sudo."
 }
 
+# start, stop, and restart change files owned by the service account. The
+# administrator may run the command. The work itself runs as that account.
+# NP_REEXEC_LOG records the account and returns, so a test does not call sudo.
+np_reexec_as_service() {
+	local me service sudo_bin
+	me=$(np_user_name)
+	service=$(np_service_account 2>/dev/null || true)
+	[ -n "$service" ] || return 0
+	[ "$me" = "$service" ] && return 0
+	[ "${NP_AS_SERVICE:-}" = 1 ] && return 0
+	if [ -n "${NP_REEXEC_LOG:-}" ]; then
+		printf '%s\n' "$service" > "$NP_REEXEC_LOG"
+		return 0
+	fi
+	np_say "Running as $service."
+	if [ "$me" = "root" ] && [ -z "${NP_SUDO:-}" ] && command -v runuser >/dev/null 2>&1; then
+		export NP_AS_SERVICE=1
+		exec runuser -u "$service" -- "$0" "$@"
+	fi
+	sudo_bin=${NP_SUDO:-${PYP_SUDO:-sudo}}
+	if ! command -v "$sudo_bin" >/dev/null 2>&1 && [ ! -x "$sudo_bin" ]; then
+		np_fail "$NP_REFUSED" \
+			"This command must run as $service." \
+			"It is being run as $me." \
+			"Run: sudo -u $service $0 $*"
+	fi
+	export NP_AS_SERVICE=1
+	exec "$sudo_bin" -u "$service" -- "$0" "$@"
+}
+
+# Remove a file. In a sticky directory only the owner can unlink it, so a
+# failed rm is tried again as that owner. Root can unlink it directly.
+np_remove_as_owner() { # path
+	local path=$1 owner
+	rm -f -- "$path" 2>/dev/null && return 0
+	[ -e "$path" ] || return 0
+	owner=$(stat -c '%U' -- "$path" 2>/dev/null || true)
+	[ -n "$owner" ] || return 1
+	[ "$owner" = "$(id -un)" ] && return 1
+	if [ "$(id -u)" = 0 ] && [ -z "${NP_SUDO:-}" ] && command -v runuser >/dev/null 2>&1; then
+		runuser -u "$owner" -- rm -f -- "$path"
+		return
+	fi
+	np_sudo_cmd -n -u "$owner" -- rm -f -- "$path"
+}
+
 # user-add runs as root. The login that used sudo must own the install or be in the admin group.
 np_require_sudo_admin() {
 	local owner group actor me
@@ -2456,7 +2502,7 @@ np_doctor_user_processors() {
 }
 
 np_clean_stale_sockets() { # directory
-	local dir=$1 f base pid
+	local dir=$1 f base pid owner
 	[ -d "$dir" ] || return 0
 	for f in "$dir"/host-processor-* "$dir"/user-processor-*-*; do
 		[ -S "$f" ] || continue
@@ -2469,9 +2515,17 @@ np_clean_stale_sockets() { # directory
 		case "$pid" in
 			'' | *[!0-9]*) continue ;;
 		esac
-		if ! kill -0 "$pid" 2>/dev/null; then
-			rm -f "$f"
+		if kill -0 "$pid" 2>/dev/null || [ -d "/proc/$pid" ]; then
+			continue
+		fi
+		if np_remove_as_owner "$f"; then
 			np_say "Removed stale socket $f"
+		else
+			owner=$(stat -c '%U' -- "$f" 2>/dev/null || echo "another account")
+			np_fail "$NP_REFUSED" \
+				"Could not remove stale socket $f." \
+				"It is owned by $owner. This folder has the sticky bit, so only that account can remove it." \
+				"Run: sudo -u $owner rm -f -- $f"
 		fi
 	done
 }
