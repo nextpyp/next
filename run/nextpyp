@@ -588,6 +588,9 @@ case "$1" in
         fi
         echo "nextPYP is already running (pid $NP_INSTANCE_PID)."
         echo "To start it again, run: \"$0\" restart"
+        port=$(np_toml_get "$(np_config_file)" port)
+        [ -n "$port" ] || port=8080
+        np_health_announce "$port"
         exit 0
       fi
       if [ "$rc" != 0 ]; then
@@ -600,6 +603,9 @@ case "$1" in
         echo "       Then: \"$0\" start" >&2
         exit 1
       fi
+      port=$(np_toml_get "$(np_config_file)" port)
+      [ -n "$port" ] || port=8080
+      np_health_announce "$port"
     fi
 
     ;;

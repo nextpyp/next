@@ -1356,6 +1356,16 @@ EOF
 chmod +x "$SCRATCH/health-ok"
 out=$(NP_HERE=$HEALTH NP_LOCAL=$HEALTH NP_HEALTH_FETCH=$SCRATCH/health-ok NP_TRANSCRIPT=$HEALTH/upgrade.log PYP_DOMAIN=next.example.edu SSH_CONNECTION="1 2 22 3" np_health_poll)
 printf '%s\n' "$out" | grep -q 'Open: https://next.example.edu/' || fail "the configured address was not printed"
+unset PYP_DOMAIN
+url=$(NP_HERE=$HEALTH np_health_open_url 8080)
+[ "$url" = "https://next.example.edu/" ] || fail "webhost was ignored without PYP_DOMAIN: $url"
+printf 'host = "127.0.0.1"\nport = "8080"\n' > "$HEALTH/config.toml"
+url=$(NP_HERE=$HEALTH np_health_open_url 8080)
+[ "$url" = "http://127.0.0.1:8080/" ] || fail "a loopback bind did not use 127.0.0.1: $url"
+printf 'host = "0.0.0.0"\nport = "9090"\n' > "$HEALTH/config.toml"
+url=$(NP_HERE=$HEALTH np_health_open_url 9090)
+[ "$url" = "http://$(hostname -f 2>/dev/null || hostname):9090/" ] || fail "an open bind did not use this machine: $url"
+grep -q 'np_health_announce' "$ROOT/nextpyp" || fail "start does not print the address"
 printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "the first-login hint was missing"
 printf '%s\n' "$out" | grep -q "transcript: $HEALTH/upgrade.log" || fail "the transcript path was missing"
 cat > "$SCRATCH/health-no" << 'EOF'

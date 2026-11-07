@@ -3328,42 +3328,42 @@ np_start_service() {
 	"$NP_SCRIPT" start
 }
 
-# The address a person opens. The poll itself always uses 127.0.0.1.
+# The address a person opens. A configured webhost wins. Otherwise follow the bind address.
 np_health_open_url() { # port
-	local port=$1 webhost name
+	local port=$1 webhost host name
 	webhost=$(np_toml_get "$(np_config_file)" webhost)
-	if [ -n "${PYP_DOMAIN:-}" ] && [ -n "$webhost" ]; then
+	if [ -n "$webhost" ]; then
 		printf '%s' "$webhost"
 		return 0
 	fi
-	if [ "${PYP_REMOTE:-}" = "true" ]; then
-		name=$(hostname -f 2>/dev/null || hostname)
-		printf 'http://%s:%s/' "$name" "$port"
-		return 0
-	fi
-	printf 'http://localhost:%s/' "$port"
-}
-
-np_health_show_ip() {
-	local name
-	[ -n "${SSH_CONNECTION:-}" ] && return 0
-	name=$(hostname -f 2>/dev/null || hostname)
-	case "$name" in
-		localhost | localhost.* | *.localdomain | 127.0.0.1) return 0 ;;
+	host=$(np_toml_get "$(np_config_file)" host)
+	case "$host" in
+		0.0.0.0 | ::)
+			name=$(hostname -f 2>/dev/null || hostname)
+			printf 'http://%s:%s/' "$name" "$port"
+			;;
+		"" | 127.0.0.1 | localhost | ::1)
+			printf 'http://127.0.0.1:%s/' "$port"
+			;;
+		*)
+			printf 'http://%s:%s/' "$host" "$port"
+			;;
 	esac
-	return 1
 }
 
 np_health_announce() { # port
-	local port=$1 url ip auth
+	local port=$1 url ip auth host
 	url=$(np_health_open_url "$port")
 	np_say "Open: $url"
-	if np_health_show_ip; then
-		ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-		if [ -n "$ip" ] && [ "$ip" != "127.0.0.1" ]; then
-			np_say "Open from this network: http://${ip}:${port}/"
-		fi
-	fi
+	host=$(np_toml_get "$(np_config_file)" host)
+	case "$host" in
+		0.0.0.0 | ::)
+			ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+			if [ -n "$ip" ] && [ "$ip" != "127.0.0.1" ]; then
+				np_say "Open from this network: http://${ip}:${port}/"
+			fi
+			;;
+	esac
 	auth=$(np_toml_get "$(np_config_file)" auth)
 	if [ "$auth" = "login" ]; then
 		np_say "If this is a new install, the first page creates the administrator account."
