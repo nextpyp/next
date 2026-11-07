@@ -466,6 +466,27 @@ np_ask_abs_path() { # prompt, default
 	done
 }
 
+# 0 when this user can create the install directory or replace files in it.
+# Root is not checked: a root install can write through root-owned directories.
+np_can_write_install() { # path
+	local dir=$1 parent
+	if [ "$(id -u)" = 0 ]; then
+		return 0
+	fi
+	if [ -d "$dir" ]; then
+		[ -w "$dir" ]
+		return
+	fi
+	if [ -e "$dir" ]; then
+		return 1
+	fi
+	parent=$dir
+	while [ ! -d "$parent" ] && [ "$parent" != "/" ]; do
+		parent=$(dirname "$parent")
+	done
+	[ -w "$parent" ]
+}
+
 np_location_ephemeral() {
 	case "$1" in
 		/tmp | /tmp/* | /var/tmp | /var/tmp/* | */Downloads | */Downloads/*) return 0 ;;
@@ -656,7 +677,7 @@ np_run_wizard() {
 			*) PYP_INSTALL_DEPS=true ;;
 		esac
 	fi
-	if [ -d /opt/nextpyp ] || [ -w /opt ] 2>/dev/null || [ "$(id -u)" = 0 ]; then
+	if np_can_write_install /opt/nextpyp; then
 		def=/opt/nextpyp
 	else
 		def=$here
@@ -670,7 +691,7 @@ np_run_wizard() {
 		if np_location_ephemeral "$dir"; then
 			np_warn "$dir is not permanent (Downloads, /tmp, or a temporary filesystem)."
 			if [ "${PYP_YES:-}" = 1 ] || [ "${PYP_YES:-}" = "true" ]; then
-				if [ -w /opt ] || [ "$(id -u)" = 0 ]; then
+				if np_can_write_install /opt/nextpyp; then
 					dir=/opt/nextpyp
 					np_say "Using /opt/nextpyp instead."
 				else
@@ -686,6 +707,12 @@ np_run_wizard() {
 					*) continue ;;
 				esac
 			fi
+		fi
+		if ! np_can_write_install "$dir"; then
+			np_warn "$dir is not writable by $(id -un)."
+			np_warn "Choose a directory you can write, or re-run this command with sudo."
+			np_wizard_give_up
+			continue
 		fi
 		break
 	done

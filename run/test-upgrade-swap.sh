@@ -3040,6 +3040,16 @@ grep -q 'getent passwd' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard summar
 grep -q 'Use the existing service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "an existing service account is still described as created"
 grep -q 'np_ask "Service account"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask for the service account"
 grep -q 'Only root can create a service account' "$ROOT/lib/nextpyp-phase2.sh" || fail "the service-account question is not limited to root"
+if [ "$(id -u)" != 0 ]; then
+	nowrite=$SCRATCH/install-nowrite
+	mkdir -p "$nowrite"
+	chmod a-w "$nowrite"
+	if np_can_write_install "$nowrite"; then
+		fail "a directory this user cannot write was accepted as an install location"
+	fi
+	chmod u+w "$nowrite"
+	np_can_write_install "$nowrite" || fail "a writable directory was refused as an install location"
+fi
 grep -q 'Use ${PYP_USER} anyway?' "$ROOT/lib/nextpyp-phase2.sh" || fail "a non-service account is not confirmed"
 grep -q 'np_ask "Service group"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask for the service group"
 grep -q 'Create the group' "$ROOT/lib/nextpyp-phase2.sh" || fail "creating a group is not confirmed"
@@ -3648,6 +3658,78 @@ out=$(gpu_doctor PYP_NV= 2>&1) || fail "a SLURM install was warned: $out"
 [ -z "$out" ] || fail "a SLURM install printed: $out"
 grep -q 'np_doctor_gpu' "$ROOT/lib/nextpyp-ops.sh" && grep -q 'np_doctor_gpu || problems=1' "$ROOT/lib/nextpyp-ops.sh" || fail "doctor does not run the GPU count check"
 grep -q 'counted 0 GPUs' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not quote the GPU count warning"
+
+echo "150. a small download names the file and does not print wget's connection report"
+QUIETDL=$SCRATCH/quiet-dl
+mkdir -p "$QUIETDL"
+cat > "$SCRATCH/wget-record" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$NP_WGET_LOG"
+out=""
+while [ "$#" -gt 0 ]; do
+	if [ "$1" = "-O" ]; then
+		out=$2
+		break
+	fi
+	shift
+done
+printf 'body\n' > "$out"
+EOF
+chmod 0755 "$SCRATCH/wget-record"
+unset PYP_DIST
+NP_WGET=$SCRATCH/wget-record NP_WGET_LOG=$SCRATCH/wget-small.log \
+	np_fetch_file "https://nextpyp.app/files/pyp/1/cli/pyp.sh" "$QUIETDL/pyp.sh" "cli/pyp.sh" 1 \
+	>"$SCRATCH/quiet-small.out"
+grep -q '^-q ' "$SCRATCH/wget-small.log" || fail "a small file was not fetched quietly: $(cat "$SCRATCH/wget-small.log")"
+grep -q 'progress=bar' "$SCRATCH/wget-small.log" && fail "a small file printed a progress bar"
+grep -q 'Downloading cli/pyp.sh' "$SCRATCH/quiet-small.out" || fail "a small file was not named"
+[ "$(cat "$QUIETDL/pyp.sh")" = "body" ] || fail "the quiet download did not land"
+NP_WGET=$SCRATCH/wget-record NP_WGET_LOG=$SCRATCH/wget-sif.log \
+	np_fetch_file "https://nextpyp.app/files/pyp/1/pyp.sif" "$QUIETDL/pyp.sif" "pyp.sif" 1 \
+	>"$SCRATCH/quiet-sif.out"
+grep -q -- '--progress=bar:force' "$SCRATCH/wget-sif.log" || fail "a container download lost its progress bar: $(cat "$SCRATCH/wget-sif.log")"
+grep -q '^-nv ' "$SCRATCH/wget-sif.log" || fail "a container download still prints the connection report"
+grep -q 'Downloading pyp.sif' "$SCRATCH/quiet-sif.out" && fail "a container download also printed a file line"
+grep -q 'wgetquiet=' "$ROOT/install" || fail "the installer still uses the verbose wget options for every file"
+
+echo "151. an Apptainer that cannot read its configuration stops the install"
+cat > "$SCRATCH/apptainer-ok" << 'EOF'
+#!/bin/sh
+printf '%s\n' "apptainer version 1.3.4"
+EOF
+cat > "$SCRATCH/apptainer-bad" << 'EOF'
+#!/bin/sh
+printf '%s\n' "FATAL: couldn't parse configuration file /etc/apptainer/apptainer.conf: open /etc/apptainer/apptainer.conf: permission denied" >&2
+exit 1
+EOF
+chmod 0755 "$SCRATCH/apptainer-ok" "$SCRATCH/apptainer-bad"
+out=$(NP_APPTAINER=$SCRATCH/apptainer-ok np_require_apptainer)
+printf '%s\n' "$out" | grep -q 'Apptainer: apptainer version 1.3.4' || fail "a working Apptainer was not accepted: $out"
+set +e
+( NP_APPTAINER=$SCRATCH/apptainer-bad np_require_apptainer >"$SCRATCH/apptainer-bad.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a broken Apptainer exited $rc, expected 3"
+grep -q 'Apptainer is installed, but it does not run.' "$SCRATCH/apptainer-bad.out" || fail "a broken Apptainer was not named"
+grep -q 'permission denied' "$SCRATCH/apptainer-bad.out" || fail "the configuration error was not shown"
+CONF=$SCRATCH/etc-apptainer
+mkdir -p "$CONF"
+printf 'allow setuid = no\n' > "$CONF/apptainer.conf"
+chmod 700 "$CONF"
+chmod 600 "$CONF/apptainer.conf"
+set +e
+( NP_EUID=0 NP_APPTAINER=$SCRATCH/apptainer-ok NP_APPTAINER_CONF=$CONF/apptainer.conf \
+	np_require_apptainer >"$SCRATCH/apptainer-mode.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a root-only configuration exited $rc, expected 3"
+grep -q 'not readable by other accounts' "$SCRATCH/apptainer-mode.out" || fail "a root-only configuration was accepted: $(cat "$SCRATCH/apptainer-mode.out")"
+chmod 755 "$CONF"
+chmod 644 "$CONF/apptainer.conf"
+out=$(NP_EUID=0 NP_APPTAINER=$SCRATCH/apptainer-ok NP_APPTAINER_CONF=$CONF/apptainer.conf np_require_apptainer)
+printf '%s\n' "$out" | grep -q 'Apptainer: apptainer version 1.3.4' || fail "a readable configuration was refused: $out"
+grep -q 'np_require_apptainer' "$ROOT/install" || fail "install does not check that Apptainer runs"
+grep -q 'apptainer --version' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say Apptainer is run"
 
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"

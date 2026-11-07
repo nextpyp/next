@@ -124,8 +124,8 @@ if [ "${1:-}" = "--check" ]; then
   ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
   if [ -f "$ops_lib" ]; then
     bash -c 'source "$1"; np_require_arch' _ "$ops_lib" || exit $?
-  fi
-  if ! command -v apptainer >/dev/null 2>&1; then
+    bash -c 'source "$1"; np_require_apptainer' _ "$ops_lib" || exit $?
+  elif ! command -v apptainer >/dev/null 2>&1; then
     echo "ERROR: Apptainer is not installed."
     echo "       nextPYP runs inside an Apptainer container."
     echo "       Install Apptainer, then re-run: ./install --check"
@@ -379,6 +379,10 @@ if [ "${PYP_INSTALL_DEPS:-}" = "true" ]; then
   if [ -f "$ops_lib" ]; then
     NP_HERE="$here" bash -c 'source "$1"; np_run_install_deps' _ "$ops_lib"
   fi
+fi
+ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
+if [ -f "$ops_lib" ]; then
+  bash -c 'source "$1"; np_require_apptainer' _ "$ops_lib" || exit $?
 fi
 
 hereLocalDir="$here/local"
@@ -1060,8 +1064,9 @@ mkdir_owned "$sharedExecDir/containers" "$sharedExecOwner" ""
 # configure downloads
 www="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}"
 # The install log is a pipe, so wget would otherwise print one line per kilobyte.
-# bar:force keeps a single updating line even when stderr is not a terminal.
+# bar:force keeps a single updating line for a container. Small files stay quiet.
 wgetopts="-nv --progress=bar:force --timeout=60 --tries=10 --waitretry=30"
+wgetquiet="-q --timeout=60 --tries=10 --waitretry=30"
 
 # Everything lands under .staging/<version> first. Live paths are filled only
 # after the whole set is present, by np_install_publish_tree.
@@ -1103,6 +1108,12 @@ download() { #(do, filename, todir, chmod vops)
   dest="$stage_dir/$2"
   partial="$dest.partial"
   dlrc=0
+  # Containers keep a progress bar. A script or workflow is smaller than wget's
+  # connection report, so those print the file name and nothing else.
+  quiet=1
+  case "$2" in
+    *.sif) quiet=0 ;;
+  esac
   $1 mkdir -p "$(dirname "$dest")"
   if [ -n "$PYP_DIST" ]; then
     echo "Copying $dest ..."
@@ -1110,15 +1121,27 @@ download() { #(do, filename, todir, chmod vops)
   elif command -v wget >/dev/null 2>&1; then
     if [ -s "$partial" ]; then
       echo "resuming $2"
+    elif [ "$quiet" = 1 ]; then
+      echo "Downloading $2"
     fi
-    $1 wget $wgetopts -c -O "$partial" "$www/$2" || dlrc=$?
+    if [ "$quiet" = 1 ]; then
+      $1 wget $wgetquiet -c -O "$partial" "$www/$2" || dlrc=$?
+    else
+      $1 wget $wgetopts -c -O "$partial" "$www/$2" || dlrc=$?
+    fi
     pause_download "$2" "$partial" "$www/$2" "$dlrc"
     [ "$dlrc" = 0 ] || exit "$dlrc"
   elif command -v curl >/dev/null 2>&1; then
     if [ -s "$partial" ]; then
       echo "resuming $2"
+    elif [ "$quiet" = 1 ]; then
+      echo "Downloading $2"
     fi
-    $1 curl -fL --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$partial" "$www/$2" || dlrc=$?
+    if [ "$quiet" = 1 ]; then
+      $1 curl -fsSL --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$partial" "$www/$2" || dlrc=$?
+    else
+      $1 curl -fL --progress-bar --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$partial" "$www/$2" || dlrc=$?
+    fi
     pause_download "$2" "$partial" "$www/$2" "$dlrc"
     [ "$dlrc" = 0 ] || exit "$dlrc"
   else

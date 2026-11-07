@@ -1598,14 +1598,25 @@ np_fetch_file() { # url, dest, dist-relative, required
 		np_require_https "$url"
 		np_check_resume "$url" "$rel"
 		np_say_resume "$rel" "$part" "$url"
-		local rc=0 fetch
+		local rc=0 fetch progress
+		# A container is large enough to warrant a progress bar. Everything else
+		# is a small text file, and wget's connection report is longer than the file.
+		case "$rel" in
+			*.sif) progress=( -nv --progress=bar:force ) ;;
+			*)
+				progress=( -q )
+				if [ ! -s "$part" ]; then
+					np_progress "Downloading $rel"
+				fi
+				;;
+		esac
 		if [ -n "${NP_WGET:-}" ] || command -v wget >/dev/null 2>&1; then
 		fetch=${NP_WGET:-wget}
 		local limit=()
 		if [ -n "${PYP_DOWNLOAD_LIMIT:-}" ]; then
 			limit=(--limit-rate "$PYP_DOWNLOAD_LIMIT")
 		fi
-		"$fetch" -c --timeout=60 --tries=10 --waitretry=30 --progress=bar:force "${limit[@]}" -O "$part" "$url" || rc=$?
+		"$fetch" "${progress[@]}" -c --timeout=60 --tries=10 --waitretry=30 "${limit[@]}" -O "$part" "$url" || rc=$?
 		if [ "$rc" = 130 ]; then
 			np_download_paused "$rel" "$part" "$url"
 		fi
@@ -1626,7 +1637,10 @@ np_fetch_file() { # url, dest, dist-relative, required
 			return 1
 		fi
 		elif command -v curl >/dev/null 2>&1; then
-		curl -fL --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$part" "$url" || rc=$?
+		case "$rel" in
+			*.sif) curl -fL --progress-bar --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$part" "$url" || rc=$? ;;
+			*) curl -fsSL --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$part" "$url" || rc=$? ;;
+		esac
 		if [ "$rc" = 130 ]; then
 			np_download_paused "$rel" "$part" "$url"
 		fi
@@ -6843,6 +6857,49 @@ np_phase_pending() { # early, deps, or before
 # 0 when an account or folder step still has to run.
 np_early_root_pending() {
 	np_phase_pending early
+}
+
+# Last digit of a numeric mode. r needs other-read. x needs other-search.
+np_others_may() { # path, r|x
+	local path=$1 want=$2 mode other
+	[ -e "$path" ] || return 1
+	mode=$(stat -c '%a' "$path" 2>/dev/null || true)
+	other=${mode: -1}
+	case "$want:$other" in
+		r:[4567] | x:[1357]) return 0 ;;
+	esac
+	return 1
+}
+
+# The package step only checks that the apptainer command exists. A root install
+# can read a private configuration that the account running nextPYP cannot.
+np_require_apptainer() {
+	local bin=${NP_APPTAINER:-apptainer} conf=${NP_APPTAINER_CONF:-/etc/apptainer/apptainer.conf}
+	local dir out rc=0
+	if ! command -v "$bin" >/dev/null 2>&1 && [ ! -x "$bin" ]; then
+		np_fail "$NP_PREFLIGHT" \
+			"Apptainer is not installed." \
+			"nextPYP runs inside an Apptainer container." \
+			"Re-run ./install with PYP_INSTALL_DEPS=true, or install Apptainer ${NP_APPTAINER_VERSION}."
+	fi
+	out=$("$bin" --version 2>&1) || rc=$?
+	if [ "$rc" != 0 ]; then
+		[ -n "$out" ] || out="apptainer --version exited $rc."
+		np_fail "$NP_PREFLIGHT" \
+			"Apptainer is installed, but it does not run." \
+			"$(np_clean_note "$out")" \
+			"Remove /etc/apptainer and /etc/singularity, then reinstall Apptainer ${NP_APPTAINER_VERSION} and run apptainer --version as the account that will use nextPYP."
+	fi
+	if [ "$(np_euid)" = 0 ] && [ -e "$conf" ]; then
+		dir=$(dirname "$conf")
+		if ! np_others_may "$dir" x || ! np_others_may "$conf" r; then
+			np_fail "$NP_PREFLIGHT" \
+				"Apptainer runs as root, but its configuration is not readable by other accounts." \
+				"$dir is mode $(stat -c '%a' "$dir" 2>/dev/null || echo unknown) and $conf is mode $(stat -c '%a' "$conf" 2>/dev/null || echo unknown)." \
+				"chmod 755 $dir && chmod 644 $conf, then run apptainer --version as the account that will use nextPYP."
+		fi
+	fi
+	np_say "Apptainer: $(np_clean_note "$out")"
 }
 
 # Install Apptainer and wget when PYP_INSTALL_DEPS=true. Other root steps are left for later.
