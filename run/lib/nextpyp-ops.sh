@@ -3493,8 +3493,46 @@ np_health_probe() { # url
 	return 1
 }
 
+# Where a one-line spinner can be rewritten. The installer pipes stdout through
+# the transcript, so [ -t 1 ] is false there even though a person is watching.
+# NP_HEALTH_TTY replaces /dev/tty in tests. Empty when the run has no terminal.
+np_health_live() {
+	if [ -n "${NP_HEALTH_TTY:-}" ]; then
+		printf '%s' "$NP_HEALTH_TTY"
+		return 0
+	fi
+	if [ -t 1 ]; then
+		printf '%s' '/dev/stderr'
+		return 0
+	fi
+	# A stubbed probe is a test. Do not paint the developer's terminal.
+	if [ -n "${NP_HEALTH_FETCH:-}" ]; then
+		return 1
+	fi
+	if [ -w /dev/tty ]; then
+		printf '%s' '/dev/tty'
+		return 0
+	fi
+	return 1
+}
+
+np_health_draw() { # text
+	local dest text=$1
+	dest=$(np_health_live) || return 1
+	printf '\r\033[K%s ' "$text" >> "$dest"
+}
+
+np_health_clear() {
+	local dest
+	dest=$(np_health_live) || return 0
+	case "$dest" in
+		/dev/tty | /dev/stderr | /dev/stdout) printf '\r\033[K' > "$dest" ;;
+	esac
+}
+
 np_health_poll() {
-	local port i max spin
+	local port i max spin mark live bar
+	local -a bars
 	if [ -n "${NP_HEALTH_CMD:-}" ]; then
 		# shellcheck disable=SC2086
 		$NP_HEALTH_CMD
@@ -3505,24 +3543,29 @@ np_health_poll() {
 	max=${NP_HEALTH_MAX:-60}
 	i=0
 	spin='|/-\\'
+	bars=('[=>----]' '[==>---]' '[===>--]' '[====>-]' '[=====>]' '[<=====]' '[-<====]' '[--<===]' '[---<==]' '[----<=]')
+	live=0
+	np_health_live >/dev/null && live=1
 	while [ "$i" -lt "$max" ]; do
 		if np_health_probe "http://127.0.0.1:${port}/"; then
-			[ -t 1 ] && printf '\r\033[K' >&2
+			np_health_clear
 			np_say "Website is answering."
 			np_health_announce "$port"
 			return 0
 		fi
 		i=$((i + 1))
-		if [ -t 1 ]; then
-			printf '\rWaiting for the website %s (%ss) ' "${spin:$((i % 4)):1}" "$i" >&2
+		mark="${spin:$((i % 4)):1}"
+		bar=${bars[$(( (i - 1) % 10 ))]}
+		if [ "$live" = 1 ]; then
+			np_health_draw "Waiting for the website $mark $bar (${i}s)"
 		elif [ "${NP_HEALTH_SPIN:-}" = 1 ]; then
-			np_progress "waiting for the website ${spin:$((i % 4)):1} (${i}s)"
+			np_progress "waiting for the website $mark (${i}s)"
 		elif [ $((i % 5)) -eq 0 ]; then
 			np_progress "waiting for the website (${i}s)"
 		fi
 		sleep 1
 	done
-	[ -t 1 ] && printf '\r\033[K' >&2
+	np_health_clear
 	return 1
 }
 

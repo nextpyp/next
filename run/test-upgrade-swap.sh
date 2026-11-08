@@ -1408,6 +1408,14 @@ set -e
 [ "$rc" = 1 ] || fail "a silent website exited $rc, expected 1"
 printf '%s\n' "$out" | grep -q 'nothing answered at http://127.0.0.1:8080/' || fail "a silent website was not named: $out"
 printf '%s\n' "$out" | grep -q 'booting' || fail "the startup log was not shown: $out"
+SPIN=$SCRATCH/health-spin
+: > "$SPIN"
+set +e
+NP_HERE=$WAIT NP_HEALTH_FETCH=$SCRATCH/health-no NP_HEALTH_MAX=2 NP_HEALTH_TTY=$SPIN np_health_poll >/dev/null
+set -e
+grep -q 'Waiting for the website' "$SPIN" || fail "the spinner line was not drawn: $(cat "$SPIN")"
+grep -q '(1s)' "$SPIN" || fail "the spinner did not count seconds: $(cat "$SPIN")"
+grep -q '\[=>----\]' "$SPIN" || fail "the spinner has no bar: $(cat "$SPIN")"
 SOCK=$SCRATCH/mongodb-27017.sock
 SOCK=$SOCK python3 -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.bind(os.environ["SOCK"])'
 out=$(NP_MONGO_SOCK=$SOCK NP_MONGO_LISTEN=0 np_clear_mongo_socket)
