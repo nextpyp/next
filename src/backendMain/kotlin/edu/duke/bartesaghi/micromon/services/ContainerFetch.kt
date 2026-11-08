@@ -45,18 +45,18 @@ object ContainerFetch {
 	/** Banner and job-launch text. Null when jobs are allowed to start. */
 	fun blockMessage(status: Status?, containerExists: Boolean): String? {
 		when (status?.state) {
-			"downloading" -> return explain(status) + " Watch it with: $watchCommand"
-			"verifying" -> return explain(status) + " Watch it with: $watchCommand"
+			"downloading" -> return explain(status)
+			"verifying" -> return explain(status)
 			"failed" -> return explain(status)
 			"verified" -> {
 				if (!containerExists) {
-					return "The compute container was marked verified, but the container file is missing. Watch it with: $watchCommand"
+					return "The compute container was marked verified, but the container file is missing."
 				}
 				return null
 			}
 			else -> {
 				if (!containerExists) {
-					return "The compute container is not installed yet. Jobs cannot start until it is downloaded and verified. Watch it with: $watchCommand"
+					return "The compute container is not installed yet. Jobs cannot start until it is downloaded and verified."
 				}
 				return null
 			}
