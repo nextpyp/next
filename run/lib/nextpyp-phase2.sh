@@ -1206,7 +1206,15 @@ np_fetch_containers() {
 	partial=$dir/pyp.sif.partial
 	dest=$dir/pyp.sif
 	url=${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/pyp.sif
-	np_write_fetch_status downloading 0 "${NP_FETCH_TOTAL:-0}" ""
+	local source="" have=0
+	if [ -n "${PYP_DIST:-}" ]; then
+		source=$PYP_DIST/pyp.sif
+	fi
+	NP_FETCH_TOTAL=$(np_fetch_expected_bytes "$url" "$source")
+	if [ -f "$partial" ]; then
+		have=$(stat -c '%s' "$partial" 2>/dev/null || echo 0)
+	fi
+	np_write_fetch_status downloading "$have" "$NP_FETCH_TOTAL" ""
 	rm -f "${NP_FETCH_DONE:-}"
 	NP_FETCH_DONE=$dir/.done np_fetch_progress_loop "$partial" &
 	local loop=$!

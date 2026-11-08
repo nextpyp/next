@@ -134,8 +134,9 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 						width = CssSize(fraction * 100.0, UNIT.perc)
 					}
 				}
+				val left = (notice.total - notice.bytes).coerceAtLeast(0)
 				span(
-					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)}",
+					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)}, ${formatFetchBytes(left)} left",
 					classes = setOf("container-progress-label")
 				)
 			}

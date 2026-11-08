@@ -1718,6 +1718,21 @@ spec=$(np_fetch_status_bind "$FS/containers")
 [ -z "$spec" ] || fail "a missing download status produced a bind"
 grep -q 'np_fetch_status_bind' "$ROOT/nextpyp" || fail "start does not bind the download status"
 
+echo "75b. the download stores the container size so the remainder is known"
+SIZEHDR=$SCRATCH/headers-size
+printf 'HTTP/1.1 200 OK\r\nContent-Length: 47244640256\r\nAccept-Ranges: bytes\r\n' > "$SIZEHDR"
+assert_eq "$(NP_HEADERS=$SIZEHDR np_remote_size https://nextpyp.app/files/pyp/1/pyp.sif)" "47244640256"
+printf 'HTTP/1.1 206 Partial Content\r\nContent-Length: 1\r\nContent-Range: bytes 0-0/5000\r\n' > "$SIZEHDR"
+assert_eq "$(NP_HEADERS=$SIZEHDR np_remote_size https://nextpyp.app/files/pyp/1/pyp.sif)" "5000"
+printf 'HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\n' > "$SIZEHDR"
+NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status downloading 10 47244640256 ""
+assert_eq "$(NP_HEADERS=$SIZEHDR NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_expected_bytes https://nextpyp.app/files/pyp/1/pyp.sif "")" "47244640256"
+LOCAL=$SCRATCH/local-pyp.sif
+printf 'container\n' > "$LOCAL"
+assert_eq "$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_expected_bytes "" "$LOCAL")" "$(stat -c '%s' "$LOCAL")"
+grep -q 'np_fetch_expected_bytes' "$ROOT/lib/nextpyp-phase2.sh" || fail "the container download does not record its size"
+unset NP_HEADERS
+
 echo "76. the CLI installer keeps a versioned container behind pyp.sif"
 CLI=$SCRATCH/cli-layout
 mkdir -p "$CLI/bin" "$CLI/home" "$CLI/work"

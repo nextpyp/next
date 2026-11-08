@@ -137,7 +137,8 @@ object ContainerFetch {
 
 	private fun progress(status: Status): String {
 		if (status.total > 0) {
-			return " (${formatBytes(status.bytes)} of ${formatBytes(status.total)})"
+			val left = (status.total - status.bytes).coerceAtLeast(0)
+			return " (${formatBytes(status.bytes)} of ${formatBytes(status.total)}, ${formatBytes(left)} left)"
 		}
 		if (status.bytes > 0) {
 			return " (${formatBytes(status.bytes)} so far)"

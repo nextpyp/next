@@ -1551,6 +1551,86 @@ np_header_field() { # header name, headers on stdin
 	'
 }
 
+# Full object size. Content-Range wins: a one-byte probe reports the whole file
+# there, while Content-Length is only the byte that was returned.
+np_header_length() { # headers on stdin
+	awk '
+		BEGIN { IGNORECASE = 1; length_value = ""; range_total = "" }
+		{
+			line = $0
+			sub(/\r$/, "", line)
+		}
+		line ~ /^[[:space:]]*Content-Range:/ {
+			if (match(line, /\/[0-9]+/)) {
+				range_total = substr(line, RSTART + 1, RLENGTH - 1)
+			}
+		}
+		line ~ /^[[:space:]]*Content-Length:/ {
+			sub(/^[^:]*:[[:space:]]*/, "", line)
+			gsub(/[[:space:]]/, "", line)
+			if (line ~ /^[0-9]+$/) {
+				length_value = line
+			}
+		}
+		END {
+			if (range_total ~ /^[0-9]+$/) {
+				print range_total
+			} else if (length_value ~ /^[0-9]+$/) {
+				print length_value
+			}
+		}
+	'
+}
+
+# Bytes the release server will send for this URL. Empty when the server does not say.
+np_remote_size() { # url
+	local headers length
+	headers=$(np_fetch_headers "$1")
+	length=$(printf '%s\n' "$headers" | np_header_length)
+	if [ -n "$length" ]; then
+		printf '%s\n' "$length"
+		return 0
+	fi
+	# A HEAD response with no length. One byte names the full size in Content-Range.
+	# NP_HEADERS means a test already supplied the only response.
+	if [ -n "${NP_HEADERS+x}" ]; then
+		return 1
+	fi
+	if ! command -v curl >/dev/null 2>&1; then
+		return 1
+	fi
+	headers=$(curl -fsL -r 0-0 -D - -o /dev/null --max-time 20 "$1" 2>/dev/null || true)
+	length=$(printf '%s\n' "$headers" | np_header_length)
+	[ -n "$length" ] || return 1
+	printf '%s\n' "$length"
+}
+
+# Size to store while a container is transferring. A local copy is measured directly.
+# A remote copy uses the server's length. A failed lookup keeps a size already recorded.
+np_fetch_expected_bytes() { # url, local file or empty
+	local url=$1 local_file=${2:-} total="" old path
+	np_load_paths
+	if [ -n "$local_file" ] && [ -f "$local_file" ]; then
+		total=$(stat -c '%s' "$local_file" 2>/dev/null || echo 0)
+	elif [ -n "$url" ]; then
+		total=$(np_remote_size "$url" 2>/dev/null || true)
+	fi
+	case "$total" in
+		'' | *[!0-9]* | 0)
+			path=$(np_fetch_status_path)
+			old=""
+			if [ -f "$path" ]; then
+				old=$(np_json_field "$path" total 2>/dev/null || true)
+			fi
+			case "$old" in
+				'' | *[!0-9]* | 0) total=0 ;;
+				*) total=$old ;;
+			esac
+			;;
+	esac
+	printf '%s\n' "$total"
+}
+
 np_bytes_gib() { # bytes
 	awk -v b="${1:-0}" 'BEGIN { printf "%.1f", b / 1024 / 1024 / 1024 }'
 }

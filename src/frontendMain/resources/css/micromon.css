@@ -349,13 +349,14 @@ form,
 
 .viewport .container-banner {
 	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 8px;
+	flex-direction: row;
+	align-items: center;
+	flex-wrap: nowrap;
+	gap: 14px;
 	background: #e7f0fa;
 	color: #16324f;
 	padding: 0.6rem 1rem;
-	white-space: pre-wrap;
+	white-space: nowrap;
 	border-top: 1px solid #b7cbe4;
 }
 
@@ -364,13 +365,13 @@ form,
 	flex-direction: row;
 	align-items: center;
 	gap: 10px;
-	max-width: 560px;
+	flex: 0 0 auto;
 }
 
 .viewport .container-progress-track {
 	position: relative;
-	flex: 1 1 auto;
-	min-width: 0;
+	flex: 0 0 140px;
+	width: 140px;
 	height: 8px;
 	background: #d3e2f6;
 	border-radius: 999px;
