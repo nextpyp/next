@@ -707,6 +707,23 @@ chmod +x "$SCRATCH/nextpyp-ok"
 NP_SYSTEMCTL=$SCRATCH/systemctl-rec np_install_start_service nextPYP "$SCRATCH/nextpyp-ok"
 grep -qx 'start nextPYP' "$STARTLOG" || fail "systemctl start did not run after a passing check"
 
+echo "31b. a root install shows the startup countdown in this terminal"
+ROOTWAIT=$SCRATCH/root-wait
+mkdir -p "$ROOTWAIT"
+printf 'port = "8080"\nwebhost = "http://127.0.0.1:8080"\nauth = "login"\nhost = "127.0.0.1"\n' > "$ROOTWAIT/config.toml"
+cat > "$SCRATCH/health-root-ok" << 'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$SCRATCH/health-root-ok"
+out=$(NP_HERE=$ROOTWAIT NP_INSTALL_WAIT=1 NP_SYSTEMCTL=$SCRATCH/systemctl-rec NP_HEALTH_FETCH=$SCRATCH/health-root-ok NP_HEALTH_MAX=2 \
+	np_install_start_service nextPYP "$SCRATCH/nextpyp-ok")
+printf '%s\n' "$out" | grep -q 'Website is answering' || fail "a root install did not say the website is answering"
+printf '%s\n' "$out" | grep -q 'Open: http://127.0.0.1:8080' || fail "a root install did not say where to open the website"
+printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "a root install did not name the first page"
+grep -q 'sudo nextpyp stop' "$ROOT/install" || fail "a root install does not say sudo nextpyp stop"
+grep -q 'NP_OSCAPS' "$ROOT/install" || fail "the summary is not told this is a root install"
+
 echo "32. reverse-proxy login binds loopback unless a proxy is named"
 host=$(PYP_AUTH=reverse-proxy PYP_HOST=0.0.0.0 np_resolve_web_host | tail -n 1)
 [ "$host" = "127.0.0.1" ] || fail "default reverse-proxy bind is $host, expected 127.0.0.1"
@@ -894,6 +911,11 @@ printf '%s\n' "$box" | grep -q 'url: http://127.0.0.1:8080' || fail "summary omi
 printf '%s\n' "$box" | grep -q "start: \"$SUM/nextpyp\" start" || fail "summary omitted how to start"
 printf '%s\n' "$box" | grep -q "stop: \"$SUM/nextpyp\" stop" || fail "summary omitted how to stop"
 printf '%s\n' "$box" | grep -q "restart: \"$SUM/nextpyp\" restart" || fail "summary omitted how to restart"
+rootbox=$(NP_OSCAPS=root NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
+	np_summary 1.2.0)
+printf '%s\n' "$rootbox" | grep -q 'start: sudo nextpyp start' || fail "a root summary did not use sudo nextpyp start"
+printf '%s\n' "$rootbox" | grep -q 'stop: sudo nextpyp stop' || fail "a root summary did not use sudo nextpyp stop"
+printf '%s\n' "$rootbox" | grep -q 'restart: sudo nextpyp restart' || fail "a root summary did not use sudo nextpyp restart"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
 

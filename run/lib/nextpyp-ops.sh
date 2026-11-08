@@ -3807,8 +3807,20 @@ np_activate() { # version
 }
 
 # A non-root install leaves nextpyp in the install directory, which is not on PATH.
+# A root install puts it on PATH and the service commands need sudo.
 np_summary_invoke() { # verb
 	local bin=${NP_HERE:-}
+	if [ "${NP_OSCAPS:-}" = "root" ]; then
+		case "$1" in
+			start | stop | restart)
+				printf 'sudo nextpyp %s' "$1"
+				;;
+			*)
+				printf 'nextpyp %s' "$1"
+				;;
+		esac
+		return 0
+	fi
 	if [ -n "$bin" ]; then
 		printf '"%s/nextpyp" %s' "$bin" "$1"
 	else
@@ -7306,6 +7318,21 @@ np_install_start_service() { # unit, nextpyp
 			"nextPYP did not start." \
 			"systemd reported a failure after the check passed." \
 			"Run: nextpyp logs"
+	fi
+	# The service starts nextpyp with no terminal, so the countdown would be
+	# written to the journal. The installer sets NP_INSTALL_WAIT=1 so the
+	# countdown is printed here, where it is being watched.
+	if [ "${NP_INSTALL_WAIT:-}" != 1 ] || [ "${NP_SKIP_HEALTH:-}" = 1 ]; then
+		return 0
+	fi
+	if [ ! -f "$(np_config_file)" ]; then
+		return 0
+	fi
+	if [ -z "${NP_HEALTH_MAX:-}" ]; then
+		NP_HEALTH_MAX=180
+	fi
+	if ! np_health_poll; then
+		np_health_timeout
 	fi
 }
 

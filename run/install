@@ -1460,12 +1460,17 @@ EOF
 
     # Check before the first start. A failed check must not start the service.
     ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    bash -c 'source "$1"; np_install_start_service "$2" "$3"' _ "$ops_lib" "$appDaemon" "$bindir/nextpyp"
+    NP_HERE="$here" NP_LOCAL="$localDir" NP_INSTALL_WAIT=1 \
+      bash -c 'source "$1"; np_install_start_service "$2" "$3"' _ "$ops_lib" "$appDaemon" "$bindir/nextpyp"
 
     # seems to be running ok, show the status
     systemctl --no-pager --full status $appDaemon
 
   fi
+
+  echo "To start nextPYP, run: sudo nextpyp start"
+  echo "To stop nextPYP, run: sudo nextpyp stop"
+  echo "To restart nextPYP, run: sudo nextpyp restart"
 
 else
   echo "NOTE: Since you did not run the installer as root, nextPYP will not start automatically"
@@ -1521,7 +1526,7 @@ echo ""
 echo "Finished installing nextPYP $version !"
 if [ -f "$ops_lib" ]; then
   NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
-    NP_TRANSCRIPT="${NP_INSTALL_LOG:-}" \
+    NP_OSCAPS="$oscaps" NP_TRANSCRIPT="${NP_INSTALL_LOG:-}" \
     bash -c 'source "$1"; np_summary "$2"' _ "$ops_lib" "$version"
 fi
 

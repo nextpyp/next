@@ -592,7 +592,10 @@ case "$1" in
         fi
         echo "nextPYP is already running (pid $NP_INSTANCE_PID)."
         echo "To start it again, run: \"$0\" restart"
-        NP_LOCAL=$localdir np_start_wait || exit 1
+        # systemd captures this output. The installer prints the countdown itself.
+        if [ -t 1 ] || [ "${NP_HEALTH_SPIN:-}" = 1 ]; then
+          NP_LOCAL=$localdir np_start_wait || exit 1
+        fi
         exit 0
       fi
       if [ "$rc" != 0 ]; then
@@ -605,7 +608,10 @@ case "$1" in
         echo "       Then: \"$0\" start" >&2
         exit 1
       fi
-      NP_LOCAL=$localdir np_start_wait || exit 1
+      # systemd captures this output. The installer prints the countdown itself.
+      if [ -t 1 ] || [ "${NP_HEALTH_SPIN:-}" = 1 ]; then
+        NP_LOCAL=$localdir np_start_wait || exit 1
+      fi
     fi
 
     ;;
