@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the nightly nextPYP and pyp containers, publish the installer bundle,
+# Build the nightly nextPYP, reverse proxy, and pyp containers, publish the installer bundle,
 # sign it, and check the published tree.
 #
 # Usage: release-nightly.sh [--from <stage>] [--version <name>] [--help]
@@ -32,14 +32,14 @@ usage() {
 	cat <<'EOF'
 Usage: release-nightly.sh [--from <stage>] [--version <name>] [--help]
 
-Build the nightly nextPYP and pyp containers, publish the installer
-bundle, sign it, and check the published tree.
+Build the nightly nextPYP, reverse proxy, and pyp containers, publish
+the installer bundle, sign it, and check the published tree.
 
 Stages, in order: next, pyp, publish, sign, check.
 A bare run starts at next and runs every stage.
 --from <stage> starts at that stage and runs the rest.
 
-  next      pull the next checkout, start the VM, run vmBuildNextPyp
+  next      pull the next checkout, start the VM, run vmBuildNextPyp and vmBuildReverseProxy
   pyp       pull the pyp checkout and run apptainer/build.sh
   publish   run the installer tests, then copy containers and scripts
   sign      write SHA256SUMS and sign it on the signing host
@@ -197,8 +197,10 @@ build_next() {
 			./gradlew vmStart --console=plain
 		fi
 		./gradlew vmBuildNextPyp --console=plain
+		./gradlew vmBuildReverseProxy --console=plain
 	)
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "next build did not write $NEXT_DIR/run/nextPYP.sif"
+	[ -s "$NEXT_DIR/run/reverse-proxy.sif" ] || die "reverse proxy build did not write $NEXT_DIR/run/reverse-proxy.sif"
 }
 
 build_pyp() {
@@ -221,6 +223,7 @@ build_pyp() {
 
 require_containers() {
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "missing $NEXT_DIR/run/nextPYP.sif"
+	[ -s "$NEXT_DIR/run/reverse-proxy.sif" ] || die "missing $NEXT_DIR/run/reverse-proxy.sif"
 	[ -s "$SCRATCH_SIF" ] || die "missing $SCRATCH_SIF"
 }
 
@@ -374,6 +377,7 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/nextpyp" nextpyp
 	stage_file "$NEXT_DIR/run/uninstall" uninstall
 	stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox
+	stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif
 	stage_file "$NEXT_DIR/run/startrprox" startrprox
 	stage_file "$NEXT_DIR/run/stoprprox" stoprprox
 	stage_file "$NEXT_DIR/run/uninstall-rprox" uninstall-rprox
@@ -428,6 +432,7 @@ download_names() {
 	local dest name
 	sed -n 's/^[[:space:]]*download "[^"]*" "\([^"]*\)".*/\1/p' "$NIGHTLY/install"
 	printf '%s\n' pyp.sif
+	printf '%s\n' reverse-proxy.sif
 	while read -r dest name; do
 		[ -n "${dest:-}" ] || continue
 		case $dest in
@@ -480,6 +485,7 @@ check_release() {
 	done < <(download_names | LC_ALL=C sort -u)
 	apptainer inspect "$NIGHTLY/nextPYP.sif" >/dev/null
 	apptainer inspect "$NIGHTLY/pyp.sif" >/dev/null
+	apptainer inspect "$NIGHTLY/reverse-proxy.sif" >/dev/null
 	for f in \
 		"$NIGHTLY/install" \
 		"$NIGHTLY/install-cli" \

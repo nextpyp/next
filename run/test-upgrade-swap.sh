@@ -3126,6 +3126,8 @@ NP_HERE=$saved_here
 grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
 grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish templates/default.peb"
 grep -q 'stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not stamp install-rprox"
+grep -q 'stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish reverse-proxy.sif"
+grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not build the reverse proxy"
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
