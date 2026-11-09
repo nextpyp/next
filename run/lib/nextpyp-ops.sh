@@ -7496,6 +7496,7 @@ np_install_publish_tree() { # here, version, shared-exec
 	stage=$here/.staging/$ver
 	cstage=$execdir/containers/.staging/$ver
 	for rel in nextPYP.sif host-processor user-processor nextpyp uninstall install-rprox \
+		reverse-proxy.sif startrprox stoprprox uninstall-rprox \
 		lib/nextpyp-ops.sh lib/nextpyp-phase2.sh nextpyp-config \
 		workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml \
 		templates/default.peb

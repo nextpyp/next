@@ -24,8 +24,8 @@ if [ "$version" = "$tva$tvb" ]; then
 fi
 
 
-# gather info about the local environment
-here=$(pwd)
+# Install next to this script. The service starts reverse-proxy.sif from this directory.
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 
 
 # get the domain name
@@ -44,15 +44,15 @@ www="https://nextpyp.app/files/pyp/$version"
 wgetopts="-nv"
 # for interactive use, it's helpful to turn on the progress bar to track long downloads
 #wgetopts="$wgetopts --progress=bar"
-if ! wget $wgetopts -O "reverse-proxy.sif" "$www/reverse-proxy.sif"; then
+if ! wget $wgetopts -O "$here/reverse-proxy.sif" "$www/reverse-proxy.sif"; then
   echo "ERROR: $www/reverse-proxy.sif was not found." >&2
   echo "       Release $version does not include the reverse proxy container." >&2
   echo "       Build it with vmBuildReverseProxy and publish run/reverse-proxy.sif next to install-rprox." >&2
   exit 1
 fi
-wget $wgetopts -O "startrprox" "$www/startrprox"
-wget $wgetopts -O "stoprprox" "$www/stoprprox"
-wget $wgetopts -O "uninstall-rprox" "$www/uninstall-rprox"
+wget $wgetopts -O "$here/startrprox" "$www/startrprox"
+wget $wgetopts -O "$here/stoprprox" "$www/stoprprox"
+wget $wgetopts -O "$here/uninstall-rprox" "$www/uninstall-rprox"
 
 # NOTE: we don't make the local scripts in $here executable
 #       instead, the installation instructions ask the user to inspect them first
