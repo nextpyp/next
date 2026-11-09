@@ -45,7 +45,7 @@ A bare run starts at next and runs every stage.
   sign      write SHA256SUMS and sign it on the signing host
   check     checksums, version stamp, manifest, apptainer inspect, bash -n
 
---version <name>  text written into install and install-cli
+--version <name>  text written into install, install-cli, and install-rprox
 --help            show this text
 
 Run on the build host, inside tmux. A dropped session stops a build.
@@ -248,7 +248,7 @@ require_next_inputs() {
 	do
 		[ -f "$NEXT_DIR/$rel" ] || die "missing $NEXT_DIR/$rel"
 	done
-	for rel in run/install run/install-cli; do
+	for rel in run/install run/install-cli run/install-rprox; do
 		grep -q '__TARGET_VERSION__' "$NEXT_DIR/$rel" \
 			|| die "$NEXT_DIR/$rel has no __TARGET_VERSION__ placeholder to replace"
 	done
@@ -309,7 +309,7 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/user-processor" user-processor
 	stage_file "$NEXT_DIR/run/nextpyp" nextpyp
 	stage_file "$NEXT_DIR/run/uninstall" uninstall
-	stage_file "$NEXT_DIR/run/install-rprox" install-rprox
+	stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox
 	stage_file "$NEXT_DIR/run/startrprox" startrprox
 	stage_file "$NEXT_DIR/run/stoprprox" stoprprox
 	stage_file "$NEXT_DIR/run/uninstall-rprox" uninstall-rprox
@@ -400,7 +400,7 @@ check_release() {
 		cd "$NIGHTLY"
 		sha256sum -c SHA256SUMS
 	)
-	for f in install install-cli; do
+	for f in install install-cli install-rprox; do
 		if grep -q '__TARGET_VERSION__' "$NIGHTLY/$f"; then
 			die "$f still contains __TARGET_VERSION__"
 		fi
