@@ -273,12 +273,48 @@ run_installer_tests() {
 		bash "$test" </dev/null
 }
 
+human_bytes() { # integer byte count
+	local n=$1 unit=0
+	local -a units=(B KiB MiB GiB TiB)
+	while [ "$n" -ge 1024 ] && [ "$unit" -lt 4 ]; do
+		n=$(( (n + 512) / 1024 ))
+		unit=$((unit + 1))
+	done
+	printf '%s %s' "$n" "${units[$unit]}"
+}
+
 # Copy one file into the staging tree. A failed copy leaves the live file alone.
+# A container is large enough that a silent cp looks like the script has stopped.
 stage_file() {
-	local src=$1 rel=$2
+	local src=$1 rel=$2 dest bytes pid copied waited=0
 	[ -f "$src" ] || die "missing $src"
 	mkdir -p "$incoming/$(dirname "$rel")"
-	cp -p "$src" "$incoming/$rel"
+	dest=$incoming/$rel
+	bytes=$(stat -c '%s' "$src")
+	printf 'copying %s (%s)\n' "$rel" "$(human_bytes "$bytes")"
+	if [ "$bytes" -lt 104857600 ]; then
+		cp -p "$src" "$dest"
+		return 0
+	fi
+	if command -v rsync >/dev/null 2>&1; then
+		rsync -a --partial "$src" "$dest" &
+	else
+		cp -p "$src" "$dest" &
+	fi
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		if [ $((waited % 15)) -eq 0 ]; then
+			copied=0
+			if [ -f "$dest" ]; then
+				copied=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
+			fi
+			printf 'copying %s: %s of %s\n' "$rel" "$(human_bytes "$copied")" "$(human_bytes "$bytes")"
+		fi
+		sleep 1
+		waited=$((waited + 1))
+	done
+	wait "$pid"
+	printf 'copied %s\n' "$rel"
 }
 
 stage_versioned() {

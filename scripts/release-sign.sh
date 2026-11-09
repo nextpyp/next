@@ -29,7 +29,9 @@ if ! gpg --homedir "$home" --batch --list-secret-keys "$key" >/dev/null 2>&1; th
 	exit 3
 fi
 
+echo "Hashing files in $dir"
 sh "$here/release-checksums.sh" "$dir"
+echo "Signing $dir/SHA256SUMS"
 
 set -- --homedir "$home" --batch --yes --pinentry-mode loopback
 if [ -f "$pass" ]; then
