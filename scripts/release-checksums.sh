@@ -1,10 +1,17 @@
 #!/bin/sh
 # Write SHA256SUMS for every file in a release directory.
 # Usage: release-checksums.sh <release-directory>
+#        release-checksums.sh --check <release-directory>
 set -e
+mode=write
+if [ "${1:-}" = "--check" ]; then
+	mode=check
+	shift
+fi
 dir=${1:-}
 if [ -z "$dir" ] || [ ! -d "$dir" ]; then
 	echo "Usage: release-checksums.sh <release-directory>" >&2
+	echo "       release-checksums.sh --check <release-directory>" >&2
 	exit 2
 fi
 dir=$(cd "$dir" && pwd)
@@ -89,6 +96,103 @@ hash_file() { # path relative to the current directory, index, total
 	rm -f "$out"
 	progress_done "$(progress_bar "$index" "$total")  hashed $name"
 }
+
+# Marks only. The numbers beside them are bytes, not a file count.
+byte_bar() { # bytes read, file size
+	done=$1
+	total=$2
+	width=20
+	filled=0
+	if [ "$total" -gt 0 ]; then
+		filled=$(( done * width / total ))
+	fi
+	if [ "$filled" -gt "$width" ]; then
+		filled=$width
+	fi
+	empty=$(( width - filled ))
+	bar=$(printf '%*s' "$filled" '' | tr ' ' '#')
+	pad=$(printf '%*s' "$empty" '' | tr ' ' '-')
+	printf '[%s%s]' "$bar" "$pad"
+}
+
+# sha256sum prints nothing until the file has been read. A container is large
+# enough that a check looks stopped after the previous file's OK line.
+hash_large() { # path, size in bytes -> hash on stdout; progress on stderr
+	name=$1
+	bytes=$2
+	out=$(mktemp)
+	sha256sum "$name" > "$out" &
+	pid=$!
+	report_hash() {
+		readb=$1
+		if [ "$readb" -gt "$bytes" ]; then
+			readb=$bytes
+		fi
+		progress_line "$(byte_bar "$readb" "$bytes") hashing $name: $(human_bytes "$readb") of $(human_bytes "$bytes")"
+	}
+	report_hash 0
+	while kill -0 "$pid" 2>/dev/null; do
+		sleep "${HASH_PROGRESS_SLEEP:-1}"
+		kill -0 "$pid" 2>/dev/null || break
+		readb=0
+		if [ -r "/proc/$pid/io" ]; then
+			# rchar counts read() calls. read_bytes stays 0 when the file is in cache.
+			readb=$(awk '/^rchar:/ { print $2 }' "/proc/$pid/io" 2>/dev/null || echo 0)
+			[ -n "$readb" ] || readb=0
+		fi
+		report_hash "$readb"
+	done
+	wait "$pid"
+	awk '{ print $1; exit }' "$out"
+	rm -f "$out"
+	progress_done "$(byte_bar "$bytes" "$bytes") hashed $name"
+}
+
+# Check SHA256SUMS. Small files print "name: OK" as soon as they finish.
+# A large file keeps a progress line on the screen until its OK line.
+verify_sums() {
+	sums=SHA256SUMS
+	[ -f "$sums" ] || {
+		echo "missing $sums" >&2
+		exit 1
+	}
+	min=${HASH_PROGRESS_MIN:-104857600}
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in
+			"" | \#*) continue ;;
+		esac
+		expected=${line%%[[:space:]]*}
+		name=${line#"$expected"}
+		name=${name#"${name%%[![:space:]]*}"}
+		[ -n "$expected" ] || continue
+		[ -n "$name" ] || continue
+		if [ ! -f "$name" ]; then
+			echo "missing $name" >&2
+			exit 1
+		fi
+		bytes=$(stat -c '%s' "$name")
+		if [ "$bytes" -lt "$min" ]; then
+			got=$(sha256sum "$name" | awk '{ print $1; exit }')
+		else
+			got=$(hash_large "$name" "$bytes")
+		fi
+		if [ "$got" != "$expected" ]; then
+			echo "checksum mismatch for $name" >&2
+			echo "expected $expected" >&2
+			echo "got $got" >&2
+			exit 1
+		fi
+		printf '%s: OK\n' "$name"
+	done < "$sums"
+}
+
+if [ "$mode" = "check" ]; then
+	(
+		cd "$dir"
+		verify_sums
+	)
+	exit 0
+fi
 
 list=$(mktemp)
 (

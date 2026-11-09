@@ -450,20 +450,21 @@ sums_have() {
 is_shell_script() {
 	local line
 	IFS= read -r line < "$1" || return 1
+	# A Python program also starts with #!. bash -n then fails on its parentheses.
 	case $line in
-		"#!"*) return 0 ;;
+		"#!/bin/sh"|"#!/bin/bash"|"#!/usr/bin/sh"|"#!/usr/bin/bash") return 0 ;;
+		"#!/usr/bin/env sh"|"#!/usr/bin/env bash") return 0 ;;
+		"#!/usr/bin/env sh "*|"#!/usr/bin/env bash "*) return 0 ;;
 		*) return 1 ;;
 	esac
 }
 
 check_release() {
-	local name f
+	local name f script_dir
 	printf 'checking %s\n' "$NIGHTLY"
 	[ -f "$NIGHTLY/SHA256SUMS" ] || die "missing $NIGHTLY/SHA256SUMS"
-	(
-		cd "$NIGHTLY"
-		sha256sum -c SHA256SUMS
-	)
+	script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+	sh "$script_dir/release-checksums.sh" --check "$NIGHTLY"
 	for f in install install-cli install-rprox; do
 		if grep -q '__TARGET_VERSION__' "$NIGHTLY/$f"; then
 			die "$f still contains __TARGET_VERSION__"

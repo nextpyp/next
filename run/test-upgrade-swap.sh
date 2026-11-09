@@ -465,6 +465,21 @@ printf 'container-man\n' > "$MAN/pyp.sif"
 printf 'extra workflow\n' > "$MAN/workflows/extra.toml"
 sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-checksums.sh" "$MAN"
 grep -q 'workflows/extra.toml' "$MAN/SHA256SUMS" || fail "checksum script omitted the extra file"
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-checksums.sh" --check "$MAN" >"$MAN/check.out"
+grep -q 'pyp.sif: OK' "$MAN/check.out" || fail "the release check did not accept pyp.sif: $(cat "$MAN/check.out")"
+HASH_PROGRESS_MIN=0 sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-checksums.sh" --check "$MAN" >"$MAN/check-bar.out" 2>"$MAN/check-bar.err"
+grep -q 'hashing pyp.sif' "$MAN/check-bar.err" || fail "a large file check did not show progress: $(cat "$MAN/check-bar.err")"
+grep -q 'pyp.sif: OK' "$MAN/check-bar.out" || fail "the progress check did not finish pyp.sif"
+bad=$SCRATCH/manifest-bad
+mkdir -p "$bad"
+printf 'hello\n' > "$bad/small"
+printf '0000000000000000000000000000000000000000000000000000000000000000  small\n' > "$bad/SHA256SUMS"
+set +e
+sh "${NP_RELEASE_SCRIPTS:-$ROOT/../scripts}/release-checksums.sh" --check "$bad" >"$bad/out" 2>&1
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "a bad checksum was accepted"
+grep -q 'checksum mismatch for small' "$bad/out" || fail "a bad checksum was not named: $(cat "$bad/out")"
 NP_LOCK_HELD=1 PYP_DIST=$MAN np_prefetch "3.0.0"
 [ -f "$(np_staging_dir "3.0.0")/workflows/extra.toml" ] || fail "manifest file was not staged"
 printf 'not a signature\n' > "$MAN/SHA256SUMS.asc"
