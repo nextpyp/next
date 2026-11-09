@@ -38,17 +38,16 @@ if [ ! -f "$sif" ]; then
 	apptainer build "$sif" "$pack/repotools.def"
 fi
 
+# Two packages: nextpyp for the web host and nextpyp-login for a SLURM login node.
 shopt -s nullglob
-rpms=("$dist"/nextpyp-*.rpm)
-debs=("$dist"/nextpyp_*.deb)
+rpms=("$dist"/nextpyp-[0-9]*.rpm "$dist"/nextpyp-login-[0-9]*.rpm)
+debs=("$dist"/nextpyp_*.deb "$dist"/nextpyp-login_*.deb)
 shopt -u nullglob
-[ "${#rpms[@]}" -eq 1 ] || die "Expected one RPM in $dist, found ${#rpms[@]}."
-[ "${#debs[@]}" -eq 1 ] || die "Expected one DEB in $dist, found ${#debs[@]}."
-rpmfile=${rpms[0]}
-debfile=${debs[0]}
+[ "${#rpms[@]}" -eq 2 ] || die "Expected the nextpyp and nextpyp-login RPMs in $dist, found ${#rpms[@]}."
+[ "${#debs[@]}" -eq 2 ] || die "Expected the nextpyp and nextpyp-login DEBs in $dist, found ${#debs[@]}."
 
-sign_rpm() {
-	local sig
+sign_rpm() { # rpm file
+	local rpmfile=$1 sig
 	sig=$(rpm -qpi "$rpmfile" 2>/dev/null | sed -n 's/^Signature[[:space:]]*: //p' | head -n 1)
 	case "$sig" in
 		*"Key ID"*)
@@ -107,10 +106,13 @@ EOF
 	rm -f "$pack/pinentry-passphrase"
 	gpgconf --homedir "$gnupg" --kill gpg-agent >/dev/null 2>&1 || true
 	echo "Building the apt repository"
+	local debfile
 	apptainer exec --bind "$root:$root" --bind "$gnupg:$gnupg" "$sif" \
-		reprepro -b "$debdir" remove stable nextpyp || true
-	apptainer exec --bind "$root:$root" --bind "$gnupg:$gnupg" "$sif" \
-		reprepro -b "$debdir" includedeb stable "$debfile"
+		reprepro -b "$debdir" remove stable nextpyp nextpyp-login || true
+	for debfile in "${debs[@]}"; do
+		apptainer exec --bind "$root:$root" --bind "$gnupg:$gnupg" "$sif" \
+			reprepro -b "$debdir" includedeb stable "$debfile"
+	done
 	[ -s "$debdir/dists/stable/InRelease" ] || die "The apt Release file was not signed."
 }
 
@@ -126,9 +128,11 @@ publish() {
 	cp -f "$pack/nextpyp.sources" "$debwww/nextpyp.sources"
 }
 
-sign_rpm
 mkdir -p "$dist/rpm"
-cp -f "$rpmfile" "$dist/rpm/"
+for rpmfile in "${rpms[@]}"; do
+	sign_rpm "$rpmfile"
+	cp -f "$rpmfile" "$dist/rpm/"
+done
 echo "Building the RPM repository"
 rpmcfg=$(mktemp -d)
 touch "$rpmcfg/rpmrc"

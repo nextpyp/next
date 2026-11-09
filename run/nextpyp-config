@@ -43,6 +43,10 @@ SCHEMA = {
     "slurm.queues": ("array", "SLURM partitions for ordinary jobs."),
     "slurm.gpuQueues": ("array", "SLURM partitions that have GPUs."),
     "slurm.user": ("string", "Account used on the SLURM login host."),
+    "slurm.key": ("path", "SSH private key for slurm.host. The installer creates ~service/.ssh/id_ed25519."),
+    "slurm.port": ("int", "SSH port on the SLURM login host."),
+    "slurm.userSwitch": ("enum:setuid,sudo,sshkey", "How jobs become the linked user on the login host. Omit it to follow web.userSwitch."),
+    "slurm.helperPath": ("path", "user-processor helper on the login host."),
 }
 
 SECRET_LEAVES = ("password", "secret", "token", "sendmail")
@@ -378,7 +382,7 @@ KNOWN_EXTRA = {
     "web.localDir", "web.sharedDir", "web.sharedExecDir", "web.workflowDirs",
     "web.debug", "web.heapMiB", "web.databaseGB", "web.jmx", "web.oomdump",
     "web.demo", "web.maxProjectsPerUser", "web.allowParallelJobRuns",
-    "web.minPasswordLength", "slurm.mpirun", "slurm.key", "slurm.port",
+    "web.minPasswordLength", "slurm.mpirun",
     "slurm.defaultLogin", "standalone.availableCpus",
     "standalone.availableMemoryGiB", "standalone.availableGpus",
 }

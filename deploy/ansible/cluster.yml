@@ -1,4 +1,7 @@
 ---
+# A web server for a SLURM cluster. The four folders are named one by one and
+# nextpyp_storage is left empty. The service account must already exist in the
+# directory with the same UID on this host, the login nodes, and the shared filesystem.
 - name: nextPYP cluster
   hosts: clusters
   become: true
@@ -6,6 +9,15 @@
     - role: nextpyp
       vars:
         nextpyp_profile: cluster
-        nextpyp_slurm_local: "true"
+        nextpyp_storage: ""
+        nextpyp_shared_data: /nfs/nextpyp/shared
+        nextpyp_shared_exec: /nfs/nextpyp/sharedExec
+        nextpyp_local: /var/lib/nextpyp/local
+        nextpyp_scratch: /scratch/nextpyp
+        nextpyp_slurm_host: login.cluster.example.edu
+        nextpyp_slurm_path: /usr/bin
+        nextpyp_queues: common
+        nextpyp_gpu_queues: gpu
+        nextpyp_webhost: http://nextpyp.cluster.example.edu:8080
         nextpyp_auth: login
         nextpyp_remote: "true"

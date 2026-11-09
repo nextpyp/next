@@ -1,17 +1,50 @@
 ---
+# Every nextpyp_* variable maps to one PYP_* installer setting. An empty string
+# leaves that setting unset, so the installer applies its own default.
+# https://nextpyp.app/docs/start/install-wizard.html#install-command-line
+
 nextpyp_version: "0.7.4"
+# Release files. nextpyp_dist points at an unpacked offline bundle instead.
+nextpyp_www: "https://nextpyp.app/files/pyp"
+nextpyp_dist: ""
+
+nextpyp_install_dir: /opt/nextpyp
 nextpyp_user: nextpyp
-nextpyp_storage: /opt/nextpyp
+nextpyp_group: ""
+# The everyday login that owns the program files. Empty keeps SUDO_USER from become;
+# set nextpyp_allow_root_owner when the connection is a direct root login.
+nextpyp_admin: ""
+nextpyp_admin_group: ""
+nextpyp_allow_root_owner: "false"
+
+# The installer installs Apptainer and wget (EPEL on Red Hat, the Apptainer .deb on Debian).
+nextpyp_install_deps: "true"
 nextpyp_create: "true"
-nextpyp_auth: login
-nextpyp_profile: workstation
 nextpyp_fetch: background
-nextpyp_remote: "false"
+nextpyp_profile: workstation
+
+# Workstation layout: one folder, with local/, shared/, sharedExec/, scratch/ under it.
+nextpyp_storage: /opt/nextpyp
+# Cluster layout: the four folders named one by one. Leave nextpyp_storage empty then.
+nextpyp_shared_data: ""
+nextpyp_shared_exec: ""
+nextpyp_local: ""
+nextpyp_scratch: ""
+
+nextpyp_auth: login
+# Empty: listen on the network when a SLURM login host is named, otherwise this machine only.
+nextpyp_remote: ""
 nextpyp_binds: ""
 nextpyp_webhost: ""
 nextpyp_domain: ""
+nextpyp_trusted_proxies: ""
+
 nextpyp_slurm_host: ""
 nextpyp_slurm_local: ""
 nextpyp_slurm_path: ""
-nextpyp_dist: ""
-nextpyp_install_dir: /opt/nextpyp
+nextpyp_queues: ""
+nextpyp_gpu_queues: ""
+
+# When installed.toml records another version: run nextpyp upgrade with these options.
+# Empty leaves the installed version alone.
+nextpyp_upgrade_options: "--drain --timeout 2h"

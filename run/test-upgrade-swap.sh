@@ -1926,11 +1926,11 @@ grep -q 'PYP_ADMIN_GROUP' "$PYDOCS/install-web.rst" || fail "the account table d
 grep -q 'Service account' "$PYDOCS/install-web.rst" || fail "the account table does not name the service account"
 
 echo "86. the offline page names PYP_DIST and is linked from the install page"
+# Offline / package / Ansible install pages are temporarily unpublished (:orphan:).
+# Keep the offline page file and its content checks; do not require hub links.
 [ -f "$PYDOCS/install-offline.rst" ] || fail "the offline page is missing"
-grep -q '^   install-offline$' "$PYDOCS/index.rst" || fail "the start toctree does not list install-offline"
 grep -q 'PYP_DIST=/path/to/release ./install' "$PYDOCS/install-offline.rst" || fail "the offline page does not show PYP_DIST"
-grep -q ':doc:`install-offline`' "$PYDOCS/install-web.rst" || fail "the install page does not link the offline page"
-grep -q ':doc:`install-offline`' "$PYDOCS/security.rst" || fail "the security page does not link the offline page"
+grep -q 'PYP_DIST' "$PYDOCS/security.rst" || fail "the security page does not name PYP_DIST"
 
 echo "87. the SLURM page names the nosuid refusal and the GPU smoke check"
 grep -q 'mounted nosuid' "$PYDOCS/attach-slurm.rst" || fail "the SLURM page does not name the nosuid refusal"
@@ -1959,9 +1959,9 @@ grep -q 'pyp-<version>.sif' "$CLI" || fail "the CLI page does not name the versi
 grep -q 'pyp-previous-' "$CLI" || fail "the CLI page does not name the file moved aside"
 grep -q '0444' "$CLI" || fail "the CLI page does not name the container mode"
 
-echo "92. the install page upgrades with nextpyp upgrade"
-grep -q 'nextpyp upgrade 0.7.6' "$PYDOCS/install-web.rst" || fail "the install page does not show nextpyp upgrade"
-grep -q 'Nothing to do' "$PYDOCS/install-web.rst" || fail "the install page does not name the nothing-to-do message"
+echo "92. the upgrade page upgrades with nextpyp upgrade, and the install page does not re-run the installer"
+grep -q 'nextpyp upgrade 0.7.6' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not show nextpyp upgrade"
+grep -q 'Nothing to do' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not name the nothing-to-do message"
 if grep -q 'systemctl stop nextPYP' "$PYDOCS/install-web.rst"; then
 	fail "the install page still says to stop the service and rerun the installer"
 fi
@@ -4036,6 +4036,143 @@ NP_INSTANCE_LIST=$SCRATCH/instance-list NP_INSTANCE_ROW="nextPYP $$ img" \
 	np_instance_start --no-home >"$SCRATCH/instance-busy.out" || rc=$?
 [ "$rc" = 2 ] || fail "a live name returned $rc, expected 2"
 grep -q 'instance stop nextPYP' "$SCRATCH/instance.log" && fail "a live name was stopped on retry"
+
+echo "156. package drop-ins, package configure, slurm.key, the cluster guard, and the sudo helper steps"
+DROP=$SCRATCH/dropins
+mkdir -p "$DROP"
+NP_UNIT_DROPIN_DIR=$DROP np_write_package_dropins /opt/nextpyp/install.env nextpyp alice /opt/nextpyp/sharedExec >/dev/null
+grep -q '^User=nextpyp$' "$DROP/nextPYP.service.d/install.conf" || fail "the service drop-in did not set the user"
+grep -q 'EnvironmentFile=.*/opt/nextpyp/install.env' "$DROP/nextPYP.service.d/install.conf" || fail "the service drop-in did not name install.env"
+grep -q '^ConditionPathExists=!/opt/nextpyp/sharedExec/containers/pyp.sif$' "$DROP/nextPYP-fetch.service.d/install.conf" || fail "the fetch drop-in did not skip a finished download"
+grep -q '^User=alice$' "$DROP/nextPYP-fetch.service.d/install.conf" || fail "the fetch drop-in did not run as the download account"
+[ "$(stat -c %a "$DROP/nextPYP.service.d/install.conf")" = 644 ] || fail "the drop-in is not 0644"
+NP_UNIT_DROPIN_DIR=$DROP np_write_package_dropins /opt/nextpyp/install.env nextpyp root "" >/dev/null
+grep -q '^User=' "$DROP/nextPYP-fetch.service.d/install.conf" && fail "a root download account was written as User="
+grep -q 'ConditionPathExists' "$DROP/nextPYP-fetch.service.d/install.conf" && fail "an empty exec dir still wrote a condition"
+PKG=$SCRATCH/package-configure
+mkdir -p "$PKG/root" "$PKG/lib" "$PKG/storage"
+: > "$PKG/lib/install"
+out=$(
+	NP_PACKAGE=1 NP_PACKAGE_DRY=1 NP_PACKAGE_FREE=99999999 NP_INSTALL_ENV=$PKG/install.env NP_PACKAGE_ROOT=$PKG/root \
+		NP_PACKAGE_LIB=$PKG/lib PYP_STORAGE=$PKG/storage PYP_YES=1 PYP_ADMIN=alice \
+		np_package_configure 2>&1
+) || fail "package configure dry run failed: $out"
+printf '%s\n' "$out" | grep -q "\[root\] (cd $PKG/root && $PKG/lib/install --non-interactive)" || fail "package configure does not run the packaged installer: $out"
+grep -q "^PYP_STORAGE=$PKG/storage$" "$PKG/install.env" || fail "package configure did not record the storage folder"
+grep -q '^PYP_ADMIN=alice$' "$PKG/install.env" || fail "package configure did not record the administrator"
+grep -q '^PYP_FETCH=background$' "$PKG/install.env" || fail "package configure did not pick the background download"
+rc=0
+out=$(
+	NP_PACKAGE=1 NP_PACKAGE_DRY=1 NP_PACKAGE_FREE=99999999 NP_INSTALL_ENV=$PKG/install.env NP_PACKAGE_ROOT=$PKG/root \
+		NP_PACKAGE_LIB=$PKG/missing PYP_STORAGE=$PKG/storage PYP_YES=1 \
+		np_package_configure 2>&1
+) || rc=$?
+[ "$rc" != 0 ] || fail "package configure ran without a packaged installer"
+printf '%s\n' "$out" | grep -q 'package installer is missing' || fail "a missing packaged installer was not named: $out"
+grep -q 'ConditionPathExists=!' "$ROOT/lib/nextpyp-ops.sh" || fail "the fetch unit has no skip-when-done condition"
+grep -q 'nextPYP.service.d' "$ROOT/packaging/scripts/postremove.sh" || fail "package removal leaves the drop-ins behind"
+grep -q 'nextpyp-login' "$ROOT/packaging/build-packages.sh" || fail "the build does not produce nextpyp-login"
+grep -q '__TARGET_VERSION__' "$ROOT/packaging/build-packages.sh" || fail "the build does not stamp the packaged installer's version"
+grep -q 'usr/lib/nextpyp' "$ROOT/nextpyp" || fail "nextpyp does not look for the library in /usr/lib/nextpyp"
+KEYHOME=$SCRATCH/keyhome
+mkdir -p "$KEYHOME/.ssh"
+[ "$(NP_SERVICE_HOME=$KEYHOME np_slurm_key_path)" = "$KEYHOME/.ssh/id_ed25519" ] || fail "a fresh home did not pick id_ed25519"
+: > "$KEYHOME/.ssh/id_rsa"
+[ -z "$(NP_SERVICE_HOME=$KEYHOME np_slurm_key_path)" ] || fail "an existing id_rsa (the app's default) still got a key line"
+: > "$KEYHOME/.ssh/id_ed25519"
+[ "$(NP_SERVICE_HOME=$KEYHOME np_slurm_key_path)" = "$KEYHOME/.ssh/id_ed25519" ] || fail "id_ed25519 did not win when both keys exist"
+[ -z "$(NP_SERVICE_HOME= np_slurm_key_path)" ] || fail "an unknown home still produced a key path"
+out=$(
+	NP_SERVICE_HOME=$KEYHOME PYP_SLURM_HOST=login.example PYP_REMOTE=true PYP_AUTH=login \
+		np_render_config /scratch /local /shared /sharedExec /workflows
+)
+printf '%s\n' "$out" | grep -q "^key = '$KEYHOME/.ssh/id_ed25519'$" || fail "config.toml does not name the installer's key: $out"
+printf '%s\n' "$out" | grep -q "^host = 'login.example'$" || fail "config.toml lost the SLURM host: $out"
+out=$(NP_SERVICE_HOME=$KEYHOME PYP_AUTH=login np_render_config /scratch /local /shared /sharedExec /workflows)
+printf '%s\n' "$out" | grep -q '^key = ' && fail "a workstation config.toml has a slurm key: $out"
+rc=0
+out=$( PYP_SLURM_HOST=login.example PYP_REMOTE=false PYP_AUTH=login np_remote_auth_guard 2>&1 ) || rc=$?
+[ "$rc" = "$NP_USAGE" ] || fail "cluster with PYP_REMOTE=false exit $rc, expected $NP_USAGE"
+printf '%s\n' "$out" | grep -q '127.0.0.1 is this machine only' || fail "the cluster guard did not explain itself: $out"
+( PYP_SLURM_HOST=login.example PYP_REMOTE=true PYP_AUTH=login np_remote_auth_guard ) || fail "a cluster with remote access and a login was refused"
+( PYP_REMOTE=false np_remote_auth_guard ) || fail "a workstation with PYP_REMOTE=false was refused"
+grep -q 'Will people use nextPYP only from this computer?' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard lost the plain remote-access question"
+grep -q 'cluster install, so the website listens on the network' "$ROOT/lib/nextpyp-phase2.sh" || fail "a cluster wizard run still asks about remote access"
+out=$(
+	unset PYP_AUTH PYP_FETCH PYP_CREATE
+	PYP_INSTALL_DEPS=true np_cli_defaults_note
+)
+printf '%s\n' "$out" | grep -q 'PYP_AUTH is not set' || fail "the command-line note skipped PYP_AUTH: $out"
+printf '%s\n' "$out" | grep -q 'PYP_FETCH is not set' || fail "the command-line note skipped PYP_FETCH: $out"
+printf '%s\n' "$out" | grep -q 'PYP_CREATE is not set' || fail "the command-line note skipped PYP_CREATE: $out"
+out=$(PYP_AUTH=login PYP_FETCH=background PYP_CREATE=true PYP_INSTALL_DEPS=true np_cli_defaults_note)
+[ -z "$out" ] || fail "matching answers still printed the command-line note: $out"
+grep -q 'np_cli_defaults_note' "$ROOT/install" || fail "the installer does not print the command-line note"
+HELP=$SCRATCH/helper-steps
+mkdir -p "$HELP/local/sock"
+: > "$HELP/user-processor"
+out=$(
+	NP_EUID=0 NP_HERE=$HELP PYP_USER_SWITCH=sudo PYP_USERS_GROUP=labusers \
+		NP_ROOT_DRY=1 np_run_sudo_helper_steps "$HELP" 2>&1
+) || fail "the sudo helper steps failed: $out"
+printf '%s\n' "$out" | grep -q 'Installing the user-switch helper' || fail "the helper steps did not announce themselves: $out"
+printf '%s\n' "$out" | grep -q '\[root\] groupadd --system labusers' || fail "the helper steps did not plan the group: $out"
+printf '%s\n' "$out" | grep -q '/usr/libexec/nextpyp/user-processor' || fail "the helper steps did not plan the helper: $out"
+out=$(NP_EUID=0 NP_HERE=$HELP PYP_USER_SWITCH=setuid np_run_sudo_helper_steps "$HELP" 2>&1) || fail "setuid mode failed: $out"
+[ -z "$out" ] || fail "setuid mode still planned the sudo helper: $out"
+grep -q 'np_run_sudo_helper_steps' "$ROOT/install" || fail "the installer never runs the sudo helper steps"
+grep -q 'slurm.key' "$ROOT/nextpyp-config" || fail "nextpyp-config does not know slurm.key"
+grep -q 'slurm.userSwitch' "$ROOT/nextpyp-config" || fail "nextpyp-config does not know slurm.userSwitch"
+grep -q 'ansible_become\|become: true' "$(cd "$ROOT/.." && pwd)/deploy/ansible/workstation.yml" || fail "the Ansible playbook does not become root"
+grep -q 'nextpyp_slurm_host' "$(cd "$ROOT/.." && pwd)/deploy/ansible/roles/nextpyp/defaults/main.yml" || fail "the Ansible role has no cluster variables"
+grep -q 'nextpyp upgrade' "$(cd "$ROOT/.." && pwd)/deploy/ansible/roles/nextpyp/tasks/main.yml" || fail "the Ansible role does not upgrade"
+grep -q 'gpuQueues' "$(cd "$ROOT/../.." && pwd)/pyp/src/pyp/system/utils.py" || fail "pyp does not read slurm.gpuQueues"
+
+echo "157. a broken local symlink is replaced, and a link to a directory is kept"
+RE=$SCRATCH/reinstall-local
+mkdir -p "$RE/dist" "$RE/real/db"
+printf 'rows\n' > "$RE/real/db/marker"
+cat > "$RE/apptainer" << 'EOF'
+#!/bin/sh
+printf '%s\n' "apptainer version 1.3.4"
+EOF
+chmod 0755 "$RE/apptainer"
+reinstall_local() { # directory
+	set +e
+	( cd "$1" && NP_APPTAINER=$RE/apptainer NP_CANON_LINK=$RE/no-canon \
+		PYP_NONINTERACTIVE=1 PYP_STORAGE="$1" PYP_STORAGE_OK=true PYP_DIST=$RE/dist \
+		PYP_CREATE=true sh "$ROOT/install" >"$1.out" 2>&1 )
+	set -e
+}
+mkdir -p "$RE/dangle"
+ln -s missing-target "$RE/dangle/local"
+reinstall_local "$RE/dangle"
+[ -d "$RE/dangle/local" ] && [ ! -L "$RE/dangle/local" ] || fail "a dangling local symlink was not replaced with a directory"
+grep -q 'Replacing broken symlink' "$RE/dangle.out" || fail "a dangling symlink was not announced"
+grep -q "cannot create directory" "$RE/dangle.out" && fail "mkdir still failed on a dangling symlink"
+mkdir -p "$RE/loop"
+ln -s local "$RE/loop/local"
+reinstall_local "$RE/loop"
+[ -d "$RE/loop/local" ] && [ ! -L "$RE/loop/local" ] || fail "a symlink to itself was not replaced"
+grep -q "cannot create directory" "$RE/loop.out" && fail "mkdir still failed on a symlink to itself"
+mkdir -p "$RE/file"
+printf 'notdir\n' > "$RE/file/local"
+set +e
+( cd "$RE/file" && NP_APPTAINER=$RE/apptainer NP_CANON_LINK=$RE/no-canon \
+	PYP_NONINTERACTIVE=1 PYP_STORAGE="$RE/file" PYP_STORAGE_OK=true PYP_DIST=$RE/dist \
+	PYP_CREATE=true sh "$ROOT/install" >"$RE/file.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "a file named local was accepted"
+grep -q 'exists and is not a directory' "$RE/file.out" || fail "a file named local was not explained"
+[ -f "$RE/file/local" ] || fail "the file named local was deleted"
+mkdir -p "$RE/keep"
+ln -s "$RE/real" "$RE/keep/local"
+reinstall_local "$RE/keep"
+[ -L "$RE/keep/local" ] || fail "a local symlink to a directory was replaced"
+[ "$(readlink "$RE/keep/local")" = "$RE/real" ] || fail "the local symlink no longer points at the data: $(readlink "$RE/keep/local")"
+[ -f "$RE/real/db/marker" ] || fail "the database marker was lost"
+grep -q 'Too many levels of symbolic links' "$RE/keep.out" && fail "the install pointed local at itself"
 
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"

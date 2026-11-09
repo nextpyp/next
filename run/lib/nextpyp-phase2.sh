@@ -218,6 +218,14 @@ np_config_migrate() {
 
 # Refuse an open website with no login unless the administrator set the override.
 np_remote_auth_guard() {
+	# A cluster's compute nodes reach the website over the network. A website
+	# bound to 127.0.0.1 would accept jobs it can never hear back from.
+	if [ "${PYP_REMOTE:-}" = "false" ] && [ -n "${PYP_SLURM_HOST:-}" ]; then
+		np_fail "$NP_USAGE" \
+			"PYP_REMOTE=false with a SLURM login host." \
+			"Compute nodes on $PYP_SLURM_HOST must reach this website, and 127.0.0.1 is this machine only." \
+			"Set PYP_REMOTE=true with PYP_AUTH=login, or drop PYP_SLURM_HOST for a workstation install."
+	fi
 	[ "${PYP_REMOTE:-}" = "true" ] || return 0
 	case "${PYP_AUTH:-none}" in
 		none | "")
@@ -263,7 +271,7 @@ np_quote_list() { # colon-separated words
 }
 
 np_format_binds() {
-	local old=$PYP_BINDS p first=1
+	local old=${PYP_BINDS:-} p first=1
 	[ -n "$old" ] || { printf '[]'; return 0; }
 	printf '['
 	while [ -n "$old" ]; do
@@ -291,10 +299,21 @@ np_format_binds() {
 	printf ']'
 }
 
+# The key np_slurm_ssh will use for the service account: id_ed25519, which it creates
+# when no key exists, or the one that is already there. Empty when only id_rsa exists,
+# because that is the website's own default. Empty when the home is unknown.
+np_slurm_key_path() {
+	local home=${NP_SERVICE_HOME:-}
+	[ -n "$home" ] || return 0
+	if [ -f "$home/.ssh/id_ed25519" ] || [ ! -f "$home/.ssh/id_rsa" ]; then
+		printf '%s\n' "$home/.ssh/id_ed25519"
+	fi
+}
+
 # Fresh config.toml. With no extra PYP_* settings the text matches the historical installer.
 np_render_config() { # scratch, local, shared, shared-exec, workflows, templates
 	local scratchDir=$1 localDir=$2 sharedDataDir=$3 sharedExecDir=$4 workflowDir=$5 templates=${6:-}
-	local auth=${PYP_AUTH:-none} host_line="" webhost_line="" binds
+	local auth=${PYP_AUTH:-none} host_line="" webhost_line="" binds key
 	np_remote_auth_guard
 	binds=$(np_format_binds)
 	if [ "${PYP_REMOTE:-}" = "true" ]; then
@@ -370,6 +389,13 @@ EOF
 			printf '%s\n' "# This machine submits with local sbatch. No login host is set."
 		else
 			printf "host = '%s'\n" "$PYP_SLURM_HOST"
+			# The website defaults to ~/.ssh/id_rsa. The installer creates an ed25519
+			# key (np_slurm_ssh), so name it here unless only an RSA key exists.
+			key=$(np_slurm_key_path)
+			if [ -n "$key" ]; then
+				printf '%s\n' "# SSH key the website uses to reach the login host."
+				printf "key = '%s'\n" "$key"
+			fi
 		fi
 		if [ -n "${PYP_SLURM_PATH:-}" ]; then
 			printf "path = '%s'\n" "$PYP_SLURM_PATH"
@@ -381,6 +407,31 @@ EOF
 			printf 'gpuQueues = %s\n' "$(np_quote_list "$PYP_GPU_QUEUES")"
 		fi
 	fi
+}
+
+# A command-line install skips the wizard, and some defaults then differ from the
+# wizard's. Say which ones apply to this run, so a scripted install is not surprised.
+np_cli_defaults_note() {
+	local -a lines=()
+	if [ -z "${PYP_AUTH:-}" ]; then
+		lines+=("PYP_AUTH is not set: the website has no login page (auth = \"none\"). The wizard uses login. Set PYP_AUTH=login to match.")
+	fi
+	if [ -z "${PYP_FETCH:-}" ]; then
+		lines+=("PYP_FETCH is not set: this run waits for the 44 GiB compute container. The wizard uses PYP_FETCH=background.")
+	fi
+	if [ -z "${PYP_CREATE:-}" ]; then
+		lines+=("PYP_CREATE is not set: a storage folder that does not exist stops the install. The wizard uses PYP_CREATE=true.")
+	fi
+	if [ -z "${PYP_INSTALL_DEPS:-}" ] && ! command -v apptainer >/dev/null 2>&1; then
+		lines+=("PYP_INSTALL_DEPS is not set and Apptainer is missing: the install stops before the download. The wizard offers to install it; PYP_INSTALL_DEPS=true does the same.")
+	fi
+	[ "${#lines[@]}" -gt 0 ] || return 0
+	np_say "Command-line install. These defaults differ from the wizard's:"
+	local line
+	for line in "${lines[@]}"; do
+		np_say "- $line"
+	done
+	np_say "Run ./install with no settings in front of it for the wizard. https://nextpyp.app/docs/start/install-wizard.html"
 }
 
 np_installer_vars_set() {
@@ -736,6 +787,9 @@ np_run_wizard() {
 	if [ "$need_apptainer" = 1 ] || [ "$need_wget" = 1 ]; then
 		def=Y
 		[ "${PYP_INSTALL_DEPS:-}" = "false" ] && def=N
+		if [ "$(np_euid)" != 0 ]; then
+			np_say "Installing these needs sudo. If this account cannot use sudo, answer n and ask your administrator to install Apptainer first."
+		fi
 		if [ "$need_apptainer" = 1 ] && [ "$need_wget" = 1 ]; then
 			ans=$(np_ask_yesno "Install Apptainer and wget now? [Y/n]" "$def")
 		elif [ "$need_apptainer" = 1 ]; then
@@ -932,12 +986,22 @@ np_run_wizard() {
 		np_warn "Each data folder must be an absolute path, separated by colons."
 		np_wizard_give_up
 	done
-	if [ "${PYP_REMOTE:-}" = "true" ]; then
-		def=N
+	# Y binds the website to 127.0.0.1: only a browser on this machine can open it.
+	# N listens on the network, with a login. A cluster install always listens,
+	# because the compute nodes report back to the website over the network.
+	if [ "$cluster" = 1 ]; then
+		np_say "This is a cluster install, so the website listens on the network for the compute nodes."
+		ans=N
 	else
-		def=Y
+		if [ "${PYP_REMOTE:-}" = "true" ]; then
+			def=N
+		else
+			def=Y
+		fi
+		np_say "Answer Y if you will open nextPYP only in a browser on this computer."
+		np_say "Answer N if other computers should reach it; a login page is then required."
+		ans=$(np_ask_yesno "Will people use nextPYP only from this computer? [Y/n]" "$def")
 	fi
-	ans=$(np_ask_yesno "Will people use nextPYP only from this network? [Y/n]" "$def")
 	case "$ans" in
 		N)
 			PYP_REMOTE=true
@@ -1297,8 +1361,17 @@ WantedBy=default.target
 EOF
 	np_say "Wrote $dir/nextpyp.service"
 	if command -v systemctl >/dev/null 2>&1; then
-		systemctl --user enable --now nextpyp || np_warn "Could not enable the user service."
-		command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" || true
+		if "${NP_SYSTEMCTL_USER:-systemctl}" --user enable --now nextpyp; then
+			command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" || true
+			# The service has no terminal, so the countdown is printed here, as the root install does.
+			if [ "${NP_SKIP_HEALTH:-}" != 1 ] && [ -f "$(np_config_file)" ]; then
+				[ -n "${NP_HEALTH_MAX:-}" ] || NP_HEALTH_MAX=180
+				np_health_poll || np_health_timeout
+			fi
+		else
+			np_warn "Could not enable the user service."
+			np_say "Start nextPYP with: $NP_HERE/nextpyp start"
+		fi
 	else
 		np_say "systemd --user is not available. Start nextPYP with: $NP_HERE/nextpyp start"
 	fi
@@ -1399,6 +1472,9 @@ np_slurm_ssh() {
 		mkdir -p "$home/.ssh"
 		if [ "$(id -u)" = 0 ]; then
 			sudo -u "$user" ssh-keygen -t ed25519 -N "" -f "$key"
+		elif [ "$user" = "$(id -un)" ]; then
+			# A regular-account install: the service account is this login.
+			ssh-keygen -t ed25519 -N "" -f "$key"
 		else
 			np_say "Run: sudo -u $user ssh-keygen -t ed25519 -N \"\" -f $key"
 			return 0
@@ -1507,7 +1583,9 @@ np_doctor_phase2() {
 
 np_configure() {
 	local binds auth remote
-	if np_package_managed; then
+	# A package host runs the installer once. After that, configure edits the
+	# pending configuration like any other install.
+	if np_package_managed && [ ! -f "${NP_HERE:-${NP_PACKAGE_ROOT:-/opt/nextpyp}}/installed.toml" ]; then
 		np_package_configure
 		return
 	fi
@@ -1642,7 +1720,7 @@ np_package_fetch_gate() {
 }
 
 np_package_configure() {
-	local storage env here ver
+	local storage env here installer
 	env=${NP_INSTALL_ENV:-/etc/nextpyp/install.env}
 	here=${NP_PACKAGE_ROOT:-/opt/nextpyp}
 	storage=$(np_ask "Storage folder" "${PYP_STORAGE:-$here}")
@@ -1673,27 +1751,38 @@ np_package_configure() {
 			"A package install must not fill a small root disk." \
 			"Choose a larger directory and run sudo nextpyp configure again."
 	fi
-	ver=${NP_VERSION:-}
-	if [ -z "$ver" ] && [ -f "$here/installed.toml" ]; then
-		ver=$(sed -n 's/^version = "//p' "$here/installed.toml" | sed 's/"$//')
+	# The package ships the programs and the units. The installer still has to lay
+	# out local/, shared/, sharedExec/, write config.toml and installed.toml, and
+	# download the website container. It runs here, non-interactively, with the
+	# answers above. NP_PACKAGE=1 tells it the programs and units are already in place.
+	installer=${NP_PACKAGE_INSTALLER:-${NP_PACKAGE_LIB:-/usr/lib/nextpyp}/install}
+	if [ ! -f "$installer" ]; then
+		np_fail "$NP_PREFLIGHT" \
+			"The package installer is missing." \
+			"Expected $installer." \
+			"Reinstall the nextpyp package, then run sudo nextpyp configure again."
 	fi
-	[ -n "$ver" ] || ver=testing
 	mkdir -p "$here"
-	if [ ! -f "$here/nextPYP.sif" ]; then
-		NP_HERE=$here np_fetch_file \
-			"${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/nextPYP.sif" \
-			"$here/nextPYP.sif" nextPYP.sif 1
-	fi
-	np_say "Website container is in place."
-	np_say "Watch the compute container with: nextpyp fetch-status --watch"
-	np_say "Setup tab: http://127.0.0.1:8080/#/setup"
+	np_say "Running the installer in $here with the answers above."
 	if [ "${NP_PACKAGE_DRY:-}" = 1 ]; then
-		np_say "[root] systemctl enable --now nextPYP"
+		np_say "[root] (cd $here && $installer --non-interactive)"
 		np_say "[root] systemctl start --no-block nextPYP-fetch"
 		return 0
 	fi
-	np_systemctl enable --now nextPYP || np_warn "Could not enable nextPYP."
-	np_systemctl start --no-block nextPYP-fetch || np_warn "Could not start the container download."
+	# PYP_STORAGE_OK: the 80 GiB check above already accepted this folder. The
+	# installer's one-terabyte warning would otherwise stop a chained run.
+	if ! (cd "$here" && \
+		PYP_STORAGE="$storage" PYP_STORAGE_OK=true PYP_CREATE=true \
+		PYP_USER="${PYP_USER:-nextpyp}" PYP_AUTH="${PYP_AUTH:-login}" PYP_FETCH=background \
+		PYP_ALLOW_ROOT_OWNER=true PYP_NONINTERACTIVE=1 NP_PACKAGE=1 \
+		bash "$installer" --non-interactive); then
+		np_fail "$NP_PREFLIGHT" \
+			"The installer did not finish." \
+			"Its transcript is in $here/logs." \
+			"Fix the problem it named, then run sudo nextpyp configure again."
+	fi
+	np_say "Watch the compute container with: nextpyp fetch-status --watch"
+	np_say "Setup tab: http://127.0.0.1:8080/#/setup"
 }
 
 np_verify_dist() {

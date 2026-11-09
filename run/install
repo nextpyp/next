@@ -158,19 +158,12 @@ if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 
-if [ "${1:-}" = "--print-root-steps" ]; then
-  exec bash "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/print-root-steps" "$(pwd)"
-fi
+# build-time settings (to be filled in by a build script)
+version="__TARGET_VERSION__"
+tva=__TARGET
+tvb=_VERSION__
 
-if [ "${1:-}" = "--dry-run" ]; then
-  exec bash "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/dry-run" "$(pwd)"
-fi
-
-# exit the installer if any command fails
-set -e
-
-
-# check for a testing override for the file download
+# check for a local distribution folder instead of the public URL
 if [ -n "$PYP_DIST" ]; then
 
   if [ ! -d "$PYP_DIST" ]; then
@@ -178,23 +171,86 @@ if [ -n "$PYP_DIST" ]; then
     exit 1
   fi
 
-  version="testing"
-
-else
-
-  # release mode: download files from the public URL
-
-  # build-time settings (to be filled in by a build script)
-  version="__TARGET_VERSION__"
-
-  # check that the build process actually ran
-  tva=__TARGET
-  tvb=_VERSION__
+  # A release bundle carries a released installer, so the real version is recorded.
+  # A developer checkout has no version, and that install is "testing".
   if [ "$version" = "$tva$tvb" ]; then
+    version="testing"
+  fi
+fi
+
+# Release mode downloads from the public URL, so the build must have set a version.
+# A plan view from a checkout that already has its library needs no version.
+check_built_version() {
+  if [ -z "$PYP_DIST" ] && [ "$version" = "$tva$tvb" ]; then
     echo "No version set by the build process."
     exit 1
   fi
+}
+
+# The planner and the wizard are lib/nextpyp-ops.sh and lib/nextpyp-phase2.sh.
+# A release directory already has these files. A copy that only brought
+# ./install fetches them before any question, so the wizard can run.
+scriptdir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+fetch_installer_file() { # path relative to the installer
+  dest="$scriptdir/$1"
+  if [ -f "$dest" ]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  if [ -n "${PYP_DIST:-}" ]; then
+    if [ ! -f "$PYP_DIST/$1" ]; then
+      echo "ERROR: $1 is not next to this installer."
+      echo "       It is also missing from $PYP_DIST."
+      echo "       The wizard and nextpyp config need this file."
+      echo "       https://nextpyp.app/docs/start/install-web.html"
+      exit 3
+    fi
+    cp -f "$PYP_DIST/$1" "$dest"
+    return 0
+  fi
+  url="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}/$1"
+  echo "Fetching $1"
+  dlrc=0
+  if command -v wget >/dev/null 2>&1; then
+    wget -q -O "$dest.partial" --timeout=20 --tries=2 "$url" || dlrc=$?
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fsS -o "$dest.partial" --max-time 60 "$url" || dlrc=$?
+  else
+    echo "ERROR: $1 is not next to this installer."
+    echo "       Neither wget nor curl is installed, so it could not be fetched."
+    echo "       Install wget, or set PYP_DIST to a release directory that contains $1."
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 3
+  fi
+  if [ "$dlrc" != 0 ] || [ ! -s "$dest.partial" ]; then
+    rm -f "$dest.partial"
+    echo "ERROR: $1 is not next to this installer, and $url was not available."
+    echo "       The wizard and nextpyp config need this file."
+    echo "       https://nextpyp.app/docs/start/install-web.html"
+    exit 3
+  fi
+  mv -f "$dest.partial" "$dest"
+}
+
+# Both plan views need only the library. A lone ./install fetches it first,
+# so these work from a fresh download as well as from a release directory.
+if [ "${1:-}" = "--print-root-steps" ] || [ "${1:-}" = "--dry-run" ]; then
+  if [ ! -f "$scriptdir/lib/nextpyp-ops.sh" ]; then
+    check_built_version
+  fi
+  fetch_installer_file "lib/nextpyp-ops.sh"
+  fetch_installer_file "lib/nextpyp-phase2.sh"
+  plan_fn=np_install_root_steps
+  if [ "$1" = "--dry-run" ]; then
+    plan_fn=np_install_dry_run
+  fi
+  NP_HERE=$(pwd) exec bash -c 'source "$1"; "$2"' _ "$scriptdir/lib/nextpyp-ops.sh" "$plan_fn"
 fi
+
+check_built_version
+
+# exit the installer if any command fails
+set -e
 
 
 # gather info about the local environment
@@ -300,49 +356,6 @@ if [ -L "$canon_link" ]; then
 fi
 
 # The wizard is lib/nextpyp-phase2.sh, loaded by lib/nextpyp-ops.sh.
-# A release directory already has these files. A copy that only brought
-# ./install fetches them before any question, so the wizard can run.
-scriptdir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-fetch_installer_file() { # path relative to the installer
-  dest="$scriptdir/$1"
-  if [ -f "$dest" ]; then
-    return 0
-  fi
-  mkdir -p "$(dirname "$dest")"
-  if [ -n "${PYP_DIST:-}" ]; then
-    if [ ! -f "$PYP_DIST/$1" ]; then
-      echo "ERROR: $1 is not next to this installer."
-      echo "       It is also missing from $PYP_DIST."
-      echo "       The wizard and nextpyp config need this file."
-      echo "       https://nextpyp.app/docs/start/install-web.html"
-      exit 3
-    fi
-    cp -f "$PYP_DIST/$1" "$dest"
-    return 0
-  fi
-  url="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}/$1"
-  echo "Fetching $1"
-  dlrc=0
-  if command -v wget >/dev/null 2>&1; then
-    wget -q -O "$dest.partial" --timeout=20 --tries=2 "$url" || dlrc=$?
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fsS -o "$dest.partial" --max-time 60 "$url" || dlrc=$?
-  else
-    echo "ERROR: $1 is not next to this installer."
-    echo "       Neither wget nor curl is installed, so it could not be fetched."
-    echo "       Install wget, or set PYP_DIST to a release directory that contains $1."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  if [ "$dlrc" != 0 ] || [ ! -s "$dest.partial" ]; then
-    rm -f "$dest.partial"
-    echo "ERROR: $1 is not next to this installer, and $url was not available."
-    echo "       The wizard and nextpyp config need this file."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  mv -f "$dest.partial" "$dest"
-}
 fetch_installer_file "lib/nextpyp-ops.sh"
 fetch_installer_file "lib/nextpyp-phase2.sh"
 fetch_installer_file "nextpyp-config"
@@ -373,6 +386,11 @@ if [ -f "$ops_lib" ]; then
 fi
 
 echo "Installing nextPYP $version at: $here"
+
+# A fresh install that did not go through the wizard. Name the defaults that differ.
+if [ "${PYP_WIZARD_DONE:-}" != 1 ] && [ "${NP_PACKAGE:-}" != 1 ] && [ ! -f "$here/config.toml" ] && [ ! -d "$here/local" ] && [ -f "$ops_lib" ]; then
+  bash -c 'source "$1"; np_cli_defaults_note' _ "$ops_lib" || true
+fi
 
 if [ "${PYP_INSTALL_DEPS:-}" = "true" ]; then
   ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
@@ -662,6 +680,22 @@ hereDo=$(folder_do "$here")
 
 mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
 
+  # A dangling symlink, or a symlink to itself, is not a directory. mkdir then
+  # stops with "File exists". A link to a directory is kept: that is the data.
+  if [ -L "$1" ] && [ ! -d "$1" ]; then
+    if [ -e "$1" ]; then
+      echo "ERROR: $1 is a symlink to $(readlink -- "$1"), which is not a directory."
+      echo "       Remove that symlink, then re-run ./install."
+      exit 1
+    fi
+    echo "Replacing broken symlink $1 -> $(readlink -- "$1")"
+    rm -f -- "$1"
+  elif [ -e "$1" ] && [ ! -d "$1" ]; then
+    echo "ERROR: $1 exists and is not a directory."
+    echo "       Remove it, then re-run ./install."
+    exit 1
+  fi
+
   # look for an existing folder first
   if [ -d "$1" ]; then
     echo "Using existing folder $1"
@@ -686,7 +720,7 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
       if [ "$parentType" = "root" ]; then
 
         # if a folder is owned by root, then things like chown should work normally
-        mkdir "$1"
+        mkdir -p "$1"
         if [ "$2" != "root" ]; then
           chown "$2:$3" "$1"
         fi
@@ -704,7 +738,7 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
         elif [ "$2" = "$admin" ]; then
 
           # can just create folder as admin
-          sudo -u "$admin" mkdir "$1"
+          sudo -u "$admin" mkdir -p "$1"
           if [ -n "$4" ]; then
             sudo -u "$admin" chmod "$4" "$1"
           fi
@@ -720,7 +754,7 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
           sudo -u "$admin" chmod go+wx "$parent"
 
           # then, create the folder as the service account
-          sudo -u "$username" mkdir "$1"
+          sudo -u "$username" mkdir -p "$1"
 
           # restore the original permissions
           sudo -u "$admin" chmod "$backup" "$parent"
@@ -739,7 +773,7 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
         if [ "$2" = "$username" ]; then
 
           # easy peasy
-          sudo -u "$username" mkdir "$1"
+          sudo -u "$username" mkdir -p "$1"
           if [ -n "$4" ]; then
             sudo -u "$username" chmod "$4" "$1"
           fi
@@ -760,7 +794,7 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
       if [ "$parentOwner" = "$username" ]; then
 
         # all we can do here is be a regular user
-        mkdir "$1"
+        mkdir -p "$1"
         if [ -n "$4" ]; then
           chmod "$4" "$1"
         fi
@@ -855,6 +889,11 @@ fi
 
 
 update_local_symlink() { #(src, target) reads: here, hereDo
+  # Storage is this install directory. The folder already has this name, and a
+  # symlink here would point at itself.
+  if [ "${1%/}" = "${2%/}" ]; then
+    return 0
+  fi
   if [ -L "$2" ]; then
     # existing entry is a symlink: delete it so we can overwrite it
     $hereDo rm "$2"
@@ -1252,16 +1291,20 @@ install() { #(filename, dest filename)
   chmod u=rwx,go=rx "$outpath"
 }
 
-# install executables
-install "nextpyp"
-install "host-processor" "nextpyp-host-processor"
+# install executables. A package already owns /usr/bin/nextpyp and the host processor.
+if [ "${NP_PACKAGE:-}" = 1 ] && [ "$bindir" != "$here" ]; then
+  echo "The nextpyp package owns $bindir/nextpyp and $bindir/nextpyp-host-processor. Not replacing them."
+else
+  install "nextpyp"
+  install "host-processor" "nextpyp-host-processor"
+fi
 # These stay in the install directory. A later install still fixes a copy that was left non-executable.
 for script in uninstall install-rprox; do
   if [ -f "$here/$script" ]; then
     $hereDo chmod u=rwx,go=rx "$here/$script"
   fi
 done
-if [ "$bindir" != "$here" ] && [ -f "$ops_lib" ]; then
+if [ "$bindir" != "$here" ] && [ "${NP_PACKAGE:-}" != 1 ] && [ -f "$ops_lib" ]; then
   bash -c 'source "$1"; np_restorecon_if_enforcing "$2" && np_restorecon_if_enforcing "$3"' \
     _ "$ops_lib" "$bindir/nextpyp" "$bindir/nextpyp-host-processor" || exit 1
 fi
@@ -1362,7 +1405,7 @@ else
     exit 1
   fi
 
-  rendered=$(bash -c 'source "$1"; np_render_config "$2" "$3" "$4" "$5" "$6" "$7"' _ \
+  rendered=$(NP_SERVICE_HOME="${home:-}" bash -c 'source "$1"; np_render_config "$2" "$3" "$4" "$5" "$6" "$7"' _ \
     "$ops_lib" "$scratchDir" "$localDir" "$sharedDataDir" "$sharedExecDir" "$workflowDir" "$here/templates") || exit $?
   printf '%s\n' "$rendered" | $sharedExecDo tee "$configPath" > /dev/null
   echo "Created configuration file: $configPath"
@@ -1423,8 +1466,16 @@ if [ "$oscaps" = "root" ]; then
   # https://www.freedesktop.org/software/systemd/man/systemd.service.html
 
 
-  # make the unit file for the application server
   appDaemon="nextPYP"
+  if [ "${NP_PACKAGE:-}" = 1 ]; then
+    # The package ships both units. A drop-in in /etc adds what this install
+    # decided: the account, the install.env written here, and the download owner.
+    # A package upgrade replaces the units and leaves these drop-ins alone.
+    echo "The nextpyp package owns the systemd units. Writing drop-ins in /etc/systemd/system."
+    bash -c 'source "$1"; np_write_package_dropins "$2" "$3" "$4" "$5"' \
+      _ "$ops_lib" "$here/install.env" "$username" "${admin:-$username}" "$sharedExecDir"
+  else
+  # make the unit file for the application server
   appFile="/lib/systemd/system/$appDaemon.service"
   tee "$appFile" > /dev/null << EOF
 [Unit]
@@ -1449,12 +1500,21 @@ EOF
   # Same proxy environment. Not enabled and not started.
   bash -c 'source "$1"; np_write_fetch_unit "$2" "$3" "$4" "$5"' \
     _ "$ops_lib" /lib/systemd/system "$bindir/nextpyp" "$here/install.env" "${admin:-$username}"
+  fi
 
   # poke systemd to recognize the new daemon
   systemctl daemon-reload
 
   # set the service to start at boot
   systemctl enable $appDaemon
+
+  # The user-switch helper, the users group, and the sudoers rule. Without these,
+  # nextpyp user-add cannot let the website become a linked person.
+  if [ -f "$ops_lib" ]; then
+    NP_HERE="$here" PYP_LOCAL="$localDir" PYP_USER="$username" PYP_GROUP="$groupname" \
+      bash -c 'source "$1"; np_run_sudo_helper_steps "$2"' _ "$ops_lib" "$here" \
+      || echo "WARN: The user-switch helper was not installed. Run sudo nextpyp doctor, then see https://nextpyp.app/docs/start/enable-login.html"
+  fi
 
   if [ "$needsPostUpgradeSteps" != 0 ]; then
 
@@ -1473,8 +1533,13 @@ EOF
   echo "To restart nextPYP, run: sudo nextpyp restart"
 
 else
-  echo "NOTE: Since you did not run the installer as root, nextPYP will not start automatically"
-  echo "      To start manually, run: \"$here/nextpyp\" start"
+  if [ "${PYP_USER_SERVICE:-}" = "true" ]; then
+    echo "NOTE: This is a regular-account install. nextPYP runs as your systemd user service"
+    echo "      and starts when you log in. Check it with: systemctl --user status nextpyp"
+  else
+    echo "NOTE: This is a regular-account install. nextPYP is not started for you."
+    echo "      To start it, run: \"$here/nextpyp\" start"
+  fi
   echo "      To stop nextPYP, run: \"$here/nextpyp\" stop"
   echo "      To restart nextPYP, run: \"$here/nextpyp\" restart"
 fi
@@ -1506,7 +1571,7 @@ localDir = "$localDir"
 sharedDir = "$sharedDataDir"
 sharedExecDir = "$sharedExecDir"
 owner = "$installed_owner"
-mode = "script"
+mode = "$([ "${NP_PACKAGE:-}" = 1 ] && echo package || echo script)"
 EOF
 chmod 0644 "$here/installed.toml"
 NP_HERE="$here" bash -c 'source "$1"; np_append_tree_checksums "$2"' \

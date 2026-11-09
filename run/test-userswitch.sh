@@ -37,8 +37,28 @@ NP_LOGIN_HELPER=$SCRATCH/helper NP_LOGIN_SHA256=00000000000000000000000000000000
 	np_install_login_node || rc=$?
 [ "$rc" = 5 ] || fail "a mismatched helper was accepted, exit $rc"
 rc=0
-NP_LOGIN_HELPER=$SCRATCH/helper NP_LOGIN_SHA256=$got np_install_login_node || rc=$?
+NP_EUID=1000 NP_LOGIN_HELPER=$SCRATCH/helper NP_LOGIN_SHA256=$got np_install_login_node >/dev/null 2>&1 || rc=$?
+[ "$rc" = 4 ] || fail "install-login-node ran without root, exit $rc"
+
+echo "userswitch: install-login-node installs the helper, the group, and the sudoers drop-in"
+PREFIX=$SCRATCH/login-node
+mkdir -p "$PREFIX"
+cat > "$SCRATCH/groupadd" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_GROUPADD_LOG"
+EOF
+chmod 0755 "$SCRATCH/groupadd"
+rc=0
+NP_EUID=0 NP_LOGIN_PREFIX=$PREFIX NP_GROUPADD=$SCRATCH/groupadd NP_GROUPADD_LOG=$SCRATCH/groupadd.log NP_VISUDO=true \
+	PYP_USERS_GROUP=labusers-missing-$$ \
+	NP_LOGIN_HELPER=$SCRATCH/helper NP_LOGIN_SHA256=$got np_install_login_node >/dev/null || rc=$?
 [ "$rc" = 0 ] || fail "a matching helper was refused, exit $rc"
+[ -x "$PREFIX/usr/libexec/nextpyp/user-processor" ] || fail "the helper was not installed"
+cmp -s "$SCRATCH/helper" "$PREFIX/usr/libexec/nextpyp/user-processor" || fail "the installed helper differs"
+grep -q "^--system labusers-missing-$$\$" "$SCRATCH/groupadd.log" || fail "the group was not created: $(cat "$SCRATCH/groupadd.log")"
+grep -q 'Defaults!/usr/libexec/nextpyp/user-processor !requiretty, !use_pty, env_reset' "$PREFIX/etc/sudoers.d/nextpyp" || fail "the sudoers drop-in lost its Defaults line"
+grep -q "nextpyp ALL=(%labusers-missing-$$) NOPASSWD: /usr/libexec/nextpyp/user-processor" "$PREFIX/etc/sudoers.d/nextpyp" || fail "the sudoers drop-in does not name the group"
+[ "$(stat -c %a "$PREFIX/etc/sudoers.d/nextpyp")" = 440 ] || fail "the sudoers drop-in is not mode 0440"
 
 echo "userswitch: the support bundle redacts --env and drops squeue polls"
 printf '%s\n' \

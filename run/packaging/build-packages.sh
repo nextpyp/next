@@ -22,7 +22,13 @@ stage=$root/build/dist/stage
 rm -rf "$stage"
 mkdir -p "$stage/payload/lib" "$stage/scripts" "$stage/units"
 copy() { cp -f "$1" "$2"; }
-copy "$root/run/install" "$stage/payload/install"
+# nextpyp configure runs this copy of the installer. A release build fills in the
+# version the same way, and the installer refuses to run with the placeholder.
+sed "s/__TARGET_VERSION__/$version/g" "$root/run/install" > "$stage/payload/install"
+if grep -q '__TARGET_VERSION__' "$stage/payload/install"; then
+  echo "ERROR: install still contains __TARGET_VERSION__." >&2
+  exit 4
+fi
 copy "$root/run/nextpyp" "$stage/payload/nextpyp"
 copy "$root/run/host-processor" "$stage/payload/host-processor"
 copy "$root/run/user-processor" "$stage/payload/user-processor"
@@ -111,10 +117,32 @@ scripts:
 rpm:
   group: Applications/Engineering
 EOF
+# The login-node subpackage: the helper, the sudoers drop-in, and the users group.
+# reference/hpc-request.rst describes the same three items.
+login=$stage/login
+mkdir -p "$login"
+copy "$root/run/user-processor" "$login/user-processor"
+copy "$pack/nextpyp.sudoers" "$login/nextpyp.sudoers"
+{
+  cat "$pack/nextpyp-login.yaml"
+  cat << EOF
+version: "$version"
+release: "1"
+maintainer: "nextPYP <lab@duke.edu>"
+description: nextPYP user-switch helper for a SLURM login node
+homepage: https://nextpyp.app
+license: "see the project"
+EOF
+} > "$login/nfpm.yaml"
 out=$root/build/dist
 mkdir -p "$out"
 (
   cd "$stage"
+  nfpm package -p rpm -t "$out" -f nfpm.yaml
+  nfpm package -p deb -t "$out" -f nfpm.yaml
+)
+(
+  cd "$login"
   nfpm package -p rpm -t "$out" -f nfpm.yaml
   nfpm package -p deb -t "$out" -f nfpm.yaml
 )

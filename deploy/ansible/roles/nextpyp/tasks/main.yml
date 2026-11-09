@@ -1,63 +1,93 @@
 ---
-- name: install Apptainer and wget on Red Hat
-  ansible.builtin.command: dnf install -y epel-release apptainer wget
-  when: ansible_os_family == "RedHat"
-  changed_when: true
+# The role stages ./install and runs it non-interactively. The installer itself
+# installs Apptainer and wget, creates the service account and the folders, writes
+# config.toml, and starts the service. Only two settings are reconciled afterwards.
 
-- name: install Apptainer and wget on Debian
-  ansible.builtin.command: apt-get install -y apptainer wget
-  when: ansible_os_family == "Debian"
-  changed_when: true
-
-- name: service account
-  ansible.builtin.command: useradd --system --user-group {{ nextpyp_user }}
-  args:
-    creates: /var/lib/nextpyp
-  when: nextpyp_create == "true"
-
-- name: storage directory
+- name: install directory
   ansible.builtin.file:
-    path: "{{ nextpyp_storage }}"
+    path: "{{ nextpyp_install_dir }}"
     state: directory
     mode: "0755"
 
 - name: recorded version
-  ansible.builtin.command: grep -E '^version =' {{ nextpyp_install_dir }}/installed.toml
+  ansible.builtin.command: sed -n 's/^version = "\(.*\)"$/\1/p' {{ nextpyp_install_dir }}/installed.toml
   register: nextpyp_installed
   changed_when: false
   failed_when: false
+  check_mode: false
 
-- name: run the installer when this version is not recorded
+- name: installer from the release server
+  ansible.builtin.get_url:
+    url: "{{ nextpyp_www }}/{{ nextpyp_version }}/install"
+    dest: "{{ nextpyp_install_dir }}/install"
+    mode: "0755"
+  when:
+    - nextpyp_installed.stdout | default('') | length == 0
+    - nextpyp_dist | length == 0
+
+- name: installer from the offline bundle
+  ansible.builtin.copy:
+    src: "{{ nextpyp_dist }}/install"
+    dest: "{{ nextpyp_install_dir }}/install"
+    mode: "0755"
+    remote_src: true
+  when:
+    - nextpyp_installed.stdout | default('') | length == 0
+    - nextpyp_dist | length > 0
+
+- name: run the installer when no version is recorded
   ansible.builtin.command: ./install --non-interactive
   args:
     chdir: "{{ nextpyp_install_dir }}"
   environment:
     PYP_NONINTERACTIVE: "1"
+    PYP_INSTALL_DEPS: "{{ nextpyp_install_deps }}"
     PYP_CREATE: "{{ nextpyp_create }}"
     PYP_USER: "{{ nextpyp_user }}"
+    PYP_GROUP: "{{ nextpyp_group }}"
+    PYP_ADMIN: "{{ nextpyp_admin }}"
+    PYP_ADMIN_GROUP: "{{ nextpyp_admin_group }}"
+    PYP_ALLOW_ROOT_OWNER: "{{ nextpyp_allow_root_owner }}"
     PYP_STORAGE: "{{ nextpyp_storage }}"
+    PYP_SHARED_DATA: "{{ nextpyp_shared_data }}"
+    PYP_SHARED_EXEC: "{{ nextpyp_shared_exec }}"
+    PYP_LOCAL: "{{ nextpyp_local }}"
+    PYP_SCRATCH: "{{ nextpyp_scratch }}"
     PYP_AUTH: "{{ nextpyp_auth }}"
     PYP_PROFILE: "{{ nextpyp_profile }}"
     PYP_FETCH: "{{ nextpyp_fetch }}"
-    PYP_REMOTE: "{{ nextpyp_remote }}"
+    PYP_REMOTE: "{{ nextpyp_remote if nextpyp_remote | length > 0 else ('true' if nextpyp_slurm_host | length > 0 else '') }}"
     PYP_BINDS: "{{ nextpyp_binds }}"
     PYP_WEBHOST: "{{ nextpyp_webhost }}"
     PYP_DOMAIN: "{{ nextpyp_domain }}"
+    PYP_TRUSTED_PROXIES: "{{ nextpyp_trusted_proxies }}"
     PYP_SLURM_HOST: "{{ nextpyp_slurm_host }}"
     PYP_SLURM_LOCAL: "{{ nextpyp_slurm_local }}"
     PYP_SLURM_PATH: "{{ nextpyp_slurm_path }}"
+    PYP_QUEUES: "{{ nextpyp_queues }}"
+    PYP_GPU_QUEUES: "{{ nextpyp_gpu_queues }}"
     PYP_DIST: "{{ nextpyp_dist }}"
-  when: nextpyp_version not in nextpyp_installed.stdout | default('')
+  when: nextpyp_installed.stdout | default('') | length == 0
+
+- name: upgrade when another version is recorded
+  ansible.builtin.command: nextpyp upgrade {{ nextpyp_version }} {{ nextpyp_upgrade_options }}
+  when:
+    - nextpyp_installed.stdout | default('') | length > 0
+    - nextpyp_installed.stdout != nextpyp_version
+    - nextpyp_upgrade_options | length > 0
 
 - name: current authentication
   ansible.builtin.command: nextpyp config get web.auth
   register: nextpyp_auth_now
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: set authentication when it differs
   ansible.builtin.command: nextpyp config set web.auth {{ nextpyp_auth }}
-  when: nextpyp_auth | length > 0 and nextpyp_auth not in nextpyp_auth_now.stdout | default('')
+  when:
+    - nextpyp_auth | length > 0
+    - (nextpyp_auth_now.stdout | default('') | trim | regex_replace("^['\"]|['\"]$", "")) != nextpyp_auth
   notify: restart nextPYP
 
 - name: current data folders
@@ -65,8 +95,13 @@
   register: nextpyp_binds_now
   changed_when: false
   failed_when: false
+  check_mode: false
 
+# config get prints a TOML array. Compare the folders as a set, not as a substring.
 - name: set data folders when they differ
   ansible.builtin.command: nextpyp config set pyp.binds {{ nextpyp_binds }}
-  when: nextpyp_binds | length > 0 and nextpyp_binds not in nextpyp_binds_now.stdout | default('')
+  when:
+    - nextpyp_binds | length > 0
+    - (nextpyp_binds | split(':') | reject('equalto', '') | sort)
+      != (nextpyp_binds_now.stdout | default('') | regex_findall("[^][,\s'\"]+") | sort)
   notify: restart nextPYP

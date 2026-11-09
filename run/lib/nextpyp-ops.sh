@@ -5216,6 +5216,38 @@ np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account
 	chmod 0644 "$dir/nextPYP-fetch.service"
 }
 
+# A package host keeps the packaged units and adds drop-ins. The website unit gets
+# the install.env this install wrote and the service account chosen at configure.
+# The fetch unit runs as the administrator so a root-squashed export still accepts
+# the download, and stops once the compute container is in place.
+# NP_UNIT_DROPIN_DIR replaces /etc/systemd/system in tests.
+np_write_package_dropins() { # install.env, service account, download account, shared exec dir
+	local env=$1 user=$2 fetch_user=$3 execdir=$4 base=${NP_UNIT_DROPIN_DIR:-/etc/systemd/system}
+	mkdir -p "$base/nextPYP.service.d" "$base/nextPYP-fetch.service.d"
+	{
+		printf '%s\n' '# Written by nextpyp configure. The unit itself belongs to the nextpyp package.'
+		printf '%s\n' '[Service]'
+		printf 'User=%s\n' "$user"
+		np_unit_environment_file "$env"
+	} > "$base/nextPYP.service.d/install.conf"
+	{
+		printf '%s\n' '# Written by nextpyp configure. The unit itself belongs to the nextpyp package.'
+		if [ -n "$execdir" ]; then
+			printf '%s\n' '[Unit]'
+			printf 'ConditionPathExists=!%s/containers/pyp.sif\n' "$execdir"
+			printf '\n'
+		fi
+		printf '%s\n' '[Service]'
+		if [ -n "$fetch_user" ] && [ "$fetch_user" != "root" ]; then
+			printf 'User=%s\n' "$fetch_user"
+		fi
+		np_unit_environment_file "$env"
+	} > "$base/nextPYP-fetch.service.d/install.conf"
+	chmod 0644 "$base/nextPYP.service.d/install.conf" "$base/nextPYP-fetch.service.d/install.conf"
+	np_say "Wrote $base/nextPYP.service.d/install.conf"
+	np_say "Wrote $base/nextPYP-fetch.service.d/install.conf"
+}
+
 # nextPYP-prune.timer is the unit file name. nextPYP is nextPYP.service.
 np_unit_file() { # unit name
 	case "$1" in
@@ -6953,8 +6985,45 @@ np_install_login_node() {
 		echo "       Do not install the helper from the shared executables directory." >&2
 		return 3
 	fi
-	np_say "Root installs $helper as $dest, creates the users group, and writes /etc/sudoers.d/nextpyp."
-	np_say "The recommended route is the nextpyp-login package, which carries the same files."
+	# The same three items the nextpyp-login package carries, with the names this
+	# site uses. NP_LOGIN_PREFIX moves /usr and /etc under a scratch directory in tests.
+	local prefix=${NP_LOGIN_PREFIX:-} service=${PYP_USER:-nextpyp} group=${PYP_USERS_GROUP:-nextpyp-users}
+	local sudoers=$prefix/etc/sudoers.d/nextpyp
+	dest=$prefix$dest
+	if [ "$(np_euid)" != 0 ]; then
+		echo "ERROR: nextpyp install-login-node must run as root." >&2
+		echo "       It installs $dest, creates the group $group, and writes $sudoers." >&2
+		echo "       Run: sudo nextpyp install-login-node --helper $helper --sha256 $sum" >&2
+		return 4
+	fi
+	np_say "[root] install -o root -g root -m 0755 $helper $dest"
+	mkdir -p "$(dirname "$dest")"
+	if [ "$(id -u)" = 0 ]; then
+		install -o root -g root -m 0755 "$helper" "$dest"
+	else
+		install -m 0755 "$helper" "$dest"
+	fi
+	if getent group "$group" >/dev/null 2>&1; then
+		np_say "Group $group exists."
+	else
+		np_say "[root] groupadd --system $group"
+		"${NP_GROUPADD:-groupadd}" --system "$group"
+	fi
+	np_say "[root] write $sudoers"
+	mkdir -p "$(dirname "$sudoers")"
+	{
+		printf 'Defaults!%s !requiretty, !use_pty, env_reset\n' "${dest#"$prefix"}"
+		printf '%s ALL=(%%%s) NOPASSWD: %s\n' "$service" "$group" "${dest#"$prefix"}"
+	} > "$sudoers.tmp"
+	chmod 0440 "$sudoers.tmp"
+	if command -v visudo >/dev/null 2>&1 && ! "${NP_VISUDO:-visudo}" -cf "$sudoers.tmp" >/dev/null; then
+		rm -f "$sudoers.tmp"
+		echo "ERROR: visudo rejected the sudoers rule. Nothing was written to $sudoers." >&2
+		return 5
+	fi
+	mv -f "$sudoers.tmp" "$sudoers"
+	np_say "Installed the user-switch helper for $service on this login node."
+	np_say "Add each person with: gpasswd -a <user> $group    (or in the directory, when $group is a directory group)"
 }
 
 np_migrate_user_switch() {
@@ -7322,6 +7391,22 @@ np_run_install_deps() {
 		np_sudo_keepalive_start
 	fi
 	np_root_run deps
+	rm -rf "$NP_ROOT_DIR"
+	NP_ROOT_DIR=""
+}
+
+# The user-switch helper, its group, and the sudoers drop-in. These need the downloaded
+# helper and the local/sock folder, so they run after the files are in place.
+# A setuid install does not get them. Steps that are already done are skipped.
+np_run_sudo_helper_steps() { # install directory
+	[ "${PYP_USER_SWITCH:-sudo}" != setuid ] || return 0
+	np_root_reset
+	np_plan_sudo_helper "$1"
+	np_say "Installing the user-switch helper and its sudoers rule."
+	if [ "$(np_euid)" != 0 ]; then
+		np_sudo_keepalive_start
+	fi
+	np_root_run all
 	rm -rf "$NP_ROOT_DIR"
 	NP_ROOT_DIR=""
 }
