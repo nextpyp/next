@@ -122,12 +122,95 @@ installDo=$(folder_do "$installDir")
 sharedDataDo=$(folder_do "$sharedDataDir")
 sharedExecDo=$(folder_do "$sharedExecDir")
 
+# A live website keeps files open under local/db. rm then reports
+# "Directory not empty", and the stop command has to exist to clear it.
+live_processors() {
+  sockdir=$localDir/sock
+  [ -d "$sockdir" ] || return 1
+  for sock in "$sockdir"/host-processor-* "$sockdir"/user-processor-*-*; do
+    [ -S "$sock" ] || continue
+    base=$(basename "$sock")
+    pid=
+    case "$base" in
+      host-processor-*)
+        pid=${base#host-processor-}
+        ;;
+      user-processor-*-*)
+        pid=$(printf '%s\n' "$base" | cut -d- -f3)
+        ;;
+      *)
+        continue
+        ;;
+    esac
+    case "$pid" in
+      '' | *[!0-9]*)
+        continue
+        ;;
+    esac
+    if kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+instance_list() {
+  if [ -n "${NP_INSTANCE_LIST:-}" ]; then
+    "$NP_INSTANCE_LIST" 2>/dev/null || true
+    return 0
+  fi
+  if ! command -v apptainer >/dev/null 2>&1; then
+    return 0
+  fi
+  if [ "$oscaps" = "root" ] && [ -n "$username" ] && [ "$username" != "$(whoami)" ]; then
+    sudo -u "$username" apptainer instance list 2>/dev/null || true
+    return 0
+  fi
+  apptainer instance list 2>/dev/null || true
+}
+
+server_running() {
+  if live_processors; then
+    return 0
+  fi
+  list=$(instance_list)
+  printf '%s\n' "$list" | grep -F -q -- "$installDir/nextPYP.sif"
+}
+
+stop_hint() {
+  if [ -f "$installDir/nextpyp" ]; then
+    echo "         \"$installDir/nextpyp\" stop" >&2
+  elif [ "$oscaps" = "root" ]; then
+    echo "         sudo nextpyp stop" >&2
+  else
+    echo "         nextpyp stop" >&2
+  fi
+  if [ "$purge" = 1 ]; then
+    echo "         sh \"$(realpath "$0")\" --purge" >&2
+  else
+    echo "         sh \"$(realpath "$0")\"" >&2
+  fi
+}
+
+refuse_running() {
+  echo "ERROR: nextPYP is still running, so its folders cannot be deleted." >&2
+  echo "       Stop it, then run uninstall again:" >&2
+  stop_hint
+  exit 1
+}
+
 purge=0
 if [ "${1:-}" = "--purge" ]; then
   purge=1
 elif [ -n "${1:-}" ]; then
   echo "Usage: ./uninstall [--purge]" >&2
   exit 2
+fi
+
+# A user-mode install does not stop the website on its own. Root still stops
+# the systemd unit below, then this check runs again for anything left over.
+if [ "$oscaps" != "root" ] && server_running; then
+  refuse_running
 fi
 
 if [ "$purge" = 1 ]; then
@@ -185,6 +268,7 @@ remove_path() { # path
   # shellcheck disable=SC2086
   if ! $do rm -rf "$path"; then
     echo "ERROR: could not delete $path" >&2
+    echo "       A nextPYP process may still have files open in that folder." >&2
     return 1
   fi
 }
@@ -206,6 +290,44 @@ if [ "$oscaps" = "root" ] && [ -z "${NP_UNINSTALL_HERE:-}" ]; then
   canonDir=/opt/nextpyp
   if [ -L "$canonDir" ]; then
     rm "$canonDir"
+  fi
+fi
+
+if server_running; then
+  refuse_running
+fi
+
+# Data goes first. The program and the container have to stay until this
+# succeeds, because nextpyp stop needs both of them.
+if [ "$purge" = 1 ]; then
+  # Stop at the first folder that stays. nextpyp stop still needs the
+  # configuration and the shared folder, so the rest are left alone.
+  purge_ok=0
+  remove_path "$localDir" || purge_ok=1
+  if [ "$purge_ok" = 0 ]; then
+    remove_path "$sharedDataDir" || purge_ok=1
+  fi
+  if [ "$purge_ok" = 0 ]; then
+    remove_path "$sharedExecDir/config.toml" || purge_ok=1
+  fi
+  if [ "$purge_ok" = 0 ]; then
+    remove_path "$installDir/workflows" || purge_ok=1
+  fi
+  if [ "$purge_ok" = 0 ] && [ -d "$installDir/logs" ]; then
+    remove_path "$installDir/logs" || purge_ok=1
+  fi
+  if [ "$purge_ok" != 0 ]; then
+    echo "ERROR: Some data folders are still present." >&2
+    echo "       The nextpyp program was left in place so you can stop the server." >&2
+    echo "       Stop it, then run uninstall again:" >&2
+    stop_hint
+    echo "       If that program is already gone, stop the instance directly:" >&2
+    echo "         apptainer instance stop nextPYP" >&2
+    exit 1
+  fi
+  echo "Deleted the data folders named above."
+  if [ -f "$installDir/uninstall" ]; then
+    $installDo rm -f "$installDir/uninstall"
   fi
 fi
 
@@ -247,24 +369,7 @@ for failed in "$installDir"/failed-*; do
   fi
 done
 
-if [ "$purge" = 1 ]; then
-  purge_ok=0
-  remove_path "$localDir" || purge_ok=1
-  remove_path "$sharedDataDir" || purge_ok=1
-  remove_path "$sharedExecDir/config.toml" || purge_ok=1
-  remove_path "$installDir/workflows" || purge_ok=1
-  if [ -d "$installDir/logs" ]; then
-    remove_path "$installDir/logs" || purge_ok=1
-  fi
-  if [ "$purge_ok" != 0 ]; then
-    echo "ERROR: Some data folders are still present." >&2
-    exit 1
-  fi
-  echo "Deleted the data folders named above."
-  if [ -f "$installDir/uninstall" ]; then
-    $installDo rm -f "$installDir/uninstall"
-  fi
-else
+if [ "$purge" != 1 ]; then
   echo "Left in place:"
   echo "  $localDir"
   echo "  $sharedDataDir"

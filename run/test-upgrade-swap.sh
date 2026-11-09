@@ -4209,6 +4209,65 @@ setups=$(grep -c 'nextPYP setup' "$REASK/once.out" || true)
 rm -rf "$REASK"
 trap 'rm -rf "$SCRATCH"' EXIT
 
+echo "159. uninstall refuses a running server and keeps nextpyp when a folder stays"
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-uninstall-live.XXXXXX")
+mkdir -p "$RUN/local/db" "$RUN/shared" "$RUN/sharedExec" "$RUN/workflows" "$RUN/bin"
+printf 'cfg\n' > "$RUN/sharedExec/config.toml"
+printf 'rows\n' > "$RUN/local/db/mongod.lock"
+printf 'sif\n' > "$RUN/nextPYP.sif"
+printf '#!/bin/sh\necho nextpyp\n' > "$RUN/nextpyp"
+chmod 0755 "$RUN/nextpyp"
+printf 'keep\n' > "$RUN/uninstall"
+cat > "$RUN/instances" << EOF
+#!/bin/sh
+printf '%s\n' "nextPYP 4242 $RUN/nextPYP.sif"
+EOF
+chmod 0755 "$RUN/instances"
+set +e
+NP_UNINSTALL_HERE="$RUN" NP_INSTANCE_LIST="$RUN/instances" NP_READ_LINE=purge \
+	sh "$ROOT/uninstall" --purge > "$RUN/running.out" 2>&1
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "uninstall removed a running server"
+[ -f "$RUN/nextPYP.sif" ] || fail "the container was deleted while the server was running"
+[ -f "$RUN/nextpyp" ] || fail "nextpyp was deleted while the server was running"
+[ -f "$RUN/local/db/mongod.lock" ] || fail "the database was deleted while the server was running"
+grep -q 'still running' "$RUN/running.out" || fail "a running server was not explained: $(cat "$RUN/running.out")"
+grep -q "$RUN/nextpyp\" stop" "$RUN/running.out" || fail "the stop command was not named: $(cat "$RUN/running.out")"
+printf '#!/bin/sh\nexit 0\n' > "$RUN/instances"
+cat > "$RUN/bin/rm" << 'EOF'
+#!/bin/sh
+for arg in "$@"; do
+	case "$arg" in
+		*/local|*/local/*)
+			echo "rm: cannot remove '$arg': Directory not empty" >&2
+			exit 1
+			;;
+	esac
+done
+exec /bin/rm "$@"
+EOF
+chmod 0755 "$RUN/bin/rm"
+set +e
+PATH="$RUN/bin:$PATH" NP_UNINSTALL_HERE="$RUN" NP_INSTANCE_LIST="$RUN/instances" NP_READ_LINE=purge \
+	sh "$ROOT/uninstall" --purge > "$RUN/busy.out" 2>&1
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "a busy database was deleted"
+[ -f "$RUN/nextpyp" ] || fail "a failed purge removed nextpyp"
+[ -f "$RUN/nextPYP.sif" ] || fail "a failed purge removed the container"
+[ -f "$RUN/local/db/mongod.lock" ] || fail "a failed purge removed the database"
+[ -d "$RUN/shared" ] || fail "a failed purge kept deleting after the first folder"
+[ -f "$RUN/sharedExec/config.toml" ] || fail "a failed purge removed the configuration"
+grep -q 'may still have files open' "$RUN/busy.out" || fail "a busy folder was not explained: $(cat "$RUN/busy.out")"
+grep -q 'left in place' "$RUN/busy.out" || fail "a failed purge did not say the program was kept: $(cat "$RUN/busy.out")"
+grep -q 'apptainer instance stop nextPYP' "$RUN/busy.out" || fail "a failed purge did not name the instance stop: $(cat "$RUN/busy.out")"
+NP_UNINSTALL_HERE="$RUN" NP_INSTANCE_LIST="$RUN/instances" NP_READ_LINE=purge \
+	sh "$ROOT/uninstall" --purge > "$RUN/stopped.out" 2>&1
+[ ! -e "$RUN/local" ] || fail "a stopped server was not purged: $(cat "$RUN/stopped.out")"
+grep -q 'owned by some other user' "$RUN/stopped.out" && fail "the retry could not identify the install: $(cat "$RUN/stopped.out")"
+rm -rf "$RUN"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
