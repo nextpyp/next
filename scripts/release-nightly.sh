@@ -283,17 +283,49 @@ human_bytes() { # integer byte count
 	printf '%s %s' "$n" "${units[$unit]}"
 }
 
+# How much of the file the copy has read. The destination's size stays 0 until
+# the writer closes it, and rsync's storage counters stay 0 when the read is
+# served from cache. rchar counts the read() calls. The copy runs in a child,
+# so the largest rchar in the process tree is the one that is reading the file.
+copied_bytes() { # pid
+	local pid=$1 io n child best sub
+	n=0
+	io=/proc/$pid/io
+	if [ -r "$io" ]; then
+		n=$(awk '/^rchar:/ { print $2 }' "$io" 2>/dev/null || echo 0)
+		[ -n "$n" ] || n=0
+	fi
+	best=$n
+	for child in $(ps -o pid= --ppid "$pid" 2>/dev/null); do
+		sub=$(copied_bytes "$child")
+		if [ "${sub:-0}" -gt "$best" ]; then
+			best=$sub
+		fi
+	done
+	printf '%s' "$best"
+}
+
+# One line, rewritten in place. A newline would add a log row every few seconds
+# for as long as a container is copying.
+progress_line() { # text
+	awk -v msg="$1" 'BEGIN { printf "\r%-78s", msg; fflush() }'
+}
+
+progress_done() { # text
+	awk -v msg="$1" 'BEGIN { printf "\r%-78s\n", msg; fflush() }'
+}
+
 # Copy one file into the staging tree. A failed copy leaves the live file alone.
 # A container is large enough that a silent cp looks like the script has stopped.
 stage_file() {
-	local src=$1 rel=$2 dest bytes pid copied waited=0
+	local src=$1 rel=$2 dest bytes pid copied
 	[ -f "$src" ] || die "missing $src"
 	mkdir -p "$incoming/$(dirname "$rel")"
 	dest=$incoming/$rel
 	bytes=$(stat -c '%s' "$src")
-	printf 'copying %s (%s)\n' "$rel" "$(human_bytes "$bytes")"
 	if [ "$bytes" -lt 104857600 ]; then
 		cp -p "$src" "$dest"
+		printf 'copied %s (%s)\n' "$rel" "$(human_bytes "$bytes")"
 		return 0
 	fi
 	if command -v rsync >/dev/null 2>&1; then
@@ -303,18 +335,14 @@ stage_file() {
 	fi
 	pid=$!
 	while kill -0 "$pid" 2>/dev/null; do
-		if [ $((waited % 15)) -eq 0 ]; then
-			copied=0
-			if [ -f "$dest" ]; then
-				copied=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
-			fi
-			printf 'copying %s: %s of %s\n' "$rel" "$(human_bytes "$copied")" "$(human_bytes "$bytes")"
-		fi
-		sleep 1
-		waited=$((waited + 1))
+		sleep 5
+		kill -0 "$pid" 2>/dev/null || break
+		copied=$(copied_bytes "$pid")
+		[ "$copied" -gt "$bytes" ] && copied=$bytes
+		progress_line "copying $rel: $(human_bytes "$copied") of $(human_bytes "$bytes")"
 	done
 	wait "$pid"
-	printf 'copied %s\n' "$rel"
+	progress_done "copied $rel ($(human_bytes "$bytes"))"
 }
 
 stage_versioned() {
