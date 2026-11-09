@@ -386,10 +386,11 @@ np_can_reach "$(id -un)" "$PRIV/shared"
 rc=$?
 [ "$rc" = 0 ] || fail "owner could not open a folder under a mode 700 parent (rc $rc)"
 set +e
-np_can_reach "$(id -un)" "$PRIV/missing"
+out=$(np_can_reach "$(id -un)" "$PRIV/missing" 2>&1)
 rc=$?
 set -e
 [ "$rc" = 1 ] || fail "missing folder rc $rc, expected 1"
+printf '%s\n' "$out" | grep -q 'PYP_SKIP_PERMS_CHECK=true' || fail "the permission error did not name the skip: $out"
 set +e
 np_can_reach "not-a-real-account" "$PRIV/shared"
 rc=$?

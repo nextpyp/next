@@ -2663,6 +2663,14 @@ np_show_namei() { # path
 	namei -l "$1" 2>&1 || true
 }
 
+# The account cannot open the folder. Name the skip so a parent that cannot be changed has a way through.
+np_reach_denied() { # account, path
+	np_say "ERROR: $1 cannot open $2." >&2
+	np_say "       A parent directory does not allow this account to search it, or the folder is missing." >&2
+	np_say "       Give $1 search permission on each parent. To start anyway, re-run with PYP_SKIP_PERMS_CHECK=true." >&2
+	[ "${NP_DOCTOR_PATH:-}" = 1 ] || np_show_namei "$2"
+}
+
 # 0 reachable, 1 denied, 2 not checked. Never prompts for a password.
 np_can_reach() { # account path
 	local account=$1 path=$2 envbin testbin
@@ -2679,9 +2687,7 @@ np_can_reach() { # account path
 		if [ "$reach" = 124 ]; then
 			return 1
 		fi
-		np_say "ERROR: $account cannot open $path." >&2
-		np_say "       A parent directory does not allow this account to search it, or the folder is missing." >&2
-		[ "${NP_DOCTOR_PATH:-}" = 1 ] || np_show_namei "$path"
+		np_reach_denied "$account" "$path"
 		return 1
 	fi
 	if ! np_valid_account "$account"; then
@@ -2701,9 +2707,7 @@ np_can_reach() { # account path
 			if np_sudo_as "$account" "$testbin" -e "$path"; then
 				return 0
 			fi
-			np_say "ERROR: $account cannot open $path." >&2
-			np_say "       A parent directory does not allow this account to search it, or the folder is missing." >&2
-			[ "${NP_DOCTOR_PATH:-}" = 1 ] || np_show_namei "$path"
+			np_reach_denied "$account" "$path"
 			return 1
 		fi
 	fi
