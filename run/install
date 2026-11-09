@@ -486,6 +486,8 @@ reject_root_squash() { #(existing directory)
 
 # Create a folder that the caller named but that does not exist yet.
 # Used only when PYP_CREATE=true. Owner and group are applied as root.
+# 0: the folder exists. 1: it is missing and PYP_CREATE is not true.
+# 2: PYP_CREATE is true and mkdir or chown failed. The reason is already printed.
 create_missing_dir() { #(path, owner, group)
   if [ -d "$1" ]; then
     return 0
@@ -499,11 +501,33 @@ create_missing_dir() { #(path, owner, group)
     ancestor=$(dirname "$ancestor")
   done
   reject_root_squash "$ancestor"
-  mkdir -p "$1" || return 1
+  create_err=$(mkdir -p "$1" 2>&1) || {
+    echo "ERROR: Could not create $1."
+    if [ -n "$create_err" ]; then
+      echo "       $create_err"
+    fi
+    echo "       PYP_CREATE=true was set, and creating the folder failed."
+    echo "       Create $1 as an account that can, give it to $(id -un), then run ./install again."
+    return 2
+  }
   if [ "$(id -u)" = 0 ] && [ -n "$2" ]; then
-    chown "$2:$3" "$1" || return 1
+    chown "$2:$3" "$1" || {
+      echo "ERROR: Created $1, but could not give it to $2:$3."
+      return 2
+    }
   fi
   return 0
+}
+
+# Stop when a named folder is missing. A failed create already printed its reason.
+require_named_dir() { #(path, owner, group, label, variable name)
+  create_missing_dir "$1" "$2" "$3" && return 0
+  if [ "$?" = 1 ]; then
+    echo "ERROR: $4 given by $5 not found"
+    echo "       $5=$1"
+    echo "       Create it, or re-run with PYP_CREATE=true."
+  fi
+  exit 1
 }
 
 
@@ -847,13 +871,7 @@ fi
 # look for storage folder settings, which creates the other folders as sub-folders
 if [ -n "$PYP_STORAGE" ]; then
 
-  # check existence
-  if ! create_missing_dir "$PYP_STORAGE" "${admin:-$username}" "${admin:-$username}"; then
-    echo "ERROR: Storage folder given by PYP_STORAGE not found"
-    echo "       PYP_STORAGE=$PYP_STORAGE"
-    echo "       Create it, or re-run with PYP_CREATE=true."
-    exit 1
-  fi
+  require_named_dir "$PYP_STORAGE" "${admin:-$username}" "${admin:-$username}" "Storage folder" "PYP_STORAGE"
 
   storageDir="$PYP_STORAGE"
   echo "Installing storage to folder: $storageDir"
@@ -925,13 +943,7 @@ update_local_symlink() { #(src, target) reads: here, hereDo
 # init the local folder
 if [ -n "$PYP_LOCAL" ]; then
 
-  # check existence
-  if ! create_missing_dir "$PYP_LOCAL" "$username" "$groupname"; then
-    echo "ERROR: Local folder given by PYP_LOCAL not found"
-    echo "       PYP_LOCAL=$PYP_LOCAL"
-    echo "       Create it, or re-run with PYP_CREATE=true."
-    exit 1
-  fi
+  require_named_dir "$PYP_LOCAL" "$username" "$groupname" "Local folder" "PYP_LOCAL"
 
   # check ownership
   localOwner=$(folder_owner "$PYP_LOCAL")
@@ -975,13 +987,7 @@ fi
 # init the shared data folder
 if [ -n "$PYP_SHARED_DATA" ]; then
 
-  # check existence
-  if ! create_missing_dir "$PYP_SHARED_DATA" "$username" "$groupname"; then
-    echo "ERROR: Shared folder given by PYP_SHARED_DATA not found"
-    echo "       PYP_SHARED_DATA=$PYP_SHARED_DATA"
-    echo "       Create it, or re-run with PYP_CREATE=true."
-    exit 1
-  fi
+  require_named_dir "$PYP_SHARED_DATA" "$username" "$groupname" "Shared folder" "PYP_SHARED_DATA"
 
   # check ownership
   sharedOwner=$(folder_owner "$PYP_SHARED_DATA")
@@ -1018,13 +1024,7 @@ fi
 # make the shared exec folder, or use the one given
 if [ -n "$PYP_SHARED_EXEC" ]; then
 
-  # check existence
-  if ! create_missing_dir "$PYP_SHARED_EXEC" "${admin:-$username}" "${admin:-$username}"; then
-    echo "ERROR: Shared exec folder given by PYP_SHARED_EXEC not found"
-    echo "       PYP_SHARED_EXEC=$PYP_SHARED_EXEC"
-    echo "       Create it, or re-run with PYP_CREATE=true."
-    exit 1
-  fi
+  require_named_dir "$PYP_SHARED_EXEC" "${admin:-$username}" "${admin:-$username}" "Shared exec folder" "PYP_SHARED_EXEC"
 
   # check ownership, if useful (can't enforce admin ownership when there's no admin, ie in unprivileged user mode)
   if [ "$oscaps" = "root" ]; then

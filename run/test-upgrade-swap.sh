@@ -450,6 +450,22 @@ set +e
 set -e
 [ -d "$STORE" ] || fail "PYP_CREATE did not create $STORE"
 [ -d "$STORE/local" ] || fail "PYP_CREATE did not create $STORE/local"
+LOCKED=$SCRATCH/locked-parent
+mkdir -p "$LOCKED"
+chmod 555 "$LOCKED"
+MISS=$LOCKED/storage
+INST2=$SCRATCH/create-denied
+mkdir -p "$INST2"
+set +e
+( cd "$INST2" && PYP_CREATE=true PYP_STORAGE="$MISS" PYP_STORAGE_OK=true PYP_HERE_OK=true \
+	PYP_NONINTERACTIVE=1 PYP_DIST="$SCRATCH/dist" sh "$ROOT/install" >"$INST2.out" 2>&1 )
+rc=$?
+set -e
+chmod 755 "$LOCKED"
+[ "$rc" != 0 ] || fail "an unwritable storage parent was accepted"
+grep -q "Could not create $MISS" "$INST2.out" || fail "a failed create was not explained: $(cat "$INST2.out")"
+grep -q 'Permission denied' "$INST2.out" || fail "mkdir's reason was dropped: $(cat "$INST2.out")"
+grep -q 're-run with PYP_CREATE=true' "$INST2.out" && fail "a failed create still asked for PYP_CREATE: $(cat "$INST2.out")"
 
 echo "22. the checksum file is the download list, and a bad signature is refused when required"
 exec 8>&-
@@ -2230,6 +2246,9 @@ if grep -q 'enable --now nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh"; then
 fi
 grep -q 'start --no-block nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh" || fail "the fetch unit is not started in the background"
 grep -q 'This installer will not wait for it' "$ROOT/lib/nextpyp-phase2.sh" || fail "the installer does not say it is leaving the download running"
+fetchline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_enable_background_fetch' | head -n 1 | cut -d: -f1)
+unitline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_write_user_unit' | head -n 1 | cut -d: -f1)
+[ -n "$fetchline" ] && [ -n "$unitline" ] && [ "$fetchline" -lt "$unitline" ] || fail "a non-root website wait can still skip the container download"
 envline=$(grep -n '^write_install_env$' "$ROOT/install" | head -n 1 | cut -d: -f1)
 unitline=$(grep -n 'EnvironmentFile=-' "$ROOT/install" | head -n 1 | cut -d: -f1)
 [ -n "$envline" ] && [ -n "$unitline" ] && [ "$envline" -lt "$unitline" ] || fail "install.env is written after the unit"
