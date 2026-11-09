@@ -369,7 +369,16 @@ if [ -f "$ops_lib" ]; then
     . "$here/.wizard.env"
     set +a
   fi
+  # The same directory can show up as two strings, for example with a ".." in the path.
+  # Copying the installer onto itself then fails, and the questions would be asked again.
+  install_elsewhere=0
   if [ -n "${PYP_INSTALL_DIR:-}" ] && [ "$PYP_INSTALL_DIR" != "$here" ]; then
+    install_elsewhere=1
+    if [ -d "$PYP_INSTALL_DIR" ] && [ "$PYP_INSTALL_DIR" -ef "$here" ]; then
+      install_elsewhere=0
+    fi
+  fi
+  if [ "$install_elsewhere" = 1 ]; then
     mkdir -p "$PYP_INSTALL_DIR/lib"
     cp -f "$0" "$PYP_INSTALL_DIR/install"
     cp -f "$ops_lib" "$PYP_INSTALL_DIR/lib/nextpyp-ops.sh"
@@ -381,7 +390,9 @@ if [ -f "$ops_lib" ]; then
     fi
     cp -f "$here/.wizard.env" "$PYP_INSTALL_DIR/.wizard.env"
     cd "$PYP_INSTALL_DIR"
-    exec bash "$PYP_INSTALL_DIR/install" "$@"
+    # The questions were just answered. --interactive is still set, so starting
+    # again in the install directory would ask every question a second time.
+    NP_WIZARD_RAN=1 exec bash "$PYP_INSTALL_DIR/install" "$@"
   fi
 fi
 

@@ -743,6 +743,12 @@ np_wizard_load() { # file
 
 np_wizard_maybe() { # directory for the answer file's parent
 	local here=$1 answers=$1/.wizard.env already=${PYP_WIZARD_DONE:-} preset=0
+	# The command was started in another directory and already asked. The answers
+	# are in the environment and in .wizard.env. Asking again repeats the wizard.
+	if [ "${NP_WIZARD_RAN:-}" = 1 ]; then
+		np_wizard_load "$answers"
+		return 0
+	fi
 	if [ "${PYP_NONINTERACTIVE:-}" = 1 ]; then
 		if np_location_ephemeral "$here"; then
 			np_warn "$here is not a permanent location. A wizard install would offer /opt/nextpyp."

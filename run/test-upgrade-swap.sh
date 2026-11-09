@@ -4174,6 +4174,41 @@ reinstall_local "$RE/keep"
 [ -f "$RE/real/db/marker" ] || fail "the database marker was lost"
 grep -q 'Too many levels of symbolic links' "$RE/keep.out" && fail "the install pointed local at itself"
 
+echo "158. --interactive asks once when the install directory is somewhere else"
+REASK=$(mktemp -d "$ROOT/../.np-wizard-reexec.XXXXXX")
+REASK=$(cd "$REASK" && pwd -P)
+trap 'rm -rf "$SCRATCH" "$REASK"' EXIT
+mkdir -p "$REASK/launch" "$REASK/install" "$REASK/dist" "$REASK/home"
+cat > "$REASK/apptainer" << 'EOF'
+#!/bin/sh
+printf '%s\n' "apptainer version 1.3.4"
+EOF
+chmod 0755 "$REASK/apptainer"
+(
+	cd "$REASK/launch"
+	HOME=$REASK/home NP_APPTAINER=$REASK/apptainer NP_CANON_LINK=$REASK/no-canon \
+		PYP_INSTALL_DIR=$REASK/install PYP_STORAGE=$REASK/install PYP_STORAGE_OK=true \
+		PYP_PROFILE=workstation PYP_DIST=$REASK/dist \
+		sh "$ROOT/install" --interactive </dev/null >"$REASK/twice.out" 2>&1
+) || true
+setups=$(grep -c 'nextPYP setup' "$REASK/twice.out" || true)
+[ "$setups" = 1 ] || fail "--interactive asked $setups times, expected 1: $(cat "$REASK/twice.out")"
+saves=$(grep -c 'Saved answers' "$REASK/twice.out" || true)
+[ "$saves" = 1 ] || fail "the wizard saved answers $saves times: $(cat "$REASK/twice.out")"
+grep -q 'Installing nextPYP' "$REASK/twice.out" || fail "the install did not continue after the wizard: $(cat "$REASK/twice.out")"
+mkdir -p "$REASK/same"
+(
+	cd "$REASK/same"
+	HOME=$REASK/home NP_APPTAINER=$REASK/apptainer NP_CANON_LINK=$REASK/no-canon \
+		PYP_INSTALL_DIR=$REASK/same PYP_STORAGE=$REASK/same PYP_STORAGE_OK=true \
+		PYP_PROFILE=workstation PYP_DIST=$REASK/dist \
+		sh "$ROOT/install" --interactive </dev/null >"$REASK/once.out" 2>&1
+) || true
+setups=$(grep -c 'nextPYP setup' "$REASK/once.out" || true)
+[ "$setups" = 1 ] || fail "a wizard in the install directory asked $setups times: $(cat "$REASK/once.out")"
+rm -rf "$REASK"
+trap 'rm -rf "$SCRATCH"' EXIT
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
