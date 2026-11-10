@@ -6049,6 +6049,55 @@ np_valid_account() {
 	printf '%s' "$1" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$'
 }
 
+# True when this account can search the directory. NP_ENTER_AS stands in for
+# "sudo -u account" so a test can answer without another login.
+np_account_can_search() { # account, directory
+	if [ -n "${NP_ENTER_AS:-}" ]; then
+		"$NP_ENTER_AS" "$1" test -x "$2"
+		return $?
+	fi
+	sudo -u "$1" test -x "$2"
+}
+
+# The first directory above $1 that $2 cannot search, starting from the root.
+# $1 is the parent of the folder about to be created. The parent itself is skipped:
+# the installer opens that one directory before the account creates the folder.
+np_blocked_ancestor() { # parent, account
+	local parent=$1 account=$2 above rest part acc=""
+	above=$(dirname -- "$parent")
+	[ "$above" = "/" ] && return 1
+	rest=${above#/}
+	while [ -n "$rest" ]; do
+		part=${rest%%/*}
+		if [ "$rest" = "$part" ]; then
+			rest=
+		else
+			rest=${rest#*/}
+		fi
+		[ -n "$part" ] || continue
+		acc="$acc/$part"
+		[ -d "$acc" ] || return 1
+		if ! np_account_can_search "$account" "$acc"; then
+			printf '%s\n' "$acc"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# $3 is the directory named by np_blocked_ancestor.
+np_mkdir_unreachable() { # path, account, blocked directory
+	local path=$1 account=$2 blocked=$3 mode owner
+	mode=$(stat -c '%a' "$blocked" 2>/dev/null || printf '%s' '?')
+	owner=$(stat -c '%U:%G' "$blocked" 2>/dev/null || printf '%s' '?')
+	echo "ERROR: Could not create $path as $account."
+	echo "       $account cannot enter $blocked."
+	echo "       That folder is mode $mode, owned by $owner."
+	echo "       $account creates the folders inside the storage folder, so it has to enter every folder above $(dirname -- "$path")."
+	echo "       Choose a storage folder $account can enter, such as the install directory,"
+	echo "       or give $account permission to enter $blocked."
+}
+
 # An absolute path with no control characters. The value is one argv element.
 np_valid_abs_path() {
 	local rest

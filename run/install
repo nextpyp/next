@@ -713,6 +713,18 @@ folder_do() { #(path), reads: admin, oscaps, username
 hereDo=$(folder_do "$here")
 
 
+# Stop before creating a folder the account cannot reach. mkdir -p then names the
+# first private parent, which is not the folder this install is creating.
+refuse_unreachable() { #(path, account); reads ops_lib
+  [ -f "${ops_lib:-}" ] || return 0
+  blocked=$(NP_ENTER_AS="${NP_ENTER_AS:-}" bash -c 'source "$1"; np_blocked_ancestor "$2" "$3"' _ "$ops_lib" "$(dirname "$1")" "$2") || blocked=
+  if [ -n "$blocked" ]; then
+    bash -c 'source "$1"; np_mkdir_unreachable "$2" "$3" "$4"' _ "$ops_lib" "$1" "$2" "$blocked"
+    exit 1
+  fi
+}
+
+
 mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
 
   # A dangling symlink, or a symlink to itself, is not a directory. mkdir then
@@ -784,12 +796,23 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
           # then chown might not work (networked filesystems, etc)
           # so we have to resort to temporary permission tricks
 
+          # The service account has to walk every folder above this one. Say which
+          # folder stops it before opening the parent, so a failure leaves the mode alone.
+          refuse_unreachable "$1" "$username"
+
           # first, backup the parent folder permissions and allow write access to others
           backup=$(stat --format '%a' "$parent")
           sudo -u "$admin" chmod go+wx "$parent"
 
           # then, create the folder as the service account
-          sudo -u "$username" mkdir -p "$1"
+          create_err=$(sudo -u "$username" mkdir -p "$1" 2>&1) || {
+            sudo -u "$admin" chmod "$backup" "$parent" || true
+            echo "ERROR: Could not create $1 as $username."
+            if [ -n "$create_err" ]; then
+              echo "       $create_err"
+            fi
+            exit 1
+          }
 
           # restore the original permissions
           sudo -u "$admin" chmod "$backup" "$parent"
@@ -808,7 +831,14 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
         if [ "$2" = "$username" ]; then
 
           # easy peasy
-          sudo -u "$username" mkdir -p "$1"
+          refuse_unreachable "$1" "$username"
+          create_err=$(sudo -u "$username" mkdir -p "$1" 2>&1) || {
+            echo "ERROR: Could not create $1 as $username."
+            if [ -n "$create_err" ]; then
+              echo "       $create_err"
+            fi
+            exit 1
+          }
           if [ -n "$4" ]; then
             sudo -u "$username" chmod "$4" "$1"
           fi

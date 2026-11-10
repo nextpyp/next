@@ -4310,6 +4310,49 @@ NP_UNINSTALL_HERE="$RUN" NP_INSTANCE_LIST="$RUN/instances" NP_READ_LINE=purge \
 grep -q 'owned by some other user' "$RUN/stopped.out" && fail "the retry could not identify the install: $(cat "$RUN/stopped.out")"
 rm -rf "$RUN"
 
+echo "160. a private home directory is named when the service account cannot enter it"
+PRIV=$SCRATCH/private-home
+mkdir -p "$PRIV/home/rapiduser/test"
+# The scratch directory itself is private. Open every folder we own above the home
+# so the stand-in account is stopped by the home directory, as nextpyp is on a mode 750 home.
+opened=$PRIV
+while [ "$opened" != "/" ] && [ -O "$opened" ]; do
+	chmod a+x "$opened"
+	opened=$(dirname "$opened")
+done
+chmod 755 "$PRIV/home" "$PRIV/home/rapiduser/test"
+chmod 750 "$PRIV/home/rapiduser"
+cat > "$PRIV/enter" << 'EOF'
+#!/bin/sh
+shift
+if [ "$1" = test ] && [ "$2" = -x ]; then
+	mode=$(stat -c %a "$3")
+	other=${mode#"${mode%?}"}
+	case $other in
+		1|3|5|7) exit 0 ;;
+	esac
+	exit 1
+fi
+exec "$@"
+EOF
+chmod 0755 "$PRIV/enter"
+blocked=$(NP_ENTER_AS=$PRIV/enter np_blocked_ancestor "$PRIV/home/rapiduser/test" nextpyp)
+[ "$blocked" = "$PRIV/home/rapiduser" ] || fail "the private home was not the blocker: ${blocked:-<empty>}"
+NP_ENTER_AS=$PRIV/enter np_mkdir_unreachable "$PRIV/home/rapiduser/test/local" nextpyp "$blocked" > "$PRIV/out"
+grep -q "Could not create $PRIV/home/rapiduser/test/local as nextpyp." "$PRIV/out" || fail "the folder being created was not named: $(cat "$PRIV/out")"
+grep -q "nextpyp cannot enter $PRIV/home/rapiduser." "$PRIV/out" || fail "the private directory was not named: $(cat "$PRIV/out")"
+grep -q 'mode 750' "$PRIV/out" || fail "the mode was not named: $(cat "$PRIV/out")"
+grep -q 'Choose a storage folder nextpyp can enter' "$PRIV/out" || fail "the message did not say where to put storage: $(cat "$PRIV/out")"
+chmod 755 "$PRIV/home/rapiduser"
+blocked=$(NP_ENTER_AS=$PRIV/enter np_blocked_ancestor "$PRIV/home/rapiduser/test" nextpyp || true)
+[ -z "$blocked" ] || fail "a searchable home was blocked: $blocked"
+owned=$(awk '/^mkdir_owned\(\)/,/^}/' "$ROOT/install")
+checkline=$(printf '%s\n' "$owned" | grep -n 'refuse_unreachable' | head -n 1 | cut -d: -f1)
+openline=$(printf '%s\n' "$owned" | grep -n 'chmod go+wx' | head -n 1 | cut -d: -f1)
+[ -n "$checkline" ] && [ -n "$openline" ] && [ "$checkline" -lt "$openline" ] || fail "the reach check does not run before the parent is opened"
+printf '%s\n' "$owned" | grep -q 'chmod "$backup" "$parent" || true' || fail "a failed create does not restore the parent mode"
+grep -q 'cannot enter' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name an unreachable directory"
+
 echo "149. sudo user switching"
 bash "$ROOT/test-userswitch.sh" || fail "the user-switch checks failed"
 grep -q 'nextpyp-login' "$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/hpc-request.rst" || fail "the HPC request page does not name the login package"
