@@ -1546,8 +1546,11 @@ EOF
   # poke systemd to recognize the new daemon
   systemctl daemon-reload
 
-  # set the service to start at boot
-  systemctl enable $appDaemon
+  # The unit is installed either way. PYP_USER_SERVICE=false leaves it disabled
+  # and does not start it. Unset means yes, matching a command-line root install.
+  if [ "${PYP_USER_SERVICE:-true}" != "false" ]; then
+    systemctl enable $appDaemon
+  fi
 
   # The user-switch helper, the users group, and the sudoers rule. Without these,
   # nextpyp user-add cannot let the website become a linked person.
@@ -1557,7 +1560,7 @@ EOF
       || echo "WARN: The user-switch helper was not installed. Run sudo nextpyp doctor, then see https://nextpyp.app/docs/start/enable-login.html"
   fi
 
-  if [ "$needsPostUpgradeSteps" != 0 ]; then
+  if [ "$needsPostUpgradeSteps" != 0 ] && [ "${PYP_USER_SERVICE:-true}" != "false" ]; then
 
     # Check before the first start. A failed check must not start the service.
     ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
@@ -1569,9 +1572,18 @@ EOF
 
   fi
 
-  echo "To start nextPYP, run: sudo nextpyp start"
-  echo "To stop nextPYP, run: sudo nextpyp stop"
-  echo "To restart nextPYP, run: sudo nextpyp restart"
+  if [ "${PYP_USER_SERVICE:-true}" = "false" ]; then
+    echo "NOTE: The systemd unit is installed. This run did not enable it and did not start nextPYP."
+    echo "To start nextPYP now, run: sudo systemctl start nextPYP"
+    echo "To start it now and at boot, run: sudo systemctl enable --now nextPYP"
+    echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
+    echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
+  else
+    echo "To start nextPYP, run: sudo systemctl start nextPYP"
+    echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
+    echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
+    echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
+  fi
 
 else
   if [ "${PYP_USER_SERVICE:-}" = "true" ]; then

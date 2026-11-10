@@ -525,6 +525,10 @@ PYP_ADMIN=alice PYP_ADMIN_GROUP=nextpypadm PYP_STORAGE="/tmp/nextpyp storage" \
 grep -q 'useradd --system --user-group --shell /usr/sbin/nologin nextpyp' "$STEPS" || fail "root steps omitted useradd"
 grep -q 'nextpyp\\ storage' "$STEPS" || fail "a path with a space was not kept as one argument"
 grep -q 'chmod 2775' "$STEPS" || fail "admin group did not get a 2775 step"
+grep -q 'systemctl enable nextPYP' "$STEPS" || fail "a root plan did not enable nextPYP"
+off=$(PYP_USER_SERVICE=false NP_HERE=$SCRATCH np_install_root_steps)
+printf '%s\n' "$off" | grep -q 'systemctl enable nextPYP' && fail "PYP_USER_SERVICE=false still enables nextPYP"
+printf '%s\n' "$off" | grep -q '/lib/systemd/system/nextPYP.service' || fail "declining boot start skipped the unit file"
 set +e
 ( PYP_STORAGE="$(printf '/tmp/bad\npath')" NP_HERE=$SCRATCH np_install_root_steps >/dev/null )
 rc=$?
@@ -775,7 +779,10 @@ out=$(NP_HERE=$ROOTWAIT NP_INSTALL_WAIT=1 NP_SYSTEMCTL=$SCRATCH/systemctl-rec NP
 printf '%s\n' "$out" | grep -q 'Website is answering' || fail "a root install did not say the website is answering"
 printf '%s\n' "$out" | grep -q 'Open: http://127.0.0.1:8080' || fail "a root install did not say where to open the website"
 printf '%s\n' "$out" | grep -q 'first page creates the administrator' || fail "a root install did not name the first page"
-grep -q 'sudo nextpyp stop' "$ROOT/install" || fail "a root install does not say sudo nextpyp stop"
+grep -q 'sudo systemctl stop nextPYP' "$ROOT/install" || fail "a root install does not say sudo systemctl stop nextPYP"
+grep -q 'sudo systemctl disable nextPYP' "$ROOT/install" || fail "a root install does not say sudo systemctl disable nextPYP"
+grep -q 'PYP_USER_SERVICE:-true' "$ROOT/install" || fail "a root install always enables the service"
+grep -q 'Start nextPYP now and at boot?' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not ask a root install about starting at boot"
 grep -q 'NP_OSCAPS' "$ROOT/install" || fail "the summary is not told this is a root install"
 
 echo "32. reverse-proxy login binds loopback unless a proxy is named"
@@ -970,9 +977,11 @@ printf '%s\n' "$box" | grep -q "stop: \"$SUM/nextpyp\" stop" || fail "summary om
 printf '%s\n' "$box" | grep -q "restart: \"$SUM/nextpyp\" restart" || fail "summary omitted how to restart"
 rootbox=$(NP_OSCAPS=root NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
 	np_summary 1.2.0)
-printf '%s\n' "$rootbox" | grep -q 'start: sudo nextpyp start' || fail "a root summary did not use sudo nextpyp start"
-printf '%s\n' "$rootbox" | grep -q 'stop: sudo nextpyp stop' || fail "a root summary did not use sudo nextpyp stop"
-printf '%s\n' "$rootbox" | grep -q 'restart: sudo nextpyp restart' || fail "a root summary did not use sudo nextpyp restart"
+printf '%s\n' "$rootbox" | grep -q 'start: sudo systemctl start nextPYP' || fail "a root summary did not use sudo systemctl start nextPYP"
+printf '%s\n' "$rootbox" | grep -q 'stop: sudo systemctl stop nextPYP' || fail "a root summary did not use sudo systemctl stop nextPYP"
+printf '%s\n' "$rootbox" | grep -q 'disable: sudo systemctl disable nextPYP' || fail "a root summary did not use sudo systemctl disable nextPYP"
+printf '%s\n' "$rootbox" | grep -q 'restart: sudo systemctl restart nextPYP' || fail "a root summary did not use sudo systemctl restart nextPYP"
+printf '%s\n' "$box" | grep -q 'systemctl' && fail "a regular-account summary used systemctl"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
 

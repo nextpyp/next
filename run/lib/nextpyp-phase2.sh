@@ -1100,17 +1100,21 @@ np_run_wizard() {
 			np_wizard_give_up
 		done
 	fi
-	if [ "$(id -u)" != 0 ]; then
-		case "${PYP_USER_SERVICE:-true}" in
-			false) def=N ;;
-			*) def=Y ;;
-		esac
+	# The service account has no login, so a root install cannot use a user unit.
+	# The system unit is still installed either way. This only chooses enable and start.
+	case "${PYP_USER_SERVICE:-true}" in
+		false) def=N ;;
+		*) def=Y ;;
+	esac
+	if [ "$(id -u)" = 0 ]; then
+		ans=$(np_ask_yesno "Start nextPYP now and at boot? [Y/n]" "$def")
+	else
 		ans=$(np_ask_yesno "Start nextPYP when you log in? [Y/n]" "$def")
-		case "$ans" in
-			N) PYP_USER_SERVICE=false ;;
-			*) PYP_USER_SERVICE=true ;;
-		esac
 	fi
+	case "$ans" in
+		N) PYP_USER_SERVICE=false ;;
+		*) PYP_USER_SERVICE=true ;;
+	esac
 	PYP_FETCH=background
 	np_say "The installer will:"
 	if [ "${PYP_INSTALL_DEPS:-}" = "true" ]; then
@@ -1164,7 +1168,11 @@ np_run_wizard() {
 	fi
 	np_say "- Download the containers in the background"
 	if [ "${PYP_USER_SERVICE:-}" = "true" ]; then
-		np_say "- Start nextPYP when you log in"
+		if [ "$(id -u)" = 0 ]; then
+			np_say "- Start nextPYP now and at boot"
+		else
+			np_say "- Start nextPYP when you log in"
+		fi
 	fi
 	np_say "First login: open that address and create the administrator account."
 	ans=$(np_ask_yesno "Proceed? [Y/n]" "Y")

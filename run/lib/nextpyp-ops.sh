@@ -3860,7 +3860,9 @@ np_summary_invoke() { # verb
 	if [ "${NP_OSCAPS:-}" = "root" ]; then
 		case "$1" in
 			start | stop | restart)
-				printf 'sudo nextpyp %s' "$1"
+				# nextpyp stop only stops the Apptainer instance. The system
+				# unit has Restart=always, so systemd starts it again.
+				printf 'sudo systemctl %s nextPYP' "$1"
 				;;
 			*)
 				printf 'nextpyp %s' "$1"
@@ -3912,6 +3914,10 @@ np_summary() { # version
 	fi
 	rows+=("start: $(np_summary_invoke start)")
 	rows+=("stop: $(np_summary_invoke stop)")
+	# The system unit is enabled at install. Disable is what keeps a stop across a reboot.
+	if [ "${NP_OSCAPS:-}" = "root" ]; then
+		rows+=("disable: sudo systemctl disable nextPYP")
+	fi
 	rows+=("restart: $(np_summary_invoke restart)")
 	extra=$(np_report_new_files || true)
 	while IFS= read -r line || [ -n "$line" ]; do
@@ -7290,8 +7296,11 @@ np_plan_install_root_steps() {
 	np_root_add "Install the systemd unit." cp "$here/nextPYP.service" /lib/systemd/system/nextPYP.service
 	np_root_when_missing test -f /lib/systemd/system/nextPYP.service
 	np_root_add "Reload systemd." systemctl daemon-reload
-	np_root_add "Enable nextPYP at boot." systemctl enable nextPYP
-	np_root_when_missing systemctl is-enabled nextPYP
+	# Unset means yes. A command-line root install has always enabled the unit.
+	if [ "${PYP_USER_SERVICE:-true}" != "false" ]; then
+		np_root_add "Enable nextPYP at boot." systemctl enable nextPYP
+		np_root_when_missing systemctl is-enabled nextPYP
+	fi
 }
 
 # Show the install plan and the root steps. Writes nothing in the install directory.
