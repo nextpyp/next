@@ -417,6 +417,20 @@ EOF
 	fi
 }
 
+# Unset on a fresh command-line install means wait: a script can expect pyp.sif
+# when ./install exits. An existing tree already has a website, so the 44 GiB
+# container downloads in the background. Any set value, including wait, is kept.
+np_fetch_mode() { # install directory
+	local here=$1
+	if [ -n "${PYP_FETCH:-}" ]; then
+		printf '%s\n' "$PYP_FETCH"
+		return 0
+	fi
+	if [ -f "$here/installed.toml" ] || [ -d "$here/local" ] || [ -d "$here/shared" ] || [ -f "$here/config.toml" ]; then
+		printf '%s\n' background
+	fi
+}
+
 # A command-line install skips the wizard, and some defaults then differ from the
 # wizard's. Say which ones apply to this run, so a scripted install is not surprised.
 np_cli_defaults_note() {

@@ -4259,6 +4259,15 @@ printf '%s\n' "$out" | grep -q 'PYP_FETCH is not set' || fail "the command-line 
 printf '%s\n' "$out" | grep -q 'PYP_CREATE is not set' || fail "the command-line note skipped PYP_CREATE: $out"
 out=$(PYP_AUTH=login PYP_FETCH=background PYP_CREATE=true PYP_INSTALL_DEPS=true np_cli_defaults_note)
 [ -z "$out" ] || fail "matching answers still printed the command-line note: $out"
+EXIST=$SCRATCH/existing-fetch
+mkdir -p "$EXIST/local"
+mode=$(np_fetch_mode "$EXIST")
+[ "$mode" = "background" ] || fail "an existing install waited for the compute container, got ${mode:-empty}"
+mode=$(np_fetch_mode "$SCRATCH/brand-new-fetch")
+[ -z "$mode" ] || fail "a fresh command-line install no longer waits, got $mode"
+mode=$(PYP_FETCH=wait np_fetch_mode "$EXIST")
+[ "$mode" = "wait" ] || fail "an explicit wait was replaced with $mode"
+grep -q 'np_fetch_mode' "$ROOT/install" || fail "install does not use the existing-install download default"
 grep -q 'np_cli_defaults_note' "$ROOT/install" || fail "the installer does not print the command-line note"
 HELP=$SCRATCH/helper-steps
 mkdir -p "$HELP/local/sock"

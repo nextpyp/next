@@ -369,6 +369,17 @@ if [ -f "$ops_lib" ]; then
     . "$here/.wizard.env"
     set +a
   fi
+  # The wizard sets PYP_FETCH=background. Adopting an existing tree skips the
+  # wizard, and the command-line default would then wait for the 44 GiB file.
+  if [ -z "${PYP_FETCH:-}" ]; then
+    fetch_mode=$(bash -c 'source "$1"; np_fetch_mode "$2"' _ "$ops_lib" "$here")
+    if [ "$fetch_mode" = "background" ]; then
+      PYP_FETCH=background
+      export PYP_FETCH
+      echo "This install already has its folders. The compute container downloads in the background."
+      echo "Set PYP_FETCH=wait to download it before the installer exits."
+    fi
+  fi
   # The same directory can show up as two strings, for example with a ".." in the path.
   # Copying the installer onto itself then fails, and the questions would be asked again.
   install_elsewhere=0
