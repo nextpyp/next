@@ -185,6 +185,15 @@ np_warn() {
 	np_say "WARN: $*"
 }
 
+# stop found neither the website instance nor a processor socket.
+# Restart sets NP_QUIET_SETUP and starts the website next, so it stays quiet.
+# Exit status stays success: nothing to stop is not a failure.
+np_warn_stop_idle() { # 1 when something was stopped
+	[ "${1:-0}" = 1 ] && return 0
+	[ "${NP_QUIET_SETUP:-}" = 1 ] && return 0
+	np_warn "nextPYP is not running."
+}
+
 # Progress that --quiet hides. Errors and warnings still use np_say and np_warn.
 np_progress() {
 	[ "${NP_QUIET:-}" = 1 ] && return 0

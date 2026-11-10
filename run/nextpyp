@@ -650,8 +650,10 @@ case "$1" in
     set +e
 
     # stop the website container. A restart of an already stopped site is not an error.
+    running=0
     if apptainer instance list 2>/dev/null | awk 'NR>1 { print $1 }' | grep -qx 'nextPYP'; then
       apptainer instance stop nextPYP
+      running=1
     fi
 
     # stop any running user processors
@@ -665,6 +667,7 @@ case "$1" in
         username=${parts[3]}
         echo "Found user processor $pid for $username, sending SIGTERM"
         kill -s TERM "$pid"
+        running=1
       fi
     done
 
@@ -677,8 +680,11 @@ case "$1" in
         pid=${parts[2]}
         echo "Found host processor $pid, sending SIGTERM"
         kill -s TERM "$pid"
+        running=1
       fi
     done
+
+    np_warn_stop_idle "$running"
 
     ;;
 

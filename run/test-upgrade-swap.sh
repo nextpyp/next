@@ -3186,6 +3186,9 @@ grep -q 'stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox' "$ROOT/../
 grep -q 'stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish reverse-proxy.sif"
 grep -q 'dirname "$0"' "$ROOT/install-rprox" || fail "install-rprox saves the container in the caller's directory"
 grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not build the reverse proxy"
+if grep -q 'tls =' "$ROOT/../reverse-proxy.def"; then
+	fail "the reverse proxy start script runs tls as a command"
+fi
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
@@ -3958,6 +3961,14 @@ chmod 0755 "$SCRATCH/sudo-rm"
 grep -q -- '-u' "$SCRATCH/sudo-rm.log" || fail "the socket was not removed as its owner: $(cat "$SCRATCH/sudo-rm.log")"
 grep -q 'np_reexec_as_service' "$ROOT/nextpyp" || fail "start does not switch to the service account"
 grep -q 'continue as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
+idle=$(np_warn_stop_idle 0)
+printf '%s\n' "$idle" | grep -q 'WARN: nextPYP is not running.' || fail "stop of a stopped website was silent: $idle"
+busy=$(np_warn_stop_idle 1)
+printf '%s\n' "$busy" | grep -q 'not running' && fail "stop warned after it found something to stop"
+quiet=$(NP_QUIET_SETUP=1 np_warn_stop_idle 0)
+printf '%s\n' "$quiet" | grep -q 'not running' && fail "restart warned that the website was not running"
+grep -q 'np_warn_stop_idle' "$ROOT/nextpyp" || fail "nextpyp stop does not warn when nothing is running"
+grep -q 'WARN: nextPYP is not running.' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the idle stop warning"
 mkdir -p "$SCRATCH/private-cwd"
 chmod 700 "$SCRATCH/private-cwd"
 cat > "$SCRATCH/sudo-cwd" << 'EOF'
