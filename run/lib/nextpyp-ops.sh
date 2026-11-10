@@ -173,12 +173,22 @@ np_redact_proxy() {
 				}
 			}
 			print line
+			fflush()
 		}
 	'
 }
 
 np_say() {
 	{ np_color_line "$*"; printf '\n'; } | np_redact_proxy || true
+}
+
+# The upgrade transcript is a pipe, so a normal print can sit in a buffer for
+# minutes. A terminal still gets the line immediately.
+np_tty_say() {
+	if [ -w /dev/tty ] && [ ! -t 1 ]; then
+		( printf '%s\n' "$*" > /dev/tty ) 2>/dev/null || true
+	fi
+	np_say "$*"
 }
 
 np_warn() {
@@ -405,6 +415,7 @@ np_sudo_keepalive_start() {
 	[ -n "${NP_SUDO_KEEPALIVE:-}" ] && return 0
 	if ! np_sudo_cmd -n -v >/dev/null 2>&1; then
 		if np_tty && [ -z "${NP_SUDO:-}" ]; then
+			np_say "Enter your password so nextPYP can be stopped and started."
 			sudo -v || np_fail "$NP_PREFLIGHT" \
 				"sudo did not grant a ticket." \
 				"Stopping and starting nextPYP needs root." \
@@ -680,6 +691,7 @@ np_installed_parse_ok() {
 	local file line
 	file=$(np_installed_file)
 	[ -f "$file" ] || return 0
+	[ -r "$file" ] || return 1
 	while IFS= read -r line || [ -n "$line" ]; do
 		np_installed_line_ok "$line" || return 1
 	done < "$file"
@@ -689,6 +701,14 @@ np_installed_parse_ok() {
 np_installed_get() {
 	local file
 	file=$(np_installed_file)
+	if [ -f "$file" ] && [ ! -r "$file" ]; then
+		NP_INSTALLED_BROKEN=1
+		if [ "${NP_INSTALLED_BROKEN_FILE:-}" != "$file" ]; then
+			NP_INSTALLED_BROKEN_FILE=$file
+			np_warn "Cannot read $file. This account cannot see the recorded version." >&2
+		fi
+		return 0
+	fi
 	if ! np_installed_parse_ok; then
 		NP_INSTALLED_BROKEN=1
 		if [ "${NP_INSTALLED_BROKEN_FILE:-}" != "$file" ]; then
@@ -726,11 +746,21 @@ np_cli_run() { # command
 	command -v "$runner" >/dev/null 2>&1 || return 0
 	config=$(np_config_file)
 	[ -f "$config" ] || return 0
-	"$runner" exec --no-home --bind "$config:/var/micromon/config.toml" "$sif" \
-		java -Xmx64M -Djava.awt.headless=true \
-		-Dlogback.configurationFile=logback-cli.xml \
-		@/opt/micromon/bin/classpath.txt \
-		edu.duke.bartesaghi.micromon.CliKt "$1" 2>/dev/null || true
+	# A container that does not answer must not freeze an upgrade. The config file
+	# is the fallback when this returns nothing.
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 20 "$runner" exec --no-home --bind "$config:/var/micromon/config.toml" "$sif" \
+			java -Xmx64M -Djava.awt.headless=true \
+			-Dlogback.configurationFile=logback-cli.xml \
+			@/opt/micromon/bin/classpath.txt \
+			edu.duke.bartesaghi.micromon.CliKt "$1" 2>/dev/null || true
+	else
+		"$runner" exec --no-home --bind "$config:/var/micromon/config.toml" "$sif" \
+			java -Xmx64M -Djava.awt.headless=true \
+			-Dlogback.configurationFile=logback-cli.xml \
+			@/opt/micromon/bin/classpath.txt \
+			edu.duke.bartesaghi.micromon.CliKt "$1" 2>/dev/null || true
+	fi
 }
 
 # The container path from the [pyp] table only. mock.container is a different file.
@@ -784,9 +814,15 @@ np_load_paths() {
 	if [ -z "${NP_SHARED_EXEC:-}" ]; then
 		NP_SHARED_EXEC=$NP_HERE
 	fi
-	container=$(np_cli_run container)
+	# The website container is only asked when the path is not already recorded.
+	# Starting it as the administrator can wait forever, after the root handoff
+	# has already printed its last line.
+	container=$(np_config_pyp_container)
+	if [ -z "$container" ] && [ -e "${NP_SHARED_EXEC:-}/containers/pyp.sif" ]; then
+		container=$NP_SHARED_EXEC/containers/pyp.sif
+	fi
 	if [ -z "$container" ]; then
-		container=$(np_config_pyp_container)
+		container=$(np_cli_run container)
 	fi
 	if [ -n "$container" ] && np_valid_abs_path "$container"; then
 		NP_CONTAINER_FILE=$container
@@ -1020,7 +1056,7 @@ EOF
 np_installed_checksum() { # relative path
 	local file
 	file=$(np_installed_file)
-	[ -f "$file" ] || return 0
+	[ -f "$file" ] && [ -r "$file" ] || return 0
 	awk -v p="$1" '$1 == "sha256" && $3 == p { print $2; exit }' "$file"
 }
 
@@ -1536,7 +1572,7 @@ np_adopt_file() { # source, destination
 	elif [ "${PYP_ADOPT_HARDLINK:-}" = "true" ]; then
 		np_warn "Not linking $src because it is owned by ${owner:-unknown}, not $admin. Copying it instead."
 	fi
-	cp -a --reflink=auto "$src" "$dest"
+	cp -a --reflink=auto "$src" "$dest" || return 1
 }
 
 # Response headers. NP_HEADERS is a file that stands in for the server in tests.
@@ -1771,7 +1807,16 @@ np_fetch_file() { # url, dest, dist-relative, required
 		# A container is large enough to warrant a progress bar. Everything else
 		# is a small text file, and wget's connection report is longer than the file.
 		case "$rel" in
-			*.sif) progress=( -nv --progress=bar:force ) ;;
+			*.sif)
+				# A bar redraws one line and never reaches the transcript pipe.
+				# Dots emit a new line often enough to show that the transfer is moving.
+				if [ -t 1 ]; then
+					progress=( -nv --progress=bar:force )
+				else
+					progress=( -nv --progress=dot:giga )
+				fi
+				np_tty_say "Downloading $rel"
+				;;
 			*)
 				progress=( -q )
 				if [ ! -s "$part" ]; then
@@ -1878,6 +1923,9 @@ np_sha256_file() { # file -> hash
 		now=$(date +%s)
 		if [ "${NP_QUIET:-}" != 1 ]; then
 			printf 'hashing %s, %ss\n' "$(basename "$file")" "$((now - start))" >&2
+			if [ -w /dev/tty ] && [ ! -t 2 ]; then
+				( printf 'hashing %s, %ss\n' "$(basename "$file")" "$((now - start))" > /dev/tty ) 2>/dev/null || true
+			fi
 		fi
 	done
 	status=0
@@ -2110,15 +2158,33 @@ np_live_file() { # relative name
 
 # Copy an installed file into staging when its checksum already matches the manifest.
 np_reuse_live() { # relative name, destination, sums file
-	local rel=$1 dest=$2 sums=$3 live expected actual
+	local rel=$1 dest=$2 sums=$3 live expected actual bytes live_real inst_real
 	live=$(np_live_file "$rel")
 	[ -n "$live" ] && [ -f "$live" ] || return 1
 	expected=$(awk -v n="$rel" '$2 == n { print $1; exit }' "$sums")
 	[ -n "$expected" ] || return 1
+	bytes=$(stat -c '%s' "$live" 2>/dev/null || echo 0)
+	if [ "${bytes:-0}" -ge 67108864 ]; then
+		np_tty_say "Checking the installed $rel ($(np_bytes_gib "$bytes") GiB). This is not a new download."
+	fi
 	actual=$(np_sha256_file "$live")
 	[ "$actual" = "$expected" ] || return 1
+	# The installed container is already the versioned file. Copying it into
+	# staging would duplicate tens of gigabytes, and a broken symlink there
+	# makes that copy fail after the checksum has already matched.
+	if [ -n "${NP_CONTAINERS:-}" ] && [ -f "$NP_CONTAINERS/$(basename "$dest")" ]; then
+		live_real=$(readlink -f "$live" 2>/dev/null || true)
+		inst_real=$(readlink -f "$NP_CONTAINERS/$(basename "$dest")" 2>/dev/null || true)
+		if [ -n "$live_real" ] && [ "$live_real" = "$inst_real" ]; then
+			np_progress "already matches: $rel"
+			return 0
+		fi
+	fi
 	mkdir -p "$(dirname "$dest")"
-	np_adopt_file "$live" "$dest"
+	if [ -L "$dest" ] && [ ! -f "$dest" ]; then
+		rm -f "$dest"
+	fi
+	np_adopt_file "$live" "$dest" || return 1
 	np_progress "already matches: $rel"
 	return 0
 }
@@ -2228,6 +2294,59 @@ np_reflink_supported() { # directory -> 0 if yes
 	[ "$rc" = 0 ]
 }
 
+# 0 when this account can read the directory and everything inside it.
+np_tree_readable() { # directory
+	local hidden
+	[ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] || return 1
+	hidden=$(find "$1" \( ! -readable -o \( -type d ! -executable \) \) -print -quit 2>/dev/null || true)
+	[ -z "$hidden" ]
+}
+
+# Copy a tree this account cannot read by becoming the directory owner.
+# A readable tree is copied directly, which is what the tests do.
+np_copy_as_owner() { # source directory, destination
+	local src=$1 dest=$2 owner
+	if np_tree_readable "$src"; then
+		cp -a --reflink=auto "$src" "$dest"
+		return $?
+	fi
+	owner=$(stat -c '%U' "$src" 2>/dev/null || true)
+	[ -n "$owner" ] || return 1
+	if [ "$(id -u)" = 0 ]; then
+		np_sudo_cmd -u "$owner" -- cp -a --reflink=auto "$src" "$dest"
+		return $?
+	fi
+	if np_sudo_cmd -n -u "$owner" -- true >/dev/null 2>&1; then
+		np_sudo_cmd -n -u "$owner" -- cp -a --reflink=auto "$src" "$dest"
+		return $?
+	fi
+	np_warn "The database belongs to $owner. This account cannot read it, and sudo could not switch to $owner."
+	return 1
+}
+
+np_du_as_owner() { # directory -> du -sk output
+	local owner bin
+	bin=${NP_TIMEOUT:-timeout}
+	if np_tree_readable "$1"; then
+		if [ -x "$bin" ] || command -v "$bin" >/dev/null 2>&1; then
+			"$bin" "${NP_PROBE_SEC:-10}" du -sk "$1"
+			return $?
+		fi
+		du -sk "$1"
+		return $?
+	fi
+	owner=$(stat -c '%U' "$1" 2>/dev/null || true)
+	if [ -n "$owner" ] && [ "$(id -u)" = 0 ]; then
+		np_sudo_cmd -u "$owner" -- du -sk "$1"
+		return $?
+	fi
+	if [ -n "$owner" ] && np_sudo_cmd -n -u "$owner" -- true >/dev/null 2>&1; then
+		np_sudo_cmd -n -u "$owner" -- du -sk "$1"
+		return $?
+	fi
+	du -sk "$1"
+}
+
 np_snapshot_db() { # old-version
 	local src=$NP_LOCAL/db dest=$NP_LOCAL/db.previous-$1 kib
 	[ -d "$src" ] || return 0
@@ -2239,7 +2358,7 @@ np_snapshot_db() { # old-version
 		np_say "database snapshot already exists: $dest"
 		return 0
 	fi
-	kib=$(np_fs_run "$src" du -sk "$src" | awk '{print $1}') || kib=
+	kib=$(np_du_as_owner "$src" | awk '{print $1}') || kib=
 	if [ -z "$kib" ]; then
 		np_warn "Snapshot skipped."
 		np_warn "Run: nextpyp backup-db"
@@ -2281,14 +2400,14 @@ np_snapshot_db() { # old-version
 	fi
 	if np_reflink_supported "$NP_LOCAL"; then
 		np_say "snapshotting database ($(kib_to_gib_local "$kib") GiB, instant: reflink)"
-		if ! cp -a --reflink=auto "$src" "$dest"; then
+		if ! np_copy_as_owner "$src" "$dest"; then
 			np_quota_blocked "$NP_LOCAL" || np_warn "The database snapshot failed."
 			rm -rf "$dest"
 			return 0
 		fi
 	else
 		np_say "snapshotting database ($(kib_to_gib_local "$kib") GiB, copying)"
-		cp -a --reflink=auto "$src" "$dest" &
+		np_copy_as_owner "$src" "$dest" &
 		local copy_pid=$!
 		while kill -0 "$copy_pid" 2>/dev/null; do
 			np_progress "snapshot still copying"
@@ -2806,7 +2925,7 @@ np_apply_install_env() {
 				;;
 		esac
 		case "$key" in
-			PYP_USER | PYP_GROUP | PYP_LOCAL | PYP_SHARED_DATA | PYP_SHARED_EXEC | PYP_STORAGE | PYP_SCRATCH | PYP_WWW | PYP_DIST | PYP_BACKUP_DB | PYP_BACKUP_DB_MAX_GB | PYP_KEEP_PREVIOUS | PYP_ALLOW_DOWNGRADE | PYP_REQUIRE_SIGNATURE | PYP_RELEASE_KEYRING | PYP_PRUNE_TIMER | PYP_ADMIN | PYP_ADMIN_GROUP | PYP_NV | PYP_ROCM | http_proxy | https_proxy | HTTP_PROXY | HTTPS_PROXY | no_proxy | NO_PROXY)
+			PYP_USER | PYP_GROUP | PYP_LOCAL | PYP_SHARED_DATA | PYP_SHARED_EXEC | PYP_STORAGE | PYP_SCRATCH | PYP_WWW | PYP_DIST | PYP_BACKUP_DB | PYP_BACKUP_DB_MAX_GB | PYP_KEEP_PREVIOUS | PYP_ALLOW_DOWNGRADE | PYP_REQUIRE_SIGNATURE | PYP_RELEASE_KEYRING | PYP_PRUNE_TIMER | PYP_ADMIN | PYP_ADMIN_GROUP | PYP_NV | PYP_ROCM | PYP_BINDS | PYP_REMOTE | PYP_WEBHOST | PYP_AUTH | PYP_SLURM_HOST | PYP_SLURM_PATH | PYP_SLURM_LOCAL | PYP_FETCH | PYP_PROFILE | PYP_DOMAIN | PYP_USER_SERVICE | PYP_QUEUES | PYP_GPU_QUEUES | PYP_MIRROR | PYP_DOWNLOAD_LIMIT | PYP_CONTAINER_SOURCE | PYP_CLI_SHARE | PYP_TRUSTED_PROXIES | http_proxy | https_proxy | HTTP_PROXY | HTTPS_PROXY | no_proxy | NO_PROXY)
 				if [ -z "${!key:-}" ]; then
 					export "$key=$value"
 				fi
@@ -4694,7 +4813,10 @@ np_backup_db() { # dest-dir or empty
 		"Expected $NP_LOCAL/db." \
 		"Check localDir in the configuration."
 	np_say "Copying the database to $dest"
-	cp -a --reflink=auto "$NP_LOCAL/db" "$dest"
+	np_copy_as_owner "$NP_LOCAL/db" "$dest" || np_fail "$NP_PREFLIGHT" \
+		"The database copy failed." \
+		"The files in $NP_LOCAL/db belong to $(stat -c '%U' "$NP_LOCAL/db" 2>/dev/null || echo another account)." \
+		"Re-run with sudo so the copy can switch to that account."
 	np_say "Database copy: $dest"
 }
 
@@ -7098,6 +7220,10 @@ np_set_installed_owner() { # account
 		printf 'owner = "%s"\n' "$1" >> "$tmp"
 	fi
 	mv -f "$tmp" "$file"
+	# mktemp creates the replacement owned by root and mode 0600. The account
+	# that continues the upgrade reads this file while swapping the release.
+	np_do_chown "$1" "$file" || true
+	np_share_admin_file "$file" >/dev/null || chmod 0644 "$file" 2>/dev/null || true
 }
 
 # Give root-owned program files to the administrator. local/ and shared/ stay put.
@@ -7165,8 +7291,7 @@ np_doctor_ownership() {
 # When this process is root, continue the unprivileged work as the recorded owner.
 # Service stop and start still go through sudo. PYP_ALLOW_ROOT_OWNER=true keeps root.
 np_reexec_as_owner() {
-	local owner sudo_bin
-	local -a cmd
+	local owner
 	[ "$(np_euid)" = 0 ] || return 0
 	[ "${PYP_AS_ADMIN:-}" = 1 ] && return 0
 	[ "${PYP_ALLOW_ROOT_OWNER:-}" = "true" ] && return 0
@@ -7193,15 +7318,57 @@ np_reexec_as_owner() {
 	fi
 	np_load_paths
 	np_convert_root_install "$owner"
+	# The running copy is mode 0600 and is created by root. The account that
+	# continues cannot execute it, and env would refuse the file. Give it to
+	# that account and read it with bash.
+	if [ -n "${NP_EXEC_COPY_PATH:-}" ] && [ -e "$NP_EXEC_COPY_PATH" ]; then
+		np_do_chown "$owner" "$NP_EXEC_COPY_PATH" || np_fail "$NP_PREFLIGHT" \
+			"Could not give the running copy to $owner." \
+			"Expected to change the owner of $NP_EXEC_COPY_PATH." \
+			"Run nextpyp upgrade as $owner."
+	fi
 	np_say "Continuing as $owner. Root is used only for the steps that need it."
-	sudo_bin=${NP_SUDO:-sudo}
-	cmd=("$sudo_bin" -u "$owner" -- env -i "PATH=$PATH" "PYP_AS_ADMIN=1" "NP_EXEC_COPY=1")
+	# A second sudo waits for a password on a hidden terminal. setpriv switches
+	# the account on this terminal and does not ask again.
+	np_reexec_drop "$owner" "$@"
+}
+
+# Become the recorded owner and run this same command. Tests set NP_SUDO.
+np_reexec_drop() { # owner, arguments
+	local owner=$1 key gid groups
+	shift
+	local -a cmd
+	cmd=(env -i "PATH=$PATH" "PYP_AS_ADMIN=1" "NP_EXEC_COPY=1")
+	[ -n "${NP_HERE:-}" ] && cmd+=("NP_HERE=$NP_HERE")
+	[ -n "${TERM:-}" ] && cmd+=("TERM=$TERM")
 	[ -n "${NP_EXEC_COPY_PATH:-}" ] && cmd+=("NP_EXEC_COPY_PATH=$NP_EXEC_COPY_PATH")
 	[ -n "${NP_OPS_FILE:-}" ] && cmd+=("NP_OPS_FILE=$NP_OPS_FILE")
 	[ -n "${NP_SYSTEMCTL:-}" ] && cmd+=("NP_SYSTEMCTL=$NP_SYSTEMCTL")
 	[ -n "${PYP_DIST:-}" ] && cmd+=("PYP_DIST=$PYP_DIST")
-	cmd+=("$0" "$@")
-	exec "${cmd[@]}"
+	for key in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; do
+		[ -n "${!key:-}" ] && cmd+=("$key=${!key}")
+	done
+	cmd+=("USER=$owner" "LOGNAME=$owner")
+	cmd+=(bash "$0" "$@")
+	if [ -n "${NP_SUDO:-}" ]; then
+		exec "$NP_SUDO" -u "$owner" -- "${cmd[@]}"
+	fi
+	echo "Switching to $owner."
+	gid=$(id -g "$owner" 2>/dev/null || true)
+	groups=$(id -G "$owner" 2>/dev/null | tr ' ' ',' || true)
+	if [ -n "$gid" ] && [ -n "$groups" ] && command -v setpriv >/dev/null 2>&1 \
+		&& setpriv --reuid="$owner" --regid="$gid" --groups="$groups" --inh-caps=-all true >/dev/null 2>&1
+	then
+		exec setpriv --reuid="$owner" --regid="$gid" --groups="$groups" --inh-caps=-all "${cmd[@]}"
+	fi
+	if command -v runuser >/dev/null 2>&1 \
+		&& command -v timeout >/dev/null 2>&1 \
+		&& timeout 5 runuser -u "$owner" -- true >/dev/null 2>&1
+	then
+		exec runuser -u "$owner" -- "${cmd[@]}"
+	fi
+	echo "Could not switch to $owner without sudo." >&2
+	exec sudo -n -u "$owner" -- "${cmd[@]}"
 }
 
 # ID, ID_LIKE, or VERSION_ID from os-release. NP_OS_ID, NP_OS_LIKE, and

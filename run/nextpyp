@@ -877,23 +877,34 @@ case "$1" in
     # from a copy made before any file moves. NP_OPS_FILE keeps the library findable.
     if [ -z "${NP_EXEC_COPY:-}" ]; then
       _np_ops=""
-      for _np_f in "$(dirname "$(realpath "$0")")/lib/nextpyp-ops.sh" /opt/nextpyp/lib/nextpyp-ops.sh; do
+      # The running copy stays in the install directory (mode 0600), never in /tmp.
+      # Activation replaces nextpyp, so bash must keep reading this private file.
+      # /usr/bin/nextpyp must use that install's library, not a different copy under /opt.
+      if [ -n "${NP_HERE:-}" ]; then
+        _np_here=$NP_HERE
+      else
+        _np_here=""
+        for _np_unit in /etc/systemd/system/nextPYP.service /lib/systemd/system/nextPYP.service /usr/lib/systemd/system/nextPYP.service; do
+          _np_unit_here=$(np_execstart_dir "$_np_unit" 2>/dev/null || true)
+          if [ -n "$_np_unit_here" ] && [ -f "$_np_unit_here/installed.toml" ]; then
+            _np_here=$_np_unit_here
+            break
+          fi
+        done
+      fi
+      if [ -z "$_np_here" ] && [ -L /opt/nextpyp ]; then
+        _np_here=$(readlink /opt/nextpyp)
+      elif [ -z "$_np_here" ] && [ -d /opt/nextpyp ]; then
+        _np_here=/opt/nextpyp
+      elif [ -z "$_np_here" ]; then
+        _np_here=$(dirname "$(realpath "$0")")
+      fi
+      for _np_f in "$_np_here/lib/nextpyp-ops.sh" "$(dirname "$(realpath "$0")")/lib/nextpyp-ops.sh" /opt/nextpyp/lib/nextpyp-ops.sh; do
         if [ -f "$_np_f" ]; then
           _np_ops="$_np_f"
           break
         fi
       done
-      # The running copy stays in the install directory (mode 0600), never in /tmp.
-      # Activation replaces nextpyp, so bash must keep reading this private file.
-      if [ -n "${NP_HERE:-}" ]; then
-        _np_here=$NP_HERE
-      elif [ -L /opt/nextpyp ]; then
-        _np_here=$(readlink /opt/nextpyp)
-      elif [ -d /opt/nextpyp ]; then
-        _np_here=/opt/nextpyp
-      else
-        _np_here=$(dirname "$(realpath "$0")")
-      fi
       if [ ! -d "$_np_here" ] || [ ! -w "$_np_here" ]; then
         echo "ERROR: Cannot keep a private copy of nextpyp in $_np_here." >&2
         echo "       The running copy must stay in the install directory, not in /tmp." >&2
@@ -925,6 +936,7 @@ case "$1" in
     if [ "$upgrade_dry" != 1 ]; then
       np_reexec_as_owner "$@"
     fi
+    echo "Upgrade continues as $(id -un)."
     shift
     upgrade_version=""
     upgrade_mode="all"

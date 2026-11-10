@@ -427,6 +427,12 @@ NP_HERE=$SCRATCH
 np_apply_install_env
 [ "$PYP_WWW" = "https://example.test/pyp" ] || fail "install.env was not applied: $PYP_WWW"
 [ "$PYP_BACKUP_DB_MAX_GB" = "7" ] || fail "max gb was not applied"
+printf 'PYP_FETCH=background\n' >> "$SCRATCH/install.env"
+unset PYP_FETCH
+np_apply_install_env >"$SCRATCH/fetch-env.out" 2>&1
+[ "$PYP_FETCH" = "background" ] || fail "PYP_FETCH in install.env was ignored"
+grep -q 'unknown key' "$SCRATCH/fetch-env.out" && fail "a recorded install.env key was reported as unknown"
+unset PYP_FETCH
 printf 'touch /tmp/pwned\n' >> "$SCRATCH/install.env"
 PYP_WWW=already
 np_apply_install_env
@@ -567,6 +573,27 @@ set -e
 [ "$rc" = 0 ] || fail "drop to owner exit $rc"
 grep -q '^-u$' "$SUDOLOG" || fail "drop did not pass -u"
 grep -qx 'alice' "$SUDOLOG" || fail "drop did not use the recorded owner"
+COPY=$SCRATCH/running-as-owner
+printf 'echo ok\n' > "$COPY"
+chmod 0600 "$COPY"
+cat > "$SCRATCH/chown-copy" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$NP_CHOWN_LOG"
+EOF
+chmod 0755 "$SCRATCH/chown-copy"
+: > "$SCRATCH/chown-copy.log"
+: > "$SUDOLOG"
+set +e
+( NP_EUID=0 NP_SUDO=$SCRATCH/sudo-fake NP_CHOWN=$SCRATCH/chown-copy \
+	NP_CHOWN_LOG=$SCRATCH/chown-copy.log NP_EXEC_COPY_PATH=$COPY \
+	np_reexec_as_owner upgrade 1.2.0 )
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "drop with a running copy exited $rc"
+grep -qx 'bash' "$SUDOLOG" || fail "the private running copy was executed directly"
+grep -qx "NP_EXEC_COPY_PATH=$COPY" "$SUDOLOG" || fail "the drop did not keep the running copy"
+grep -q -- "$COPY" "$SCRATCH/chown-copy.log" || fail "the running copy stayed owned by root"
+grep -q 'setpriv --reuid' "$ROOT/lib/nextpyp-ops.sh" || fail "root still switches accounts with a second sudo"
 set +e
 ( NP_EUID=0 PYP_ALLOW_ROOT_OWNER=true NP_SUDO=$SCRATCH/sudo-fake np_reexec_as_owner upgrade 1.2.0 )
 rc=$?
@@ -2660,6 +2687,24 @@ paths=$(
 printf '%s\n' "$paths" | grep -qx '/recorded/local' || fail "CliKt replaced the recorded local directory"
 printf '%s\n' "$paths" | grep -qx '/cli/custom' || fail "the container directory did not follow pyp.container"
 printf '%s\n' "$paths" | grep -qx '/cli/custom/pyp.sif' || fail "the container file was not kept"
+HAVE=$SCRATCH/have-container
+mkdir -p "$HAVE/containers"
+printf 'version = "1"\nsharedExecDir = "%s"\n' "$HAVE" > "$HAVE/installed.toml"
+printf 'old\n' > "$HAVE/containers/pyp.sif"
+cat > "$SCRATCH/cli-hang" << EOF
+#!/bin/sh
+touch "$SCRATCH/cli-hang.mark"
+printf '%s\\n' /should/not/win
+EOF
+chmod +x "$SCRATCH/cli-hang"
+rm -f "$SCRATCH/cli-hang.mark"
+paths=$(
+	unset NP_LOCAL NP_SHARED NP_SHARED_EXEC NP_CONTAINERS NP_CONTAINER_FILE
+	NP_HERE=$HAVE NP_CLI=$SCRATCH/cli-hang np_load_paths
+	printf '%s\n' "$NP_CONTAINER_FILE"
+)
+[ "$paths" = "$HAVE/containers/pyp.sif" ] || fail "an existing container started the website container: $paths"
+[ ! -f "$SCRATCH/cli-hang.mark" ] || fail "an existing container started the website container"
 CFG=$SCRATCH/legacy-config
 mkdir -p "$CFG"
 cat > "$CFG/config.toml" << 'EOF'
