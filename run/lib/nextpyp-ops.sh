@@ -3935,11 +3935,11 @@ np_summary() { # version
 	if [ "${NP_OSCAPS:-}" = "root" ]; then
 		# A declined boot start leaves the unit installed and stopped.
 		# enable --now is the command that starts it and turns boot on.
+		# disable is always listed: it keeps nextPYP from starting at boot.
 		if [ "${PYP_USER_SERVICE:-true}" = "false" ]; then
 			rows+=("enable: sudo systemctl enable --now nextPYP")
-		else
-			rows+=("disable: sudo systemctl disable nextPYP")
 		fi
+		rows+=("disable: sudo systemctl disable nextPYP")
 	fi
 	rows+=("restart: $(np_summary_invoke restart)")
 	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${PYP_DOMAIN:-}" ]; then

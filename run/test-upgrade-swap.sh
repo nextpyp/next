@@ -984,7 +984,7 @@ printf '%s\n' "$rootbox" | grep -q 'restart: sudo systemctl restart nextPYP' || 
 offbox=$(NP_OSCAPS=root PYP_USER_SERVICE=false NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
 	np_summary 1.2.0)
 printf '%s\n' "$offbox" | grep -q 'enable: sudo systemctl enable --now nextPYP' || fail "a stopped root summary did not show systemctl enable --now nextPYP"
-printf '%s\n' "$offbox" | grep -q 'disable: sudo systemctl disable nextPYP' && fail "a stopped root summary told the user to disable a service that was not enabled"
+printf '%s\n' "$offbox" | grep -q 'disable: sudo systemctl disable nextPYP' || fail "a stopped root summary did not show systemctl disable nextPYP"
 printf '%s\n' "$box" | grep -q 'systemctl' && fail "a regular-account summary used systemctl"
 printf '%s\n' "$rootbox" | grep -q 'nextPYP-rprox' && fail "a root summary named the reverse proxy when no domain was set"
 proxybox=$(NP_OSCAPS=root PYP_DOMAIN=next.example.edu NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \

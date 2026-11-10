@@ -1577,6 +1577,7 @@ EOF
     echo "To start nextPYP now, run: sudo systemctl start nextPYP"
     echo "To start it now and at boot, run: sudo systemctl enable --now nextPYP"
     echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
+    echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
     echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
   else
     echo "To start nextPYP, run: sudo systemctl start nextPYP"
