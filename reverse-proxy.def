@@ -21,7 +21,7 @@ IncludeCmd: no
 			tls="tls internal"
 			;;
 		*)
-			tls = ""
+			tls=""
 			;;
 	esac
 
