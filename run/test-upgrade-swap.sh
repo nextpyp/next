@@ -1633,6 +1633,16 @@ chmod +x "$SCRATCH/fake-sudo"
 NP_EUID=0 NP_DIR_OWNER=alice NP_SUDO="$SCRATCH/fake-sudo" NP_SUDO_LOG="$SCRATCH/sudo-publish.log" NP_FORCE=1 \
 	np_install_publish_tree "$OWN" testing "$OWN"
 grep -q -- '-u alice --' "$SCRATCH/sudo-publish.log" || fail "a squashed container publish did not run as the folder owner"
+SQUASH=$SCRATCH/squash-exec
+mkdir -p "$SQUASH/containers/.staging/testing"
+printf 'new-sif\n' > "$SQUASH/containers/.staging/testing/pyp.sif"
+printf 'old-live\n' > "$SQUASH/containers/pyp.sif"
+: > "$SCRATCH/sudo-squash.log"
+unset NP_DIR_OWNER
+NP_EUID=0 NP_STAT_OWNER=root NP_SQUASH_PROBE=nobody SUDO_USER=alice NP_SUDO="$SCRATCH/fake-sudo" NP_SUDO_LOG="$SCRATCH/sudo-squash.log" NP_FORCE=1 \
+	np_install_publish_tree "$SQUASH" testing "$SQUASH"
+grep -q -- '-u alice --' "$SCRATCH/sudo-squash.log" || fail "a root-owned squashed folder was still published as root"
+[ "$(readlink "$SQUASH/containers/pyp.sif")" = "pyp-testing.sif" ] || fail "the squashed publish did not retarget pyp.sif"
 [ "$(cat "$OWN/containers/pyp-testing.sif")" = "new-sif" ] || fail "the owner publish left the old container"
 [ "$(readlink "$OWN/containers/pyp.sif")" = "pyp-testing.sif" ] || fail "the owner publish did not retarget pyp.sif"
 BAD=$SCRATCH/owned-fail

@@ -5089,19 +5089,57 @@ np_symlinks_work() { # directory
 	return 1
 }
 
+# Account that can rename a file in this directory. A directory owned by someone
+# other than root uses that account. A root-owned directory on a root_squash
+# export still says root, and a file root creates there is owned by nobody, so
+# the administrator (SUDO_USER or PYP_ADMIN) is used instead. NP_DIR_OWNER and
+# NP_SQUASH_PROBE replace the lookup in tests.
+np_dir_writer() { # directory
+	local dir=$1 probe owner created
+	if [ -n "${NP_DIR_OWNER+x}" ]; then
+		printf '%s' "$NP_DIR_OWNER"
+		return 0
+	fi
+	if [ -n "${NP_STAT_OWNER+x}" ]; then
+		owner=$NP_STAT_OWNER
+	elif [ -d "$dir" ]; then
+		owner=$(stat -c '%U' "$dir" 2>/dev/null || true)
+	fi
+	case "$owner" in
+		"" | root | nobody | nfsnobody) ;;
+		*)
+			printf '%s' "$owner"
+			return 0
+			;;
+	esac
+	if [ -n "${NP_SQUASH_PROBE+x}" ]; then
+		created=$NP_SQUASH_PROBE
+	else
+		probe=$dir/.np-write-probe.$$
+		if : > "$probe" 2>/dev/null; then
+			created=$(stat -c '%U' "$probe" 2>/dev/null || true)
+			rm -f "$probe" 2>/dev/null || true
+		else
+			created=denied
+		fi
+	fi
+	case "$created" in
+		denied | nobody | nfsnobody)
+			printf '%s' "${SUDO_USER:-${PYP_ADMIN:-}}"
+			;;
+		*)
+			printf '%s' root
+			;;
+	esac
+}
+
 # Root on a root_squash export cannot rename files in a folder it does not own.
 # The download already ran as that owner. Publishing the container must too.
-# NP_DIR_OWNER replaces the stat result in tests. Not root, or a root-owned
-# folder, runs the command directly.
 np_as_dir_owner() { # directory, command...
 	local dir=$1 owner
 	shift
 	if [ "$(np_euid)" = 0 ]; then
-		if [ -n "${NP_DIR_OWNER+x}" ]; then
-			owner=$NP_DIR_OWNER
-		elif [ -d "$dir" ]; then
-			owner=$(stat -c '%U' "$dir" 2>/dev/null || true)
-		fi
+		owner=$(np_dir_writer "$dir")
 		case "$owner" in
 			"" | root) ;;
 			*)
