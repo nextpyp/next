@@ -1289,6 +1289,43 @@ NP_SYMLINKS=0 np_retarget_container pyp-1.2.0.sif "$NOS"
 cmp -s "$NOS/pyp.sif" "$NOS/pyp-1.2.0.sif" || fail "the plain container does not match the versioned file"
 out=$(NP_CONTAINERS=$NOS NP_SYMLINKS=0 NP_WRITE_PROBE_SEC=0 np_report_container)
 printf '%s\n' "$out" | grep -q 'no symlinks' || fail "doctor did not report the plain layout"
+echo "55b. a missing container is a problem only when its download is not running"
+MISS=$SCRATCH/missing-pyp
+mkdir -p "$MISS"
+set +e
+out=$(NP_CONTAINERS=$MISS np_report_container)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a missing container with no download exited $rc, expected 1"
+printf '%s\n' "$out" | grep -q 'pyp.sif is missing' || fail "a missing container was not named"
+cat > "$MISS/fetch-status.json" << 'EOF'
+{
+  "state": "downloading",
+  "bytes": 1,
+  "total": 10,
+  "error": ""
+}
+EOF
+set +e
+out=$(NP_CONTAINERS=$MISS np_report_container)
+rc=$?
+set -e
+[ "$rc" = 0 ] || fail "a missing container while downloading exited $rc, expected 0"
+printf '%s\n' "$out" | grep -q 'pyp.sif is missing' || fail "a downloading container hid the missing-file warning"
+printf '%s\n' "$out" | grep -q 'still running' || fail "a downloading container was not named"
+cat > "$MISS/fetch-status.json" << 'EOF'
+{
+  "state": "failed",
+  "bytes": 1,
+  "total": 10,
+  "error": "disk full"
+}
+EOF
+set +e
+out=$(NP_CONTAINERS=$MISS np_report_container)
+rc=$?
+set -e
+[ "$rc" = 1 ] || fail "a missing container after a failed download exited $rc, expected 1"
 if printf '%s\n' "$out" | grep -q 'wget -O'; then
 	fail "a chosen plain file was described as a bad download"
 fi
@@ -3150,7 +3187,7 @@ chmod 0755 "$SCRATCH/stat-mixed"
 rc=0
 mixed=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHARED_EXEC=$OWN/exec \
 	NP_STAT_OWNER=$SCRATCH/stat-mixed np_doctor_ownership) || rc=$?
-[ "$rc" = 1 ] || fail "mixed ownership exited $rc, expected 1"
+[ "$rc" = 0 ] || fail "mixed ownership exited $rc, expected 0"
 printf '%s\n' "$mixed" | grep -q 'mixed ownership' || fail "mixed ownership was not named"
 printf 'version = "1.0.0"\nowner = "root"\n' > "$OWN/install/installed.toml"
 rootlay=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHARED_EXEC=$OWN/exec \

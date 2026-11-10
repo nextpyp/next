@@ -5368,6 +5368,24 @@ np_report_container() {
 		return 1
 	fi
 	np_warn "pyp.sif is missing from $NP_CONTAINERS."
+	# A background download has not written the file yet. That is not a failure.
+	# A missing file with no download running is.
+	if np_container_download_running; then
+		np_say "The container download is still running."
+		return 0
+	fi
+	return 1
+}
+
+# 0 while fetch-status.json says the compute container download is in progress.
+np_container_download_running() {
+	local path state
+	path=$(np_fetch_status_path)
+	[ -f "$path" ] || return 1
+	state=$(np_json_field "$path" state)
+	case "$state" in
+		downloading | verifying) return 0 ;;
+	esac
 	return 1
 }
 
@@ -6730,9 +6748,12 @@ np_doctor_ownership() {
 		fi
 	done < <(np_list_program_files)
 	if [ "$root_n" -gt 0 ] && [ "$other_n" -gt 0 ]; then
+		# A fresh root install is mixed until the first upgrade: root wrote the
+		# program files, and the administrator owns others such as sharedExec.
+		# The warning stays. It does not fail doctor.
 		np_warn "This install has mixed ownership. $root_n program files belong to root and $other_n do not."
 		np_say "The next upgrade gives the root-owned program files to the administrator. It does not change local/ or shared/."
-		return 1
+		return 0
 	fi
 	if [ "$root_n" -gt 0 ]; then
 		np_say "layout: root-owned"
