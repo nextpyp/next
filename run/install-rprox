@@ -108,9 +108,35 @@ else
 fi
 
 
-echo "To start the reverse proxy, run: sudo systemctl start nextPYP-rprox"
-echo "To stop the reverse proxy, run: sudo systemctl stop nextPYP-rprox"
-echo "To check the reverse proxy, run: sudo systemctl status nextPYP-rprox"
-echo "To enable the reverse proxy at boot, run: sudo systemctl enable nextPYP-rprox"
-echo "To keep the reverse proxy from starting at boot, run: sudo systemctl disable nextPYP-rprox"
+echo ""
 echo "Finished installing nextPYP $version reverse proxy HTTP server"
+
+# Same plain box as the main installer summary. This is the last thing printed.
+print_banner() {
+  max=0
+  for line in "$@"; do
+    n=${#line}
+    if [ "$n" -gt "$max" ]; then
+      max=$n
+    fi
+  done
+  if [ "$max" -lt 8 ]; then
+    max=8
+  fi
+  dashes=$(printf '%*s' $((max + 2)) '' | tr ' ' '-')
+  echo "+${dashes}+"
+  for line in "$@"; do
+    pad=$((max - ${#line}))
+    echo "| ${line}$(printf '%*s' "$pad" '') |"
+  done
+  echo "+${dashes}+"
+}
+
+print_banner \
+  "nextPYP reverse proxy is installed." \
+  "domain: $domain" \
+  "start: sudo systemctl start nextPYP-rprox" \
+  "stop: sudo systemctl stop nextPYP-rprox" \
+  "status: sudo systemctl status nextPYP-rprox" \
+  "enable: sudo systemctl enable nextPYP-rprox" \
+  "disable: sudo systemctl disable nextPYP-rprox"

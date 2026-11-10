@@ -998,6 +998,7 @@ rprox_lines=$(np_say_rprox_commands)
 printf '%s\n' "$rprox_lines" | grep -q 'sudo systemctl status nextPYP-rprox' || fail "the reverse proxy command list omitted status"
 grep -q 'np_say_rprox_commands' "$ROOT/lib/nextpyp-phase2.sh" || fail "a root install does not print the reverse proxy commands"
 grep -q 'sudo systemctl status nextPYP-rprox' "$ROOT/install-rprox" || fail "install-rprox does not print the reverse proxy commands"
+grep -q 'nextPYP reverse proxy is installed.' "$ROOT/install-rprox" || fail "install-rprox does not put the reverse proxy commands in the summary box"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
 
