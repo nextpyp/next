@@ -1749,7 +1749,9 @@ set -e
 [ "$rc" = 8 ] || fail "a replace rollback without --accept-migrated-db exited $rc, expected 8"
 printf '%s\n' "$out" | grep -q -- '--accept-migrated-db' || fail "a replace rollback did not ask for --accept-migrated-db"
 [ "$(cat "$RB/nextPYP.sif")" = "new-web" ] || fail "a refused replace rollback changed nextPYP.sif"
-NP_HERE=$RB NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >"$SCRATCH/replace-rollback.out"
+# A variable before a shell function stays set after it returns. np_load_paths
+# would then keep this tree's container directory for the rest of the file.
+( NP_HERE=$RB NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >"$SCRATCH/replace-rollback.out" )
 [ "$(cat "$RB/nextPYP.sif")" = "old-web" ] || fail "rollback did not restore nextPYP.sif"
 [ "$(cat "$RB/host-processor")" = "old-host" ] || fail "rollback did not restore the host processor"
 [ ! -L "$RB/exec/containers/pyp.sif" ] || fail "rollback left pyp.sif as a symlink"
@@ -1765,7 +1767,7 @@ printf 'old-user\n' > "$HID/.previous/4/user-processor"
 printf 'new-user\n' > "$HID/user-processor"
 printf 'version = "test"\npreviousVersion = ""\nowner = "%s"\nsharedExecDir = "%s"\n' \
 	"$(id -un)" "$HID/exec" > "$HID/installed.toml"
-NP_HERE=$HID NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >/dev/null
+( NP_HERE=$HID NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >/dev/null )
 [ "$(cat "$HID/user-processor")" = "old-user" ] || fail "rollback did not restore a .previous copy"
 [ ! -f "$HID/.previous/4/user-processor" ] || fail "the .previous copy was left in place"
 
