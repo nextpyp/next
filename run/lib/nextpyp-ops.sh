@@ -183,12 +183,31 @@ np_say() {
 }
 
 # The upgrade transcript is a pipe, so a normal print can sit in a buffer for
-# minutes. A terminal still gets the line immediately.
-np_tty_say() {
-	if [ -w /dev/tty ] && [ ! -t 1 ]; then
+# minutes. Write the line straight to the terminal and the log file as well.
+np_progress_line() {
+	[ "${NP_QUIET:-}" = 1 ] && return 0
+	if [ -n "${NP_TRANSCRIPT:-}" ]; then
+		printf '%s\n' "$*" >> "$NP_TRANSCRIPT" 2>/dev/null || true
+	fi
+	if [ -w /dev/tty ] && [ ! -t 2 ]; then
 		( printf '%s\n' "$*" > /dev/tty ) 2>/dev/null || true
 	fi
+	# A captured test reads stderr. An upgrade's stderr is the transcript pipe,
+	# which holds these lines until the pipe fills, so the terminal copy above
+	# is the one that shows during a long checksum.
+	if [ -t 2 ] || [ -n "${NP_SHA256_CMD:-}" ]; then
+		printf '%s\n' "$*" >&2
+	fi
+}
+
+np_tty_say() {
+	np_progress_line "$*"
 	np_say "$*"
+}
+
+# Bytes this process has read. Empty when /proc has no io file.
+np_proc_read_bytes() { # pid
+	awk '/^read_bytes:/ { print $2; exit }' "/proc/$1/io" 2>/dev/null || true
 }
 
 np_warn() {
@@ -1803,7 +1822,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 		np_require_https "$url"
 		np_check_resume "$url" "$rel"
 		np_say_resume "$rel" "$part" "$url"
-		local rc=0 fetch progress
+		local rc=0 fetch progress wpid= have= sleeper=
 		# A container is large enough to warrant a progress bar. Everything else
 		# is a small text file, and wget's connection report is longer than the file.
 		case "$rel" in
@@ -1830,7 +1849,24 @@ np_fetch_file() { # url, dest, dist-relative, required
 		if [ -n "${PYP_DOWNLOAD_LIMIT:-}" ]; then
 			limit=(--limit-rate "$PYP_DOWNLOAD_LIMIT")
 		fi
-		"$fetch" "${progress[@]}" -c --timeout=60 --tries=10 --waitretry=30 "${limit[@]}" -O "$part" "$url" || rc=$?
+		"$fetch" "${progress[@]}" -c --timeout=60 --tries=10 --waitretry=30 "${limit[@]}" -O "$part" "$url" &
+		wpid=$!
+		case "$rel" in
+			*.sif)
+				while kill -0 "$wpid" 2>/dev/null; do
+					have=$(stat -c '%s' "$part" 2>/dev/null || echo 0)
+					np_progress_line "downloading $rel, $(np_bytes_gib "$have") GiB"
+					sleep 5 &
+					sleeper=$!
+					while kill -0 "$wpid" 2>/dev/null && kill -0 "$sleeper" 2>/dev/null; do
+						sleep 0.2
+					done
+					kill "$sleeper" 2>/dev/null || true
+					wait "$sleeper" 2>/dev/null || true
+				done
+				;;
+		esac
+		wait "$wpid" || rc=$?
 		if [ "$rc" = 130 ]; then
 			np_download_paused "$rel" "$part" "$url"
 		fi
@@ -1914,19 +1950,28 @@ np_sha256_file() { # file -> hash
 	$cmd "$file" > "$out" &
 	pid=$!
 	start=$(date +%s)
+	np_hash_progress() {
+		local readb now msg
+		now=$(date +%s)
+		readb=$(np_proc_read_bytes "$pid")
+		if [ -n "$readb" ] && [ "${bytes:-0}" -gt 0 ]; then
+			if [ "$readb" -gt "$bytes" ]; then
+				readb=$bytes
+			fi
+			msg=$(printf 'hashing %s, %ss, %s/%s GiB' "$(basename "$file")" "$((now - start))" "$(np_bytes_gib "$readb")" "$(np_bytes_gib "$bytes")")
+		else
+			msg=$(printf 'hashing %s, %ss' "$(basename "$file")" "$((now - start))")
+		fi
+		np_progress_line "$msg"
+	}
+	np_hash_progress
 	while true; do
 		sleep "$interval"
 		state=$(ps -o stat= -p "$pid" 2>/dev/null || true)
 		case "$state" in
 			"" | Z*) break ;;
 		esac
-		now=$(date +%s)
-		if [ "${NP_QUIET:-}" != 1 ]; then
-			printf 'hashing %s, %ss\n' "$(basename "$file")" "$((now - start))" >&2
-			if [ -w /dev/tty ] && [ ! -t 2 ]; then
-				( printf 'hashing %s, %ss\n' "$(basename "$file")" "$((now - start))" > /dev/tty ) 2>/dev/null || true
-			fi
-		fi
+		np_hash_progress
 	done
 	status=0
 	wait "$pid" || status=$?
@@ -2165,7 +2210,7 @@ np_reuse_live() { # relative name, destination, sums file
 	[ -n "$expected" ] || return 1
 	bytes=$(stat -c '%s' "$live" 2>/dev/null || echo 0)
 	if [ "${bytes:-0}" -ge 67108864 ]; then
-		np_tty_say "Checking the installed $rel ($(np_bytes_gib "$bytes") GiB). This is not a new download."
+		np_progress_line "Checking the installed $rel ($(np_bytes_gib "$bytes") GiB). This is not a new download."
 	fi
 	actual=$(np_sha256_file "$live")
 	[ "$actual" = "$expected" ] || return 1
