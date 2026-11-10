@@ -7707,7 +7707,7 @@ np_install_publish_dir() { # staged directory, live directory
 				np_say "Replacing $final. The previous file is $final.previous-$$."
 				mv -f "$final" "$final.previous-$$"
 			else
-				np_warn "$final already exists and was not replaced. The new file remains at $src/$rel"
+				np_warn "$final already exists and was not replaced. The new file remains at $src/$rel. Run ./install --replace to replace it."
 				continue
 			fi
 		fi
@@ -7734,7 +7734,7 @@ np_install_publish_tree() { # here, version, shared-exec
 				np_say "Replacing $final. The previous file is $final.previous-$$."
 				mv -f "$final" "$final.previous-$$"
 			else
-				np_warn "$final already exists and was not replaced. The new file remains at $stage/$rel"
+				np_warn "$final already exists and was not replaced. The new file remains at $stage/$rel. Run ./install --replace to replace it."
 				continue
 			fi
 		fi
@@ -7759,7 +7759,7 @@ np_install_publish_tree() { # here, version, shared-exec
 				"The staged container was kept at $cstage/pyp.sif."
 			placed=1
 		elif [ -e "$final" ]; then
-			np_warn "$final already exists and was not replaced."
+			np_warn "$final already exists and was not replaced. Run ./install --replace to replace it."
 		else
 			placed=1
 		fi

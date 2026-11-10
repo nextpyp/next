@@ -340,6 +340,13 @@ if [ -f "$here/installed.toml" ] && [ "${NP_FORCE:-}" != 1 ]; then
   exit 0
 fi
 
+# An install from before installed.toml still has its program files. Continuing
+# would leave them in place. This runs before the wizard, including after a
+# re-exec into the install directory and for --non-interactive.
+if [ "${NP_FORCE:-}" != 1 ] && [ -f "$ops_lib" ]; then
+  bash -c 'source "$1"; np_refuse_older_install "$2"' _ "$ops_lib" "$here" || exit $?
+fi
+
 # A second tree on a machine that already has /opt/nextpyp is a different install.
 canon_link="${NP_CANON_LINK:-/opt/nextpyp}"
 if [ -L "$canon_link" ]; then

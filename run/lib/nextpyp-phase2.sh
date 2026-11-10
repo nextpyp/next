@@ -763,6 +763,29 @@ np_wizard_load() { # file
 	rm -f "$snapshot"
 }
 
+# 0 when this directory has nextPYP program files and no version record.
+# Data folders alone are not a prior install: a new install can adopt them.
+np_older_install() { # directory
+	local here=$1 name
+	[ -n "$here" ] || return 1
+	[ -f "$here/installed.toml" ] && return 1
+	for name in nextPYP.sif nextpyp host-processor user-processor; do
+		if [ -f "$here/$name" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Stop ./install on an older tree. --replace is what moves those files aside.
+np_refuse_older_install() { # directory
+	np_older_install "$1" || return 0
+	np_fail "$NP_REFUSED" \
+		"This folder already has an older nextPYP installation." \
+		"$1 has program files and no version record, so nextpyp upgrade cannot replace them." \
+		"Run ./install --replace to replace the program files. The existing config.toml is kept."
+}
+
 np_wizard_maybe() { # directory for the answer file's parent
 	local here=$1 answers=$1/.wizard.env already=${PYP_WIZARD_DONE:-} preset=0
 	# The command was started in another directory and already asked. The answers
@@ -792,10 +815,8 @@ np_wizard_maybe() { # directory for the answer file's parent
 	fi
 	if [ -d "$here/local" ] || [ -d "$here/shared" ] || [ -f "$here/config.toml" ]; then
 		np_say "Adopting the existing local and shared folders. The fresh-install questions are skipped."
-		if [ ! -f "$here/installed.toml" ]; then
-			np_say "This tree has no version record, so nextpyp upgrade is not available yet."
-			np_say "Existing program files are left in place. Run ./install --replace to replace them."
-		fi
+		# Program files from before installed.toml cannot be upgraded in place.
+		np_refuse_older_install "$here"
 		return 0
 	fi
 	local explicit=0

@@ -1677,7 +1677,28 @@ set -e
 printf '%s\n' "$out" | grep -q 'root_squash' || fail "a refused container move did not name root_squash"
 [ -f "$BAD/containers/.staging/testing/pyp.sif" ] || fail "a refused container move removed the staged file"
 grep -q 'Using the compute container already staged' "$ROOT/install" || fail "install downloads a container that is already staged"
-grep -q 'nextpyp upgrade is not available yet' "$ROOT/lib/nextpyp-phase2.sh" || fail "an old tree is not told to use install --force"
+grep -q 'np_refuse_older_install' "$ROOT/lib/nextpyp-phase2.sh" || fail "an old tree is not told to use install --replace"
+OLDINST=$SCRATCH/old-inst
+mkdir -p "$OLDINST"
+printf 'old-web\n' > "$OLDINST/nextPYP.sif"
+set +e
+( cd "$OLDINST" && PYP_DIST="$OLDINST" "$ROOT/install" > "$SCRATCH/old-plain.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "an older install without --replace exited $rc, expected 8"
+grep -q 'older nextPYP installation' "$SCRATCH/old-plain.out" || fail "an older install did not say what it found"
+grep -q '\-\-replace' "$SCRATCH/old-plain.out" || fail "an older install did not say to run --replace"
+grep -q 'Installing' "$SCRATCH/old-plain.out" && fail "an older install continued into the download"
+mkdir -p "$SCRATCH/adopt-only/local"
+( cd "$SCRATCH/adopt-only" && PYP_NONINTERACTIVE=1 bash -c 'source "$1"; np_refuse_older_install "$2"' _ "$ROOT/lib/nextpyp-ops.sh" "$SCRATCH/adopt-only" ) \
+	|| fail "data folders alone were treated as an older installation"
+set +e
+( cd "$OLDINST" && PYP_DIST="$OLDINST" "$ROOT/install" --replace > "$SCRATCH/old-replace.out" 2>&1 )
+set -e
+if grep -q 'older nextPYP installation' "$SCRATCH/old-replace.out"; then
+	fail "--replace stopped as if the folder were an unknown older install"
+fi
+grep -q 'Installing' "$SCRATCH/old-replace.out" || fail "--replace did not start on an older install"
 FINST=$SCRATCH/force-inst
 mkdir -p "$FINST/dist"
 printf 'version = "1.0.0"\n' > "$FINST/installed.toml"
