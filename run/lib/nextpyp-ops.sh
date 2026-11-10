@@ -6040,6 +6040,20 @@ np_user_home() { # name -> home directory, or empty
 	np_getent passwd "$1" 2>/dev/null | awk -F: '{ print $6; exit }'
 }
 
+# True when this path is an account's home directory. chown of that folder
+# would change the login's home, not a folder created for nextPYP inside it.
+np_path_is_home() { # path
+	local path=$1 home
+	path=${path%/}
+	[ -n "$path" ] && [ "$path" != "/" ] || return 1
+	while IFS=: read -r _ _ _ _ _ home _; do
+		home=${home%/}
+		[ -n "$home" ] && [ "$home" != "/" ] || continue
+		[ "$home" = "$path" ] && return 0
+	done < <(np_getent passwd 2>/dev/null || true)
+	return 1
+}
+
 np_group_name() { # name or gid -> group name, or empty
 	np_getent group "$1" 2>/dev/null | awk -F: '{ print $1; exit }'
 }
@@ -7189,6 +7203,26 @@ np_bundle_sudo_log() { # dest file
 	' "$src" > "$dest"
 }
 
+# Give this folder to the administrator. A home directory is left as it is:
+# chown there would change the login's home, and chmod 2775 would open it.
+np_plan_admin_ownership() { # path, install directory or storage folder
+	local path=$1 what=$2
+	if np_path_is_home "$path"; then
+		np_warn "$path is an account home directory. Ownership and mode are left unchanged."
+		return 0
+	fi
+	if [ -n "$admin" ]; then
+		np_root_add "Give the $what to $admin." chown "$admin:$group" -- "$path"
+		np_root_when_owned "$admin" "$group" "$path"
+		np_root_phase early
+	fi
+	if [ -n "${PYP_ADMIN_GROUP:-}" ]; then
+		np_root_add "Let the $PYP_ADMIN_GROUP group manage the $what." chmod 2775 -- "$path"
+		np_root_when_mode 2775 "$path"
+		np_root_phase early
+	fi
+}
+
 np_plan_install_root_steps() {
 	local user=${PYP_USER:-nextpyp} admin=${PYP_ADMIN:-${SUDO_USER:-}} here group
 	np_valid_account "$user" || np_fail "$NP_USAGE" \
@@ -7228,14 +7262,7 @@ np_plan_install_root_steps() {
 			group=$(id -gn "$admin" 2>/dev/null || true)
 		fi
 		[ -n "$group" ] || group=$admin
-		np_root_add "Give the install directory to $admin." chown "$admin:$group" -- "$here"
-		np_root_when_owned "$admin" "$group" "$here"
-		np_root_phase early
-		if [ -n "${PYP_ADMIN_GROUP:-}" ]; then
-			np_root_add "Let the $PYP_ADMIN_GROUP group manage the install directory." chmod 2775 -- "$here"
-			np_root_when_mode 2775 "$here"
-			np_root_phase early
-		fi
+		np_plan_admin_ownership "$here" "install directory"
 	fi
 	np_root_add "Create the service account $user when it does not exist." \
 		useradd --system --user-group --shell /usr/sbin/nologin "$user"
@@ -7245,15 +7272,8 @@ np_plan_install_root_steps() {
 		np_root_add "Create the storage folder." mkdir -p -- "$PYP_STORAGE"
 		np_root_when_missing test -d "$PYP_STORAGE"
 		np_root_phase early
-		if [ -n "$admin" ]; then
-			np_root_add "Give the storage folder to $admin." chown "$admin:$group" -- "$PYP_STORAGE"
-			np_root_when_owned "$admin" "$group" "$PYP_STORAGE"
-			np_root_phase early
-		fi
-		if [ -n "${PYP_ADMIN_GROUP:-}" ]; then
-			np_root_add "Let the $PYP_ADMIN_GROUP group manage the storage folder." chmod 2775 -- "$PYP_STORAGE"
-			np_root_when_mode 2775 "$PYP_STORAGE"
-			np_root_phase early
+		if [ -n "$admin" ] || [ -n "${PYP_ADMIN_GROUP:-}" ]; then
+			np_plan_admin_ownership "$PYP_STORAGE" "storage folder"
 		fi
 	fi
 	if [ "$bindir" != /usr/bin ]; then

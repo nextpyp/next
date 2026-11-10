@@ -593,6 +593,28 @@ NP_EUID=0 np_root_run > "$SKIP"
 grep -q 'already done' "$SKIP" || fail "an owned folder was not skipped"
 PYP_ADMIN=alice PYP_STORAGE="$OWN" NP_HERE=$SCRATCH np_install_root_steps > "$SKIP"
 grep -q 'if ! getent passwd nextpyp' "$SKIP" || fail "the printed script does not skip an existing account"
+HOMEFIX=$SCRATCH/home-chown
+mkdir -p "$HOMEFIX"
+cat > "$HOMEFIX/getent" << 'EOF'
+#!/bin/sh
+if [ "$1" = passwd ]; then
+	printf '%s\n' 'rapiduser:x:1000:1000:Rapid:/home/rapiduser:/bin/bash'
+	exit 0
+fi
+exit 1
+EOF
+chmod 0755 "$HOMEFIX/getent"
+NP_GETENT=$HOMEFIX/getent PYP_ADMIN=rapiduser PYP_ADMIN_GROUP=rapiduser \
+	PYP_STORAGE=/home/rapiduser NP_HERE=/home/rapiduser \
+	np_install_root_steps > "$HOMEFIX/steps"
+grep -q 'chown rapiduser:rapiduser -- /home/rapiduser' "$HOMEFIX/steps" && fail "the home directory was given to the administrator: $(cat "$HOMEFIX/steps")"
+grep -q 'chmod 2775 -- /home/rapiduser' "$HOMEFIX/steps" && fail "the home directory mode was changed: $(cat "$HOMEFIX/steps")"
+grep -q '/home/rapiduser is an account home directory' "$HOMEFIX/steps" || fail "a skipped home was not explained: $(cat "$HOMEFIX/steps")"
+NP_GETENT=$HOMEFIX/getent PYP_ADMIN=rapiduser PYP_ADMIN_GROUP=rapiduser \
+	PYP_STORAGE=/home/rapiduser/test NP_HERE=/opt/nextpyp \
+	np_install_root_steps > "$HOMEFIX/inside"
+grep -q 'chown rapiduser:rapiduser -- /home/rapiduser/test' "$HOMEFIX/inside" || fail "storage inside a home was not given to the administrator"
+grep -q 'chown rapiduser:rapiduser -- /opt/nextpyp' "$HOMEFIX/inside" || fail "the install directory was not given to the administrator"
 
 echo "26. sudo is refreshed during a long upgrade, and a missing ticket stops it first"
 SUDOL=$SCRATCH/sudo-keep.log
