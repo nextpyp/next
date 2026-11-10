@@ -994,6 +994,12 @@ printf '%s\n' "$rootbox" | grep -q 'stop: sudo systemctl stop nextPYP' || fail "
 printf '%s\n' "$rootbox" | grep -q 'disable: sudo systemctl disable nextPYP' || fail "a root summary did not use sudo systemctl disable nextPYP"
 printf '%s\n' "$rootbox" | grep -q 'restart: sudo systemctl restart nextPYP' || fail "a root summary did not use sudo systemctl restart nextPYP"
 printf '%s\n' "$rootbox" | grep -q "uninstall: sudo \"$SUM/uninstall\"" || fail "a root summary did not show the uninstall command"
+printf '%s\n' "$rootbox" | grep -q 'rollback: sudo nextpyp rollback' || fail "a root summary did not show rollback"
+printf '%s\n' "$rootbox" | grep -q -- '--accept-migrated-db' && fail "a normal summary named --accept-migrated-db"
+printf '%s\n' "$box" | grep -q "rollback: \"$SUM/nextpyp\" rollback" || fail "a regular-account summary did not show rollback"
+replacebox=$(NP_FORCE=1 NP_OSCAPS=root NP_HERE=$SUM np_summary 1.2.0)
+printf '%s\n' "$replacebox" | grep -q 'rollback: sudo nextpyp rollback --accept-migrated-db' || fail "a replace summary did not name --accept-migrated-db"
+grep -q 'sudo nextpyp rollback --accept-migrated-db' "$ROOT/install" || fail "a root install does not name rollback --accept-migrated-db"
 offbox=$(NP_OSCAPS=root PYP_USER_SERVICE=false NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
 	np_summary 1.2.0)
 printf '%s\n' "$offbox" | grep -q 'enable: sudo systemctl enable --now nextPYP' || fail "a stopped root summary did not show systemctl enable --now nextPYP"

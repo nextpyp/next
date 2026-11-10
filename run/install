@@ -1603,12 +1603,22 @@ EOF
     echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
     echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
     echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
+    if [ "${NP_FORCE:-}" = 1 ]; then
+      echo "To roll back nextPYP, run: sudo nextpyp rollback --accept-migrated-db"
+    else
+      echo "To roll back nextPYP, run: sudo nextpyp rollback"
+    fi
   else
     echo "To start nextPYP, run: sudo systemctl start nextPYP"
     echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
     echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
     echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
     echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
+    if [ "${NP_FORCE:-}" = 1 ]; then
+      echo "To roll back nextPYP, run: sudo nextpyp rollback --accept-migrated-db"
+    else
+      echo "To roll back nextPYP, run: sudo nextpyp rollback"
+    fi
   fi
 
 else
@@ -1621,6 +1631,11 @@ else
   fi
   echo "      To stop nextPYP, run: \"$here/nextpyp\" stop"
   echo "      To restart nextPYP, run: \"$here/nextpyp\" restart"
+  if [ "${NP_FORCE:-}" = 1 ]; then
+    echo "      To roll back nextPYP, run: \"$here/nextpyp\" rollback --accept-migrated-db"
+  else
+    echo "      To roll back nextPYP, run: \"$here/nextpyp\" rollback"
+  fi
 fi
 
 # The hourly timer is opt-in. The website does not install it on its own.

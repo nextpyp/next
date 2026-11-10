@@ -3895,6 +3895,22 @@ np_summary_invoke() { # verb
 	fi
 }
 
+# A replace has no database snapshot, so rollback must be told to keep the current one.
+np_summary_rollback() {
+	local cmd
+	if [ "${NP_OSCAPS:-}" = "root" ]; then
+		cmd="sudo nextpyp rollback"
+	elif [ -n "${NP_HERE:-}" ]; then
+		cmd="\"${NP_HERE}/nextpyp\" rollback"
+	else
+		cmd="nextpyp rollback"
+	fi
+	if [ "${NP_FORCE:-}" = 1 ]; then
+		cmd="$cmd --accept-migrated-db"
+	fi
+	printf '%s' "$cmd"
+}
+
 # Draw one box with +, -, and |. No box-drawing characters, so a plain terminal can show it.
 np_summary_box() {
 	local line max=0 dashes pad
@@ -3949,6 +3965,7 @@ np_summary() { # version
 	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${NP_HERE:-}" ]; then
 		rows+=("uninstall: sudo \"${NP_HERE}/uninstall\"")
 	fi
+	rows+=("rollback: $(np_summary_rollback)")
 	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${PYP_DOMAIN:-}" ]; then
 		rows+=("proxy start: sudo systemctl start nextPYP-rprox")
 		rows+=("proxy stop: sudo systemctl stop nextPYP-rprox")
