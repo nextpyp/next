@@ -1321,12 +1321,25 @@ np_fetch_progress_loop() { # partial file
 	done
 }
 
+# An older install leaves a regular pyp.sif. Replacing that name with a symlink
+# would delete the file. Move it aside first.
+np_retire_regular_container() {
+	local live=$NP_CONTAINERS/pyp.sif dest
+	if [ -f "$live" ] && [ ! -L "$live" ]; then
+		dest=$(np_aside_dest "$NP_CONTAINERS" "$live")
+		np_say "Moving the existing pyp.sif aside to $dest"
+		np_as_dir_owner "$NP_CONTAINERS" mkdir -p "$(dirname "$dest")" || return 1
+		np_as_dir_owner "$NP_CONTAINERS" mv -f "$live" "$dest" || return 1
+	fi
+}
+
 np_publish_fetched_container() { # staged file, version
 	local src=$1 ver=$2 final
 	final=$NP_CONTAINERS/pyp-$ver.sif
+	np_retire_regular_container || return 1
 	chmod 0444 "$src" 2>/dev/null || true
 	mv -f "$src" "$final"
-	ln -sfn "pyp-$ver.sif" "$NP_CONTAINERS/pyp.sif"
+	np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
 	chmod 0444 "$final" 2>/dev/null || true
 	np_say "Compute container is $final"
 }
@@ -1338,6 +1351,14 @@ np_fetch_containers() {
 	np_package_fetch_gate
 	ver=$(np_installed_get version)
 	[ -n "$ver" ] || ver=${NP_VERSION:-testing}
+	if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+		np_say "Using the compute container already installed at $NP_CONTAINERS/pyp-$ver.sif"
+		np_retire_regular_container || return 1
+		np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
+		bytes=$(stat -c '%s' "$NP_CONTAINERS/pyp-$ver.sif" 2>/dev/null || echo 0)
+		np_write_fetch_status verified "$bytes" "$bytes" ""
+		return 0
+	fi
 	dir=$NP_CONTAINERS/.staging/$ver
 	mkdir -p "$dir"
 	partial=$dir/pyp.sif.partial
@@ -1401,6 +1422,12 @@ np_enable_background_fetch() {
 		# does not survive a reboot. --now would also wait here for the whole download.
 		np_say "[root] starting the container download in the background"
 		np_systemctl start --no-block nextPYP-fetch || np_warn "Could not start nextPYP-fetch. Run: nextpyp fetch-containers"
+		# start --no-block succeeds when a condition skips the unit. That happens
+		# when an older regular pyp.sif is still treated as a finished download.
+		if np_systemctl show -p ConditionResult --value nextPYP-fetch 2>/dev/null | grep -qx no; then
+			np_warn "nextPYP-fetch did not start. Its condition says the compute container is already installed."
+			np_say "Run: nextpyp fetch-containers"
+		fi
 		return 0
 	fi
 	if [ "${NP_USER_SYSTEMD:-}" = 1 ] || { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }; then

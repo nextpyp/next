@@ -5600,10 +5600,24 @@ np_unit_environment_file() { # install.env path
 	printf 'EnvironmentFile=-%s\n' "$1"
 }
 
+# A finished download is containers/pyp.sif. --replace keeps that old file, so the
+# unit must wait for this version's container instead of treating the old one as done.
+# With no version, --replace writes no condition and the download always starts.
+np_fetch_done_path() { # shared exec dir, version
+	local execdir=$1 ver=$2
+	if [ "${NP_FORCE:-}" = 1 ]; then
+		if [ -n "$ver" ]; then
+			printf '%s/containers/pyp-%s.sif' "$execdir" "$ver"
+		fi
+		return 0
+	fi
+	printf '%s/containers/pyp.sif' "$execdir"
+}
+
 # The container-download unit. A fresh install enables it only for a background fetch.
 # ExecStart downloads. nextpyp fetch-status reads the same progress file.
-np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account
-	local dir=$1 bin=$2 env=$3 user=$4 execdir
+np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account, version
+	local dir=$1 bin=$2 env=$3 user=$4 ver=${5:-} execdir done
 	mkdir -p "$dir"
 	execdir=$(sed -n 's/^PYP_SHARED_EXEC=//p' "$env" 2>/dev/null || true)
 	{
@@ -5612,7 +5626,10 @@ np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account
 		printf '%s\n' 'After=network-online.target'
 		printf '%s\n' 'Wants=network-online.target'
 		if [ -n "$execdir" ]; then
-			printf 'ConditionPathExists=!%s/containers/pyp.sif\n' "$execdir"
+			done=$(np_fetch_done_path "$execdir" "$ver")
+			if [ -n "$done" ]; then
+				printf 'ConditionPathExists=!%s\n' "$done"
+			fi
 		fi
 		printf '\n'
 		printf '%s\n' '[Service]'

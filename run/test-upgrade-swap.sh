@@ -2491,6 +2491,30 @@ unitline=$(grep -n 'EnvironmentFile=-' "$ROOT/install" | head -n 1 | cut -d: -f1
 [ -n "$envline" ] && [ -n "$unitline" ] && [ "$envline" -lt "$unitline" ] || fail "install.env is written after the unit"
 FDIR=$SCRATCH/fetch-unit
 np_write_fetch_unit "$FDIR" /usr/bin/nextpyp "$SCRATCH/install.env" alice
+printf 'PYP_SHARED_EXEC=/opt/nextpyp/sharedExec\n' > "$SCRATCH/fetch-env"
+FREP=$SCRATCH/fetch-replace-unit
+(
+	NP_FORCE=1 np_write_fetch_unit "$FREP" /usr/bin/nextpyp "$SCRATCH/fetch-env" alice test
+)
+grep -q '^ConditionPathExists=!/opt/nextpyp/sharedExec/containers/pyp-test.sif$' "$FREP/nextPYP-fetch.service" || fail "a replace fetch still skips because the old pyp.sif exists"
+(
+	NP_FORCE=1 np_write_fetch_unit "$FREP" /usr/bin/nextpyp "$SCRATCH/fetch-env" alice
+)
+grep -q 'ConditionPathExists' "$FREP/nextPYP-fetch.service" && fail "a replace with no version still skips the old pyp.sif"
+(
+	NP_FORCE= np_write_fetch_unit "$FREP" /usr/bin/nextpyp "$SCRATCH/fetch-env" alice test
+)
+grep -q '^ConditionPathExists=!/opt/nextpyp/sharedExec/containers/pyp.sif$' "$FREP/nextPYP-fetch.service" || fail "a normal fetch no longer skips a finished pyp.sif"
+PUB=$SCRATCH/fetch-publish
+mkdir -p "$PUB"
+printf 'old-container\n' > "$PUB/pyp.sif"
+printf 'new-container\n' > "$PUB/staged-pyp.sif"
+(
+	NP_CONTAINERS=$PUB NP_PREVIOUS_ID=9 np_publish_fetched_container "$PUB/staged-pyp.sif" test
+)
+[ "$(readlink "$PUB/pyp.sif")" = "pyp-test.sif" ] || fail "a fetched container did not replace the old pyp.sif"
+[ "$(cat "$PUB/pyp-test.sif")" = "new-container" ] || fail "the fetched container was not published"
+[ "$(cat "$PUB/.previous/9/pyp.sif")" = "old-container" ] || fail "the old container was not kept"
 grep -q 'EnvironmentFile=-'"$SCRATCH/install.env" "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not load install.env"
 grep -q 'User=alice' "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not name its account"
 grep -q 'fetch-status' "$FDIR/nextPYP-fetch.service" || fail "the fetch unit does not print the download status"

@@ -1562,8 +1562,8 @@ EOF
   chmod go-w "$appFile"
 
   # Same proxy environment. Not enabled and not started.
-  bash -c 'source "$1"; np_write_fetch_unit "$2" "$3" "$4" "$5"' \
-    _ "$ops_lib" /lib/systemd/system "$bindir/nextpyp" "$here/install.env" "${admin:-$username}"
+  bash -c 'source "$1"; np_write_fetch_unit "$2" "$3" "$4" "$5" "$6"' \
+    _ "$ops_lib" /lib/systemd/system "$bindir/nextpyp" "$here/install.env" "${admin:-$username}" "$version"
   fi
 
   # poke systemd to recognize the new daemon
