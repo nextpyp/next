@@ -3914,9 +3914,14 @@ np_summary() { # version
 	fi
 	rows+=("start: $(np_summary_invoke start)")
 	rows+=("stop: $(np_summary_invoke stop)")
-	# The system unit is enabled at install. Disable is what keeps a stop across a reboot.
 	if [ "${NP_OSCAPS:-}" = "root" ]; then
-		rows+=("disable: sudo systemctl disable nextPYP")
+		# A declined boot start leaves the unit installed and stopped.
+		# enable --now is the command that starts it and turns boot on.
+		if [ "${PYP_USER_SERVICE:-true}" = "false" ]; then
+			rows+=("enable: sudo systemctl enable --now nextPYP")
+		else
+			rows+=("disable: sudo systemctl disable nextPYP")
+		fi
 	fi
 	rows+=("restart: $(np_summary_invoke restart)")
 	extra=$(np_report_new_files || true)

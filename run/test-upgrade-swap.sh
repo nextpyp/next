@@ -981,6 +981,10 @@ printf '%s\n' "$rootbox" | grep -q 'start: sudo systemctl start nextPYP' || fail
 printf '%s\n' "$rootbox" | grep -q 'stop: sudo systemctl stop nextPYP' || fail "a root summary did not use sudo systemctl stop nextPYP"
 printf '%s\n' "$rootbox" | grep -q 'disable: sudo systemctl disable nextPYP' || fail "a root summary did not use sudo systemctl disable nextPYP"
 printf '%s\n' "$rootbox" | grep -q 'restart: sudo systemctl restart nextPYP' || fail "a root summary did not use sudo systemctl restart nextPYP"
+offbox=$(NP_OSCAPS=root PYP_USER_SERVICE=false NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
+	np_summary 1.2.0)
+printf '%s\n' "$offbox" | grep -q 'enable: sudo systemctl enable --now nextPYP' || fail "a stopped root summary did not show systemctl enable --now nextPYP"
+printf '%s\n' "$offbox" | grep -q 'disable: sudo systemctl disable nextPYP' && fail "a stopped root summary told the user to disable a service that was not enabled"
 printf '%s\n' "$box" | grep -q 'systemctl' && fail "a regular-account summary used systemctl"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
