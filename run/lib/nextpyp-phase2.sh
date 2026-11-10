@@ -779,6 +779,8 @@ np_older_install() { # directory
 
 # Stop ./install on an older tree. --replace is what moves those files aside.
 np_refuse_older_install() { # directory
+	# The wizard adopt path also calls this. --replace already asked to replace.
+	[ "${NP_FORCE:-}" = 1 ] && return 0
 	np_older_install "$1" || return 0
 	np_fail "$NP_REFUSED" \
 		"This folder already has an older nextPYP installation." \

@@ -1692,6 +1692,8 @@ grep -q 'Installing' "$SCRATCH/old-plain.out" && fail "an older install continue
 mkdir -p "$SCRATCH/adopt-only/local"
 ( cd "$SCRATCH/adopt-only" && PYP_NONINTERACTIVE=1 bash -c 'source "$1"; np_refuse_older_install "$2"' _ "$ROOT/lib/nextpyp-ops.sh" "$SCRATCH/adopt-only" ) \
 	|| fail "data folders alone were treated as an older installation"
+mkdir -p "$OLDINST/local"
+printf 'auth = "login"\n' > "$OLDINST/config.toml"
 set +e
 ( cd "$OLDINST" && PYP_DIST="$OLDINST" "$ROOT/install" --replace > "$SCRATCH/old-replace.out" 2>&1 )
 set -e
