@@ -1626,7 +1626,7 @@ NP_FORCE=1 np_install_publish_tree "$FORCE" testing "$FORCE"
 [ "$(cat "$FORCE/host-processor")" = "new-host" ] || fail "--force left the old host processor"
 [ "$(cat "$FORCE/containers/pyp-testing.sif")" = "new-sif" ] || fail "--force left the old container"
 [ "$(readlink "$FORCE/containers/pyp.sif")" = "pyp-testing.sif" ] || fail "--force did not retarget pyp.sif"
-kept=$(ls "$FORCE"/host-processor.previous-* 2>/dev/null | head -n 1)
+kept=$(find "$FORCE/.previous" -name host-processor | head -n 1)
 [ -n "$kept" ] || fail "--force did not keep the previous host processor"
 [ "$(cat "$kept")" = "old-host" ] || fail "the kept host processor is not the old file"
 echo "66b. a root publish on a squashed export runs the container move as the folder owner"
@@ -2008,7 +2008,7 @@ rm -f "$CLI/work/pyp.sif"
 mv "$CLI/work/pyp.sif.new" "$CLI/work/pyp.sif"
 ( umask 022; cd "$CLI/work" && HOME="$CLI/home" PATH="$CLI/bin:$PATH" sh "$CLI/install-cli" >"$SCRATCH/cli-layout2.out" )
 [ "$(readlink "$CLI/work/pyp.sif")" = "pyp-1.2.0.sif" ] || fail "a second CLI install did not restore the symlink"
-found=$(ls "$CLI/work"/pyp-previous-*.sif 2>/dev/null | head -n 1)
+found=$(find "$CLI/work/.previous" -name pyp.sif | head -n 1)
 [ -n "$found" ] || fail "the old pyp.sif was not kept"
 [ "$(cat "$found")" = "legacy" ] || fail "the kept pyp.sif is not the old file"
 grep -q 'pyp-1.2.0.sif' "$SCRATCH/cli-layout.out" || true
@@ -2167,7 +2167,7 @@ grep -q 'chmod 640' "$REF" || fail "the configuration reference does not name ch
 echo "91. the CLI install page describes the versioned container"
 CLI=$(cd "$ROOT/../.." && pwd)/pyp/docs/cli/installation.rst
 grep -q 'pyp-<version>.sif' "$CLI" || fail "the CLI page does not name the versioned container"
-grep -q 'pyp-previous-' "$CLI" || fail "the CLI page does not name the file moved aside"
+grep -q '.previous/' "$CLI" || fail "the CLI page does not name the folder the old container is moved to"
 grep -q '0444' "$CLI" || fail "the CLI page does not name the container mode"
 
 echo "92. the upgrade page upgrades with nextpyp upgrade, and the install page does not re-run the installer"

@@ -91,8 +91,9 @@ else
 fi
 live="$here/pyp.sif"
 if [ -f "$live" ] && [ ! -L "$live" ]; then
-  aside="$here/pyp-previous-$$.sif"
+  aside="$here/.previous/$$/pyp.sif"
   echo "Moving the existing pyp.sif aside to $aside"
+  mkdir -p "$(dirname "$aside")"
   mv -f "$live" "$aside"
 fi
 ln -sfn "pyp-$version.sif" "$live"
@@ -190,7 +191,7 @@ echo "This install follows the web install at ${web_install:-$here}."
 if [ -n "$web_install" ]; then
   echo "Roll that back with: nextpyp rollback"
 else
-  echo "Move previous/<version> back into place, then point pyp.sif at the previous container."
+  echo "Move .previous/<id>/pyp.sif back to pyp.sif."
 fi
 exit 0
 EOF

@@ -7694,9 +7694,17 @@ np_install_start_service() { # unit, nextpyp
 	fi
 }
 
+# One hidden folder per replace, so the install directory is not filled with
+# name.previous-<pid> copies. NP_PREVIOUS_ID keeps every file from one run together.
+np_aside_dest() { # tree root, live path
+	local root=$1 live=$2 id
+	id=${NP_PREVIOUS_ID:-$$}
+	printf '%s/.previous/%s/%s' "$root" "$id" "${live#"$root"/}"
+}
+
 # Move staged files that the built-in list did not already publish.
-np_install_publish_dir() { # staged directory, live directory
-	local src=$1 destroot=$2 rel final
+np_install_publish_dir() { # staged directory, live directory, tree root
+	local src=$1 destroot=$2 root=${3:-$2} rel final dest
 	[ -d "$src" ] || return 0
 	while IFS= read -r rel || [ -n "$rel" ]; do
 		[ -n "$rel" ] || continue
@@ -7704,8 +7712,10 @@ np_install_publish_dir() { # staged directory, live directory
 		final=$destroot/$rel
 		if [ -e "$final" ]; then
 			if [ "${NP_FORCE:-}" = 1 ]; then
-				np_say "Replacing $final. The previous file is $final.previous-$$."
-				mv -f "$final" "$final.previous-$$"
+				dest=$(np_aside_dest "$root" "$final")
+				np_say "Replacing $final. The previous file is $dest."
+				mkdir -p "$(dirname "$dest")"
+				mv -f "$final" "$dest"
 			else
 				np_warn "$final already exists and was not replaced. The new file remains at $src/$rel. Run ./install --replace to replace it."
 				continue
@@ -7718,7 +7728,7 @@ np_install_publish_dir() { # staged directory, live directory
 
 # Move a finished staging tree into the live install. Existing files stay put.
 np_install_publish_tree() { # here, version, shared-exec
-	local here=$1 ver=$2 execdir=$3 stage cstage rel final live legacy
+	local here=$1 ver=$2 execdir=$3 stage cstage rel final live dest
 	stage=$here/.staging/$ver
 	cstage=$execdir/containers/.staging/$ver
 	for rel in nextPYP.sif host-processor user-processor nextpyp uninstall install-rprox \
@@ -7731,8 +7741,10 @@ np_install_publish_tree() { # here, version, shared-exec
 		final=$here/$rel
 		if [ -e "$final" ]; then
 			if [ "${NP_FORCE:-}" = 1 ]; then
-				np_say "Replacing $final. The previous file is $final.previous-$$."
-				mv -f "$final" "$final.previous-$$"
+				dest=$(np_aside_dest "$here" "$final")
+				np_say "Replacing $final. The previous file is $dest."
+				mkdir -p "$(dirname "$dest")"
+				mv -f "$final" "$dest"
 			else
 				np_warn "$final already exists and was not replaced. The new file remains at $stage/$rel. Run ./install --replace to replace it."
 				continue
@@ -7741,9 +7753,9 @@ np_install_publish_tree() { # here, version, shared-exec
 		mkdir -p "$(dirname "$final")"
 		mv -f "$stage/$rel" "$final"
 	done
-	np_install_publish_dir "$stage/workflows" "$here/workflows"
-	np_install_publish_dir "$stage/templates" "$here/templates"
-	np_install_publish_dir "$stage/cli" "$here/cli"
+	np_install_publish_dir "$stage/workflows" "$here/workflows" "$here"
+	np_install_publish_dir "$stage/templates" "$here/templates" "$here"
+	np_install_publish_dir "$stage/cli" "$here/cli" "$here"
 	if [ -f "$cstage/pyp.sif" ]; then
 		np_as_dir_owner "$execdir/containers" mkdir -p "$execdir/containers" || np_fail "$NP_PREFLIGHT" \
 			"Could not create $execdir/containers." \
@@ -7752,10 +7764,15 @@ np_install_publish_tree() { # here, version, shared-exec
 		final=$execdir/containers/pyp-$ver.sif
 		placed=0
 		if [ -e "$final" ] && [ "${NP_FORCE:-}" = 1 ]; then
-			np_say "Replacing $final. The previous file is $final.previous-$$."
-			np_as_dir_owner "$execdir/containers" mv -f "$final" "$final.previous-$$" || np_fail "$NP_PREFLIGHT" \
+			dest=$(np_aside_dest "$execdir/containers" "$final")
+			np_say "Replacing $final. The previous file is $dest."
+			np_as_dir_owner "$execdir/containers" mkdir -p "$(dirname "$dest")" || np_fail "$NP_PREFLIGHT" \
+				"Could not create $(dirname "$dest")." \
+				"The account that owns this folder could not write there." \
+				"The staged container was kept at $cstage/pyp.sif."
+			np_as_dir_owner "$execdir/containers" mv -f "$final" "$dest" || np_fail "$NP_PREFLIGHT" \
 				"Could not move the previous container aside." \
-				"Expected to move $final to $final.previous-$$." \
+				"Expected to move $final to $dest." \
 				"The staged container was kept at $cstage/pyp.sif."
 			placed=1
 		elif [ -e "$final" ]; then
@@ -7771,11 +7788,15 @@ np_install_publish_tree() { # here, version, shared-exec
 			np_as_dir_owner "$execdir/containers" chmod 0444 "$final" || true
 			live=$execdir/containers/pyp.sif
 			if [ -f "$live" ] && [ ! -L "$live" ]; then
-				legacy=$execdir/containers/pyp-previous-$$.sif
-				np_warn "Moving the existing pyp.sif aside to $legacy"
-				np_as_dir_owner "$execdir/containers" mv -f "$live" "$legacy" || np_fail "$NP_PREFLIGHT" \
+				dest=$(np_aside_dest "$execdir/containers" "$live")
+				np_warn "Moving the existing pyp.sif aside to $dest"
+				np_as_dir_owner "$execdir/containers" mkdir -p "$(dirname "$dest")" || np_fail "$NP_PREFLIGHT" \
+					"Could not create $(dirname "$dest")." \
+					"The account that owns this folder could not write there." \
+					"The new container is $final. The live pyp.sif was left unchanged."
+				np_as_dir_owner "$execdir/containers" mv -f "$live" "$dest" || np_fail "$NP_PREFLIGHT" \
 					"Could not move the existing pyp.sif aside." \
-					"Expected to move $live to $legacy." \
+					"Expected to move $live to $dest." \
 					"The new container is $final. The live pyp.sif was left unchanged."
 			fi
 			np_retarget_container "pyp-$ver.sif" "$execdir/containers" || np_fail "$NP_PREFLIGHT" \
