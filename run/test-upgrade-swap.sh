@@ -986,6 +986,18 @@ offbox=$(NP_OSCAPS=root PYP_USER_SERVICE=false NP_HERE=$SUM NP_LOCAL=$SUM/local 
 printf '%s\n' "$offbox" | grep -q 'enable: sudo systemctl enable --now nextPYP' || fail "a stopped root summary did not show systemctl enable --now nextPYP"
 printf '%s\n' "$offbox" | grep -q 'disable: sudo systemctl disable nextPYP' && fail "a stopped root summary told the user to disable a service that was not enabled"
 printf '%s\n' "$box" | grep -q 'systemctl' && fail "a regular-account summary used systemctl"
+printf '%s\n' "$rootbox" | grep -q 'nextPYP-rprox' && fail "a root summary named the reverse proxy when no domain was set"
+proxybox=$(NP_OSCAPS=root PYP_DOMAIN=next.example.edu NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
+	np_summary 1.2.0)
+printf '%s\n' "$proxybox" | grep -q 'proxy start: sudo systemctl start nextPYP-rprox' || fail "a proxy summary omitted start"
+printf '%s\n' "$proxybox" | grep -q 'proxy stop: sudo systemctl stop nextPYP-rprox' || fail "a proxy summary omitted stop"
+printf '%s\n' "$proxybox" | grep -q 'proxy status: sudo systemctl status nextPYP-rprox' || fail "a proxy summary omitted status"
+printf '%s\n' "$proxybox" | grep -q 'proxy enable: sudo systemctl enable nextPYP-rprox' || fail "a proxy summary omitted enable"
+printf '%s\n' "$proxybox" | grep -q 'proxy disable: sudo systemctl disable nextPYP-rprox' || fail "a proxy summary omitted disable"
+rprox_lines=$(np_say_rprox_commands)
+printf '%s\n' "$rprox_lines" | grep -q 'sudo systemctl status nextPYP-rprox' || fail "the reverse proxy command list omitted status"
+grep -q 'np_say_rprox_commands' "$ROOT/lib/nextpyp-phase2.sh" || fail "a root install does not print the reverse proxy commands"
+grep -q 'sudo systemctl status nextPYP-rprox' "$ROOT/install-rprox" || fail "install-rprox does not print the reverse proxy commands"
 printf '%s\n' "$box" | grep -q "transcript: $SUM/logs/upgrade.log" || fail "summary omitted the transcript"
 printf '%s\n' "$box" | grep -q 'pending: the compute container is not installed yet' || fail "summary omitted the pending container"
 

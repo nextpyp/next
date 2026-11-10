@@ -1491,6 +1491,7 @@ WantedBy=multi-user.target
 EOF
 	np_systemctl daemon-reload || true
 	np_systemctl enable --now nextPYP-rprox || np_warn "Could not start nextPYP-rprox."
+	np_say_rprox_commands
 }
 
 np_slurm_ssh() {

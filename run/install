@@ -1644,7 +1644,7 @@ echo ""
 echo "Finished installing nextPYP $version !"
 if [ -f "$ops_lib" ]; then
   NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
-    NP_OSCAPS="$oscaps" PYP_USER_SERVICE="${PYP_USER_SERVICE:-}" NP_TRANSCRIPT="${NP_INSTALL_LOG:-}" \
+    NP_OSCAPS="$oscaps" PYP_USER_SERVICE="${PYP_USER_SERVICE:-}" PYP_DOMAIN="${PYP_DOMAIN:-}" NP_TRANSCRIPT="${NP_INSTALL_LOG:-}" \
     bash -c 'source "$1"; np_summary "$2"' _ "$ops_lib" "$version"
 fi
 

@@ -194,6 +194,15 @@ np_warn_stop_idle() { # 1 when something was stopped
 	np_warn "nextPYP is not running."
 }
 
+# Printed after a root install writes and enables nextPYP-rprox.
+np_say_rprox_commands() {
+	np_say "To start the reverse proxy, run: sudo systemctl start nextPYP-rprox"
+	np_say "To stop the reverse proxy, run: sudo systemctl stop nextPYP-rprox"
+	np_say "To check the reverse proxy, run: sudo systemctl status nextPYP-rprox"
+	np_say "To enable the reverse proxy at boot, run: sudo systemctl enable nextPYP-rprox"
+	np_say "To keep the reverse proxy from starting at boot, run: sudo systemctl disable nextPYP-rprox"
+}
+
 # Progress that --quiet hides. Errors and warnings still use np_say and np_warn.
 np_progress() {
 	[ "${NP_QUIET:-}" = 1 ] && return 0
@@ -3933,6 +3942,13 @@ np_summary() { # version
 		fi
 	fi
 	rows+=("restart: $(np_summary_invoke restart)")
+	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${PYP_DOMAIN:-}" ]; then
+		rows+=("proxy start: sudo systemctl start nextPYP-rprox")
+		rows+=("proxy stop: sudo systemctl stop nextPYP-rprox")
+		rows+=("proxy status: sudo systemctl status nextPYP-rprox")
+		rows+=("proxy enable: sudo systemctl enable nextPYP-rprox")
+		rows+=("proxy disable: sudo systemctl disable nextPYP-rprox")
+	fi
 	extra=$(np_report_new_files || true)
 	while IFS= read -r line || [ -n "$line" ]; do
 		[ -n "$line" ] || continue
