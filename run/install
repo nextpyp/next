@@ -1579,11 +1579,13 @@ EOF
     echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
     echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
     echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
+    echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
   else
     echo "To start nextPYP, run: sudo systemctl start nextPYP"
     echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
     echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
     echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
+    echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
   fi
 
 else

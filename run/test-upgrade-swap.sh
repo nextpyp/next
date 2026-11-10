@@ -981,6 +981,7 @@ printf '%s\n' "$rootbox" | grep -q 'start: sudo systemctl start nextPYP' || fail
 printf '%s\n' "$rootbox" | grep -q 'stop: sudo systemctl stop nextPYP' || fail "a root summary did not use sudo systemctl stop nextPYP"
 printf '%s\n' "$rootbox" | grep -q 'disable: sudo systemctl disable nextPYP' || fail "a root summary did not use sudo systemctl disable nextPYP"
 printf '%s\n' "$rootbox" | grep -q 'restart: sudo systemctl restart nextPYP' || fail "a root summary did not use sudo systemctl restart nextPYP"
+printf '%s\n' "$rootbox" | grep -q "uninstall: sudo \"$SUM/uninstall\"" || fail "a root summary did not show the uninstall command"
 offbox=$(NP_OSCAPS=root PYP_USER_SERVICE=false NP_HERE=$SUM NP_LOCAL=$SUM/local NP_SHARED=$SUM/shared NP_SHARED_EXEC=$SUM/exec \
 	np_summary 1.2.0)
 printf '%s\n' "$offbox" | grep -q 'enable: sudo systemctl enable --now nextPYP' || fail "a stopped root summary did not show systemctl enable --now nextPYP"

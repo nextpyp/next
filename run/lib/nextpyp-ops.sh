@@ -3942,6 +3942,9 @@ np_summary() { # version
 		rows+=("disable: sudo systemctl disable nextPYP")
 	fi
 	rows+=("restart: $(np_summary_invoke restart)")
+	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${NP_HERE:-}" ]; then
+		rows+=("uninstall: sudo \"${NP_HERE}/uninstall\"")
+	fi
 	if [ "${NP_OSCAPS:-}" = "root" ] && [ -n "${PYP_DOMAIN:-}" ]; then
 		rows+=("proxy start: sudo systemctl start nextPYP-rprox")
 		rows+=("proxy stop: sudo systemctl stop nextPYP-rprox")
