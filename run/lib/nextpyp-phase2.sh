@@ -1482,6 +1482,8 @@ Description=nextPYP-rprox
 Type=forking
 Restart=always
 RestartSec=1
+# instance stop kills the Apptainer process with SIGKILL. That is a successful stop.
+SuccessExitStatus=SIGKILL
 WorkingDirectory=$NP_HERE
 ExecStart=/usr/bin/nextpyp-startrprox $PYP_DOMAIN
 ExecStop=/usr/bin/nextpyp-stoprprox

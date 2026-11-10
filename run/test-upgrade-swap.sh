@@ -3201,6 +3201,9 @@ grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-nightly.sh" || fail "the
 if grep -q 'tls =' "$ROOT/../reverse-proxy.def"; then
 	fail "the reverse proxy start script runs tls as a command"
 fi
+grep -q 'SuccessExitStatus=SIGKILL' "$ROOT/packaging/nextPYP-rprox.service" || fail "the packaged reverse proxy treats a killed instance as a failed stop"
+grep -q 'SuccessExitStatus=SIGKILL' "$ROOT/install-rprox" || fail "install-rprox treats a killed instance as a failed stop"
+grep -q 'SuccessExitStatus=SIGKILL' "$ROOT/lib/nextpyp-phase2.sh" || fail "the installer reverse proxy unit treats a killed instance as a failed stop"
 grep -q 'fetch_installer_file "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not fetch the wizard library before the questions"
 grep -q 'stdbuf -o0' "$ROOT/install" || fail "the install transcript is block-buffered, so wizard prompts never appear"
 grep -q '%s \[%s\]:\\n' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard prompt has no newline, so it stays hidden while read waits"
