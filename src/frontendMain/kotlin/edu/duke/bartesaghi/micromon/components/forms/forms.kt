@@ -116,6 +116,7 @@ var FormControl.isChanged: Boolean
 
 
 private val formFinishedBaselines = HashMap<FormPanel<*>, Any>()
+private val formSaveBaselines = HashMap<FormPanel<*>, String>()
 private val formFieldChangeListeners = HashMap<FormPanel<*>, MutableList<() -> Unit>>()
 
 private fun FormPanel<*>.notifyFormFieldChange() {
@@ -1267,13 +1268,13 @@ private fun <T:Any> wireSaveEnabled(
 	extraValid: ExtraCanSubmit,
 	validityWatchers: List<ValidityWatcher>,
 ): () -> Unit {
-	val baseline = formControlsFingerprint(form)
+	formSaveBaselines[form] = formControlsFingerprint(form)
 	return wireFormActionButtonEnabled(
 		form,
 		button,
 		extraValid,
 		validityWatchers,
-		blocked = { formControlsFingerprint(form) == baseline },
+		blocked = { formControlsFingerprint(form) == formSaveBaselines[form] },
 		enabledTitle = "Save changes",
 		blockedTitle = "No changes to save",
 		requireValidForm = false,
@@ -1369,6 +1370,9 @@ private fun <T:Any> saveActionButton(
 						}
 						onDone(mapper.fromForm(form.getData()), runAfterSave)
 						onSuccess()
+						if (requireChanges) {
+							formSaveBaselines[form] = formControlsFingerprint(form)
+						}
 					}
 				} finally {
 					updateEnabled()
