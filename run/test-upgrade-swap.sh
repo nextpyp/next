@@ -4133,6 +4133,16 @@ printf '%s\n' "$out" | grep -q "^host = 'login.example'$" || fail "config.toml l
 out=$(NP_SERVICE_HOME=$KEYHOME PYP_AUTH=login np_render_config /scratch /local /shared /sharedExec /workflows)
 printf '%s\n' "$out" | grep -q '^key = ' && fail "a workstation config.toml has a slurm key: $out"
 rc=0
+out=$(PYP_BINDS=/opt/nextpyp/data np_render_config /scratch /local /shared /sharedExec /workflows 2>&1) || rc=$?
+[ "$rc" = "$NP_REFUSED" ] || fail "a system data folder exited $rc, expected $NP_REFUSED: $out"
+printf '%s\n' "$out" | grep -q '/opt/nextpyp/data is not allowed as a data folder.' || fail "the refusal did not name the folder: $out"
+printf '%s\n' "$out" | grep -q 'binds = ' && fail "a refused data folder was written into the config: $out"
+out=$(PYP_BINDS=/data/microscopy np_render_config /scratch /local /shared /sharedExec /workflows)
+printf '%s\n' "$out" | grep -Fq "binds = ['/data/microscopy']" || fail "a real data folder was not written: $out"
+unset PYP_BINDS
+grep -q 'np_bind_denied "$part"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not reject a system data folder"
+grep -q 'is not allowed as a data folder' "$(cd "$ROOT/../.." && pwd)/pyp/docs/help/troubleshooting.rst" || fail "troubleshooting does not name a refused data folder"
+rc=0
 out=$( PYP_SLURM_HOST=login.example PYP_REMOTE=false PYP_AUTH=login np_remote_auth_guard 2>&1 ) || rc=$?
 [ "$rc" = "$NP_USAGE" ] || fail "cluster with PYP_REMOTE=false exit $rc, expected $NP_USAGE"
 printf '%s\n' "$out" | grep -q '127.0.0.1 is this machine only' || fail "the cluster guard did not explain itself: $out"

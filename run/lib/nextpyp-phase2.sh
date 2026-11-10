@@ -272,8 +272,10 @@ np_quote_list() { # colon-separated words
 
 np_format_binds() {
 	local old=${PYP_BINDS:-} p first=1
+	local -a parts=()
 	[ -n "$old" ] || { printf '[]'; return 0; }
-	printf '['
+	# Check every path before printing. A failure here runs inside $(...), and
+	# an opening "[" already sent would be saved into config.toml with no "]".
 	while [ -n "$old" ]; do
 		case "$old" in
 			*:*) p=${old%%:*}; old=${old#*:} ;;
@@ -287,8 +289,12 @@ np_format_binds() {
 			np_fail "$NP_REFUSED" \
 				"$p is not allowed as a data folder." \
 				"It covers a system directory." \
-				"Choose the folder that holds the microscopy data."
+				"Choose the folder that holds the microscopy data, or leave the data folders blank."
 		fi
+		parts+=("$p")
+	done
+	printf '['
+	for p in "${parts[@]}"; do
 		if [ "$first" = 1 ]; then
 			first=0
 		else
@@ -315,7 +321,9 @@ np_render_config() { # scratch, local, shared, shared-exec, workflows, templates
 	local scratchDir=$1 localDir=$2 sharedDataDir=$3 sharedExecDir=$4 workflowDir=$5 templates=${6:-}
 	local auth=${PYP_AUTH:-none} host_line="" webhost_line="" binds key
 	np_remote_auth_guard
-	binds=$(np_format_binds)
+	# np_fail exits the command substitution, not this function. Keep that status
+	# so a refused folder is not written into config.toml.
+	binds=$(np_format_binds) || return $?
 	if [ "${PYP_REMOTE:-}" = "true" ]; then
 		host_line="host = '0.0.0.0'"
 	elif [ -n "${PYP_HOST:-}" ]; then
@@ -976,6 +984,7 @@ np_run_wizard() {
 			break
 		fi
 		bad=0
+		denied=
 		oldifs=$IFS
 		IFS=:
 		for part in $ans; do
@@ -983,13 +992,22 @@ np_run_wizard() {
 				/*) ;;
 				*) bad=1 ;;
 			esac
+			if np_bind_denied "$part"; then
+				denied=$part
+				bad=1
+			fi
 		done
 		IFS=$oldifs
 		if [ "$bad" = 0 ]; then
 			PYP_BINDS=$ans
 			break
 		fi
-		np_warn "Each data folder must be an absolute path, separated by colons."
+		if [ -n "$denied" ]; then
+			np_warn "$denied is not allowed as a data folder. It covers a system directory."
+			np_warn "Choose the folder that holds the microscopy data, or leave this blank."
+		else
+			np_warn "Each data folder must be an absolute path, separated by colons."
+		fi
 		np_wizard_give_up
 	done
 	# Y binds the website to 127.0.0.1: only a browser on this machine can open it.
