@@ -81,6 +81,65 @@ snap=$(echo "$NP_LOCAL"/db.previous-*)
 echo "3. a second run of the same version does nothing"
 np_activate "1.2.0" | grep -q "nothing to do"
 
+echo "3a. upgrading the recorded version does not download pyp.sif again"
+SKIPDL=$SCRATCH/skip-dl
+mkdir -p "$SKIPDL/containers" "$SKIPDL/install/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$SKIPDL/install/installed.toml"
+printf 'installed-container\n' > "$SKIPDL/containers/pyp-1.2.0.sif"
+printf 'abc  pyp.sif\n' > "$SKIPDL/install/.staging/1.2.0/SHA256SUMS"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$NP_WGET_LOG"\nexit 1\n' > "$SCRATCH/wget-refuse"
+chmod 0755 "$SCRATCH/wget-refuse"
+NP_UPGRADE=1 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-refuse.log \
+	np_prefetch "1.2.0" >"$SCRATCH/skip-dl.out"
+grep -q 'does not download it' "$SCRATCH/skip-dl.out" || fail "an installed container was not kept: $(cat "$SCRATCH/skip-dl.out")"
+if [ -f "$SCRATCH/wget-refuse.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-refuse.log"; then
+	fail "the recorded version downloaded pyp.sif: $(cat "$SCRATCH/wget-refuse.log")"
+fi
+
+echo "3c. a missing container for the recorded version downloads in the background"
+MISS=$SCRATCH/miss-dl
+mkdir -p "$MISS/containers" "$MISS/install/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$MISS/install/installed.toml"
+printf 'abc  pyp.sif\n' > "$MISS/install/.staging/1.2.0/SHA256SUMS"
+printf '#!/bin/sh\ntouch "$NP_SPAWN_MARK"\n' > "$SCRATCH/spawn-fetch"
+chmod 0755 "$SCRATCH/spawn-fetch"
+: > "$SCRATCH/wget-miss.log"
+NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-miss.log \
+	NP_FETCH_SPAWN=$SCRATCH/spawn-fetch NP_SPAWN_MARK=$SCRATCH/spawned \
+	np_prefetch "1.2.0" >"$SCRATCH/miss-dl.out"
+grep -q 'download in the background' "$SCRATCH/miss-dl.out" || fail "a missing container stayed in the foreground: $(cat "$SCRATCH/miss-dl.out")"
+i=0
+while [ ! -f "$SCRATCH/spawned" ] && [ "$i" -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+[ -f "$SCRATCH/spawned" ] || fail "the background download was not started"
+[ "${NP_CONTAINER_BACKGROUND:-}" = 1 ] || fail "the background download was not recorded"
+if grep -q '/pyp.sif' "$SCRATCH/wget-miss.log"; then
+	fail "the missing container was downloaded in the foreground: $(cat "$SCRATCH/wget-miss.log")"
+fi
+
+echo "3d. a background container download does not end as nothing to do"
+end=$(NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
+printf '%s\n' "$end" | grep -q 'downloading in the background' || fail "the ending hid the background download: $end"
+printf '%s\n' "$end" | grep -q 'Snapshot and activation are the remaining steps' || fail "the ending did not name the remaining steps: $end"
+printf '%s\n' "$end" | grep -q 'fetch-status' || fail "the ending did not say how to watch the download: $end"
+printf '%s\n' "$end" | grep -q 'nothing to do' && fail "a background download ended as nothing to do: $end"
+unset NP_CONTAINER_BACKGROUND
+
+echo "3b. a new container staged for the same version replaces the installed one"
+cstage=$(np_container_staging "1.2.0")
+mkdir -p "$cstage"
+printf 'container-rebuilt\n' > "$cstage/pyp-1.2.0.sif"
+sleep 1
+touch "$cstage/pyp-1.2.0.sif"
+out=$(np_activate "1.2.0")
+printf '%s\n' "$out" | grep -q 'nothing to do' && fail "a rebuilt container was ignored: $out"
+assert_eq "$(cat "$NP_CONTAINERS/pyp-1.2.0.sif")" "container-rebuilt"
+assert_eq "$(readlink "$NP_CONTAINERS/pyp.sif")" "pyp-1.2.0.sif"
+
 echo "4. downgrade is refused"
 DISTOLD=$SCRATCH/dist-old
 stage_release "$DISTOLD" old
@@ -978,6 +1037,33 @@ printf 'x\n' > "$SCRATCH/to-hash"
 hash=$(NP_HERE=$SCRATCH NP_HEARTBEAT_SEC=1 NP_SHA256_CMD=$SLOW np_sha256_file "$SCRATCH/to-hash" 2>"$BEAT")
 [ "$hash" = "abc123" ] || fail "heartbeat hash was $hash"
 grep -q 'hashing to-hash' "$BEAT" || fail "no heartbeat was printed"
+grep -F -q '[' "$BEAT" || fail "the checksum had no progress bar: $(cat "$BEAT")"
+LINKDIR=$SCRATCH/hash-link
+mkdir -p "$LINKDIR/bin"
+truncate -s 80M "$LINKDIR/pyp-test.sif"
+ln -s pyp-test.sif "$LINKDIR/pyp.sif"
+cat > "$LINKDIR/bin/sha256sum" << 'EOF'
+#!/bin/sh
+printf 'def456  %s\n' "$1"
+EOF
+chmod +x "$LINKDIR/bin/sha256sum"
+LINKBEAT=$SCRATCH/hash-link.err
+hash=$(PATH="$LINKDIR/bin:$PATH" NP_HERE=$SCRATCH NP_HEARTBEAT_SEC=1 np_sha256_file "$LINKDIR/pyp.sif" 2>"$LINKBEAT")
+[ "$hash" = "def456" ] || fail "symlink hash was $hash"
+grep -q 'hashing pyp.sif' "$LINKBEAT" || fail "a container symlink was checksummed with no progress: $(cat "$LINKBEAT")"
+POS=$SCRATCH/hash-pos
+mkdir -p "$POS"
+dd if=/dev/zero of="$POS/blob" bs=1M count=8 status=none >/dev/null
+bash -c 'exec 3<"$1"; dd bs=1M count=4 <&3 >/dev/null 2>&1; sleep 30' _ "$POS/blob" &
+pospid=$!
+sleep 0.3
+got=$(np_hash_cursor "$pospid" "$POS/blob")
+kill "$pospid" 2>/dev/null || true
+wait "$pospid" 2>/dev/null || true
+case "$got" in
+	'' | *[!0-9]*) fail "the checksum position was '$got'" ;;
+esac
+[ "$got" -ge 4000000 ] || fail "the checksum position stayed at $got"
 quick=$(np_sha256_file "$SCRATCH/to-hash")
 [ -n "$quick" ] || fail "a fast hash returned nothing"
 
@@ -4154,9 +4240,13 @@ grep -q 'Downloading cli/pyp.sh' "$SCRATCH/quiet-small.out" || fail "a small fil
 NP_WGET=$SCRATCH/wget-record NP_WGET_LOG=$SCRATCH/wget-sif.log \
 	np_fetch_file "https://nextpyp.app/files/pyp/1/pyp.sif" "$QUIETDL/pyp.sif" "pyp.sif" 1 \
 	>"$SCRATCH/quiet-sif.out"
-grep -q -- '--progress=dot:giga' "$SCRATCH/wget-sif.log" || fail "a container download through a pipe lost its progress: $(cat "$SCRATCH/wget-sif.log")"
-grep -q '^-nv ' "$SCRATCH/wget-sif.log" || fail "a container download still prints the connection report"
-grep -q 'Downloading pyp.sif' "$SCRATCH/quiet-sif.out" || fail "a piped container download was not named"
+grep -q '^-q ' "$SCRATCH/wget-sif.log" || fail "a container download still uses wget's own progress: $(cat "$SCRATCH/wget-sif.log")"
+grep -q 'progress=' "$SCRATCH/wget-sif.log" && fail "wget progress was left on for a container: $(cat "$SCRATCH/wget-sif.log")"
+grep -q 'np_download_progress' "$ROOT/lib/nextpyp-ops.sh" || fail "a container download does not report its size"
+NP_SHA256_CMD=1 np_download_progress "pyp.sif" 2684354560 46942507008 >"$SCRATCH/redraw.out" 2>"$SCRATCH/redraw.err"
+NP_SHA256_CMD=1 np_download_progress "pyp.sif" 3221225472 46942507008 >>"$SCRATCH/redraw.out" 2>>"$SCRATCH/redraw.err"
+grep -F -q 'pyp.sif  2.5/43.7 GiB' "$SCRATCH/redraw.err" || fail "a container update did not redraw: $(cat "$SCRATCH/redraw.err")"
+grep -F -q $'\033[1A\rpyp.sif  3.0/43.7 GiB' "$SCRATCH/redraw.err" || fail "a later container update did not replace the line: $(cat "$SCRATCH/redraw.err")"
 grep -q 'wgetquiet=' "$ROOT/install" || fail "the installer still uses the verbose wget options for every file"
 
 echo "151. an Apptainer that cannot read its configuration stops the install"

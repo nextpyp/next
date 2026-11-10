@@ -206,8 +206,35 @@ np_tty_say() {
 }
 
 # Bytes this process has read. Empty when /proc has no io file.
-np_proc_read_bytes() { # pid
-	awk '/^read_bytes:/ { print $2; exit }' "/proc/$1/io" 2>/dev/null || true
+# The read is bounded: opening that file can stall while the process is in a
+# long disk read, and the progress line has to come out anyway.
+# How far the hasher has read. The file position moves whether or not the
+# pages are already cached. read_bytes stays at 0 for a cached file, which
+# left the bar sitting on 0.0 until the checksum finished.
+np_hash_cursor() { # pid, file
+	local pid=$1 file=$2 target link fd pos bin
+	target=$(readlink -f -- "$file" 2>/dev/null || printf '%s' "$file")
+	bin=${NP_TIMEOUT:-timeout}
+	for link in /proc/"$pid"/fd/*; do
+		[ -L "$link" ] || continue
+		[ "$(readlink -- "$link" 2>/dev/null || true)" = "$target" ] || continue
+		fd=${link##*/}
+		if [ -x "$bin" ] || command -v "$bin" >/dev/null 2>&1; then
+			pos=$("$bin" 1 awk '/^pos:/ { print $2; exit }' "/proc/$pid/fdinfo/$fd" 2>/dev/null || true)
+		else
+			pos=$(awk '/^pos:/ { print $2; exit }' "/proc/$pid/fdinfo/$fd" 2>/dev/null || true)
+		fi
+		case "$pos" in
+			'' | *[!0-9]*) continue ;;
+		esac
+		printf '%s' "$pos"
+		return 0
+	done
+	if [ -x "$bin" ] || command -v "$bin" >/dev/null 2>&1; then
+		"$bin" 1 awk '/^rchar:/ { print $2; exit }' "/proc/$pid/io" 2>/dev/null || true
+		return 0
+	fi
+	awk '/^rchar:/ { print $2; exit }' "/proc/$pid/io" 2>/dev/null || true
 }
 
 np_warn() {
@@ -1708,6 +1735,78 @@ np_bytes_gib() { # bytes
 	awk -v b="${1:-0}" 'BEGIN { printf "%.1f", b / 1024 / 1024 / 1024 }'
 }
 
+# Twenty-character bar. The arrow marks how far a read has gotten.
+np_fraction_bar() { # have, total
+	awk -v have="${1:-0}" -v total="${2:-0}" 'BEGIN {
+		width = 20
+		filled = 0
+		if (total+0 > 0) {
+			filled = int(width * have / total)
+		}
+		if (filled < 0) filled = 0
+		if (filled > width) filled = width
+		bar = ""
+		for (i = 0; i < filled; i++) bar = bar "="
+		if (filled < width) {
+			bar = bar ">"
+			filled++
+		}
+		for (i = filled; i < width; i++) bar = bar " "
+		printf "[%s]", bar
+	}'
+}
+
+# Megabytes until the file reaches 1 GiB. One decimal of a 0.4 GiB file stays
+# at 0.0 for the first fifty megabytes, which looks like a stuck checksum.
+np_hash_amount() { # have, total
+	awk -v have="${1:-0}" -v total="${2:-0}" 'BEGIN {
+		if (total+0 >= 1024 * 1024 * 1024) {
+			printf "%.1f/%.1f GiB", have / 1024 / 1024 / 1024, total / 1024 / 1024 / 1024
+		} else {
+			printf "%d/%d MiB", int(have / 1024 / 1024), int((total + 1024 * 1024 - 1) / 1024 / 1024)
+		}
+	}'
+}
+
+# One repeating status line. Each sample ends with a newline, so the upgrade
+# log shows it at once, then moves back up so the next sample replaces it.
+np_progress_redraw() {
+	local text=$1 width pad=0 clear=""
+	[ "${NP_QUIET:-}" = 1 ] && return 0
+	width=${#text}
+	if [ "${NP_PROGRESS_WIDTH:-0}" -gt "$width" ]; then
+		pad=$((NP_PROGRESS_WIDTH - width))
+		clear=$(printf '%*s' "$pad" '')
+	fi
+	NP_PROGRESS_WIDTH=$width
+	if [ "${NP_PROGRESS_SHOWN:-0}" = 1 ]; then
+		printf '\033[1A\r%s%s\n' "$text" "$clear" >&2
+	else
+		printf '%s%s\n' "$text" "$clear" >&2
+	fi
+	NP_PROGRESS_SHOWN=1
+}
+
+# The status line already ends on its own line. The next message follows it.
+np_progress_finish() {
+	[ "${NP_PROGRESS_SHOWN:-0}" = 1 ] || return 0
+	NP_PROGRESS_SHOWN=0
+	NP_PROGRESS_WIDTH=0
+}
+
+# One line for a container transfer. The total is omitted when the server did not say.
+np_download_progress() { # name, bytes so far, total bytes or empty
+	local name=$1 have=$2 total=${3:-}
+	case "$total" in
+		'' | *[!0-9]* | 0)
+			np_progress_redraw "$name  $(np_bytes_gib "$have") GiB"
+			;;
+		*)
+			np_progress_redraw "$name  $(np_bytes_gib "$have")/$(np_bytes_gib "$total") GiB"
+			;;
+	esac
+}
+
 # Once per run, warn when the server will not resume a dropped download.
 np_check_resume() { # url, file name
 	local headers ranges
@@ -1822,23 +1921,21 @@ np_fetch_file() { # url, dest, dist-relative, required
 		np_require_https "$url"
 		np_check_resume "$url" "$rel"
 		np_say_resume "$rel" "$part" "$url"
-		local rc=0 fetch progress wpid= have= sleeper=
-		# A container is large enough to warrant a progress bar. Everything else
-		# is a small text file, and wget's connection report is longer than the file.
+		local rc=0 fetch progress wpid= have= sleeper= total=
+		# A container is large enough to report its own size. wget's bar and dots
+		# redraw one line or fill the transcript, so the transfer stays quiet and
+		# the size line below is the progress.
 		case "$rel" in
 			*.sif)
-				# A bar redraws one line and never reaches the transcript pipe.
-				# Dots emit a new line often enough to show that the transfer is moving.
-				if [ -t 1 ]; then
-					progress=( -nv --progress=bar:force )
-				else
-					progress=( -nv --progress=dot:giga )
-					np_tty_say "Downloading $rel"
+				progress=( -q )
+				if [ -z "${NP_WGET:-}" ]; then
+					total=$(np_remote_size "$url" 2>/dev/null || true)
 				fi
 				;;
 			*)
 				progress=( -q )
-				if [ ! -s "$part" ]; then
+				# Notes are optional. A release that does not publish them stays quiet.
+				if [ "$rel" != "releases.toml" ] && [ ! -s "$part" ]; then
 					np_progress "Downloading $rel"
 				fi
 				;;
@@ -1855,7 +1952,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 			*.sif)
 				while kill -0 "$wpid" 2>/dev/null; do
 					have=$(stat -c '%s' "$part" 2>/dev/null || echo 0)
-					np_progress_line "downloading $rel, $(np_bytes_gib "$have") GiB"
+					np_download_progress "$rel" "$have" "$total"
 					sleep 5 &
 					sleeper=$!
 					while kill -0 "$wpid" 2>/dev/null && kill -0 "$sleeper" 2>/dev/null; do
@@ -1864,6 +1961,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 					kill "$sleeper" 2>/dev/null || true
 					wait "$sleeper" 2>/dev/null || true
 				done
+				np_progress_finish
 				;;
 		esac
 		wait "$wpid" || rc=$?
@@ -1883,7 +1981,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 					"wget exited non-zero. The partial file was kept." \
 					"Re-run the same command to resume."
 			fi
-			np_warn "could not download $rel; continuing"
+			np_fetch_optional_miss "$rel"
 			return 1
 		fi
 		elif command -v curl >/dev/null 2>&1; then
@@ -1907,7 +2005,7 @@ np_fetch_file() { # url, dest, dist-relative, required
 					"curl exited non-zero. The partial file was kept." \
 					"Re-run the same command to resume."
 			fi
-			np_warn "could not download $rel; continuing"
+			np_fetch_optional_miss "$rel"
 			return 1
 		fi
 		else
@@ -1920,11 +2018,39 @@ np_fetch_file() { # url, dest, dist-relative, required
 	mv -f "$part" "$dest"
 }
 
+# An optional file the release does not publish is not a failed upgrade.
+# releases.toml is the notes list. The test release does not ship one.
+np_fetch_optional_miss() { # relative name
+	case "$1" in
+		releases.toml) return 0 ;;
+	esac
+	np_warn "could not download $1; continuing"
+}
+
 # Hash a file. A large file prints a line every few seconds so it does not look
 # stuck. The hash itself is the only stdout. Small files are hashed directly.
+# Record checksum progress for the compute container. fetch-status reads this
+# while the download is in the background and the terminal is not watching.
+np_checksum_status() { # name, bytes read, total
+	local path tmp
+	case "$1" in
+		pyp.sif | pyp-*.sif) ;;
+		*) return 0 ;;
+	esac
+	[ -n "${NP_CONTAINERS:-}" ] || return 0
+	mkdir -p "$NP_CONTAINERS" 2>/dev/null || return 0
+	tmp=$(mktemp "$NP_CONTAINERS/.fetch-status.XXXXXX" 2>/dev/null) || return 0
+	printf '{\n  "state": "verifying",\n  "bytes": %s,\n  "total": %s,\n  "error": ""\n}\n' "${2:-0}" "${3:-0}" > "$tmp"
+	chmod 0444 "$tmp" 2>/dev/null || true
+	mv -f "$tmp" "$NP_CONTAINERS/fetch-status.json"
+	chmod 0444 "$NP_CONTAINERS/fetch-status.json" 2>/dev/null || true
+}
+
 np_sha256_file() { # file -> hash
-	local file=$1 out pid start now interval cmd bytes state status
-	bytes=$(stat -c '%s' "$file" 2>/dev/null || echo 0)
+	local file=$1 out pid start now interval cmd bytes state status readb=0 name
+	# -L follows pyp.sif -> pyp-<version>.sif. A plain stat reports the link
+	# text, a few bytes, and the 44 GiB checksum then runs with no progress.
+	bytes=$(stat -L -c '%s' "$file" 2>/dev/null || echo 0)
 	if [ -z "${NP_SHA256_CMD:-}" ] && [ "${bytes:-0}" -lt 67108864 ]; then
 		if command -v sha256sum >/dev/null 2>&1; then
 			sha256sum "$file" | awk '{ print $1; exit }'
@@ -1933,7 +2059,7 @@ np_sha256_file() { # file -> hash
 		fi
 		return 0
 	fi
-	interval=${NP_HEARTBEAT_SEC:-5}
+	interval=${NP_HEARTBEAT_SEC:-1}
 	if [ -n "${NP_HERE:-}" ] && [ -d "$NP_HERE" ] && [ -w "$NP_HERE" ]; then
 		out=$(mktemp "$NP_HERE/.np-hash.XXXXXX")
 	else
@@ -1950,19 +2076,31 @@ np_sha256_file() { # file -> hash
 	$cmd "$file" > "$out" &
 	pid=$!
 	start=$(date +%s)
-	np_hash_progress() {
-		local readb now msg
+	name=$(basename "$file")
+	np_hash_line() {
+		local now elapsed
 		now=$(date +%s)
-		readb=$(np_proc_read_bytes "$pid")
-		if [ -n "$readb" ] && [ "${bytes:-0}" -gt 0 ]; then
-			if [ "$readb" -gt "$bytes" ]; then
-				readb=$bytes
-			fi
-			msg=$(printf 'hashing %s, %ss, %s/%s GiB' "$(basename "$file")" "$((now - start))" "$(np_bytes_gib "$readb")" "$(np_bytes_gib "$bytes")")
+		elapsed=$((now - start))
+		if [ "${bytes:-0}" -gt 0 ]; then
+			np_progress_redraw "$(printf 'hashing %s  %s  %s' "$name" "$(np_fraction_bar "$readb" "$bytes")" "$(np_hash_amount "$readb" "$bytes")")"
 		else
-			msg=$(printf 'hashing %s, %ss' "$(basename "$file")" "$((now - start))")
+			np_progress_redraw "$(printf 'hashing %s, %ss' "$name" "$elapsed")"
 		fi
-		np_progress_line "$msg"
+		np_checksum_status "$name" "$readb" "$bytes"
+	}
+	np_hash_progress() {
+		local got
+		# Keep the last good position. A missed sample must not snap the bar
+		# back to an empty one.
+		got=$(np_hash_cursor "$pid" "$file")
+		case "$got" in
+			'' | *[!0-9]*) ;;
+			*) readb=$got ;;
+		esac
+		if [ "${bytes:-0}" -gt 0 ] && [ "$readb" -gt "$bytes" ]; then
+			readb=$bytes
+		fi
+		np_hash_line
 	}
 	np_hash_progress
 	while true; do
@@ -1975,6 +2113,11 @@ np_sha256_file() { # file -> hash
 	done
 	status=0
 	wait "$pid" || status=$?
+	if [ "$status" = 0 ] && [ "${bytes:-0}" -gt 0 ]; then
+		readb=$bytes
+		np_hash_line
+	fi
+	np_progress_finish
 	if [ "$status" != 0 ]; then
 		rm -f "$out"
 		np_fail "$NP_VERIFY" \
@@ -2005,7 +2148,7 @@ np_remove_staged() { # path
 }
 
 np_verify_tree() { # staging-dir, sums-file
-	local dir=$1 sums=$2 line name expected actual
+	local dir=$1 sums=$2 line name expected actual bytes
 	[ -f "$sums" ] || return 0
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in
@@ -2024,6 +2167,12 @@ np_verify_tree() { # staging-dir, sums-file
 		# Sums name files as published (pyp.sif). The staged container uses the versioned name.
 		if [ ! -f "$dir/$name" ]; then
 			continue
+		fi
+		# Say which file this is before the hash. pyp.sif takes several minutes,
+		# and the samples below redraw a single line.
+		bytes=$(stat -L -c '%s' "$dir/$name" 2>/dev/null || echo 0)
+		if [ "${bytes:-0}" -ge 67108864 ]; then
+			np_progress "Checking $name ($(np_bytes_gib "$bytes") GiB)"
 		fi
 		actual=$(np_sha256_file "$dir/$name")
 		if [ "$actual" != "$expected" ]; then
@@ -2208,7 +2357,7 @@ np_reuse_live() { # relative name, destination, sums file
 	[ -n "$live" ] && [ -f "$live" ] || return 1
 	expected=$(awk -v n="$rel" '$2 == n { print $1; exit }' "$sums")
 	[ -n "$expected" ] || return 1
-	bytes=$(stat -c '%s' "$live" 2>/dev/null || echo 0)
+	bytes=$(stat -L -c '%s' "$live" 2>/dev/null || echo 0)
 	if [ "${bytes:-0}" -ge 67108864 ]; then
 		np_progress_line "Checking the installed $rel ($(np_bytes_gib "$bytes") GiB). This is not a new download."
 	fi
@@ -2242,6 +2391,60 @@ np_require_arch() {
 		"This machine is $arch." \
 		"nextPYP's containers are built for x86_64 only." \
 		"Install on an x86_64 machine."
+}
+
+# 0 when staging holds a compute container that should replace the installed one.
+# A reused copy keeps the old timestamp. A download is newer or a different size.
+np_staged_container_is_new() { # version
+	local ver=$1 staged live ss ls sm lm
+	[ -n "${NP_CONTAINERS:-}" ] || np_load_paths
+	staged=$(np_container_staging "$ver")/pyp-$ver.sif
+	live=${NP_CONTAINERS:-}/pyp-$ver.sif
+	[ -f "$staged" ] || return 1
+	[ -f "$live" ] || return 0
+	[ "$(stat -c '%d:%i' "$staged" 2>/dev/null || true)" = "$(stat -c '%d:%i' "$live" 2>/dev/null || true)" ] && return 1
+	ss=$(stat -c '%s' "$staged" 2>/dev/null || echo 0)
+	ls=$(stat -c '%s' "$live" 2>/dev/null || echo 0)
+	[ "$ss" != "$ls" ] && return 0
+	sm=$(stat -c '%Y' "$staged" 2>/dev/null || echo 0)
+	lm=$(stat -c '%Y' "$live" 2>/dev/null || echo 0)
+	[ "$sm" -gt "$lm" ]
+}
+
+# The recorded version has no compute container. Start the download and return
+# without waiting. A partial file from an earlier attempt is resumed.
+np_background_missing_container() { # version
+	local ver=$1 dir cmd
+	dir=$(np_container_staging "$ver")
+	mkdir -p "$dir" "${NP_HERE:-}/logs"
+	if [ -f "$dir/pyp-$ver.sif.partial" ] && [ ! -e "$dir/pyp.sif.partial" ]; then
+		mv -f "$dir/pyp-$ver.sif.partial" "$dir/pyp.sif.partial"
+	fi
+	np_say "The compute container is missing. It will download in the background."
+	np_say "This upgrade will not wait. Watch it with: nextpyp fetch-status"
+	NP_CONTAINER_BACKGROUND=1
+	if [ -n "${NP_FETCH_SPAWN:-}" ]; then
+		"$NP_FETCH_SPAWN" >/dev/null 2>&1 &
+		return 0
+	fi
+	if [ -n "${NP_SYSTEMCTL:-}" ]; then
+		"$NP_SYSTEMCTL" start --no-block nextPYP-fetch >/dev/null 2>&1 && return 0
+	elif [ "$(id -u)" = 0 ]; then
+		systemctl start --no-block nextPYP-fetch >/dev/null 2>&1 && return 0
+	elif sudo -n systemctl start --no-block nextPYP-fetch >/dev/null 2>&1; then
+		return 0
+	fi
+	cmd=${NP_SCRIPT:-${NP_EXEC_COPY_PATH:-}}
+	if [ -z "$cmd" ]; then
+		cmd=$(command -v nextpyp 2>/dev/null || true)
+	fi
+	if [ -z "$cmd" ]; then
+		np_warn "Could not start the background download. Run: nextpyp fetch-containers"
+		return 0
+	fi
+	nohup "$cmd" fetch-containers >>"${NP_HERE:-}/logs/container-fetch.log" 2>&1 &
+	disown 2>/dev/null || true
+	np_say "Background download log: ${NP_HERE:-}/logs/container-fetch.log"
 }
 
 np_prefetch() { # version
@@ -2283,6 +2486,19 @@ np_prefetch() { # version
 			pyp.sif) dest=$cstage/pyp-$ver.sif ;;
 			*) dest=$stage/$rel ;;
 		esac
+		# The version is already recorded. A container that is already here is
+		# kept. A missing one is fetched in the background so this command
+		# does not sit on the 44 GiB download.
+		if [ "$rel" = "pyp.sif" ] && [ "$(np_installed_get version)" = "$ver" ] && [ -z "${PYP_DIST:-}" ]; then
+			if [ -f "$dest" ]; then
+				np_progress "already staged: $rel"
+			elif [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] || [ -s "$NP_CONTAINERS/pyp.sif" ]; then
+				np_say "Using the compute container already installed. This upgrade does not download it."
+			else
+				np_background_missing_container "$ver"
+			fi
+			continue
+		fi
 		if [ -f "$dest" ]; then
 			np_progress "already staged: $rel"
 			continue
@@ -3903,16 +4119,50 @@ np_finish_service() {
 	fi
 }
 
+# 0 when the recorded version needs no snapshot or activation.
+# A container download that was just started is still work: the ending says so
+# instead of claiming there was nothing to do.
+np_say_container_background() {
+	np_say "The compute container is downloading in the background."
+	np_say "Snapshot and activation are the remaining steps. They run after that download finishes."
+	np_say "Watch it with: nextpyp fetch-status"
+	np_say "When the download is verified, run this upgrade again to install the container."
+}
+
+np_upgrade_recorded_version() { # version
+	[ "$(np_installed_get version)" = "$1" ] || return 1
+	if np_staged_container_is_new "$1"; then
+		return 1
+	fi
+	if [ "${NP_CONTAINER_BACKGROUND:-}" = 1 ]; then
+		np_say_container_background
+		return 0
+	fi
+	np_activate "$1"
+	return 0
+}
+
 np_activate() { # version
 	local ver=$1 old stage cstage owner cmp keep_note
 	np_load_paths
 	np_require_owner
 	old=$(np_current_version)
-	# A repeated upgrade to the version already recorded does nothing.
+	# A repeated upgrade to the version already recorded does nothing, unless this
+	# run staged a new compute container. The version name "test" is reused.
 	# An interrupted swap is repaired by the journal before this is called.
-	if [ "$(np_installed_get version)" = "$ver" ]; then
+	if [ "$(np_installed_get version)" = "$ver" ] && ! np_staged_container_is_new "$ver"; then
+		if [ "${NP_CONTAINER_BACKGROUND:-}" = 1 ]; then
+			np_say_container_background
+			return 0
+		fi
 		np_say "nextPYP $ver is already installed and verified; nothing to do."
 		return 0
+	fi
+	if [ "$(np_installed_get version)" = "$ver" ]; then
+		np_say "nextPYP $ver is already recorded. This upgrade installs the container just downloaded."
+		NP_CHECK_SERVICE=1
+		NP_MANAGE_SERVICE=1
+		NP_SMOKE=1
 	fi
 	cmp=$(np_version_cmp "$ver" "$(np_installed_get version)")
 	if [ -n "$(np_installed_get version)" ] && [ "$cmp" -lt 0 ] && [ "${PYP_ALLOW_DOWNGRADE:-}" != "true" ]; then
@@ -3978,8 +4228,16 @@ np_activate() { # version
 
 	# Container: versioned file plus a symlink. A legacy regular file is renamed, never truncated.
 	local live=$NP_CONTAINERS/pyp.sif versioned=$NP_CONTAINERS/pyp-$ver.sif
-	if [ -f "$cstage/pyp-$ver.sif" ] && [ ! -f "$versioned" ]; then
-		np_mv "$cstage/pyp-$ver.sif" "$versioned"
+	if [ -f "$cstage/pyp-$ver.sif" ]; then
+		if [ -f "$versioned" ] && [ "$(stat -c '%d:%i' "$cstage/pyp-$ver.sif" 2>/dev/null || true)" != "$(stat -c '%d:%i' "$versioned" 2>/dev/null || true)" ]; then
+			local aside
+			aside=$(np_aside_dest "$NP_CONTAINERS" "$versioned")
+			np_say "Replacing $versioned. The previous file is $aside."
+			np_mv "$versioned" "$aside"
+			np_mv "$cstage/pyp-$ver.sif" "$versioned"
+		elif [ ! -f "$versioned" ]; then
+			np_mv "$cstage/pyp-$ver.sif" "$versioned"
+		fi
 	fi
 	if [ -f "$versioned" ]; then
 		chmod 0444 "$versioned" || np_warn "could not make $versioned read-only"
@@ -4734,7 +4992,13 @@ np_fetch_status_show() {
 	bytes=$(np_json_field "$path" bytes)
 	total=$(np_json_field "$path" total)
 	error=$(np_json_field "$path" error)
-	np_say "container download: $state ($bytes of $total bytes)"
+	if [ "$state" = "downloading" ] || [ "$state" = "verifying" ]; then
+		local label=download
+		[ "$state" = "verifying" ] && label=checksum
+		np_say "container download: $state ($bytes of $total bytes) $(np_fraction_bar "$bytes" "$total") $label"
+	else
+		np_say "container download: $state ($bytes of $total bytes)"
+	fi
 	if [ -n "$error" ]; then
 		np_say "error: $error"
 	fi

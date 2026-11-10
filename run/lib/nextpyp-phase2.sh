@@ -1385,8 +1385,19 @@ np_fetch_containers() {
 	touch "$dir/.done"
 	wait "$loop" 2>/dev/null || true
 	bytes=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
-	np_write_fetch_status verifying "$bytes" "$bytes" ""
+	np_write_fetch_status verifying 0 "$bytes" ""
 	np_say "verifying pyp.sif"
+	local expected="" sums actual
+	sums=${NP_HERE:-}/.staging/$ver/SHA256SUMS
+	if [ -f "$sums" ]; then
+		expected=$(awk -v n=pyp.sif '$2 == n { print $1; exit }' "$sums")
+	fi
+	actual=$(np_sha256_file "$dest")
+	if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
+		np_write_fetch_status failed "$bytes" "$bytes" "checksum mismatch"
+		np_warn "Checksum mismatch for pyp.sif."
+		return 4
+	fi
 	np_publish_fetched_container "$dest" "$ver"
 	np_write_fetch_status verified "$bytes" "$bytes" ""
 	np_say "container download: verified"

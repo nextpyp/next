@@ -386,8 +386,7 @@ np_load_ops() {
 # Stop, snapshot, and start only when the recorded version is actually changing.
 np_upgrade_go() {
 	NP_SCRIPT="$(realpath "$0")"
-	if [ "$(np_installed_get version)" = "$1" ]; then
-		np_activate "$1"
+	if np_upgrade_recorded_version "$1"; then
 		return
 	fi
 	np_show_release_notes "$1"
@@ -992,6 +991,9 @@ case "$1" in
       np_begin_transcript upgrade
     fi
     NP_PHASE_I=0
+    case "$upgrade_mode" in
+      prefetch | all) NP_UPGRADE=1 ;;
+    esac
     case "$upgrade_mode" in
       prefetch) NP_PHASE_N=1 ;;
       activate) NP_PHASE_N=2 ;;
