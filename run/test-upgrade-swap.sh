@@ -516,7 +516,19 @@ echo "23. doctor names the default trusted proxies for reverse-proxy login"
 AUTH=$SCRATCH/auth-install
 mkdir -p "$AUTH"
 printf 'auth = "reverse-proxy"\n' > "$AUTH/config.toml"
-NP_HERE=$AUTH np_doctor_auth | grep -q '127.0.0.1' || fail "doctor did not name the default trusted proxies"
+out=$(NP_HERE=$AUTH np_doctor_auth)
+printf '%s\n' "$out" | grep -q '127.0.0.1' || fail "doctor did not name the default trusted proxies"
+printf '%s\n' "$out" | grep -q 'Not authenticated, access denied' || fail "doctor did not name the login failure for a missing trustedProxies entry"
+printf 'auth = "reverse-proxy"\ntrustedProxies = [ "10.0.0.8" ]\n' > "$AUTH/config.toml"
+out=$(NP_HERE=$AUTH np_warn_missing_trusted_proxies)
+printf '%s\n' "$out" | grep -q 'Not authenticated' && fail "a listed proxy was reported as missing"
+printf 'auth = "login"\n' > "$AUTH/config.toml"
+out=$(NP_HERE=$AUTH np_warn_missing_trusted_proxies)
+printf '%s\n' "$out" | grep -q 'trustedProxies' && fail "login mode was told to set trustedProxies"
+printf 'auth = "reverse-proxy"\nwebhost = "http://next.example.edu/"\n' > "$AUTH/config.toml"
+box=$(NP_HERE=$AUTH np_summary 1.0.0)
+printf '%s\n' "$box" | grep -q 'trustedProxies: missing' || fail "the summary omitted a missing trustedProxies entry"
+grep -q 'np_warn_missing_trusted_proxies' "$ROOT/install" || fail "install does not warn about a missing trustedProxies entry"
 
 echo "24. root steps are printed as arguments, and root drops to the recorded owner"
 STEPS=$SCRATCH/root-steps.out

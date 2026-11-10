@@ -3929,6 +3929,10 @@ np_summary() { # version
 		rows+=("config: $config")
 		url=$(np_toml_get "$config" webhost)
 		[ -n "$url" ] && rows+=("url: $url")
+		if np_trusted_proxies_missing "$config"; then
+			rows+=("trustedProxies: missing — login says Not authenticated, access denied")
+			rows+=("fix: add the proxy address to web.trustedProxies in $config")
+		fi
 	fi
 	rows+=("start: $(np_summary_invoke start)")
 	rows+=("stop: $(np_summary_invoke stop)")
@@ -4961,6 +4965,29 @@ np_config_secret_mode() { # config path
 	return 1
 }
 
+# 0 when reverse-proxy login has no trustedProxies line. An empty list and a
+# missing key both mean loopback, but only a missing key is an old config.
+np_trusted_proxies_missing() { # config path, or the install config
+	local config=${1:-}
+	[ -n "$config" ] || config=$(np_config_file 2>/dev/null || true)
+	[ -n "$config" ] && [ -f "$config" ] || return 1
+	[ "$(np_toml_get "$config" auth)" = "reverse-proxy" ] || return 1
+	grep -qE '^[[:space:]]*trustedProxies[[:space:]]*=' "$config" && return 1
+	return 0
+}
+
+# Prints the login failure an old config hits, and returns 1 when it printed.
+np_warn_missing_trusted_proxies() { # config path, or the install config
+	np_trusted_proxies_missing "${1:-}" || return 0
+	local config=${1:-}
+	[ -n "$config" ] || config=$(np_config_file)
+	np_warn "$config has no web.trustedProxies."
+	np_say "Older configs omit that entry. The website then trusts a user header only from 127.0.0.1 and ::1."
+	np_say "A reverse-proxy login says: Not authenticated, access denied."
+	np_say "Add the proxy address to web.trustedProxies in $config, then restart nextPYP."
+	return 1
+}
+
 # Reverse-proxy login trusts the user header only from listed peers.
 np_doctor_auth() {
 	local config auth proxies host port header
@@ -4968,6 +4995,7 @@ np_doctor_auth() {
 	[ -f "$config" ] || return 0
 	auth=$(np_toml_get "$config" auth)
 	[ "$auth" = "reverse-proxy" ] || return 0
+	np_warn_missing_trusted_proxies "$config" || true
 	proxies=$(np_toml_get "$config" trustedProxies)
 	host=$(np_toml_get "$config" host)
 	port=$(np_toml_get "$config" port)

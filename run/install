@@ -1418,6 +1418,10 @@ if [ -f "$configPath" ]; then
   echo "Using existing configuration file: $configPath"
   # A previous uninstall can leave this symlink behind after the config file is gone.
   update_local_symlink "$configPath" "$hereConfigPath"
+  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
+  if [ -f "$ops_lib" ]; then
+    bash -c 'source "$1"; np_warn_missing_trusted_proxies "$2"' _ "$ops_lib" "$configPath" || true
+  fi
   if [ -n "${PYP_BINDS:-}${PYP_REMOTE:-}${PYP_AUTH:-}${PYP_SLURM_HOST:-}${PYP_WEBHOST:-}${PYP_DOMAIN:-}" ]; then
     echo "These install settings are not applied to an existing configuration."
     echo "Change them with: nextpyp config set <key> <value>"
