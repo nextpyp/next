@@ -2,7 +2,7 @@
 # Build the nightly nextPYP, reverse proxy, and pyp containers, publish the installer bundle,
 # sign it, and check the published tree.
 #
-# Usage: release-nightly.sh [--from <stage>] [--version <name>] [--help]
+# Usage: release-version.sh [--from <stage>] [--version <name>] [--help]
 #
 # Run this on the build host, inside tmux. Signing SSHes to the signing host,
 # where the release key lives (~/.gnupg-nextpyp-release).
@@ -30,7 +30,7 @@ HELP=0
 
 usage() {
 	cat <<'EOF'
-Usage: release-nightly.sh [--from <stage>] [--version <name>] [--help]
+Usage: release-version.sh [--from <stage>] [--version <name>] [--help]
 
 Build the nightly nextPYP, reverse proxy, and pyp containers, publish
 the installer bundle, sign it, and check the published tree.

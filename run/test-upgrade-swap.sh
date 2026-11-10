@@ -3370,11 +3370,11 @@ cmp -s "$PEBHOME/nextpyp-config" <(printf 'config\n') \
 [ ! -f "$PEBHOME/.staging/9/lib/nextpyp-phase2.sh" ] || fail "the staged wizard library was not moved"
 NP_HERE=$saved_here
 grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not download the SLURM template"
-grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish templates/default.peb"
-grep -q 'stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not stamp install-rprox"
-grep -q 'stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish reverse-proxy.sif"
+grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish templates/default.peb"
+grep -q 'stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not stamp install-rprox"
+grep -q 'stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish reverse-proxy.sif"
 grep -q 'dirname "$0"' "$ROOT/install-rprox" || fail "install-rprox saves the container in the caller's directory"
-grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not build the reverse proxy"
+grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not build the reverse proxy"
 if grep -q 'tls =' "$ROOT/../reverse-proxy.def"; then
 	fail "the reverse proxy start script runs tls as a command"
 fi
@@ -3468,7 +3468,7 @@ if printf '%s\n' "$store" | grep -q 'KiB'; then
 fi
 grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
 grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
-grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-nightly.sh" || fail "the nightly release does not publish the wizard library"
+grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish the wizard library"
 grep -q 'templates/default.peb' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name the installed template"
 
 echo "133. a second install names the lock holder's pid"
