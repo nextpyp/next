@@ -6918,6 +6918,9 @@ np_plan_sudo_helper() { # install directory
 	local service=${PYP_USER:-nextpyp}
 	local sg=${PYP_GROUP:-$service}
 	local sock=${PYP_LOCAL:-$here/local}/sock
+	# install does not create missing parents. Ubuntu often has no /usr/libexec.
+	np_root_add "Create the directory for the user-processor helper." \
+		install -d -o root -g root -m 0755 -- "$(dirname "$helper")"
 	np_root_add "Install the user-processor helper. It is not setuid." \
 		install -o root -g root -m 0755 "$here/user-processor" "$helper"
 	np_root_when_missing cmp -s "$here/user-processor" "$helper"

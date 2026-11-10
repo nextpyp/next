@@ -4160,6 +4160,10 @@ out=$(
 printf '%s\n' "$out" | grep -q 'Installing the user-switch helper' || fail "the helper steps did not announce themselves: $out"
 printf '%s\n' "$out" | grep -q '\[root\] groupadd --system labusers' || fail "the helper steps did not plan the group: $out"
 printf '%s\n' "$out" | grep -q '/usr/libexec/nextpyp/user-processor' || fail "the helper steps did not plan the helper: $out"
+printf '%s\n' "$out" | grep -q 'install -d -o root -g root -m 0755 -- /usr/libexec/nextpyp' || fail "the helper directory is not created: $out"
+dirline=$(printf '%s\n' "$out" | grep -n 'install -d -o root -g root -m 0755' | head -n 1 | cut -d: -f1)
+fileline=$(printf '%s\n' "$out" | grep -n 'install -o root -g root -m 0755' | head -n 1 | cut -d: -f1)
+[ -n "$dirline" ] && [ -n "$fileline" ] && [ "$dirline" -lt "$fileline" ] || fail "the helper directory is not created before the file: $out"
 out=$(NP_EUID=0 NP_HERE=$HELP PYP_USER_SWITCH=setuid np_run_sudo_helper_steps "$HELP" 2>&1) || fail "setuid mode failed: $out"
 [ -z "$out" ] || fail "setuid mode still planned the sudo helper: $out"
 grep -q 'np_run_sudo_helper_steps' "$ROOT/install" || fail "the installer never runs the sudo helper steps"
