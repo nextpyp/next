@@ -28,6 +28,21 @@ class TestContainerFetch : DescribeSpec({
 			banner.total.shouldBe(47244640256)
 		}
 
+		it("names a checksum in progress and keeps the amounts for the progress bar") {
+			val status = ContainerFetch.parse("""
+				{"state":"verifying","bytes":12478251008,"total":46942507008,"error":""}
+			""".trimIndent())
+			val text = ContainerFetch.blockMessage(status, containerExists = false)
+			text!!.shouldContain("being checked")
+			text.shouldContain("11.6 GiB of 43.7 GiB")
+			text.shouldNotContain("download finished")
+			val banner = ContainerFetch.banner(status, containerExists = false)
+			banner!!.state.shouldBe("verifying")
+			banner.bytes.shouldBe(12478251008)
+			banner.total.shouldBe(46942507008)
+			banner.message.shouldContain("being checked")
+		}
+
 		it("names a failed download instead of calling it a download in progress") {
 			val status = ContainerFetch.Status("failed", error = "connection reset")
 			val text = ContainerFetch.blockMessage(status, containerExists = false)

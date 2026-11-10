@@ -4992,10 +4992,10 @@ np_fetch_status_show() {
 	bytes=$(np_json_field "$path" bytes)
 	total=$(np_json_field "$path" total)
 	error=$(np_json_field "$path" error)
-	if [ "$state" = "downloading" ] || [ "$state" = "verifying" ]; then
-		local label=download
-		[ "$state" = "verifying" ] && label=checksum
-		np_say "container download: $state ($bytes of $total bytes) $(np_fraction_bar "$bytes" "$total") $label"
+	if [ "$state" = "verifying" ]; then
+		np_say "container checksum: $(np_fraction_bar "$bytes" "$total") $(np_hash_amount "$bytes" "$total")"
+	elif [ "$state" = "downloading" ]; then
+		np_say "container download: downloading ($bytes of $total bytes) $(np_fraction_bar "$bytes" "$total")"
 	else
 		np_say "container download: $state ($bytes of $total bytes)"
 	fi

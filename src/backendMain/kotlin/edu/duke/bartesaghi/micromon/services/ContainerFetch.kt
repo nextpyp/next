@@ -68,7 +68,7 @@ object ContainerFetch {
 		val progress = progress(status)
 		return when (status.state) {
 			"downloading" -> "The compute container is still downloading${progress}. Jobs cannot start until it is verified."
-			"verifying" -> "The compute container download finished and is being checked. Jobs cannot start until that check passes."
+			"verifying" -> "The compute container is being checked${progress}. Jobs cannot start until that check passes."
 			"failed" -> {
 				val why = status.error.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""
 				"The compute container download failed$why. Resume it with: $resumeCommand"
@@ -90,7 +90,7 @@ object ContainerFetch {
 		}
 		val message = when (status.state) {
 			"downloading" -> "The compute container is still downloading. Jobs cannot start until it is verified."
-			"verifying" -> "The compute container download finished and is being checked. Jobs cannot start until that check passes."
+			"verifying" -> "The compute container is being checked. Jobs cannot start until that check passes."
 			"failed" -> explain(status)
 			"verified" -> {
 				if (containerExists) {

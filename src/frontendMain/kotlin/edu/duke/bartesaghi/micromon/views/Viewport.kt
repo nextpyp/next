@@ -126,7 +126,7 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 			containerElem.addCssClass("failed")
 		}
 		containerElem.span(notice.message)
-		if (notice.state == "downloading" && notice.total > 0) {
+		if ((notice.state == "downloading" || notice.state == "verifying") && notice.total > 0) {
 			val fraction = (notice.bytes.toDouble() / notice.total.toDouble()).coerceIn(0.0, 1.0)
 			containerElem.div(classes = setOf("container-progress")) {
 				div(classes = setOf("container-progress-track")) {
@@ -134,11 +134,13 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 						width = CssSize(fraction * 100.0, UNIT.perc)
 					}
 				}
-				val left = (notice.total - notice.bytes).coerceAtLeast(0)
-				span(
-					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)}, ${formatFetchBytes(left)} left",
-					classes = setOf("container-progress-label")
-				)
+				val amount = if (notice.state == "verifying") {
+					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)} checked"
+				} else {
+					val left = (notice.total - notice.bytes).coerceAtLeast(0)
+					"${formatFetchBytes(notice.bytes)} of ${formatFetchBytes(notice.total)}, ${formatFetchBytes(left)} left"
+				}
+				span(amount, classes = setOf("container-progress-label"))
 			}
 		} else if (notice.state == "downloading" && notice.bytes > 0) {
 			containerElem.span(
