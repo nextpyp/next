@@ -1721,6 +1721,54 @@ fi
 help=$("$ROOT/install" --help)
 printf '%s\n' "$help" | grep -q -- '--replace' || fail "install --help does not name --replace"
 
+echo "66c. rollback restores files that ./install --replace moved aside"
+RB=$SCRATCH/replace-rollback
+DECOY=$SCRATCH/replace-decoy
+mkdir -p "$RB/exec/containers" "$DECOY" "$RB/shared"
+ln -s "$DECOY" "$RB/local"
+printf 'trap\n' > "$DECOY/trap.previous-9"
+printf 'old-web\n' > "$RB/nextPYP.sif.previous-9"
+printf 'new-web\n' > "$RB/nextPYP.sif"
+printf 'old-host\n' > "$RB/host-processor.previous-9"
+printf 'new-host\n' > "$RB/host-processor"
+printf 'old-container\n' > "$RB/exec/containers/pyp-previous-8.sif"
+printf 'new-container\n' > "$RB/exec/containers/pyp-test.sif"
+ln -s pyp-test.sif "$RB/exec/containers/pyp.sif"
+printf 'version = "test"\npreviousVersion = ""\nowner = "%s"\nlocalDir = "%s"\nsharedDir = "%s"\nsharedExecDir = "%s"\n' \
+	"$(id -un)" "$RB/local" "$RB/shared" "$RB/exec" > "$RB/installed.toml"
+printf 'PYP_USER=x\n' > "$RB/install.env"
+cat > "$SCRATCH/svc-idle" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$SCRATCH/svc-idle"
+set +e
+out=$(NP_HERE=$RB NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback 2>&1)
+rc=$?
+set -e
+[ "$rc" = 8 ] || fail "a replace rollback without --accept-migrated-db exited $rc, expected 8"
+printf '%s\n' "$out" | grep -q -- '--accept-migrated-db' || fail "a replace rollback did not ask for --accept-migrated-db"
+[ "$(cat "$RB/nextPYP.sif")" = "new-web" ] || fail "a refused replace rollback changed nextPYP.sif"
+NP_HERE=$RB NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >"$SCRATCH/replace-rollback.out"
+[ "$(cat "$RB/nextPYP.sif")" = "old-web" ] || fail "rollback did not restore nextPYP.sif"
+[ "$(cat "$RB/host-processor")" = "old-host" ] || fail "rollback did not restore the host processor"
+[ ! -L "$RB/exec/containers/pyp.sif" ] || fail "rollback left pyp.sif as a symlink"
+[ "$(cat "$RB/exec/containers/pyp.sif")" = "old-container" ] || fail "rollback did not restore pyp.sif"
+[ "$(cat "$RB/exec/containers/pyp-test.sif")" = "new-container" ] || fail "rollback removed the new container"
+[ "$(cat "$DECOY/trap.previous-9")" = "trap" ] || fail "rollback followed the local symlink"
+[ ! -f "$RB/installed.toml" ] || fail "rollback left the version record in place"
+find "$RB/.replaced" -name installed.toml | grep -q installed.toml || fail "rollback did not keep the version record"
+grep -q 'The current database was kept' "$SCRATCH/replace-rollback.out" || fail "rollback did not say the database was kept"
+HID=$SCRATCH/replace-hidden
+mkdir -p "$HID/.previous/4" "$HID/exec/containers"
+printf 'old-user\n' > "$HID/.previous/4/user-processor"
+printf 'new-user\n' > "$HID/user-processor"
+printf 'version = "test"\npreviousVersion = ""\nowner = "%s"\nsharedExecDir = "%s"\n' \
+	"$(id -un)" "$HID/exec" > "$HID/installed.toml"
+NP_HERE=$HID NP_SYSTEMCTL=$SCRATCH/svc-idle np_rollback --accept-migrated-db >/dev/null
+[ "$(cat "$HID/user-processor")" = "old-user" ] || fail "rollback did not restore a .previous copy"
+[ ! -f "$HID/.previous/4/user-processor" ] || fail "the .previous copy was left in place"
+
 echo "67. log directories are not readable by everyone"
 LOGMODE=$SCRATCH/log-mode
 mkdir -p "$LOGMODE/open"

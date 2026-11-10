@@ -4098,8 +4098,262 @@ np_install_usrbin() {
 	done
 }
 
+# 0 when every character is a digit. Process ids name the aside folders.
+np_aside_id_ok() {
+	case "$1" in
+		"" | *[!0-9]*) return 1 ;;
+	esac
+	return 0
+}
+
+np_aside_mtime() { # path
+	stat -c %Y -- "$1" 2>/dev/null || printf '0'
+}
+
+# Id of name.previous-<id> or pyp-previous-<id>.sif. Empty when it is not one of those.
+np_aside_legacy_id() { # basename
+	local base=$1 id
+	case "$base" in
+		pyp-previous-*.sif)
+			id=${base#pyp-previous-}
+			id=${id%.sif}
+			;;
+		*.previous-*)
+			id=${base##*.previous-}
+			;;
+		*) return 1 ;;
+	esac
+	np_aside_id_ok "$id" || return 1
+	printf '%s' "$id"
+}
+
+# Live path an aside file replaces.
+np_aside_legacy_live() { # aside path, id
+	local aside=$1 id=$2 base
+	base=$(basename "$aside")
+	case "$base" in
+		pyp-previous-"$id".sif)
+			printf '%s/pyp.sif' "$(dirname "$aside")"
+			;;
+		*)
+			printf '%s' "${aside%.previous-$id}"
+			;;
+	esac
+}
+
+# Files left by ./install --replace. Skips data folders reached through symlinks.
+np_aside_legacy_files() { # root, also the old container name
+	local root=$1 extra=$2
+	[ -n "$root" ] && [ -d "$root" ] || return 0
+	if [ "$extra" = 1 ]; then
+		find -P "$root" \
+			\( -name .previous -o -name .replaced -o -name .staging -o -name logs \
+				-o -name local -o -name shared -o -name sharedExec \) -prune -o \
+			-type f \( -name '*.previous-[0-9]*' -o -name 'pyp-previous-[0-9]*.sif' \) -print
+	else
+		find -P "$root" \
+			\( -name .previous -o -name .replaced -o -name .staging -o -name logs \
+				-o -name local -o -name shared -o -name sharedExec \) -prune -o \
+			-type f -name '*.previous-[0-9]*' -print
+	fi
+}
+
+# "mtime id" for the newest .previous/<id> directory.
+np_aside_hidden_newest() { # root
+	local root=$1 d id m best_m=0 best_id=""
+	[ -n "$root" ] && [ -d "$root/.previous" ] || return 0
+	for d in "$root"/.previous/[0-9]*; do
+		[ -d "$d" ] || continue
+		id=$(basename "$d")
+		np_aside_id_ok "$id" || continue
+		m=$(np_aside_mtime "$d")
+		if [ "$m" -gt "$best_m" ]; then
+			best_m=$m
+			best_id=$id
+		fi
+	done
+	[ -n "$best_id" ] || return 0
+	printf '%s %s\n' "$best_m" "$best_id"
+}
+
+# "mtime id" for the newest name.previous-<id> group.
+np_aside_legacy_newest() { # root, include pyp-previous-<id>.sif
+	local root=$1 extra=$2 f id m
+	declare -A newest=()
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		id=$(np_aside_legacy_id "$(basename "$f")") || continue
+		m=$(np_aside_mtime "$f")
+		if [ -z "${newest[$id]:-}" ] || [ "$m" -gt "${newest[$id]}" ]; then
+			newest[$id]=$m
+		fi
+	done < <(np_aside_legacy_files "$root" "$extra")
+	local best_m=0 best_id="" one
+	[ "${#newest[@]}" -gt 0 ] || return 0
+	for one in "${!newest[@]}"; do
+		if [ "${newest[$one]}" -gt "$best_m" ]; then
+			best_m=${newest[$one]}
+			best_id=$one
+		fi
+	done
+	[ -n "$best_id" ] || return 0
+	printf '%s %s\n' "$best_m" "$best_id"
+}
+
+# "hidden|legacy mtime id", preferring the newer of the two layouts.
+np_aside_choice() { # root, include the old container name
+	local root=$1 extra=$2 hidden legacy hm hi lm li kind m id
+	hidden=$(np_aside_hidden_newest "$root")
+	legacy=$(np_aside_legacy_newest "$root" "$extra")
+	hm=${hidden%% *}; hi=${hidden#* }
+	lm=${legacy%% *}; li=${legacy#* }
+	[ -n "$hidden" ] || hm=0
+	[ -n "$legacy" ] || lm=0
+	if [ "$hm" -eq 0 ] && [ "$lm" -eq 0 ]; then
+		return 1
+	fi
+	if [ "$hm" -ge "$lm" ]; then
+		kind=hidden; m=$hm; id=$hi
+	else
+		kind=legacy; m=$lm; id=$li
+	fi
+	printf '%s %s %s\n' "$kind" "$m" "$id"
+}
+
+# 0 when a replace left program files or a container to restore.
+np_replace_aside_any() {
+	np_aside_choice "$NP_HERE" 0 >/dev/null 2>&1 && return 0
+	np_aside_choice "${NP_CONTAINERS:-}" 1 >/dev/null 2>&1 && return 0
+	return 1
+}
+
+# Move a container as the account that can write the folder, and record the undo.
+np_mv_owned() { # directory, source, destination
+	local dir=$1 src=$2 dest=$3
+	np_as_dir_owner "$dir" mkdir -p "$(dirname "$dest")" || return 1
+	np_as_dir_owner "$dir" mv -f -- "$src" "$dest" || return 1
+	printf 'mv -- %q %q\n' "$dest" "$src" >> "$NP_JOURNAL"
+}
+
+np_restore_one() { # owner dir or empty, source, destination, replaced root, live root
+	local owner=$1 src=$2 dest=$3 replaced=$4 live_root=$5 rel
+	case "$dest" in
+		"$live_root"/*) rel=${dest#"$live_root"/} ;;
+		*) np_fail "$NP_PREFLIGHT" \
+			"Refusing to restore $dest." \
+			"That path is outside $live_root." \
+			"The aside file was left at $src." ;;
+	esac
+	if [ -e "$dest" ] || [ -L "$dest" ]; then
+		if [ -n "$owner" ]; then
+			np_mv_owned "$owner" "$dest" "$replaced/$rel" || np_fail "$NP_PREFLIGHT" \
+				"Could not move $dest aside." \
+				"Root cannot rename files on a root_squash export. This step runs as the folder owner." \
+				"The previous file is still $src."
+		else
+			np_mv "$dest" "$replaced/$rel"
+		fi
+	fi
+	if [ -n "$owner" ]; then
+		np_mv_owned "$owner" "$src" "$dest" || np_fail "$NP_PREFLIGHT" \
+			"Could not restore $dest." \
+			"Root cannot rename files on a root_squash export. This step runs as the folder owner." \
+			"The previous file is still $src."
+	else
+		np_mv "$src" "$dest"
+	fi
+	np_say "Restored $dest"
+}
+
+# Put back the files ./install --replace moved aside. There is no database snapshot.
+np_rollback_replaced() { # --accept-migrated-db | --with-db | ""
+	local opt=${1:-} prog cont kind m id stamp replaced
+	np_load_paths
+	if [ "$opt" = "--with-db" ]; then
+		np_fail "$NP_REFUSED" \
+			"This replace did not snapshot the database." \
+			"./install --replace keeps the current database and does not copy local/db." \
+			"Re-run with --accept-migrated-db to restore the program files only."
+	fi
+	if [ "$opt" != "--accept-migrated-db" ]; then
+		np_fail "$NP_REFUSED" \
+			"This install replaced the program files and did not snapshot the database." \
+			"The database may have been migrated when the new website started." \
+			"Re-run with --accept-migrated-db to restore the program files and keep the current database."
+	fi
+	prog=$(np_aside_choice "$NP_HERE" 0 || true)
+	cont=$(np_aside_choice "${NP_CONTAINERS:-}" 1 || true)
+	if [ -z "$prog" ] && [ -z "$cont" ]; then
+		np_fail "$NP_REFUSED" \
+			"No previous version is recorded." \
+			"installed.toml has no previousVersion, and no replaced files were kept." \
+			"Install the older version with PYP_ALLOW_DOWNGRADE=true."
+	fi
+	NP_MANAGE_SERVICE=1
+	np_stop_service
+	np_begin_activation
+	: > "$NP_JOURNAL"
+	stamp=$(date -u +%Y%m%dT%H%M%SZ)
+	if [ -n "$prog" ]; then
+		kind=${prog%% *}; prog=${prog#* }; m=${prog%% *}; id=${prog#* }
+		replaced=$NP_HERE/.replaced/$stamp
+		mkdir -p "$replaced"
+		if [ "$kind" = "hidden" ]; then
+			np_say "Restoring program files from $NP_HERE/.previous/$id."
+			local rel
+			while IFS= read -r rel || [ -n "$rel" ]; do
+				[ -n "$rel" ] || continue
+				np_restore_one "" "$NP_HERE/.previous/$id/$rel" "$NP_HERE/$rel" "$replaced" "$NP_HERE"
+			done < <(find -P "$NP_HERE/.previous/$id" -type f -printf '%P\n')
+			rmdir "$NP_HERE/.previous/$id" 2>/dev/null || true
+		else
+			np_say "Restoring program files from *.previous-$id."
+			local f live
+			while IFS= read -r f || [ -n "$f" ]; do
+				[ -n "$f" ] || continue
+				[ "$(np_aside_legacy_id "$(basename "$f")")" = "$id" ] || continue
+				live=$(np_aside_legacy_live "$f" "$id")
+				np_restore_one "" "$f" "$live" "$replaced" "$NP_HERE"
+			done < <(np_aside_legacy_files "$NP_HERE" 0)
+		fi
+	fi
+	if [ -n "$cont" ] && [ -n "${NP_CONTAINERS:-}" ] && [ -d "$NP_CONTAINERS" ]; then
+		kind=${cont%% *}; cont=${cont#* }; m=${cont%% *}; id=${cont#* }
+		replaced=$NP_CONTAINERS/.replaced/$stamp
+		if [ "$kind" = "hidden" ]; then
+			np_say "Restoring the compute container from $NP_CONTAINERS/.previous/$id."
+			local rel
+			while IFS= read -r rel || [ -n "$rel" ]; do
+				[ -n "$rel" ] || continue
+				np_restore_one "$NP_CONTAINERS" "$NP_CONTAINERS/.previous/$id/$rel" "$NP_CONTAINERS/$rel" "$replaced" "$NP_CONTAINERS"
+			done < <(find -P "$NP_CONTAINERS/.previous/$id" -type f -printf '%P\n')
+			np_as_dir_owner "$NP_CONTAINERS" rmdir "$NP_CONTAINERS/.previous/$id" 2>/dev/null || true
+		else
+			np_say "Restoring the compute container from the previous-$id copy."
+			local f live
+			while IFS= read -r f || [ -n "$f" ]; do
+				[ -n "$f" ] || continue
+				[ "$(np_aside_legacy_id "$(basename "$f")")" = "$id" ] || continue
+				live=$(np_aside_legacy_live "$f" "$id")
+				np_restore_one "$NP_CONTAINERS" "$f" "$live" "$replaced" "$NP_CONTAINERS"
+			done < <(np_aside_legacy_files "$NP_CONTAINERS" 1)
+		fi
+	fi
+	if [ -f "$(np_installed_file)" ]; then
+		np_mv "$(np_installed_file)" "$NP_HERE/.replaced/$stamp/installed.toml"
+		np_say "The version record was set aside. This tree no longer claims the replaced install."
+	fi
+	if [ -f "$NP_HERE/install.env" ]; then
+		np_mv "$NP_HERE/install.env" "$NP_HERE/.replaced/$stamp/install.env"
+	fi
+	np_end_activation
+	np_start_service || np_warn "Could not start the previous version. Run: nextpyp start"
+	np_say "Rolled back the replaced files. The copies this install wrote are in .replaced/$stamp."
+	np_say "The current database was kept."
+}
+
 np_rollback() { # --with-db | --accept-migrated-db | ""
-	local opt=$1
+	local opt=${1:-}
 	np_load_paths
 	np_require_owner
 	if [ -f "$NP_HERE/.swap-in-progress" ]; then
@@ -4110,10 +4364,20 @@ np_rollback() { # --with-db | --accept-migrated-db | ""
 	local cur old prev
 	cur=$(np_installed_get version)
 	old=$(np_installed_get previousVersion)
-	if [ -z "$cur" ] || [ -z "$old" ]; then
+	if [ -z "$old" ]; then
+		if np_replace_aside_any; then
+			np_rollback_replaced "$opt"
+			return 0
+		fi
 		np_fail "$NP_REFUSED" \
 			"No previous version is recorded." \
 			"installed.toml has no previousVersion." \
+			"Install the older version with PYP_ALLOW_DOWNGRADE=true."
+	fi
+	if [ -z "$cur" ]; then
+		np_fail "$NP_REFUSED" \
+			"No previous version is recorded." \
+			"installed.toml has no version." \
 			"Install the older version with PYP_ALLOW_DOWNGRADE=true."
 	fi
 	prev=$NP_HERE/previous/$old
