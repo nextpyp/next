@@ -114,7 +114,7 @@ NP_UNITS="nextPYP nextPYP-rprox nextPYP-fetch nextPYP-prune.service nextPYP-prun
 NP_USER_UNITS="nextpyp"
 
 # Host Apptainer package installed by PYP_INSTALL_DEPS=true.
-# pyp/docs/start/install-web.rst must name this same version.
+# pyp/docs/start/install.rst must name this same version.
 NP_APPTAINER_VERSION=1.3.4
 
 np_tty() {
@@ -1814,8 +1814,8 @@ np_fetch_file() { # url, dest, dist-relative, required
 					progress=( -nv --progress=bar:force )
 				else
 					progress=( -nv --progress=dot:giga )
+					np_tty_say "Downloading $rel"
 				fi
-				np_tty_say "Downloading $rel"
 				;;
 			*)
 				progress=( -q )

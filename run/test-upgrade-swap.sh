@@ -2185,7 +2185,7 @@ grep -q '^   operate$' "$PYDOCS/index.rst" || fail "the start toctree does not l
 echo "81. the security page is linked from the install page and the start toctree"
 PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start
 [ -f "$PYDOCS/security.rst" ] || fail "the security page is missing"
-grep -q ':doc:`security`' "$PYDOCS/install-web.rst" || fail "the install page does not link the security page"
+grep -q ':doc:`security`' "$PYDOCS/install.rst" || fail "the install page does not link the security page"
 grep -q '^   security$' "$PYDOCS/index.rst" || fail "the start toctree does not list security"
 
 echo "82. troubleshooting quotes the installer messages that already exist"
@@ -2216,10 +2216,10 @@ grep -q 'nextpyp backup-db' "$PYDOCS/backup-restore.rst" || fail "the backup pag
 grep -q 'rollback --with-db' "$PYDOCS/backup-restore.rst" || fail "the backup page does not name rollback --with-db"
 grep -q ':doc:`backup-restore`' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not link the backup page"
 
-echo "85. the install page names which account does what"
-grep -q 'Which user runs what' "$PYDOCS/install-web.rst" || fail "the install page has no account table"
-grep -q 'PYP_ADMIN_GROUP' "$PYDOCS/install-web.rst" || fail "the account table does not name the admin group"
-grep -q 'Service account' "$PYDOCS/install-web.rst" || fail "the account table does not name the service account"
+echo "85. the security page names which account does what"
+grep -q 'Which user runs what' "$PYDOCS/security.rst" || fail "the security page has no account table"
+grep -q 'PYP_ADMIN_GROUP' "$PYDOCS/security.rst" || fail "the account table does not name the admin group"
+grep -q 'Service account' "$PYDOCS/security.rst" || fail "the account table does not name the service account"
 
 echo "86. the offline page names PYP_DIST and is linked from the install page"
 # Offline / package / Ansible install pages are temporarily unpublished (:orphan:).
@@ -2228,8 +2228,8 @@ echo "86. the offline page names PYP_DIST and is linked from the install page"
 grep -q 'PYP_DIST=/path/to/release ./install' "$PYDOCS/install-offline.rst" || fail "the offline page does not show PYP_DIST"
 grep -q 'PYP_DIST' "$PYDOCS/security.rst" || fail "the security page does not name PYP_DIST"
 
-echo "87. the SLURM page names the nosuid refusal and the GPU smoke check"
-grep -q 'mounted nosuid' "$PYDOCS/attach-slurm.rst" || fail "the SLURM page does not name the nosuid refusal"
+echo "87. the SLURM page names the GPU smoke check"
+grep -q 'nosuid' "$PYDOCS/linked-users.rst" || fail "the linked-users page does not name the nosuid refusal"
 grep -q 'The compute container did not see the GPU.' "$PYDOCS/attach-slurm.rst" || fail "the SLURM page does not name the GPU smoke check"
 
 echo "88. the remote-access page names the trusted-proxy list"
@@ -2237,11 +2237,11 @@ grep -q 'web.trustedProxies' "$PYDOCS/enable-remote-access.rst" || fail "the rem
 grep -q 'outside the trusted list' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not quote the doctor warning"
 grep -q ':doc:`security`' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not link the security page"
 
-echo "89. the login page names the user-add refusals and reverse-proxy trust"
-grep -q 'cannot open' "$PYDOCS/enable-login.rst" || fail "the login page does not name the shared-folder refusal"
-grep -q 'mounted nosuid' "$PYDOCS/enable-login.rst" || fail "the login page does not name the nosuid refusal"
-grep -q 'web.trustedProxies' "$PYDOCS/enable-login.rst" || fail "the login page does not name the trusted-proxy list"
-grep -q ':doc:`enable-remote-access`' "$PYDOCS/enable-login.rst" || fail "the login page does not link remote access"
+echo "89. the linked-users page names the user-add refusals"
+grep -q 'cannot open' "$PYDOCS/linked-users.rst" || fail "the linked-users page does not name the shared-folder refusal"
+grep -q 'nosuid' "$PYDOCS/linked-users.rst" || fail "the linked-users page does not name the nosuid refusal"
+grep -q 'web.trustedProxies' "$PYDOCS/enable-remote-access.rst" || fail "the remote-access page does not name the trusted-proxy list"
+grep -q ':doc:`enable-remote-access`' "$PYDOCS/security.rst" || fail "the security page does not link remote access"
 
 echo "90. the configuration reference explains diff, backups, and a world-readable secret"
 REF=$(cd "$ROOT/../.." && pwd)/pyp/docs/reference/config.rst
@@ -2258,7 +2258,7 @@ grep -q '0444' "$CLI" || fail "the CLI page does not name the container mode"
 echo "92. the upgrade page upgrades with nextpyp upgrade, and the install page does not re-run the installer"
 grep -q 'nextpyp upgrade 0.7.6' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not show nextpyp upgrade"
 grep -q 'Nothing to do' "$PYDOCS/upgrade.rst" || fail "the upgrade page does not name the nothing-to-do message"
-if grep -q 'systemctl stop nextPYP' "$PYDOCS/install-web.rst"; then
+if grep -q 'systemctl stop nextPYP' "$PYDOCS/install.rst"; then
 	fail "the install page still says to stop the service and rerun the installer"
 fi
 
@@ -2444,7 +2444,7 @@ set -e
 echo "104. PYP_INSTALL_DEPS adds the distro package steps and the Ubuntu AppArmor profile"
 ver=$(sed -n 's/^NP_APPTAINER_VERSION=//p' "$ROOT/lib/nextpyp-ops.sh")
 [ -n "$ver" ] || fail "the installer does not pin an Apptainer version"
-DOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst
+DOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install.rst
 grep -q 'PYP_INSTALL_DEPS' "$DOCS" || fail "the install page does not name PYP_INSTALL_DEPS"
 grep -q "apptainer_${ver}_amd64.deb" "$DOCS" || fail "the install page does not name Apptainer $ver"
 grep -q 'np_run_install_deps' "$ROOT/install" || fail "install does not run the dependency steps"
@@ -2693,7 +2693,9 @@ printf 'version = "1"\nsharedExecDir = "%s"\n' "$HAVE" > "$HAVE/installed.toml"
 printf 'old\n' > "$HAVE/containers/pyp.sif"
 cat > "$SCRATCH/cli-hang" << EOF
 #!/bin/sh
-touch "$SCRATCH/cli-hang.mark"
+if [ "\$1" = container ]; then
+	touch "$SCRATCH/cli-hang.mark"
+fi
 printf '%s\\n' /should/not/win
 EOF
 chmod +x "$SCRATCH/cli-hang"
@@ -3070,7 +3072,7 @@ rc=$?
 set -e
 [ "$rc" = 3 ] || fail "an aarch64 prefetch exited $rc, expected 3"
 [ ! -d "$stage" ] || fail "an aarch64 prefetch created a staging directory"
-grep -q 'x86_64 only' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not name the architecture"
+grep -q '``x86_64`` only' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install.rst" || fail "the install page does not name the architecture"
 
 echo "122. the docs name the residual wget -O risk"
 PYDOCS=$(cd "$ROOT/../.." && pwd)/pyp/docs
@@ -3946,7 +3948,7 @@ printf 'auth = "reverse-proxy"\n' > "$AUTH/config.toml"
 out=$(NP_HERE=$AUTH np_doctor_auth)
 printf '%s\n' "$out" | grep -q 'The /pyp path uses a token.' || fail "doctor did not name the /pyp token"
 printf '%s\n' "$out" | grep -q 'Drop a client-supplied X-userid' || fail "doctor did not say to drop the client header"
-page=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/enable-login.rst
+page=$(cd "$ROOT/../.." && pwd)/pyp/docs/start/enable-remote-access.rst
 grep -q 'proxy_set_header X-userid ""' "$page" || fail "the login page has no nginx snippet"
 grep -q 'RequestHeader unset X-userid' "$page" || fail "the login page has no Apache snippet"
 grep -q 'without an interactive login page' "$page" || fail "the login page does not say to forward /pyp"
@@ -4055,7 +4057,7 @@ printf '%s\n' "$ok" | grep -q "runs as uid $uid" || fail "doctor did not accept 
 grep -q 'np_prove_user_processor' "$ROOT/nextpyp" || fail "user-add does not prove the new helper"
 grep -q -- '--expect-uid' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/linux/userprocessor/UserSwitchCommands.kt" || fail "the website does not pass --expect-uid"
 grep -q 'setuid bit did not change the user' "$ROOT/../src/userProcessor/src/identity.rs" || fail "user-processor does not refuse a uid mismatch"
-grep -q -- '--expect-uid' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/attach-slurm.rst" || fail "the SLURM page does not name --expect-uid"
+grep -q -- '--expect-uid' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/linked-users.rst" || fail "the linked-users page does not name --expect-uid"
 
 echo "148. a release check keeps its error text in the install directory"
 PRE=$SCRATCH/preflight-home
@@ -4152,9 +4154,9 @@ grep -q 'Downloading cli/pyp.sh' "$SCRATCH/quiet-small.out" || fail "a small fil
 NP_WGET=$SCRATCH/wget-record NP_WGET_LOG=$SCRATCH/wget-sif.log \
 	np_fetch_file "https://nextpyp.app/files/pyp/1/pyp.sif" "$QUIETDL/pyp.sif" "pyp.sif" 1 \
 	>"$SCRATCH/quiet-sif.out"
-grep -q -- '--progress=bar:force' "$SCRATCH/wget-sif.log" || fail "a container download lost its progress bar: $(cat "$SCRATCH/wget-sif.log")"
+grep -q -- '--progress=dot:giga' "$SCRATCH/wget-sif.log" || fail "a container download through a pipe lost its progress: $(cat "$SCRATCH/wget-sif.log")"
 grep -q '^-nv ' "$SCRATCH/wget-sif.log" || fail "a container download still prints the connection report"
-grep -q 'Downloading pyp.sif' "$SCRATCH/quiet-sif.out" && fail "a container download also printed a file line"
+grep -q 'Downloading pyp.sif' "$SCRATCH/quiet-sif.out" || fail "a piped container download was not named"
 grep -q 'wgetquiet=' "$ROOT/install" || fail "the installer still uses the verbose wget options for every file"
 
 echo "151. an Apptainer that cannot read its configuration stops the install"
@@ -4195,7 +4197,7 @@ out=$(NP_EUID=0 NP_APPTAINER=$SCRATCH/apptainer-ok NP_APPTAINER_CONF=$CONF/appta
 printf '%s\n' "$out" | grep -q 'Apptainer: apptainer version 1.3.4' || fail "a readable configuration was refused: $out"
 grep -q 'np_require_apptainer' "$ROOT/install" || fail "install does not check that Apptainer runs"
 grep -q 'for script in uninstall install-rprox' "$ROOT/install" || fail "install does not make uninstall executable"
-grep -q 'apptainer --version' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say Apptainer is run"
+grep -q 'apptainer --version' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install.rst" || fail "the install page does not say Apptainer is run"
 
 echo "152. an administrator start runs as the service account"
 SW=$SCRATCH/as-service
@@ -4307,7 +4309,7 @@ out=$(
 )
 printf '%s\n' "$out" | grep -q 'DIR=/tmp/nextpyp' || fail "a cancelled wizard did not restore the install directory: $out"
 printf '%s\n' "$out" | grep -q 'Using the answers saved' && fail "a cancelled wizard skipped the questions"
-grep -q 'The next ``./install`` uses those answers' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install-web.rst" || fail "the install page does not say a re-run uses the saved answers"
+grep -q 'They are used again only if the install did not finish' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/install.rst" || fail "the install page does not say when saved answers are reused"
 
 echo "154. a command outside the install tree finds the library, and a failed fetch unit is replaced"
 FIND=$SCRATCH/find-install
@@ -4334,10 +4336,12 @@ exit 0
 EOF
 chmod 0755 "$SCRATCH/userctl" "$SCRATCH/systemd-run"
 : > "$SCRATCH/userctl.log"
-PYP_FETCH=background NP_USER_SYSTEMD=1 NP_HERE=$FIND/install NP_SCRIPT=$FIND/install/nextpyp \
-	NP_SYSTEMCTL_USER=$SCRATCH/userctl NP_USERCTL_LOG=$SCRATCH/userctl.log \
-	NP_SYSTEMD_RUN=$SCRATCH/systemd-run NP_RUN_LOG=$SCRATCH/systemd-run.log \
-	np_enable_background_fetch >"$SCRATCH/fetch-replace.out"
+(
+	PYP_FETCH=background NP_USER_SYSTEMD=1 NP_HERE=$FIND/install NP_SCRIPT=$FIND/install/nextpyp \
+		NP_SYSTEMCTL_USER=$SCRATCH/userctl NP_USERCTL_LOG=$SCRATCH/userctl.log \
+		NP_SYSTEMD_RUN=$SCRATCH/systemd-run NP_RUN_LOG=$SCRATCH/systemd-run.log \
+		np_enable_background_fetch >"$SCRATCH/fetch-replace.out"
+)
 grep -q 'Replacing the previous nextpyp-fetch service.' "$SCRATCH/fetch-replace.out" || fail "a loaded fetch unit was not replaced"
 grep -q -- '--user stop nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old fetch unit was not stopped"
 grep -q -- '--user reset-failed nextpyp-fetch' "$SCRATCH/userctl.log" || fail "the old fetch unit was not cleared"
@@ -4478,9 +4482,9 @@ out=$(PYP_AUTH=login PYP_FETCH=background PYP_CREATE=true PYP_INSTALL_DEPS=true 
 [ -z "$out" ] || fail "matching answers still printed the command-line note: $out"
 EXIST=$SCRATCH/existing-fetch
 mkdir -p "$EXIST/local"
-mode=$(np_fetch_mode "$EXIST")
+mode=$(unset PYP_FETCH; np_fetch_mode "$EXIST")
 [ "$mode" = "background" ] || fail "an existing install waited for the compute container, got ${mode:-empty}"
-mode=$(np_fetch_mode "$SCRATCH/brand-new-fetch")
+mode=$(unset PYP_FETCH; np_fetch_mode "$SCRATCH/brand-new-fetch")
 [ -z "$mode" ] || fail "a fresh command-line install no longer waits, got $mode"
 mode=$(PYP_FETCH=wait np_fetch_mode "$EXIST")
 [ "$mode" = "wait" ] || fail "an explicit wait was replaced with $mode"
