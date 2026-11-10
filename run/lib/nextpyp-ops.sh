@@ -5077,35 +5077,60 @@ np_symlinks_work() { # directory
 	if [ "${NP_SYMLINKS:-}" = 1 ]; then
 		return 0
 	fi
-	[ -d "$1" ] && [ -w "$1" ] || return 0
+	[ -d "$1" ] || return 0
+	np_as_dir_owner "$1" test -w "$1" || return 0
 	probe=$1/.symlink-probe-$$
-	rm -f "$probe"
-	if ln -s "probe-target" "$probe" 2>/dev/null && [ -L "$probe" ]; then
-		rm -f "$probe"
+	np_as_dir_owner "$1" rm -f "$probe"
+	if np_as_dir_owner "$1" ln -s "probe-target" "$probe" 2>/dev/null && [ -L "$probe" ]; then
+		np_as_dir_owner "$1" rm -f "$probe"
 		return 0
 	fi
-	rm -f "$probe"
+	np_as_dir_owner "$1" rm -f "$probe"
 	return 1
+}
+
+# Root on a root_squash export cannot rename files in a folder it does not own.
+# The download already ran as that owner. Publishing the container must too.
+# NP_DIR_OWNER replaces the stat result in tests. Not root, or a root-owned
+# folder, runs the command directly.
+np_as_dir_owner() { # directory, command...
+	local dir=$1 owner
+	shift
+	if [ "$(np_euid)" = 0 ]; then
+		if [ -n "${NP_DIR_OWNER+x}" ]; then
+			owner=$NP_DIR_OWNER
+		elif [ -d "$dir" ]; then
+			owner=$(stat -c '%U' "$dir" 2>/dev/null || true)
+		fi
+		case "$owner" in
+			"" | root) ;;
+			*)
+				np_sudo_cmd -u "$owner" -- "$@"
+				return
+				;;
+		esac
+	fi
+	"$@"
 }
 
 # Point pyp.sif at a versioned container. Without symlinks, hardlink or copy a regular file.
 np_retarget_container() { # basename, containers directory
 	local base=$1 dir=$2 live=$2/pyp.sif
 	if np_symlinks_work "$dir"; then
-		ln -sfn "$base" "$dir/.pyp.sif.new"
-		mv -f "$dir/.pyp.sif.new" "$live"
-		rm -f "$dir/.no-symlinks"
+		np_as_dir_owner "$dir" ln -sfn "$base" "$dir/.pyp.sif.new" || return 1
+		np_as_dir_owner "$dir" mv -f "$dir/.pyp.sif.new" "$live" || return 1
+		np_as_dir_owner "$dir" rm -f "$dir/.no-symlinks"
 		return 0
 	fi
 	: > "$dir/.no-symlinks"
 	np_warn "This filesystem cannot make symlinks in $dir."
 	np_say "pyp.sif will be a regular file. Running jobs are not pinned to a container version."
-	rm -f "$live"
-	if ln "$dir/$base" "$live" 2>/dev/null; then
+	np_as_dir_owner "$dir" rm -f "$live"
+	if np_as_dir_owner "$dir" ln "$dir/$base" "$live" 2>/dev/null; then
 		np_say "pyp.sif is another name for $base."
 		return 0
 	fi
-	cp -a --reflink=auto "$dir/$base" "$live"
+	np_as_dir_owner "$dir" cp -a --reflink=auto "$dir/$base" "$live" || return 1
 	np_say "Copied $base to pyp.sif."
 }
 
@@ -7654,26 +7679,44 @@ np_install_publish_tree() { # here, version, shared-exec
 	np_install_publish_dir "$stage/templates" "$here/templates"
 	np_install_publish_dir "$stage/cli" "$here/cli"
 	if [ -f "$cstage/pyp.sif" ]; then
-		mkdir -p "$execdir/containers"
+		np_as_dir_owner "$execdir/containers" mkdir -p "$execdir/containers" || np_fail "$NP_PREFLIGHT" \
+			"Could not create $execdir/containers." \
+			"The account that owns this folder could not write there." \
+			"The staged container was kept at $cstage/pyp.sif."
 		final=$execdir/containers/pyp-$ver.sif
+		placed=0
 		if [ -e "$final" ] && [ "${NP_FORCE:-}" = 1 ]; then
 			np_say "Replacing $final. The previous file is $final.previous-$$."
-			mv -f "$final" "$final.previous-$$"
-			mv -f "$cstage/pyp.sif" "$final"
-			chmod 0444 "$final"
+			np_as_dir_owner "$execdir/containers" mv -f "$final" "$final.previous-$$" || np_fail "$NP_PREFLIGHT" \
+				"Could not move the previous container aside." \
+				"Expected to move $final to $final.previous-$$." \
+				"The staged container was kept at $cstage/pyp.sif."
+			placed=1
 		elif [ -e "$final" ]; then
 			np_warn "$final already exists and was not replaced."
 		else
-			mv -f "$cstage/pyp.sif" "$final"
-			chmod 0444 "$final"
+			placed=1
 		fi
-		live=$execdir/containers/pyp.sif
-		if [ -f "$live" ] && [ ! -L "$live" ]; then
-			legacy=$execdir/containers/pyp-previous-$$.sif
-			np_warn "Moving the existing pyp.sif aside to $legacy"
-			mv -f "$live" "$legacy"
+		if [ "$placed" = 1 ]; then
+			np_as_dir_owner "$execdir/containers" mv -f "$cstage/pyp.sif" "$final" || np_fail "$NP_PREFLIGHT" \
+				"Could not install the compute container in $execdir/containers." \
+				"Root cannot rename files on a root_squash export. This step runs as the folder owner." \
+				"The staged container was kept at $cstage/pyp.sif. Re-run ./install --replace."
+			np_as_dir_owner "$execdir/containers" chmod 0444 "$final" || true
+			live=$execdir/containers/pyp.sif
+			if [ -f "$live" ] && [ ! -L "$live" ]; then
+				legacy=$execdir/containers/pyp-previous-$$.sif
+				np_warn "Moving the existing pyp.sif aside to $legacy"
+				np_as_dir_owner "$execdir/containers" mv -f "$live" "$legacy" || np_fail "$NP_PREFLIGHT" \
+					"Could not move the existing pyp.sif aside." \
+					"Expected to move $live to $legacy." \
+					"The new container is $final. The live pyp.sif was left unchanged."
+			fi
+			np_retarget_container "pyp-$ver.sif" "$execdir/containers" || np_fail "$NP_PREFLIGHT" \
+				"Could not point pyp.sif at pyp-$ver.sif." \
+				"The link in $execdir/containers was not created." \
+				"The new container is $final."
 		fi
-		np_retarget_container "pyp-$ver.sif" "$execdir/containers"
 	fi
 }
 

@@ -1617,19 +1617,66 @@ NP_FORCE=1 np_install_publish_tree "$FORCE" testing "$FORCE"
 kept=$(ls "$FORCE"/host-processor.previous-* 2>/dev/null | head -n 1)
 [ -n "$kept" ] || fail "--force did not keep the previous host processor"
 [ "$(cat "$kept")" = "old-host" ] || fail "the kept host processor is not the old file"
+echo "66b. a root publish on a squashed export runs the container move as the folder owner"
+OWN=$SCRATCH/owned-exec
+mkdir -p "$OWN/containers/.staging/testing"
+printf 'new-sif\n' > "$OWN/containers/.staging/testing/pyp.sif"
+printf 'old-live\n' > "$OWN/containers/pyp.sif"
+cat > "$SCRATCH/fake-sudo" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${NP_SUDO_LOG:?}"
+shift 3
+exec "$@"
+EOF
+chmod +x "$SCRATCH/fake-sudo"
+: > "$SCRATCH/sudo-publish.log"
+NP_EUID=0 NP_DIR_OWNER=alice NP_SUDO="$SCRATCH/fake-sudo" NP_SUDO_LOG="$SCRATCH/sudo-publish.log" NP_FORCE=1 \
+	np_install_publish_tree "$OWN" testing "$OWN"
+grep -q -- '-u alice --' "$SCRATCH/sudo-publish.log" || fail "a squashed container publish did not run as the folder owner"
+[ "$(cat "$OWN/containers/pyp-testing.sif")" = "new-sif" ] || fail "the owner publish left the old container"
+[ "$(readlink "$OWN/containers/pyp.sif")" = "pyp-testing.sif" ] || fail "the owner publish did not retarget pyp.sif"
+BAD=$SCRATCH/owned-fail
+mkdir -p "$BAD/containers/.staging/testing"
+printf 'staged\n' > "$BAD/containers/.staging/testing/pyp.sif"
+cat > "$SCRATCH/fail-sudo" << 'EOF'
+#!/bin/sh
+shift 3
+if [ "$1" = mv ]; then
+	exit 1
+fi
+exec "$@"
+EOF
+chmod +x "$SCRATCH/fail-sudo"
+set +e
+out=$(NP_EUID=0 NP_DIR_OWNER=alice NP_SUDO="$SCRATCH/fail-sudo" NP_FORCE=1 np_install_publish_tree "$BAD" testing "$BAD" 2>&1)
+rc=$?
+set -e
+[ "$rc" = 3 ] || fail "a refused container move exited $rc, expected 3"
+printf '%s\n' "$out" | grep -q 'root_squash' || fail "a refused container move did not name root_squash"
+[ -f "$BAD/containers/.staging/testing/pyp.sif" ] || fail "a refused container move removed the staged file"
+grep -q 'Using the compute container already staged' "$ROOT/install" || fail "install downloads a container that is already staged"
+grep -q 'nextpyp upgrade is not available yet' "$ROOT/lib/nextpyp-phase2.sh" || fail "an old tree is not told to use install --force"
 FINST=$SCRATCH/force-inst
 mkdir -p "$FINST/dist"
 printf 'version = "1.0.0"\n' > "$FINST/installed.toml"
 ( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" > "$SCRATCH/force-plain.out" )
 grep -q 'Nothing to do' "$SCRATCH/force-plain.out" || fail "a recorded install did not say nothing to do"
-grep -q '\-\-force' "$SCRATCH/force-plain.out" || fail "the nothing-to-do message did not offer --force"
+grep -q '\-\-replace' "$SCRATCH/force-plain.out" || fail "the nothing-to-do message did not offer --replace"
 set +e
-( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" --force > "$SCRATCH/force-run.out" )
+( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" --replace > "$SCRATCH/force-run.out" )
 set -e
 if grep -q 'Nothing to do' "$SCRATCH/force-run.out"; then
+	fail "--replace stopped as if there was nothing to do"
+fi
+grep -q 'Installing' "$SCRATCH/force-run.out" || fail "--replace did not start the install"
+set +e
+( cd "$FINST" && PYP_DIST="$FINST/dist" "$ROOT/install" --force > "$SCRATCH/force-alias.out" )
+set -e
+if grep -q 'Nothing to do' "$SCRATCH/force-alias.out"; then
 	fail "--force stopped as if there was nothing to do"
 fi
-grep -q 'Installing' "$SCRATCH/force-run.out" || fail "--force did not start the install"
+help=$("$ROOT/install" --help)
+printf '%s\n' "$help" | grep -q -- '--replace' || fail "install --help does not name --replace"
 
 echo "67. log directories are not readable by everyone"
 LOGMODE=$SCRATCH/log-mode

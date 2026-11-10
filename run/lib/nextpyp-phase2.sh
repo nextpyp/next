@@ -792,6 +792,10 @@ np_wizard_maybe() { # directory for the answer file's parent
 	fi
 	if [ -d "$here/local" ] || [ -d "$here/shared" ] || [ -f "$here/config.toml" ]; then
 		np_say "Adopting the existing local and shared folders. The fresh-install questions are skipped."
+		if [ ! -f "$here/installed.toml" ]; then
+			np_say "This tree has no version record, so nextpyp upgrade is not available yet."
+			np_say "Existing program files are left in place. Run ./install --replace to replace them."
+		fi
 		return 0
 	fi
 	local explicit=0
