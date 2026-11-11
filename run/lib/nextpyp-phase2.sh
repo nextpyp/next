@@ -1410,12 +1410,20 @@ np_fetch_status_watch() {
 	local path state
 	np_load_paths
 	np_say "Download continues in the background; press Ctrl-C to leave it running."
+	# Replace the status line in place. A leftover width from another progress
+	# bar would move the cursor onto the sentence above.
+	NP_FETCH_REDRAW=1
+	NP_PROGRESS_SHOWN=0
+	NP_PROGRESS_WIDTH=0
 	while true; do
 		np_fetch_status_show || true
 		path=$(np_fetch_status_path)
 		state=$(np_json_field "$path" state 2>/dev/null || true)
 		case "$state" in
-			verified | failed) return 0 ;;
+			verified | failed)
+				np_progress_finish
+				return 0
+				;;
 		esac
 		sleep 2
 	done
