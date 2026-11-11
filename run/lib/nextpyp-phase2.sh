@@ -1373,7 +1373,10 @@ np_fetch_containers() {
 		have=$(stat -c '%s' "$partial" 2>/dev/null || echo 0)
 	fi
 	np_write_fetch_status downloading "$have" "$NP_FETCH_TOTAL" ""
-	rm -f "${NP_FETCH_DONE:-}"
+	# Clear the previous run's stop flag before the watcher starts. An empty
+	# NP_FETCH_DONE left .done in place, so the watcher exited at once and
+	# fetch-status stayed at 0 while wget kept writing the partial file.
+	rm -f "$dir/.done"
 	NP_FETCH_DONE=$dir/.done np_fetch_progress_loop "$partial" &
 	local loop=$!
 	if ! np_fetch_file "$url" "$dest" "pyp.sif" 1; then

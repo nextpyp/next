@@ -2116,6 +2116,15 @@ status=$FS/containers/fetch-status.json
 out=$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_status_show)
 printf '%s\n' "$out" | grep -q 'downloading' || fail "the download state was not shown"
 printf '%s\n' "$out" | grep -q '10 of 100' || fail "the download progress was not shown"
+STALE=$SCRATCH/fetch-stale
+mkdir -p "$STALE/containers/.staging/1.2.0" "$STALE"
+printf 'version = "1.2.0"\n' > "$STALE/installed.toml"
+NP_HERE=$STALE NP_SHARED_EXEC=$STALE NP_CONTAINERS=$STALE/containers np_write_fetch_status downloading 0 1000 ""
+dd if=/dev/zero of="$STALE/containers/.staging/1.2.0/pyp.sif.partial" bs=1 count=400 status=none
+out=$(NP_HERE=$STALE NP_SHARED_EXEC=$STALE NP_CONTAINERS=$STALE/containers np_fetch_status_show)
+printf '%s\n' "$out" | grep -q '400 of 1000' || fail "a frozen status ignored the partial file: $out"
+grep -q '"bytes": 400' "$STALE/containers/fetch-status.json" || fail "fetch-status did not record the partial size: $(cat "$STALE/containers/fetch-status.json")"
+grep -q 'rm -f "$dir/.done"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the download no longer clears a leftover .done"
 spec=$(np_fetch_status_bind "$FS/containers")
 [ "$spec" = "$status:$status:ro" ] || fail "the download status bind was '$spec'"
 NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status failed 10 100 "disk full"

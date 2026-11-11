@@ -4976,8 +4976,10 @@ np_write_fetch_status() { # state, bytes, total, error
 	np_refuse_service_writer
 	path=$(np_fetch_status_path)
 	dir=$(dirname -- "$path")
-	mkdir -p "$dir"
-	tmp=$(mktemp "$dir/.fetch-status.XXXXXX")
+	# Root on a root_squash export cannot create the temp file in containers/.
+	# Build the JSON in /tmp, then publish it as the directory owner.
+	np_as_dir_owner "$dir" mkdir -p "$dir" 2>/dev/null || mkdir -p "$dir" 2>/dev/null || return 1
+	tmp=$(mktemp 2>/dev/null) || return 1
 	cat > "$tmp" << EOF
 {
   "state": "$state",
@@ -4986,13 +4988,19 @@ np_write_fetch_status() { # state, bytes, total, error
   "error": "$error"
 }
 EOF
-	chmod 0444 "$tmp"
-	mv -f "$tmp" "$path"
-	chmod 0444 "$path" 2>/dev/null || true
+	chmod 0644 "$tmp" 2>/dev/null || true
+	if ! np_as_dir_owner "$dir" cp -f "$tmp" "$path" 2>/dev/null; then
+		if ! cp -f "$tmp" "$path" 2>/dev/null; then
+			rm -f "$tmp"
+			return 1
+		fi
+	fi
+	rm -f "$tmp"
+	np_as_dir_owner "$dir" chmod 0444 "$path" 2>/dev/null || chmod 0444 "$path" 2>/dev/null || true
 }
 
 np_fetch_status_show() {
-	local path state bytes total error
+	local path state bytes total error ver part have recorded
 	np_load_paths
 	path=$(np_fetch_status_path)
 	if [ ! -f "$path" ]; then
@@ -5003,6 +5011,39 @@ np_fetch_status_show() {
 	bytes=$(np_json_field "$path" bytes)
 	total=$(np_json_field "$path" total)
 	error=$(np_json_field "$path" error)
+	# A leftover .done can freeze the status at 0 while the partial still grows.
+	# Prefer the file on disk when the recorded download is behind it, and write
+	# that size back so the website sees the same progress.
+	if [ "$state" = "downloading" ]; then
+		ver=$(np_installed_get version)
+		[ -n "$ver" ] || ver=${NP_VERSION:-}
+		if [ -n "$ver" ] && [ -n "${NP_CONTAINERS:-}" ]; then
+			part=$NP_CONTAINERS/.staging/$ver/pyp.sif.partial
+			if [ -f "$part" ]; then
+				have=$(stat -c '%s' "$part" 2>/dev/null || echo 0)
+				case "$have" in
+					'' | *[!0-9]*) ;;
+					*)
+						case "$bytes" in
+							'' | *[!0-9]*) bytes=$have ;;
+							*)
+								if [ "$have" -gt "$bytes" ]; then
+									bytes=$have
+								fi
+								;;
+						esac
+						recorded=$(np_json_field "$path" bytes)
+						case "$recorded" in
+							'' | *[!0-9]*) recorded=0 ;;
+						esac
+						if [ "$bytes" -gt "$recorded" ]; then
+							np_write_fetch_status downloading "$bytes" "$total" "" || true
+						fi
+						;;
+				esac
+			fi
+		fi
+	fi
 	if [ "$state" = "verifying" ]; then
 		np_say "container checksum: $(np_fraction_bar "$bytes" "$total") $(np_hash_amount "$bytes" "$total")"
 	elif [ "$state" = "downloading" ]; then
