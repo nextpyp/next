@@ -133,6 +133,130 @@ printf '%s\n' "$end" | grep -q 'fetch-status' || fail "the ending did not say ho
 printf '%s\n' "$end" | grep -q 'nothing to do' && fail "a background download ended as nothing to do: $end"
 unset NP_CONTAINER_BACKGROUND
 
+echo "3e. a missing nextPYP.sif is installed from staging while the container downloads"
+WEB=$SCRATCH/missing-web
+mkdir -p "$WEB/install/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$WEB/install/installed.toml"
+printf 'web-staged\n' > "$WEB/install/.staging/1.2.0/nextPYP.sif"
+printf 'host-live\n' > "$WEB/install/host-processor"
+printf 'host-staged\n' > "$WEB/install/.staging/1.2.0/host-processor"
+ln -s missing "$WEB/install/user-processor"
+printf 'user-staged\n' > "$WEB/install/.staging/1.2.0/user-processor"
+end=$(NP_PHASE_I=1 NP_PHASE_N=3 NP_CONTAINER_BACKGROUND=1 \
+	NP_HERE=$WEB/install NP_CONTAINERS=$WEB/containers \
+	np_upgrade_recorded_version 1.2.0)
+printf '%s\n' "$end" | grep -q 'Installed missing nextPYP.sif from the staged release.' || fail "the missing website container was not installed: $end"
+printf '%s\n' "$end" | grep -q 'Installed missing user-processor from the staged release.' || fail "a broken symlink was left in place: $end"
+printf '%s\n' "$end" | grep -q 'Installed missing host-processor' && fail "an existing program file was replaced: $end"
+printf '%s\n' "$end" | grep -q 'downloading in the background' || fail "installing the missing file hid the background download: $end"
+cmp -s "$WEB/install/nextPYP.sif" <(printf 'web-staged\n') || fail "the live website container is not the staged copy"
+cmp -s "$WEB/install/.staging/1.2.0/nextPYP.sif" <(printf 'web-staged\n') || fail "installing the missing file removed the staged copy"
+cmp -s "$WEB/install/host-processor" <(printf 'host-live\n') || fail "the existing program file changed"
+cmp -s "$WEB/install/user-processor" <(printf 'user-staged\n') || fail "the broken symlink was not replaced"
+[ ! -L "$WEB/install/user-processor" ] || [ -f "$WEB/install/user-processor" ] || fail "user-processor is still a broken symlink"
+
+echo "3f. a republished release replaces staged files whose checksum changed"
+REPUB=$SCRATCH/repub
+mkdir -p "$REPUB/install/.staging/test" "$REPUB/containers"
+printf 'old-web\n' > "$REPUB/install/.staging/test/nextPYP.sif"
+printf 'host-bytes\n' > "$REPUB/install/.staging/test/host-processor"
+printf 'new-web\n' > "$SCRATCH/new-web"
+oldhash=$(sha256sum "$REPUB/install/.staging/test/nextPYP.sif" | awk '{print $1}')
+hosthash=$(sha256sum "$REPUB/install/.staging/test/host-processor" | awk '{print $1}')
+newhash=$(sha256sum "$SCRATCH/new-web" | awk '{print $1}')
+printf '%s  nextPYP.sif\n%s  host-processor\n' "$oldhash" "$hosthash" > "$REPUB/install/.staging/test/SHA256SUMS"
+printf '%s  nextPYP.sif\n%s  host-processor\n' "$newhash" "$hosthash" > "$SCRATCH/new-sums"
+cat > "$SCRATCH/wget-refresh" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$SCRATCH/wget-refresh.log"
+out=""
+url=""
+while [ "\$#" -gt 0 ]; do
+	if [ "\$1" = "-O" ]; then
+		out=\$2
+		shift 2
+		continue
+	fi
+	url=\$1
+	shift
+done
+case "\$url" in
+	*/SHA256SUMS.asc) exit 1 ;;
+	*/SHA256SUMS) cat "$SCRATCH/new-sums" > "\$out" ;;
+	*/nextPYP.sif) cat "$SCRATCH/new-web" > "\$out" ;;
+	*) exit 1 ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/wget-refresh"
+: > "$SCRATCH/wget-refresh.log"
+unset PYP_DIST
+NP_HERE=$REPUB/install NP_CONTAINERS=$REPUB/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refresh \
+	np_prefetch test >"$SCRATCH/repub.out"
+grep -q 'Updated SHA256SUMS from the release.' "$SCRATCH/repub.out" || fail "a changed checksum file was kept: $(cat "$SCRATCH/repub.out")"
+grep -q 'Replacing staged nextPYP.sif' "$SCRATCH/repub.out" || fail "the stale website container was kept: $(cat "$SCRATCH/repub.out")"
+grep -q 'Replacing staged host-processor' "$SCRATCH/repub.out" && fail "an unchanged file was replaced: $(cat "$SCRATCH/repub.out")"
+cmp -s "$REPUB/install/.staging/test/nextPYP.sif" "$SCRATCH/new-web" || fail "the staged website container is still the old release"
+cmp -s "$REPUB/install/.staging/test/SHA256SUMS" "$SCRATCH/new-sums" || fail "the staged checksum file is still the old release"
+cmp -s "$REPUB/install/.staging/test/host-processor" <(printf 'host-bytes\n') || fail "the unchanged file was rewritten"
+grep -q '/nextPYP.sif' "$SCRATCH/wget-refresh.log" || fail "the changed file was not downloaded"
+grep -q '/host-processor' "$SCRATCH/wget-refresh.log" && fail "an unchanged file was downloaded"
+: > "$SCRATCH/wget-refresh.log"
+NP_HERE=$REPUB/install NP_CONTAINERS=$REPUB/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refresh \
+	np_prefetch test >"$SCRATCH/repub-again.out"
+grep -q 'Updated SHA256SUMS' "$SCRATCH/repub-again.out" && fail "an unchanged checksum file was replaced"
+grep -q '/nextPYP.sif' "$SCRATCH/wget-refresh.log" && fail "a current file was downloaded again"
+printf 'version = "test"\n' > "$REPUB/install/installed.toml"
+printf 'old-live\n' > "$REPUB/install/nextPYP.sif"
+rc=0
+NP_HERE=$REPUB/install NP_CONTAINERS=$REPUB/containers \
+	np_upgrade_recorded_version test >/dev/null || rc=$?
+[ "$rc" = 1 ] || fail "changed program files were left uninstalled, exit $rc"
+
+echo "3g. a changed compute-container checksum is staged without replacing the installed file"
+RESTAGE=$SCRATCH/restage
+mkdir -p "$RESTAGE/install/.staging/1.2.0" "$RESTAGE/containers/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$RESTAGE/install/installed.toml"
+printf 'installed-container\n' > "$RESTAGE/containers/pyp-1.2.0.sif"
+printf 'oldhash  pyp.sif\n' > "$RESTAGE/install/.staging/1.2.0/SHA256SUMS"
+printf 'newhash  pyp.sif\n' > "$SCRATCH/restage-sums"
+cat > "$SCRATCH/wget-restage" << EOF
+#!/bin/sh
+out=""
+url=""
+while [ "\$#" -gt 0 ]; do
+	if [ "\$1" = "-O" ]; then
+		out=\$2
+		shift 2
+		continue
+	fi
+	url=\$1
+	shift
+done
+case "\$url" in
+	*/SHA256SUMS) cat "$SCRATCH/restage-sums" > "\$out" ;;
+	*) exit 1 ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/wget-restage"
+printf '#!/bin/sh\ntouch "%s/restage-spawned"\n' "$SCRATCH" > "$SCRATCH/spawn-restage"
+chmod 0755 "$SCRATCH/spawn-restage"
+NP_HERE=$RESTAGE/install NP_CONTAINERS=$RESTAGE/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-restage NP_FETCH_SPAWN=$SCRATCH/spawn-restage \
+	np_prefetch 1.2.0 >"$SCRATCH/restage.out"
+i=0
+while [ ! -f "$SCRATCH/restage-spawned" ] && [ "$i" -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+grep -q 'Updated SHA256SUMS from the release.' "$SCRATCH/restage.out" || fail "the container checksum was not refreshed: $(cat "$SCRATCH/restage.out")"
+grep -q 'does not download it' "$SCRATCH/restage.out" && fail "a changed container was treated as the installed one: $(cat "$SCRATCH/restage.out")"
+[ -f "$RESTAGE/containers/.staging/1.2.0/pyp.sif.restage" ] || fail "the container was not marked for staging"
+[ -f "$SCRATCH/restage-spawned" ] || fail "the replacement container download was not started"
+cmp -s "$RESTAGE/containers/pyp-1.2.0.sif" <(printf 'installed-container\n') || fail "the installed container was replaced during download"
+grep -q 'pyp.sif.restage' "$ROOT/lib/nextpyp-phase2.sh" || fail "the container download ignores a changed checksum"
+
 echo "3b. a new container staged for the same version replaces the installed one"
 cstage=$(np_container_staging "1.2.0")
 mkdir -p "$cstage"
@@ -2142,6 +2266,10 @@ printf '%s\n' "$out" | grep -q '400 of 1000' || fail "a read-only containers dir
 [ ! -s "$LOCKED/write.err" ] || fail "status write printed errors: $(cat "$LOCKED/write.err")"
 [ ! -s "$LOCKED/sum.err" ] || fail "checksum status printed errors: $(cat "$LOCKED/sum.err")"
 grep -q '.fetch-status.XXXXXX' "$ROOT/lib/nextpyp-ops.sh" && fail "status is still staged inside containers/"
+NP_PROGRESS_SHOWN=0 NP_PROGRESS_WIDTH=0 np_progress_redraw "container checksum: one" >/dev/null
+redraw=$(NP_PROGRESS_SHOWN=1 NP_PROGRESS_WIDTH=40 np_progress_redraw "container checksum: two" 2>&1 >/dev/null)
+printf '%s' "$redraw" | grep -F -q "$(printf '\033[1A')" || fail "a repeated status line did not move up: $(printf '%s' "$redraw" | od -An -tx1)"
+grep -q 'NP_FETCH_REDRAW=1' "$ROOT/lib/nextpyp-phase2.sh" || fail "fetch-status --watch does not redraw one line"
 grep -q 'rm -f "$dir/.done"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the download no longer clears a leftover .done"
 spec=$(np_fetch_status_bind "$FS/containers")
 [ "$spec" = "$status:$status:ro" ] || fail "the download status bind was '$spec'"

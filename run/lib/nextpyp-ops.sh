@@ -2450,8 +2450,75 @@ np_background_missing_container() { # version
 	np_say "Background download log: ${NP_HERE:-}/logs/container-fetch.log"
 }
 
+np_manifest_hash() { # sums file, relative name
+	[ -f "$1" ] || return 0
+	awk -v n="$2" '$2 == n { print $1; exit }' "$1"
+}
+
+# The version directory "test" is published again under the same name. A staged
+# SHA256SUMS from the previous publish still matches the old files, so keep the
+# previous copy only long enough to see which checksum lines changed.
+np_refresh_staged_manifest() { # base url, staging dir
+	local base=$1 stage=$2 rel tmp dest
+	rm -f "$stage/SHA256SUMS.previous"
+	for rel in SHA256SUMS SHA256SUMS.asc; do
+		tmp=$(mktemp -d "$stage/.sums.XXXXXX")
+		if np_fetch_file "$base/$rel" "$tmp/$rel" "$rel" 0 && [ -f "$tmp/$rel" ]; then
+			dest=$stage/$rel
+			if [ -f "$dest" ] && cmp -s "$tmp/$rel" "$dest"; then
+				rm -rf "$tmp"
+				continue
+			fi
+			if [ "$rel" = "SHA256SUMS" ] && [ -f "$dest" ]; then
+				cp -f "$dest" "$stage/SHA256SUMS.previous"
+				np_say "Updated SHA256SUMS from the release."
+			fi
+			mv -f "$tmp/$rel" "$dest"
+		fi
+		rm -rf "$tmp"
+	done
+}
+
+# 0 when this release file's checksum line changed since the staged manifest.
+np_release_file_changed() { # staging dir, relative name
+	local stage=$1 rel=$2 old new prev
+	prev=$stage/SHA256SUMS.previous
+	[ -f "$prev" ] || return 1
+	old=$(np_manifest_hash "$prev" "$rel")
+	new=$(np_manifest_hash "$stage/SHA256SUMS" "$rel")
+	[ -n "$new" ] || return 1
+	[ "$old" != "$new" ]
+}
+
+# Remove a staged file whose published checksum changed. 0 means download it again.
+np_drop_stale_staged() { # destination, relative name, staging dir
+	np_release_file_changed "$3" "$2" || return 1
+	if [ -f "$1" ] || [ -L "$1" ] || [ -f "$1.partial" ]; then
+		np_say "Replacing staged $2. The release checksum changed."
+		np_remove_staged "$1"
+		rm -f -- "$1.partial"
+	fi
+	return 0
+}
+
+# 0 when a staged program file is missing from the install or differs from it.
+np_staged_files_differ() { # version
+	local ver=$1 stage name src dest
+	stage=$(np_staging_dir "$ver")
+	[ -d "$stage" ] || return 1
+	for name in $NP_SMALL_FILES; do
+		src=$stage/$name
+		dest=$NP_HERE/$name
+		[ -f "$src" ] || continue
+		if [ ! -f "$dest" ] || ! cmp -s "$src" "$dest"; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 np_prefetch() { # version
-	local ver=$1 stage cstage base rel dest required files
+	local ver=$1 stage cstage base rel dest required files stale
 	np_require_arch
 	np_lock
 	stage=$(np_staging_dir "$ver")
@@ -2460,12 +2527,8 @@ np_prefetch() { # version
 	base=${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}
 	np_phase_begin "download $ver"
 	# The checksum file is the manifest. Fetch it before the files it names.
-	if [ ! -f "$stage/SHA256SUMS" ]; then
-		np_fetch_file "$base/SHA256SUMS" "$stage/SHA256SUMS" "SHA256SUMS" 0 || true
-	fi
-	if [ ! -f "$stage/SHA256SUMS.asc" ]; then
-		np_fetch_file "$base/SHA256SUMS.asc" "$stage/SHA256SUMS.asc" "SHA256SUMS.asc" 0 || true
-	fi
+	# An existing copy is replaced when the release published a new one.
+	np_refresh_staged_manifest "$base" "$stage"
 	# The public key is published beside the version directories, not inside one.
 	# The embedded fingerprint decides whether a fetched keyring is trusted.
 	if [ -f "$stage/SHA256SUMS.asc" ] && [ ! -f "$stage/$NP_RELEASE_KEYRING_NAME" ] && [ -z "${PYP_RELEASE_KEYRING:-}" ]; then
@@ -2491,18 +2554,27 @@ np_prefetch() { # version
 		esac
 		# The version is already recorded. A container that is already here is
 		# kept. A missing one is fetched in the background so this command
-		# does not sit on the 44 GiB download.
+		# does not sit on the 44 GiB download. A changed checksum is not the
+		# installed container: stage the new file instead of keeping the old one.
+		stale=1
+		np_drop_stale_staged "$dest" "$rel" "$stage" || stale=0
+		if [ "$rel" = "pyp.sif" ] && [ "$stale" = 1 ]; then
+			rm -f "$cstage/pyp.sif" "$cstage/pyp.sif.partial" "$cstage/pyp-$ver.sif.partial"
+		fi
 		if [ "$rel" = "pyp.sif" ] && [ "$(np_installed_get version)" = "$ver" ] && [ -z "${PYP_DIST:-}" ]; then
 			if [ -f "$dest" ]; then
 				np_progress "already staged: $rel"
-			elif [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] || [ -s "$NP_CONTAINERS/pyp.sif" ]; then
+			elif [ "$stale" = 0 ] && { [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] || [ -s "$NP_CONTAINERS/pyp.sif" ]; }; then
 				np_say "Using the compute container already installed. This upgrade does not download it."
 			else
+				if [ "$stale" = 1 ] && [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+					: > "$cstage/pyp.sif.restage"
+				fi
 				np_background_missing_container "$ver"
 			fi
 			continue
 		fi
-		if [ -f "$dest" ]; then
+		if [ "$stale" = 0 ] && [ -f "$dest" ]; then
 			np_progress "already staged: $rel"
 			continue
 		fi
@@ -2519,6 +2591,7 @@ np_prefetch() { # version
 	if [ ! -f "$stage/templates/default.peb" ]; then
 		np_fetch_file "$base/templates/default.peb" "$stage/templates/default.peb" "templates/default.peb" 0 || true
 	fi
+	rm -f "$stage/SHA256SUMS.previous"
 	if [ -f "$stage/SHA256SUMS" ]; then
 		np_say "verifying checksums"
 		# Verify the container under its published name via a temporary link in the sums' view.
@@ -4133,11 +4206,48 @@ np_say_container_background() {
 	np_say "When the download is verified, run this upgrade again to install the container."
 }
 
+# A same-version upgrade skips activation while pyp.sif is still downloading.
+# Program files already staged, including nextPYP.sif, still belong in the live
+# install when that copy is missing. The staged file stays, so the later
+# activation can swap it.
+np_publish_missing_staged() { # version
+	local ver=$1 stage name src dest
+	stage=$(np_staging_dir "$ver")
+	[ -d "$stage" ] || return 0
+	for name in $NP_SMALL_FILES; do
+		src=$stage/$name
+		dest=$NP_HERE/$name
+		[ -f "$src" ] || continue
+		# A regular file, or a symlink that resolves, is already installed.
+		if [ -f "$dest" ]; then
+			continue
+		fi
+		# Leave a directory or other non-file alone.
+		if [ -e "$dest" ]; then
+			continue
+		fi
+		rm -f -- "$dest"
+		mkdir -p "$(dirname "$dest")"
+		np_adopt_file "$src" "$dest" || np_fail "$NP_PREFLIGHT" \
+			"Could not install the missing $name." \
+			"The staged copy is $src." \
+			"Copy it to $dest and re-run the same command."
+		np_say "Installed missing $name from the staged release."
+	done
+}
+
 np_upgrade_recorded_version() { # version
 	[ "$(np_installed_get version)" = "$1" ] || return 1
 	if np_staged_container_is_new "$1"; then
 		return 1
 	fi
+	# Program files can change while the version name stays "test". Install
+	# them once the compute container is here. While it is still downloading,
+	# leave the new copies staged.
+	if [ "${NP_CONTAINER_BACKGROUND:-}" != 1 ] && np_staged_files_differ "$1"; then
+		return 1
+	fi
+	np_publish_missing_staged "$1"
 	if [ "${NP_CONTAINER_BACKGROUND:-}" = 1 ]; then
 		np_say_container_background
 		return 0
@@ -4154,7 +4264,8 @@ np_activate() { # version
 	# A repeated upgrade to the version already recorded does nothing, unless this
 	# run staged a new compute container. The version name "test" is reused.
 	# An interrupted swap is repaired by the journal before this is called.
-	if [ "$(np_installed_get version)" = "$ver" ] && ! np_staged_container_is_new "$ver"; then
+	if [ "$(np_installed_get version)" = "$ver" ] && ! np_staged_container_is_new "$ver" && ! np_staged_files_differ "$ver"; then
+		np_publish_missing_staged "$ver"
 		if [ "${NP_CONTAINER_BACKGROUND:-}" = 1 ]; then
 			np_say_container_background
 			return 0
@@ -4165,7 +4276,11 @@ np_activate() { # version
 		return 0
 	fi
 	if [ "$(np_installed_get version)" = "$ver" ]; then
-		np_say "nextPYP $ver is already recorded. This upgrade installs the container just downloaded."
+		if np_staged_container_is_new "$ver"; then
+			np_say "nextPYP $ver is already recorded. This upgrade installs the container just downloaded."
+		else
+			np_say "nextPYP $ver is already recorded. This upgrade installs program files whose checksums changed."
+		fi
 		NP_CHECK_SERVICE=1
 		NP_MANAGE_SERVICE=1
 		NP_SMOKE=1
@@ -4997,7 +5112,7 @@ EOF
 }
 
 np_fetch_status_show() {
-	local path state bytes total error ver part have recorded
+	local path state bytes total error ver part have recorded line
 	np_load_paths
 	path=$(np_fetch_status_path)
 	if [ ! -f "$path" ]; then
@@ -5045,14 +5160,24 @@ np_fetch_status_show() {
 		fi
 	fi
 	if [ "$state" = "verifying" ]; then
-		np_say "container checksum: $(np_fraction_bar "$bytes" "$total") $(np_hash_amount "$bytes" "$total")"
+		line="container checksum: $(np_fraction_bar "$bytes" "$total") $(np_hash_amount "$bytes" "$total")"
 	elif [ "$state" = "downloading" ]; then
-		np_say "container download: downloading ($bytes of $total bytes) $(np_fraction_bar "$bytes" "$total")"
+		line="container download: downloading ($bytes of $total bytes) $(np_fraction_bar "$bytes" "$total")"
 	else
-		np_say "container download: $state ($bytes of $total bytes)"
+		line="container download: $state ($bytes of $total bytes)"
 	fi
-	if [ -n "$error" ]; then
-		np_say "error: $error"
+	# --watch redraws this one line. A one-shot status keeps a line per report,
+	# and an error stays on its own line so it is not wiped by the next sample.
+	if [ "${NP_FETCH_REDRAW:-}" = 1 ] && np_tty; then
+		if [ -n "$error" ]; then
+			line="$line  error: $error"
+		fi
+		np_progress_redraw "$line"
+	else
+		np_say "$line"
+		if [ -n "$error" ]; then
+			np_say "error: $error"
+		fi
 	fi
 }
 

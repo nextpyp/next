@@ -1351,7 +1351,13 @@ np_fetch_containers() {
 	np_package_fetch_gate
 	ver=$(np_installed_get version)
 	[ -n "$ver" ] || ver=${NP_VERSION:-testing}
-	if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+	dir=$NP_CONTAINERS/.staging/$ver
+	mkdir -p "$dir"
+	# pyp.sif.restage means the published checksum changed. The installed file
+	# stays in place until upgrade swaps it; the new copy is only staged.
+	local restage=0 keep_live=0
+	[ -f "$dir/pyp.sif.restage" ] && restage=1
+	if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] && [ "$restage" = 0 ]; then
 		np_say "Using the compute container already installed at $NP_CONTAINERS/pyp-$ver.sif"
 		np_retire_regular_container || return 1
 		np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
@@ -1359,8 +1365,9 @@ np_fetch_containers() {
 		np_write_fetch_status verified "$bytes" "$bytes" ""
 		return 0
 	fi
-	dir=$NP_CONTAINERS/.staging/$ver
-	mkdir -p "$dir"
+	if [ "$restage" = 1 ] && [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+		keep_live=1
+	fi
 	partial=$dir/pyp.sif.partial
 	dest=$dir/pyp.sif
 	url=${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/pyp.sif
@@ -1401,7 +1408,14 @@ np_fetch_containers() {
 		np_warn "Checksum mismatch for pyp.sif."
 		return 4
 	fi
-	np_publish_fetched_container "$dest" "$ver"
+	if [ "$keep_live" = 1 ]; then
+		mv -f "$dest" "$dir/pyp-$ver.sif"
+		rm -f "$dir/pyp.sif.restage"
+		np_say "Staged the updated compute container. Run nextpyp upgrade $ver to install it."
+	else
+		np_publish_fetched_container "$dest" "$ver"
+		rm -f "$dir/pyp.sif.restage"
+	fi
 	np_write_fetch_status verified "$bytes" "$bytes" ""
 	np_say "container download: verified"
 }
