@@ -82,6 +82,9 @@ echo "3. a second run of the same version does nothing"
 np_activate "1.2.0" | grep -q "nothing to do"
 
 echo "3a. upgrading the recorded version does not download pyp.sif again"
+# Test 2 leaves PYP_DIST set. That turns off the "already installed" skip and
+# this case then checksums the previous fixture instead of keeping the live file.
+unset PYP_DIST
 SKIPDL=$SCRATCH/skip-dl
 mkdir -p "$SKIPDL/containers" "$SKIPDL/install/.staging/1.2.0"
 printf 'version = "1.2.0"\n' > "$SKIPDL/install/installed.toml"
