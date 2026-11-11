@@ -798,6 +798,13 @@ case "$1" in
     ;;
 
 
+  latest)
+    np_load_ops
+    np_prepare_here
+    np_print_latest
+    ;;
+
+
   doctor)
     np_load_ops
     np_prepare_here
@@ -1192,7 +1199,7 @@ case "$1" in
       fi
     fi
     echo "Usage:"
-    echo "   nextpyp <start | stop | restart | version | doctor [--smoke | --path <dir>] | logs [init | superd | micromon | hostprocessor | slurm] [-f] | activejobs | support-bundle>"
+    echo "   nextpyp <start | stop | restart | version | latest | doctor [--smoke | --path <dir>] | logs [init | superd | micromon | hostprocessor | slurm] [-f] | activejobs | support-bundle>"
     echo "   nextpyp upgrade <version> [--prefetch | --activate | --check] [--drain | --no-wait] [--timeout 30m]"
     echo "   nextpyp rollback [--with-db | --accept-migrated-db | --print-root-steps]"
     echo "   nextpyp maintenance [on [reason] | off]"

@@ -1114,21 +1114,6 @@ np_run_wizard() {
 					;;
 			esac
 		done
-		if command -v sinfo >/dev/null 2>&1 && sinfo -o '%G' 2>/dev/null | grep -q gpu; then
-			while true; do
-				ans=$(np_ask "GPU partition (blank to skip)" "${PYP_GPU_QUEUES:-gpu}")
-				case "$ans" in
-					*[!A-Za-z0-9_.-]*)
-						np_warn "Enter a partition name, or leave it blank."
-						np_wizard_give_up
-						;;
-					*)
-						PYP_GPU_QUEUES=$ans
-						break
-						;;
-				esac
-			done
-		fi
 		while true; do
 			ans=$(np_ask "URL the cluster will use" "${PYP_WEBHOST:-http://$(hostname -f 2>/dev/null || hostname):8080}")
 			case "$ans" in

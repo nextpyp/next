@@ -4127,6 +4127,45 @@ printf '%s\n' "$bad" | grep -q 'version-info.js was not used' || fail "doctor di
 printf 'var versions = ["1.2.0"];\n' > "$VHOME/version-info.js"
 ok=$(NP_HERE=$VHOME NP_LOCAL=$VHOME NP_SHARED=$VHOME NP_SHARED_EXEC=$VHOME NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor || true)
 printf '%s\n' "$ok" | grep -q 'version-info.js: 1.2.0' || fail "doctor did not report the version list"
+
+echo "140b. nextpyp latest prints the last published version number"
+printf 'var versions = ["0.7.0", "0.8.1", "latest"];\n' > "$INFO"
+assert_eq "$(NP_VERSION_INFO=$INFO np_print_latest)" "0.8.1"
+printf 'var versions = ["latest"];\n' > "$INFO"
+rc=0
+( trap - EXIT
+	NP_VERSION_INFO=$INFO np_print_latest >"$SCRATCH/latest-empty.out" 2>&1 ) || rc=$?
+[ "$rc" = 5 ] || fail "a list with no version number exited $rc, expected 5"
+grep -q 'no version number' "$SCRATCH/latest-empty.out" || fail "a list with no version number was not named"
+printf 'var versions = ["0.9.0"]; require("child_process")\n' > "$INFO"
+rc=0
+( trap - EXIT
+	NP_VERSION_INFO=$INFO np_print_latest >"$SCRATCH/latest-bad.out" 2>&1 ) || rc=$?
+[ "$rc" = 5 ] || fail "a version list with code exited $rc, expected 5"
+grep -q 'never executed' "$SCRATCH/latest-bad.out" || fail "a version list with code was accepted"
+cat > "$SCRATCH/wget-latest" << EOF
+#!/bin/sh
+out=""
+url=""
+while [ "\$#" -gt 0 ]; do
+	if [ "\$1" = "-O" ]; then
+		out=\$2
+		shift 2
+		continue
+	fi
+	url=\$1
+	shift
+done
+printf '%s\n' "\$url" > "$SCRATCH/wget-latest.url"
+printf 'var versions = ["0.7.6", "0.9.2", "latest"];\n' > "\$out"
+EOF
+chmod 0755 "$SCRATCH/wget-latest"
+unset NP_VERSION_INFO PYP_DIST
+assert_eq "$(NP_HERE=$VHOME NP_WGET=$SCRATCH/wget-latest np_print_latest)" "0.9.2"
+grep -q 'https://nextpyp.app/files/pyp/version-info.js' "$SCRATCH/wget-latest.url" || fail "the version list was not fetched from the release server: $(cat "$SCRATCH/wget-latest.url")"
+[ ! -e "$VHOME"/.version-info.* ] || fail "the downloaded version list was left in the install directory"
+grep -q 'nextpyp latest' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name nextpyp latest"
+grep -q 'nextpyp latest' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name nextpyp latest"
 grep -q 'never executed' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not say version-info.js is never executed"
 
 echo "141. the service account cannot set maintenance or the download status"

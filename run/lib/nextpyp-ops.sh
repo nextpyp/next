@@ -18,7 +18,7 @@ NP_DOCS_UPGRADE="https://nextpyp.app/docs/start/upgrade.html"
 # Subcommands of nextpyp. A typo is compared with this list.
 np_command_names() {
 	printf '%s\n' \
-		start stop restart check version doctor logs activejobs support-bundle \
+		start stop restart check version latest doctor logs activejobs support-bundle \
 		upgrade rollback maintenance prune config fetch-status fetch-containers backup-db \
 		status configure user-add user-remove upgrade-users install-login-node migrate-user-switch
 }
@@ -5315,6 +5315,69 @@ np_version_cmd() {
 	else
 		np_say "unknown (no installed.toml)"
 	fi
+}
+
+# The published list ends with the newest version number. The word latest in
+# that file is the name of the rolling directory, not a version.
+np_latest_from_versions() { # versions, one per line
+	awk '$0 != "latest" { v=$0 } END { if (v != "") print v }'
+}
+
+np_fetch_version_info() { # url, destination
+	local url=$1 dest=$2 rc=0
+	np_require_https "$url"
+	if [ -n "${NP_WGET:-}" ] || command -v wget >/dev/null 2>&1; then
+		"${NP_WGET:-wget}" -q --timeout=20 --tries=2 -O "$dest" "$url" || rc=$?
+	elif command -v curl >/dev/null 2>&1; then
+		curl -fsSL --connect-timeout 20 --max-time 20 -o "$dest" "$url" || rc=$?
+	else
+		rm -f "$dest"
+		np_fail "$NP_PREFLIGHT" \
+			"Neither wget nor curl is installed." \
+			"The version list is downloaded with one of them." \
+			"Install wget, then re-run: nextpyp latest"
+	fi
+	if [ "$rc" != 0 ]; then
+		rm -f "$dest"
+		np_fail "$NP_DOWNLOAD" \
+			"Could not download the version list." \
+			"The address is $url." \
+			"Check the network, then re-run: nextpyp latest"
+	fi
+}
+
+np_print_latest() {
+	local file tmp="" url versions latest
+	if [ -n "${NP_VERSION_INFO:-}" ]; then
+		file=$NP_VERSION_INFO
+	elif [ -n "${PYP_DIST:-}" ] && [ -f "$PYP_DIST/version-info.js" ]; then
+		file=$PYP_DIST/version-info.js
+	else
+		url=${NP_VERSION_INFO_URL:-https://nextpyp.app/files/pyp/version-info.js}
+		if [ -n "${NP_HERE:-}" ] && [ -d "$NP_HERE" ] && [ -w "$NP_HERE" ]; then
+			tmp=$(mktemp "$NP_HERE/.version-info.XXXXXX")
+		else
+			tmp=$(mktemp)
+		fi
+		file=$tmp
+		np_fetch_version_info "$url" "$file"
+	fi
+	if ! versions=$(np_parse_version_info "$file"); then
+		rm -f "$tmp"
+		np_fail "$NP_VERIFY" \
+			"The version list was not used." \
+			"version-info.js is not a list of version numbers." \
+			"The file is never executed."
+	fi
+	rm -f "$tmp"
+	latest=$(printf '%s\n' "$versions" | np_latest_from_versions)
+	if [ -z "$latest" ]; then
+		np_fail "$NP_VERIFY" \
+			"The version list has no version number." \
+			"It names no release, or only the latest directory." \
+			"Check https://nextpyp.app/files/pyp/version-info.js"
+	fi
+	np_say "$latest"
 }
 
 # 0 when the lock must be a directory. flock is skipped when it is missing and on NFS,
