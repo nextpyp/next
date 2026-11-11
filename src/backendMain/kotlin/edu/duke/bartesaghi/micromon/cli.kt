@@ -107,6 +107,7 @@ private fun printSummary() {
 private fun printActiveJobs() {
 	try {
 		val logs = Database.instance.cluster.log.findParentsWithoutResult()
+		var running = 0
 		for (doc in logs) {
 			if (doc.getString("submitFailure") != null) {
 				continue
@@ -126,6 +127,10 @@ private fun printActiveJobs() {
 			val name = launch?.getString("clusterName") ?: ""
 			val owner = launch?.getString("osUsername") ?: ""
 			println("JOB\t$statusId\t$path\t$name\t$owner")
+			running += 1
+		}
+		if (running == 0) {
+			println("No nextPYP jobs are running.")
 		}
 	} catch (t: Throwable) {
 		System.err.println("activejobs: ${t.message ?: t::class.simpleName}")
