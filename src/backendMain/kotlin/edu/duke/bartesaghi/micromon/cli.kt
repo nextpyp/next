@@ -104,11 +104,13 @@ private fun printSummary() {
 /**
  * Jobs the database has not finished, with a count, a status breakdown, and
  * the time of each status change. This is not a SLURM query: a job stays
- * listed until an end is recorded. A blank name, owner, or container is "-".
- * The shell upgrade counts the summary line. A connection failure exits
- * non-zero so the shell can fall back to squeue.
+ * recorded until an end is written. Only the last [listedDays] days are listed
+ * as running, so an old record does not make an upgrade wait. A blank name,
+ * owner, or container is "-". The shell upgrade counts the summary line.
+ * A connection failure exits non-zero so the shell can fall back to squeue.
  */
 private fun printActiveJobs() {
+	val listedDays = 30L
 	try {
 		data class Event(val status: String, val at: Long)
 		data class Row(
@@ -149,25 +151,46 @@ private fun printActiveJobs() {
 				events
 			))
 		}
-		if (rows.isEmpty()) {
+		val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
+		fun formatTime(ms: Long): String =
+			if (ms <= 0L) "-" else clock.format(Instant.ofEpochMilli(ms))
+		val listedMs = listedDays * 24 * 60 * 60 * 1000
+		val now = System.currentTimeMillis()
+		fun lastAt(row: Row) = row.events.lastOrNull()?.at ?: 0L
+		val recent = rows.filter { row ->
+			val at = lastAt(row)
+			at <= 0L || now - at <= listedMs
+		}
+		val older = rows.filter { it !in recent }
+		fun olderNote() {
+			if (older.isEmpty()) {
+				return
+			}
+			val newest = older.maxOf { lastAt(it) }
+			val line = if (older.size == 1) {
+				"1 unfinished record is older than $listedDays days and is not listed."
+			} else {
+				"${older.size} unfinished records are older than $listedDays days and are not listed."
+			}
+			println("$line The newest was ${formatTime(newest)}.")
+		}
+		if (recent.isEmpty()) {
 			println("No nextPYP jobs are running.")
+			olderNote()
 			return
 		}
 		val known = listOf("submitted", "launched", "started", "canceling")
-		val counts = rows.groupingBy { it.status }.eachCount()
+		val counts = recent.groupingBy { it.status }.eachCount()
 		val summary = counts.entries
 			.sortedWith(compareBy<Map.Entry<String, Int>> {
 				val index = known.indexOf(it.key)
 				if (index < 0) known.size else index
 			}.thenBy { it.key })
 			.joinToString(", ") { "${it.value} ${it.key}" }
-		val noun = if (rows.size == 1) "job" else "jobs"
-		println("${rows.size} nextPYP $noun: $summary")
+		val noun = if (recent.size == 1) "job" else "jobs"
+		println("${recent.size} nextPYP $noun: $summary")
 		println("Listed from the database, not from SLURM. A job stays here until an end is recorded.")
 		println()
-		val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
-		fun formatTime(ms: Long): String =
-			if (ms <= 0L) "-" else clock.format(Instant.ofEpochMilli(ms))
 		fun age(ms: Long): String {
 			if (ms <= 0L) {
 				return ""
@@ -193,15 +216,16 @@ private fun printActiveJobs() {
 			}.joinToString(", ")
 		}
 		fun shown(value: String) = value.ifBlank { "-" }
-		val statusWidth = maxOf("status".length, rows.maxOf { it.status.length })
-		val nameWidth = maxOf("name".length, rows.maxOf { shown(it.name).length })
-		val ownerWidth = maxOf("owner".length, rows.maxOf { shown(it.owner).length })
-		val containerWidth = maxOf("container".length, rows.maxOf { shown(it.container).length })
+		val statusWidth = maxOf("status".length, recent.maxOf { it.status.length })
+		val nameWidth = maxOf("name".length, recent.maxOf { shown(it.name).length })
+		val ownerWidth = maxOf("owner".length, recent.maxOf { shown(it.owner).length })
+		val containerWidth = maxOf("container".length, recent.maxOf { shown(it.container).length })
 		fun cell(value: String, width: Int) = value.padEnd(width)
 		println("  ${cell("status", statusWidth)} | ${cell("name", nameWidth)} | ${cell("owner", ownerWidth)} | ${cell("container", containerWidth)} | events")
-		for (row in rows) {
+		for (row in recent) {
 			println("  ${cell(row.status, statusWidth)} | ${cell(shown(row.name), nameWidth)} | ${cell(shown(row.owner), ownerWidth)} | ${cell(shown(row.container), containerWidth)} | ${eventsText(row.events)}")
 		}
+		olderNote()
 	} catch (t: Throwable) {
 		System.err.println("activejobs: ${t.message ?: t::class.simpleName}")
 		exitProcess(1)
