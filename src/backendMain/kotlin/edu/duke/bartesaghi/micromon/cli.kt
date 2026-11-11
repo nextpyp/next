@@ -196,10 +196,11 @@ private fun printActiveJobs() {
 		val statusWidth = maxOf("status".length, rows.maxOf { it.status.length })
 		val nameWidth = maxOf("name".length, rows.maxOf { shown(it.name).length })
 		val ownerWidth = maxOf("owner".length, rows.maxOf { shown(it.owner).length })
+		val containerWidth = maxOf("container".length, rows.maxOf { shown(it.container).length })
 		fun cell(value: String, width: Int) = value.padEnd(width)
-		println("  ${cell("status", statusWidth)} | ${cell("name", nameWidth)} | ${cell("owner", ownerWidth)} | container | events")
+		println("  ${cell("status", statusWidth)} | ${cell("name", nameWidth)} | ${cell("owner", ownerWidth)} | ${cell("container", containerWidth)} | events")
 		for (row in rows) {
-			println("  ${cell(row.status, statusWidth)} | ${cell(shown(row.name), nameWidth)} | ${cell(shown(row.owner), ownerWidth)} | ${shown(row.container)} | ${eventsText(row.events)}")
+			println("  ${cell(row.status, statusWidth)} | ${cell(shown(row.name), nameWidth)} | ${cell(shown(row.owner), ownerWidth)} | ${cell(shown(row.container), containerWidth)} | ${eventsText(row.events)}")
 		}
 	} catch (t: Throwable) {
 		System.err.println("activejobs: ${t.message ?: t::class.simpleName}")
