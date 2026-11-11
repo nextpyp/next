@@ -122,9 +122,10 @@ if grep -q '/pyp.sif' "$SCRATCH/wget-miss.log"; then
 fi
 
 echo "3d. a background container download does not end as nothing to do"
-end=$(NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
+end=$(NP_PHASE_I=1 NP_PHASE_N=3 NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
 printf '%s\n' "$end" | grep -q 'downloading in the background' || fail "the ending hid the background download: $end"
-printf '%s\n' "$end" | grep -q 'Snapshot and activation are the remaining steps' || fail "the ending did not name the remaining steps: $end"
+printf '%s\n' "$end" | grep -F -q '[2/3] snapshot waiting: the compute container is still downloading' || fail "snapshot was not shown as waiting: $end"
+printf '%s\n' "$end" | grep -F -q '[3/3] activate waiting: the compute container is still downloading' || fail "activation was not shown as waiting: $end"
 printf '%s\n' "$end" | grep -q 'fetch-status' || fail "the ending did not say how to watch the download: $end"
 printf '%s\n' "$end" | grep -q 'nothing to do' && fail "a background download ended as nothing to do: $end"
 unset NP_CONTAINER_BACKGROUND

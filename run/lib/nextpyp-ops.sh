@@ -510,6 +510,14 @@ np_phase_end() {
 	NP_PHASE_ROWS="${NP_PHASE_ROWS:+$NP_PHASE_ROWS$'\n'}${NP_PHASE_NAME}|${elapsed}"
 }
 
+# A step that did not run. Keeps the [2/3] and [3/3] lines when an upgrade stops
+# after the download.
+np_phase_note() { # step, what happened
+	[ -n "${NP_PHASE_N:-}" ] || return 0
+	NP_PHASE_I=$(( ${NP_PHASE_I:-0} + 1 ))
+	np_progress "[$NP_PHASE_I/$NP_PHASE_N] $1 $2"
+}
+
 np_json_escape() {
 	local raw
 	raw=$(printf '%s\n' "$1" | np_redact_proxy)
@@ -4123,8 +4131,9 @@ np_finish_service() {
 # A container download that was just started is still work: the ending says so
 # instead of claiming there was nothing to do.
 np_say_container_background() {
+	np_phase_note snapshot "waiting: the compute container is still downloading"
+	np_phase_note activate "waiting: the compute container is still downloading"
 	np_say "The compute container is downloading in the background."
-	np_say "Snapshot and activation are the remaining steps. They run after that download finishes."
 	np_say "Watch it with: nextpyp fetch-status"
 	np_say "When the download is verified, run this upgrade again to install the container."
 }
@@ -4155,6 +4164,8 @@ np_activate() { # version
 			np_say_container_background
 			return 0
 		fi
+		np_phase_note snapshot "skipped: nextPYP $ver is already installed"
+		np_phase_note activate "skipped: nextPYP $ver is already installed"
 		np_say "nextPYP $ver is already installed and verified; nothing to do."
 		return 0
 	fi
