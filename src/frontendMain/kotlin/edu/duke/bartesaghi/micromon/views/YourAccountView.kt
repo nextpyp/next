@@ -299,6 +299,10 @@ class YourAccountView : View {
 	private fun Container.adminTabsContent(info: AdminInfo) {
 		flatLazyTabPanel {
 
+			addTab("Setup", "fas fa-clipboard-check") { lazyTab ->
+				AdminSetupTab(lazyTab.elem)
+			}
+
 			if (info.authType.hasUsers || info.debug) {
 				addTab("Users", "fas fa-users") { lazyTab ->
 					AdminUsersTab(lazyTab.elem, info)
