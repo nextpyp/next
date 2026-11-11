@@ -2822,19 +2822,26 @@ np_timeout_seconds() {
 }
 
 # Sets NP_JOB_SOURCE to nextpyp, squeue, or unknown, and NP_JOB_LINES to the
-# JOB rows when the website could be asked. Echoes a count, or "unknown".
+# job rows when the website could be asked. Echoes a count, or "unknown".
+# A labeled list is counted from its summary line. Older JOB rows still count.
 np_slurm_job_count() {
-	local out
+	local out summary
 	NP_JOB_SOURCE=unknown
 	NP_JOB_LINES=""
 	NP_JOB_COUNT=unknown
 	if [ -n "${NP_SCRIPT:-}" ] && out=$(timeout 20 "$NP_SCRIPT" activejobs 2>/dev/null); then
 		NP_JOB_SOURCE=nextpyp
-		NP_JOB_LINES=$(printf '%s\n' "$out" | grep '^JOB' || true)
-		if [ -z "$NP_JOB_LINES" ]; then
-			NP_JOB_COUNT=0
+		summary=$(printf '%s\n' "$out" | grep -E '^[0-9]+ nextPYP job' | head -n 1 || true)
+		if [ -n "$summary" ]; then
+			NP_JOB_COUNT=${summary%% *}
+			NP_JOB_LINES=$(printf '%s\n' "$out" | grep -E '^  ' | grep -v '^  status ' || true)
 		else
-			NP_JOB_COUNT=$(printf '%s\n' "$NP_JOB_LINES" | wc -l | tr -d ' ')
+			NP_JOB_LINES=$(printf '%s\n' "$out" | grep '^JOB' || true)
+			if [ -z "$NP_JOB_LINES" ]; then
+				NP_JOB_COUNT=0
+			else
+				NP_JOB_COUNT=$(printf '%s\n' "$NP_JOB_LINES" | wc -l | tr -d ' ')
+			fi
 		fi
 		return 0
 	fi
@@ -2846,12 +2853,43 @@ np_slurm_job_count() {
 	NP_JOB_COUNT=$(squeue -h -t R,PD 2>/dev/null | wc -l | tr -d ' ')
 }
 
+np_trim() {
+	local s=$1
+	s=${s#"${s%%[![:space:]]*}"}
+	s=${s%"${s##*[![:space:]]}"}
+	printf '%s' "$s"
+}
+
+# One labeled activejobs row. Name and owner are the second and third columns.
+# Later columns are the container and the event times.
+np_say_labeled_job() {
+	local rest status name owner
+	rest=${1#"  "}
+	status=${rest%% | *}
+	rest=${rest#* | }
+	name=${rest%% | *}
+	rest=${rest#* | }
+	owner=${rest%% | *}
+	status=$(np_trim "$status")
+	name=$(np_trim "$name")
+	owner=$(np_trim "$owner")
+	[ "$name" = "-" ] && name=
+	[ "$owner" = "-" ] && owner=
+	np_say "  ${owner:-unknown}  $status  ${name:-a job}"
+}
+
 # One line per job still running: owner, status, and name.
 np_say_waiting_jobs() {
 	local line tag state path name owner row user
 	if [ "${NP_JOB_SOURCE:-}" = "nextpyp" ] && [ -n "${NP_JOB_LINES:-}" ]; then
 		while IFS= read -r line || [ -n "$line" ]; do
 			[ -n "$line" ] || continue
+			case "$line" in
+				'  '*)
+					np_say_labeled_job "$line"
+					continue
+					;;
+			esac
 			tag=${line%%$'\t'*}
 			line=${line#*$'\t'}
 			state=${line%%$'\t'*}

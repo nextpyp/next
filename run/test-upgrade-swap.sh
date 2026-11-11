@@ -463,6 +463,29 @@ np_slurm_job_count
 count=$NP_JOB_COUNT
 [ "$count" = "2" ] || fail "job count $count, expected 2"
 [ "$NP_JOB_SOURCE" = "nextpyp" ] || fail "source $NP_JOB_SOURCE"
+cat > "$JOBS" << 'EOF'
+#!/bin/sh
+cat << 'OUT'
+2 nextPYP jobs: 1 launched, 1 started
+
+  status   | name   | owner | container     | events
+  launched | ping   | alice | -             | submitted 2026-11-11 06:40, launched 2026-11-11 06:41 (1m ago)
+  started  | refine | bob   | /data/pyp.sif | started 2026-11-11 06:41 (1m ago)
+OUT
+EOF
+NP_SCRIPT=$JOBS
+np_slurm_job_count
+[ "$NP_JOB_COUNT" = "2" ] || fail "labeled job count $NP_JOB_COUNT, expected 2"
+said=$(np_say_waiting_jobs 2>&1 || true)
+printf '%s\n' "$said" | grep -q '  alice  launched  ping' || fail "the labeled list did not name alice: $said"
+printf '%s\n' "$said" | grep -q '  bob  started  refine' || fail "the labeled list did not name bob: $said"
+cat > "$JOBS" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'No nextPYP jobs are running.'
+EOF
+NP_SCRIPT=$JOBS
+np_slurm_job_count
+[ "$NP_JOB_COUNT" = "0" ] || fail "an empty job list counted $NP_JOB_COUNT"
 prev=$(echo "$NP_CONTAINERS"/pyp-unknown-*.sif)
 [ -f "$prev" ] || fail "no previous container to prune"
 cat > "$JOBS" << 'EOF'

@@ -4,6 +4,9 @@ import com.mongodb.client.model.Projections
 import edu.duke.bartesaghi.micromon.mongo.Database
 import kotlin.system.exitProcess
 import java.nio.file.Path
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 
 fun main(argsArray: Array<String>) {
@@ -99,22 +102,37 @@ private fun printSummary() {
 }
 
 /**
- * One line per nextPYP job that has not finished:
- * JOB <status> <container path or empty> <cluster name> <os user>
- * The shell upgrade uses this. A connection failure exits non-zero so the
- * shell can fall back to squeue.
+ * Jobs the database has not finished, with a count, a status breakdown, and
+ * the time of each status change. This is not a SLURM query: a job stays
+ * listed until an end is recorded. A blank name, owner, or container is "-".
+ * The shell upgrade counts the summary line. A connection failure exits
+ * non-zero so the shell can fall back to squeue.
  */
 private fun printActiveJobs() {
 	try {
+		data class Event(val status: String, val at: Long)
+		data class Row(
+			val status: String,
+			val name: String,
+			val owner: String,
+			val container: String,
+			val events: List<Event>
+		)
+		val rows = ArrayList<Row>()
 		val logs = Database.instance.cluster.log.findParentsWithoutResult()
-		var running = 0
 		for (doc in logs) {
 			if (doc.getString("submitFailure") != null) {
 				continue
 			}
 			val history = doc.get("history") as? List<*> ?: continue
-			val last = history.lastOrNull() as? List<*> ?: continue
-			val statusId = last.getOrNull(0) as? String ?: continue
+			val events = ArrayList<Event>()
+			for (item in history) {
+				val entry = item as? List<*> ?: continue
+				val status = entry.getOrNull(0) as? String ?: continue
+				val at = (entry.getOrNull(1) as? Number)?.toLong() ?: 0L
+				events.add(Event(status, at))
+			}
+			val statusId = events.lastOrNull()?.status ?: continue
 			if (statusId == "ended" || statusId == "finished" || statusId == "abandoned") {
 				continue
 			}
@@ -123,14 +141,65 @@ private fun printActiveJobs() {
 				id,
 				Projections.include("containerPath", "clusterName", "osUsername")
 			)
-			val path = launch?.getString("containerPath") ?: ""
-			val name = launch?.getString("clusterName") ?: ""
-			val owner = launch?.getString("osUsername") ?: ""
-			println("JOB\t$statusId\t$path\t$name\t$owner")
-			running += 1
+			rows.add(Row(
+				statusId,
+				launch?.getString("clusterName") ?: "",
+				launch?.getString("osUsername") ?: "",
+				launch?.getString("containerPath") ?: "",
+				events
+			))
 		}
-		if (running == 0) {
+		if (rows.isEmpty()) {
 			println("No nextPYP jobs are running.")
+			return
+		}
+		val known = listOf("submitted", "launched", "started", "canceling")
+		val counts = rows.groupingBy { it.status }.eachCount()
+		val summary = counts.entries
+			.sortedWith(compareBy<Map.Entry<String, Int>> {
+				val index = known.indexOf(it.key)
+				if (index < 0) known.size else index
+			}.thenBy { it.key })
+			.joinToString(", ") { "${it.value} ${it.key}" }
+		val noun = if (rows.size == 1) "job" else "jobs"
+		println("${rows.size} nextPYP $noun: $summary")
+		println("Listed from the database, not from SLURM. A job stays here until an end is recorded.")
+		println()
+		val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault())
+		fun formatTime(ms: Long): String =
+			if (ms <= 0L) "-" else clock.format(Instant.ofEpochMilli(ms))
+		fun age(ms: Long): String {
+			if (ms <= 0L) {
+				return ""
+			}
+			val elapsed = System.currentTimeMillis() - ms
+			if (elapsed < 0L) {
+				return ""
+			}
+			val minutes = elapsed / 60_000L
+			return when {
+				minutes < 1L -> " (just now)"
+				minutes < 60L -> " (${minutes}m ago)"
+				minutes < 60L * 24 -> " (${minutes / 60}h ago)"
+				else -> " (${minutes / (60 * 24)}d ago)"
+			}
+		}
+		fun eventsText(events: List<Event>): String {
+			val last = events.lastIndex
+			return events.mapIndexed { index, event ->
+				val whenText = formatTime(event.at)
+				val suffix = if (index == last) age(event.at) else ""
+				"${event.status} $whenText$suffix"
+			}.joinToString(", ")
+		}
+		fun shown(value: String) = value.ifBlank { "-" }
+		val statusWidth = maxOf("status".length, rows.maxOf { it.status.length })
+		val nameWidth = maxOf("name".length, rows.maxOf { shown(it.name).length })
+		val ownerWidth = maxOf("owner".length, rows.maxOf { shown(it.owner).length })
+		fun cell(value: String, width: Int) = value.padEnd(width)
+		println("  ${cell("status", statusWidth)} | ${cell("name", nameWidth)} | ${cell("owner", ownerWidth)} | container | events")
+		for (row in rows) {
+			println("  ${cell(row.status, statusWidth)} | ${cell(shown(row.name), nameWidth)} | ${cell(shown(row.owner), ownerWidth)} | ${shown(row.container)} | ${eventsText(row.events)}")
 		}
 	} catch (t: Throwable) {
 		System.err.println("activejobs: ${t.message ?: t::class.simpleName}")
