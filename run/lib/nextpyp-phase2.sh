@@ -1309,7 +1309,7 @@ np_fetch_progress_loop() { # partial file
 		elif [ -f "${part%.partial}" ]; then
 			bytes=$(stat -c '%s' "${part%.partial}" 2>/dev/null || echo 0)
 		fi
-		np_write_fetch_status downloading "$bytes" "$total" "" || true
+		np_write_fetch_status downloading "$bytes" "$total" "" >/dev/null 2>&1 || true
 		if [ "$total" -gt 0 ]; then
 			pct=$((bytes * 100 / total))
 			if [ "$pct" -ge $((last + 5)) ]; then

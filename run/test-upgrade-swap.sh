@@ -2121,9 +2121,27 @@ mkdir -p "$STALE/containers/.staging/1.2.0" "$STALE"
 printf 'version = "1.2.0"\n' > "$STALE/installed.toml"
 NP_HERE=$STALE NP_SHARED_EXEC=$STALE NP_CONTAINERS=$STALE/containers np_write_fetch_status downloading 0 1000 ""
 dd if=/dev/zero of="$STALE/containers/.staging/1.2.0/pyp.sif.partial" bs=1 count=400 status=none
-out=$(NP_HERE=$STALE NP_SHARED_EXEC=$STALE NP_CONTAINERS=$STALE/containers np_fetch_status_show)
+out=$(NP_HERE=$STALE NP_SHARED_EXEC=$STALE NP_CONTAINERS=$STALE/containers np_fetch_status_show 2>"$STALE/err")
 printf '%s\n' "$out" | grep -q '400 of 1000' || fail "a frozen status ignored the partial file: $out"
+[ ! -s "$STALE/err" ] || fail "fetch-status printed errors while publishing: $(cat "$STALE/err")"
 grep -q '"bytes": 400' "$STALE/containers/fetch-status.json" || fail "fetch-status did not record the partial size: $(cat "$STALE/containers/fetch-status.json")"
+LOCKED=$SCRATCH/fetch-locked
+mkdir -p "$LOCKED/containers/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$LOCKED/installed.toml"
+printf '{\n  "state": "downloading",\n  "bytes": 0,\n  "total": 1000,\n  "error": ""\n}\n' > "$LOCKED/containers/fetch-status.json"
+dd if=/dev/zero of="$LOCKED/containers/.staging/1.2.0/pyp.sif.partial" bs=1 count=400 status=none
+chmod 555 "$LOCKED/containers"
+set +e
+out=$(NP_HERE=$LOCKED NP_SHARED_EXEC=$LOCKED NP_CONTAINERS=$LOCKED/containers np_fetch_status_show 2>"$LOCKED/show.err")
+NP_HERE=$LOCKED NP_SHARED_EXEC=$LOCKED NP_CONTAINERS=$LOCKED/containers np_write_fetch_status downloading 400 1000 "" >"$LOCKED/write.out" 2>"$LOCKED/write.err"
+NP_HERE=$LOCKED NP_SHARED_EXEC=$LOCKED NP_CONTAINERS=$LOCKED/containers np_checksum_status pyp.sif 10 100 >"$LOCKED/sum.out" 2>"$LOCKED/sum.err"
+set -e
+chmod 755 "$LOCKED/containers"
+printf '%s\n' "$out" | grep -q '400 of 1000' || fail "a read-only containers dir hid the partial size: $out"
+[ ! -s "$LOCKED/show.err" ] || fail "watch printed publish errors: $(cat "$LOCKED/show.err")"
+[ ! -s "$LOCKED/write.err" ] || fail "status write printed errors: $(cat "$LOCKED/write.err")"
+[ ! -s "$LOCKED/sum.err" ] || fail "checksum status printed errors: $(cat "$LOCKED/sum.err")"
+grep -q '.fetch-status.XXXXXX' "$ROOT/lib/nextpyp-ops.sh" && fail "status is still staged inside containers/"
 grep -q 'rm -f "$dir/.done"' "$ROOT/lib/nextpyp-phase2.sh" || fail "the download no longer clears a leftover .done"
 spec=$(np_fetch_status_bind "$FS/containers")
 [ "$spec" = "$status:$status:ro" ] || fail "the download status bind was '$spec'"

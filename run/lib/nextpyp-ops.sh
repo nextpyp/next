@@ -2039,19 +2039,14 @@ np_fetch_optional_miss() { # relative name
 # stuck. The hash itself is the only stdout. Small files are hashed directly.
 # Record checksum progress for the compute container. fetch-status reads this
 # while the download is in the background and the terminal is not watching.
+# Publishing goes through the same helper as the download, so a directory this
+# account cannot write does not print mktemp, chmod, or mv errors.
 np_checksum_status() { # name, bytes read, total
-	local path tmp
 	case "$1" in
 		pyp.sif | pyp-*.sif) ;;
 		*) return 0 ;;
 	esac
-	[ -n "${NP_CONTAINERS:-}" ] || return 0
-	mkdir -p "$NP_CONTAINERS" 2>/dev/null || return 0
-	tmp=$(mktemp "$NP_CONTAINERS/.fetch-status.XXXXXX" 2>/dev/null) || return 0
-	printf '{\n  "state": "verifying",\n  "bytes": %s,\n  "total": %s,\n  "error": ""\n}\n' "${2:-0}" "${3:-0}" > "$tmp"
-	chmod 0444 "$tmp" 2>/dev/null || true
-	mv -f "$tmp" "$NP_CONTAINERS/fetch-status.json"
-	chmod 0444 "$NP_CONTAINERS/fetch-status.json" 2>/dev/null || true
+	np_write_fetch_status verifying "${2:-0}" "${3:-0}" "" >/dev/null 2>&1 || true
 }
 
 np_sha256_file() { # file -> hash
@@ -4977,9 +4972,11 @@ np_write_fetch_status() { # state, bytes, total, error
 	path=$(np_fetch_status_path)
 	dir=$(dirname -- "$path")
 	# Root on a root_squash export cannot create the temp file in containers/.
-	# Build the JSON in /tmp, then publish it as the directory owner.
-	np_as_dir_owner "$dir" mkdir -p "$dir" 2>/dev/null || mkdir -p "$dir" 2>/dev/null || return 1
+	# Build the JSON in /tmp, then publish it as the directory owner. A failed
+	# mktemp must return before chmod or mv, or those run on an empty path.
+	np_as_dir_owner "$dir" mkdir -p "$dir" >/dev/null 2>&1 || mkdir -p "$dir" >/dev/null 2>&1 || return 1
 	tmp=$(mktemp 2>/dev/null) || return 1
+	[ -n "$tmp" ] && [ -f "$tmp" ] || return 1
 	cat > "$tmp" << EOF
 {
   "state": "$state",
@@ -5037,7 +5034,10 @@ np_fetch_status_show() {
 							'' | *[!0-9]*) recorded=0 ;;
 						esac
 						if [ "$bytes" -gt "$recorded" ]; then
-							np_write_fetch_status downloading "$bytes" "$total" "" || true
+							# A watcher who cannot write containers/ still reports the
+							# partial size above. The publish must not print mktemp,
+							# chmod, or mv failures on every poll.
+							np_write_fetch_status downloading "$bytes" "$total" "" >/dev/null 2>&1 || true
 						fi
 						;;
 				esac
