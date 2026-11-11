@@ -3553,6 +3553,7 @@ grep -q 'templates/default.peb' "$ROOT/install" || fail "the installer does not 
 grep -q 'stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish templates/default.peb"
 grep -q 'stage_versioned "$NEXT_DIR/run/install-rprox" install-rprox' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not stamp install-rprox"
 grep -q 'stage_file "$NEXT_DIR/run/reverse-proxy.sif" reverse-proxy.sif' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish reverse-proxy.sif"
+grep -q 'chmod a+rX,go-w' "$ROOT/../scripts/release-version.sh" || fail "publish still keeps group-write from the build tree"
 grep -q 'dirname "$0"' "$ROOT/install-rprox" || fail "install-rprox saves the container in the caller's directory"
 grep -q 'vmBuildReverseProxy' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not build the reverse proxy"
 if grep -q 'tls =' "$ROOT/../reverse-proxy.def"; then

@@ -400,14 +400,16 @@ publish_tree() {
 		[ -n "$rel" ] || continue
 		mkdir -p "$NIGHTLY/$(dirname "$rel")"
 		mv -f "$incoming/$rel" "$NIGHTLY/$rel"
-		chmod a+r "$NIGHTLY/$rel"
+		# cp -p keeps the build tree's group-write (770 -> 774 after a+r).
+		# Published release files only need read, plus execute when the file is a binary.
+		chmod a+rX,go-w "$NIGHTLY/$rel"
 		count=$((count + 1))
 		printf 'published %s\n' "$NIGHTLY/$rel"
 	done < <(cd "$incoming" && find . \( -type f -o -type l \) -print | sed 's|^\./||' | LC_ALL=C sort)
 	[ "$count" -gt 0 ] || die "nothing was staged for publish"
 
-	chmod a+rx "$NIGHTLY/nextPYP.sif"
-	chmod a+r "$NIGHTLY/pyp.sif"
+	chmod a+rx,go-w "$NIGHTLY/nextPYP.sif"
+	chmod a+r,go-w "$NIGHTLY/pyp.sif"
 	rm -rf "$incoming"
 	incoming=""
 }
