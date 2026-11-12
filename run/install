@@ -404,7 +404,10 @@ if [ -f "$ops_lib" ]; then
     if [ -f "$(dirname "$0")/nextpyp-config" ]; then
       cp -f "$(dirname "$0")/nextpyp-config" "$PYP_INSTALL_DIR/nextpyp-config"
     fi
-    cp -f "$here/.wizard.env" "$PYP_INSTALL_DIR/.wizard.env"
+    # Command-line installs skip the wizard, so there is no .wizard.env to copy.
+    if [ -f "$here/.wizard.env" ]; then
+      cp -f "$here/.wizard.env" "$PYP_INSTALL_DIR/.wizard.env"
+    fi
     cd "$PYP_INSTALL_DIR"
     # The questions were just answered. --interactive is still set, so starting
     # again in the install directory would ask every question a second time.
@@ -943,7 +946,7 @@ if [ -n "$PYP_STORAGE" ]; then
   # check the size of the storage device hosting this folder, if needed
   # want at least 1 TiB total capacity (which is 1073741824 KiB-sized blocks)
   if [ -z "$PYP_STORAGE_OK" ]; then
-    check_capacity "$storageDir" "storage" "1073741824" "one terrabyte" "PYP_STORAGE" "PYP_STORAGE_OK"
+    check_capacity "$storageDir" "storage" "1073741824" "one terabyte" "PYP_STORAGE" "PYP_STORAGE_OK"
   fi
 
   # define all the other folders as sub-folders of the storage folder
@@ -1549,6 +1552,7 @@ StartLimitBurst=3
 
 [Service]
 Type=forking
+TimeoutStartSec=300
 Restart=always
 RestartSec=1
 User=$username

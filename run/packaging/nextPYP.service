@@ -5,6 +5,7 @@ StartLimitBurst=3
 
 [Service]
 Type=forking
+TimeoutStartSec=300
 Restart=always
 RestartSec=1
 User=nextpyp

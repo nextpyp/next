@@ -468,7 +468,26 @@ case "$1" in
     echo "Reading config.toml using CLI tool ..."
     configbinds=$("${cli[@]}" binds)
     declare -a configbinds="(${configbinds})"
-    binds+=("${configbinds[@]}")
+    # slurm.key is named in config.toml before the private key file exists.
+    # Apptainer fails the whole start if a bind source is missing.
+    _expect_bind=
+    for _b in "${configbinds[@]}"; do
+      if [ "$_b" = "--bind" ]; then
+        _expect_bind=1
+        continue
+      fi
+      if [ -n "$_expect_bind" ]; then
+        _expect_bind=
+        _src=${_b%%:*}
+        _src=${_src#\"}
+        _src=${_src%\"}
+        if [ -e "$_src" ]; then
+          binds+=(--bind "$_b")
+        else
+          echo "WARN: skipping missing bind $_src"
+        fi
+      fi
+    done
 
 
     # A socket whose process is gone would make the next start look already running.

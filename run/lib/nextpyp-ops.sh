@@ -2353,9 +2353,82 @@ np_live_file() { # relative name
 	esac
 }
 
+# Remember whether this container file matched a checksum. The next check hashes
+# again only when the file's size or mtime changed, or the expected checksum did.
+np_container_record() { # path, match|mismatch, hash
+	local path=$1 state=$2 hash=$3 stamp size mtime tmp
+	stamp=$path.sha256
+	size=$(stat -L -c '%s' "$path" 2>/dev/null || echo 0)
+	mtime=$(stat -L -c '%Y' "$path" 2>/dev/null || echo 0)
+	tmp=$(mktemp "${stamp}.XXXXXX" 2>/dev/null) || return 0
+	printf '%s %s %s %s\n' "$state" "$hash" "$size" "$mtime" > "$tmp" || {
+		rm -f "$tmp"
+		return 0
+	}
+	mv -f "$tmp" "$stamp" 2>/dev/null || rm -f "$tmp"
+}
+
+# Prints match or mismatch when the record is still about this file and checksum.
+np_container_record_state() { # path, expected hash
+	local path=$1 expected=$2 stamp state got size mtime cur_size cur_mtime
+	stamp=$path.sha256
+	[ -f "$stamp" ] || return 1
+	read -r state got size mtime < "$stamp" || return 1
+	[ "$got" = "$expected" ] || return 1
+	case "$state" in
+		match | mismatch) ;;
+		*) return 1 ;;
+	esac
+	cur_size=$(stat -L -c '%s' "$path" 2>/dev/null || echo 0)
+	cur_mtime=$(stat -L -c '%Y' "$path" 2>/dev/null || echo 0)
+	[ "$size" = "$cur_size" ] && [ "$mtime" = "$cur_mtime" ] || return 1
+	printf '%s\n' "$state"
+}
+
+# The file whose bytes an installed container check applies to.
+np_installed_container_path() { # version
+	if [ -n "${NP_CONTAINERS:-}" ] && [ -s "$NP_CONTAINERS/pyp-$1.sif" ]; then
+		printf '%s\n' "$NP_CONTAINERS/pyp-$1.sif"
+	elif [ -n "${NP_CONTAINERS:-}" ] && [ -s "$NP_CONTAINERS/pyp.sif" ]; then
+		printf '%s\n' "$NP_CONTAINERS/pyp.sif"
+	fi
+}
+
+# 0 when the installed container matches the pyp.sif line. 1 when it does not,
+# or when no container is installed. 2 when the manifest has no pyp.sif line.
+np_installed_container_matches() { # version, sums file
+	local ver=$1 sums=$2 path expected actual bytes state
+	path=$(np_installed_container_path "$ver")
+	[ -n "$path" ] || return 1
+	expected=$(np_manifest_hash "$sums" pyp.sif)
+	[ -n "$expected" ] || return 2
+	state=$(np_container_record_state "$path" "$expected" || true)
+	case "$state" in
+		match)
+			np_progress "checksum ok: pyp.sif"
+			return 0
+			;;
+		mismatch)
+			return 1
+			;;
+	esac
+	bytes=$(stat -L -c '%s' "$path" 2>/dev/null || echo 0)
+	if [ "${bytes:-0}" -ge 67108864 ]; then
+		np_progress_line "Checking the installed pyp.sif ($(np_bytes_gib "$bytes") GiB). This is not a new download."
+	fi
+	actual=$(np_sha256_file "$path")
+	if [ "$actual" != "$expected" ]; then
+		np_container_record "$path" mismatch "$expected"
+		return 1
+	fi
+	np_container_record "$path" match "$actual"
+	np_progress "checksum ok: pyp.sif"
+	return 0
+}
+
 # Copy an installed file into staging when its checksum already matches the manifest.
 np_reuse_live() { # relative name, destination, sums file
-	local rel=$1 dest=$2 sums=$3 live expected actual bytes live_real inst_real
+	local rel=$1 dest=$2 sums=$3 live expected actual bytes live_real inst_real record
 	live=$(np_live_file "$rel")
 	[ -n "$live" ] && [ -f "$live" ] || return 1
 	expected=$(awk -v n="$rel" '$2 == n { print $1; exit }' "$sums")
@@ -2366,6 +2439,14 @@ np_reuse_live() { # relative name, destination, sums file
 	fi
 	actual=$(np_sha256_file "$live")
 	[ "$actual" = "$expected" ] || return 1
+	if [ "$rel" = "pyp.sif" ]; then
+		record=$live
+		if [ -L "$live" ]; then
+			record=$(readlink -f "$live" 2>/dev/null || true)
+			[ -n "$record" ] && [ -f "$record" ] || record=$live
+		fi
+		np_container_record "$record" match "$actual"
+	fi
 	# The installed container is already the versioned file. Copying it into
 	# staging would duplicate tens of gigabytes, and a broken symlink there
 	# makes that copy fail after the checksum has already matched.
@@ -2416,15 +2497,20 @@ np_staged_container_is_new() { # version
 
 # The recorded version has no compute container. Start the download and return
 # without waiting. A partial file from an earlier attempt is resumed.
-np_background_missing_container() { # version
+np_background_missing_container() { # version [mismatch]
 	local ver=$1 dir cmd
 	dir=$(np_container_staging "$ver")
 	mkdir -p "$dir" "${NP_HERE:-}/logs"
 	if [ -f "$dir/pyp-$ver.sif.partial" ] && [ ! -e "$dir/pyp.sif.partial" ]; then
 		mv -f "$dir/pyp-$ver.sif.partial" "$dir/pyp.sif.partial"
 	fi
-	np_say "The compute container is missing. It will download in the background."
-	np_say "This upgrade will not wait. Watch it with: nextpyp fetch-status"
+	if [ "${2:-}" = "mismatch" ]; then
+		np_say "The installed compute container does not match the release checksum."
+		np_say "It will download again in the background. Watch it with: nextpyp fetch-status"
+	else
+		np_say "The compute container is missing. It will download in the background."
+		np_say "This upgrade will not wait. Watch it with: nextpyp fetch-status"
+	fi
 	NP_CONTAINER_BACKGROUND=1
 	if [ -n "${NP_FETCH_SPAWN:-}" ]; then
 		"$NP_FETCH_SPAWN" >/dev/null 2>&1 &
@@ -2565,7 +2651,18 @@ np_prefetch() { # version
 			if [ -f "$dest" ]; then
 				np_progress "already staged: $rel"
 			elif [ "$stale" = 0 ] && { [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] || [ -s "$NP_CONTAINERS/pyp.sif" ]; }; then
-				np_say "Using the compute container already installed. This upgrade does not download it."
+				local kept=0
+				if [ -f "$stage/SHA256SUMS" ]; then
+					np_installed_container_matches "$ver" "$stage/SHA256SUMS" || kept=$?
+				fi
+				if [ "$kept" = 0 ] || [ "$kept" = 2 ]; then
+					np_say "Using the compute container already installed. This upgrade does not download it."
+					if [ "$kept" = 2 ]; then
+						np_warn "SHA256SUMS has no pyp.sif line, so the installed container was not hashed."
+					fi
+				else
+					np_background_missing_container "$ver" mismatch
+				fi
 			else
 				if [ "$stale" = 1 ] && [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
 					: > "$cstage/pyp.sif.restage"
@@ -6369,6 +6466,8 @@ np_write_package_dropins() { # install.env, service account, download account, s
 		printf '%s\n' '# Written by nextpyp configure. The unit itself belongs to the nextpyp package.'
 		printf '%s\n' '[Service]'
 		printf 'User=%s\n' "$user"
+		# First start loads the website container; cold hosts can exceed the default 90s.
+		printf '%s\n' 'TimeoutStartSec=300'
 		np_unit_environment_file "$env"
 	} > "$base/nextPYP.service.d/install.conf"
 	{

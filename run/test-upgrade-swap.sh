@@ -81,24 +81,70 @@ snap=$(echo "$NP_LOCAL"/db.previous-*)
 echo "3. a second run of the same version does nothing"
 np_activate "1.2.0" | grep -q "nothing to do"
 
-echo "3a. upgrading the recorded version does not download pyp.sif again"
+echo "3a. upgrading the recorded version hashes the installed container and does not download it again"
 # Test 2 leaves PYP_DIST set. That turns off the "already installed" skip and
 # this case then checksums the previous fixture instead of keeping the live file.
 unset PYP_DIST
 SKIPDL=$SCRATCH/skip-dl
 mkdir -p "$SKIPDL/containers" "$SKIPDL/install/.staging/1.2.0"
-printf 'version = "1.2.0"\n' > "$SKIPDL/install/installed.toml"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$SKIPDL" > "$SKIPDL/install/installed.toml"
 printf 'installed-container\n' > "$SKIPDL/containers/pyp-1.2.0.sif"
-printf 'abc  pyp.sif\n' > "$SKIPDL/install/.staging/1.2.0/SHA256SUMS"
+hash=$(sha256sum "$SKIPDL/containers/pyp-1.2.0.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "$hash" > "$SKIPDL/install/.staging/1.2.0/SHA256SUMS"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$NP_WGET_LOG"\nexit 1\n' > "$SCRATCH/wget-refuse"
 chmod 0755 "$SCRATCH/wget-refuse"
 NP_UPGRADE=1 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers NP_LOCK_HELD=1 \
 	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-refuse.log \
 	np_prefetch "1.2.0" >"$SCRATCH/skip-dl.out"
+grep -q 'checksum ok: pyp.sif' "$SCRATCH/skip-dl.out" || fail "the installed container was not hashed: $(cat "$SCRATCH/skip-dl.out")"
 grep -q 'does not download it' "$SCRATCH/skip-dl.out" || fail "an installed container was not kept: $(cat "$SCRATCH/skip-dl.out")"
+grep -q "^match $hash " "$SKIPDL/containers/pyp-1.2.0.sif.sha256" || fail "the matching checksum was not recorded"
 if [ -f "$SCRATCH/wget-refuse.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-refuse.log"; then
 	fail "the recorded version downloaded pyp.sif: $(cat "$SCRATCH/wget-refuse.log")"
 fi
+printf '#!/bin/sh\nprintf called >> "%s"\nexit 1\n' "$SCRATCH/sha-again.log" > "$SCRATCH/sha-again"
+chmod 0755 "$SCRATCH/sha-again"
+rm -f "$SCRATCH/sha-again.log"
+NP_UPGRADE=1 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-again.log \
+	NP_SHA256_CMD=$SCRATCH/sha-again \
+	np_prefetch "1.2.0" >"$SCRATCH/skip-again.out"
+grep -q 'checksum ok: pyp.sif' "$SCRATCH/skip-again.out" || fail "a recorded match was hashed again: $(cat "$SCRATCH/skip-again.out")"
+[ ! -s "$SCRATCH/sha-again.log" ] || fail "a recorded match hashed the container again"
+rm -f "$SCRATCH/wget-fetch.log"
+NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-fetch.log \
+	NP_SHA256_CMD=$SCRATCH/sha-again \
+	np_fetch_containers >"$SCRATCH/fetch-kept.out"
+grep -q 'already installed' "$SCRATCH/fetch-kept.out" || fail "fetch-containers hashed a recorded match: $(cat "$SCRATCH/fetch-kept.out")"
+if [ -f "$SCRATCH/wget-fetch.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-fetch.log"; then
+	fail "fetch-containers downloaded a container that already matched"
+fi
+
+echo "3a2. an installed container that does not match its checksum is downloaded again"
+BADC=$SCRATCH/bad-container
+mkdir -p "$BADC/containers" "$BADC/install/.staging/1.2.0" "$BADC/install/logs"
+printf 'version = "1.2.0"\n' > "$BADC/install/installed.toml"
+printf 'wrong-container\n' > "$BADC/containers/pyp-1.2.0.sif"
+printf 'abc  pyp.sif\n' > "$BADC/install/.staging/1.2.0/SHA256SUMS"
+printf '#!/bin/sh\ntouch "$NP_SPAWN_MARK"\n' > "$SCRATCH/spawn-mismatch"
+chmod 0755 "$SCRATCH/spawn-mismatch"
+rm -f "$SCRATCH/spawned-mismatch"
+NP_HERE=$BADC/install NP_CONTAINERS=$BADC/containers NP_LOCK_HELD=1 \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-mismatch.log \
+	NP_FETCH_SPAWN=$SCRATCH/spawn-mismatch NP_SPAWN_MARK=$SCRATCH/spawned-mismatch \
+	np_prefetch "1.2.0" >"$SCRATCH/mismatch.out"
+grep -q 'does not match the release checksum' "$SCRATCH/mismatch.out" || fail "a bad container was kept: $(cat "$SCRATCH/mismatch.out")"
+grep -q 'download again in the background' "$SCRATCH/mismatch.out" || fail "a bad container was not downloaded again: $(cat "$SCRATCH/mismatch.out")"
+grep -q 'does not download it' "$SCRATCH/mismatch.out" && fail "a bad container was treated as installed: $(cat "$SCRATCH/mismatch.out")"
+[ -f "$SCRATCH/spawned-mismatch" ] || fail "the replacement download was not started"
+grep -q '^mismatch abc ' "$BADC/containers/pyp-1.2.0.sif.sha256" || fail "the failed checksum was not recorded"
+rm -f "$SCRATCH/sha-again.log"
+rc=0
+NP_HERE=$BADC/install NP_CONTAINERS=$BADC/containers NP_SHA256_CMD=$SCRATCH/sha-again \
+	np_installed_container_matches 1.2.0 "$BADC/install/.staging/1.2.0/SHA256SUMS" || rc=$?
+[ "$rc" = 1 ] || fail "a recorded mismatch returned $rc"
+[ ! -s "$SCRATCH/sha-again.log" ] || fail "a recorded mismatch hashed the container again"
 
 echo "3c. a missing container for the recorded version downloads in the background"
 MISS=$SCRATCH/miss-dl
@@ -3809,6 +3855,20 @@ assert_eq "$(NP_GETENT=$SCRATCH/getent-kind NP_GETENT_ROW=$SCRATCH/getent-logins
 assert_eq "$(NP_GETENT=$SCRATCH/getent-kind np_account_kind svc)" "service"
 assert_eq "$(NP_GETENT=$SCRATCH/getent-kind NP_LOGIN_UID_MIN=1000 np_account_kind person)" "login"
 assert_eq "$(NP_GETENT=$SCRATCH/getent-kind np_account_kind nobody-here)" "missing"
+# Directory logins are allowed as the service account on cluster installs.
+PYP_PROFILE=cluster NP_GETENT=$SCRATCH/getent-kind NP_LOGIN_UID_MIN=1000 \
+	np_require_service_account person \
+	|| fail "a cluster install rejected a directory login as the service account"
+# np_fail exits the process; run the refusal in a subshell.
+if ( PYP_PROFILE=workstation NP_GETENT=$SCRATCH/getent-kind NP_LOGIN_UID_MIN=1000 \
+	np_require_service_account person ) 2>/dev/null; then
+	fail "a workstation install accepted a directory login as the service account"
+fi
+PYP_ALLOW_LOGIN_SERVICE=true PYP_PROFILE=workstation NP_GETENT=$SCRATCH/getent-kind NP_LOGIN_UID_MIN=1000 \
+	np_require_service_account person \
+	|| fail "PYP_ALLOW_LOGIN_SERVICE did not allow a directory login"
+grep -q 'np_allow_login_service_account' "$ROOT/lib/nextpyp-phase2.sh" || fail "cluster directory accounts are not gated"
+grep -q 'directory account' "$ROOT/lib/nextpyp-phase2.sh" || fail "the wizard does not explain directory accounts"
 printf 'efivarfs /sys/firmware/efi/efivars 131072 131033\nrootdev / 197062656 185632160\nbig /mnt/data 2000000000 1900000000\n' > "$SCRATCH/df-storage"
 store=$(NP_DF=$SCRATCH/df-storage np_pick_storage 2>"$SCRATCH/df-storage.err")
 assert_eq "$store" "/mnt/data"
@@ -3816,6 +3876,8 @@ grep -q '/sys/firmware/efi/efivars has' "$SCRATCH/df-storage.err" || fail "the d
 if printf '%s\n' "$store" | grep -q 'KiB'; then
 	fail "the recommended storage path included the disk survey"
 fi
+grep -q 'Command-line installs skip the wizard, so there is no .wizard.env to copy.' "$ROOT/install" \
+	|| fail "a command-line install still requires .wizard.env when relocating"
 grep -q 'download "$hereDo" "lib/nextpyp-phase2.sh"' "$ROOT/install" || fail "the installer does not download the wizard library"
 grep -q 'download "$hereDo" "nextpyp-config"' "$ROOT/install" || fail "the installer does not download nextpyp-config"
 grep -q 'lib/nextpyp-phase2.sh' "$ROOT/../scripts/release-version.sh" || fail "the nightly release does not publish the wizard library"

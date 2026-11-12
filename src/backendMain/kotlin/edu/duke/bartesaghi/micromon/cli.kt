@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon
 import com.mongodb.client.model.Projections
 import edu.duke.bartesaghi.micromon.mongo.Database
 import kotlin.system.exitProcess
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
@@ -60,7 +61,11 @@ private fun printContainer() {
 private fun printBinds() {
 	val paths = ArrayList<Path>().apply {
 		addAll(Config.instance.pyp.binds)
-		Config.instance.slurm?.logins?.map { it.key }?.distinct()?.forEach { add(it) }
+		// slurm.key is named in config.toml before the installer creates the file.
+		// Apptainer fails the whole start if a bind source is missing, so skip absent paths.
+		Config.instance.slurm?.logins?.map { it.key }?.distinct()
+			?.filter { Files.exists(it) }
+			?.forEach { add(it) }
 		addAll(Config.instance.web.workflowDirs)
 		Config.instance.slurm?.templatesDir?.let { add(it) }
 	}

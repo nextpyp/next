@@ -612,7 +612,9 @@ np_login_uid_min() {
 }
 
 # missing, service, system-login, or login.
-# A service account is a system uid whose shell is nologin or false.
+# A local service account is a system uid whose shell is nologin or false.
+# A directory (LDAP) account used on a cluster is a normal login uid; the
+# cluster docs require that form so SSH and shared files use the same name.
 # NP_GETENT replaces getent in tests.
 np_account_record() { # name
 	if [ -n "${NP_GETENT:-}" ]; then
@@ -647,7 +649,20 @@ np_account_field() { # name, field number
 	np_account_record "$1" | cut -d: -f"$2"
 }
 
-# Fail when this name is an existing login. A missing name will be created.
+# True when a login-uid account is acceptable as the website service account.
+# Cluster installs need a directory account that can SSH to the login node.
+np_allow_login_service_account() {
+	case "${PYP_ALLOW_LOGIN_SERVICE:-}" in
+		true | TRUE | yes | YES | 1) return 0 ;;
+	esac
+	case "${PYP_PROFILE:-}" in
+		cluster) return 0 ;;
+	esac
+	return 1
+}
+
+# Fail when this name is an existing login that this install will not use.
+# A missing name will be created as a local system account.
 np_require_service_account() { # name
 	local kind uid shell
 	kind=$(np_account_kind "$1")
@@ -656,17 +671,25 @@ np_require_service_account() { # name
 		system-login)
 			uid=$(np_account_field "$1" 3)
 			shell=$(np_account_field "$1" 7)
+			if np_allow_login_service_account; then
+				return 0
+			fi
 			np_fail "$NP_USAGE" \
 				"$1 is a system account (uid $uid) but it can log in." \
 				"Its shell is $shell." \
-				"A service account uses nologin or false. Choose another name."
+				"A local service account uses nologin or false. Choose another name," \
+				"or set PYP_ALLOW_LOGIN_SERVICE=true / PYP_PROFILE=cluster for a directory account."
 			;;
 		login)
 			uid=$(np_account_field "$1" 3)
+			if np_allow_login_service_account; then
+				return 0
+			fi
 			np_fail "$NP_USAGE" \
 				"$1 is a normal login (uid $uid)." \
-				"The service account must be a system account that cannot log in." \
-				"Choose another name."
+				"A local workstation service account should be a system account that cannot log in." \
+				"On a cluster, use the directory account and set PYP_PROFILE=cluster," \
+				"or set PYP_ALLOW_LOGIN_SERVICE=true."
 			;;
 	esac
 }
@@ -925,12 +948,22 @@ np_run_wizard() {
 				missing | service) break ;;
 				system-login)
 					np_warn "$PYP_USER is a system account (uid $(np_account_field "$PYP_USER" 3)) but its shell is $(np_account_field "$PYP_USER" 7), so it can log in."
-					np_warn "A service account uses nologin or false."
+					if np_allow_login_service_account; then
+						np_say "A cluster install can use that directory account for SSH and shared files."
+						break
+					fi
+					np_warn "A local workstation service account uses nologin or false."
 					;;
 				login)
 					np_warn "$PYP_USER is a normal login (uid $(np_account_field "$PYP_USER" 3))."
+					if np_allow_login_service_account; then
+						np_say "A cluster install expects a directory account like this, with the same UID on the web server, login node, and shared filesystem."
+						break
+					fi
+					np_warn "On a workstation, prefer a system account that cannot log in. On a cluster, set the profile to cluster first."
 					;;
 			esac
+			# Workstation default stays N. Cluster / override already broke above.
 			ans=$(np_ask_yesno "Use ${PYP_USER} anyway? [y/N]" "N")
 			case "$ans" in
 				Y) break ;;
@@ -1155,6 +1188,13 @@ np_run_wizard() {
 		case "$(np_account_kind "$PYP_USER")" in
 			service) np_say "- Use the existing service account ${PYP_USER}" ;;
 			missing) np_say "- Create the service account ${PYP_USER}" ;;
+			login | system-login)
+				if np_allow_login_service_account; then
+					np_say "- Use the existing directory account ${PYP_USER} as the service account"
+				else
+					np_say "- Use the existing account ${PYP_USER}. It is not a local service account."
+				fi
+				;;
 			*) np_say "- Use the existing account ${PYP_USER}. It is not a service account." ;;
 		esac
 		if [ -n "${PYP_GROUP:-}" ]; then
@@ -1343,12 +1383,21 @@ np_fetch_containers() {
 	local restage=0 keep_live=0
 	[ -f "$dir/pyp.sif.restage" ] && restage=1
 	if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] && [ "$restage" = 0 ]; then
-		np_say "Using the compute container already installed at $NP_CONTAINERS/pyp-$ver.sif"
-		np_retire_regular_container || return 1
-		np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
-		bytes=$(stat -c '%s' "$NP_CONTAINERS/pyp-$ver.sif" 2>/dev/null || echo 0)
-		np_write_fetch_status verified "$bytes" "$bytes" ""
-		return 0
+		local kept=0 sums
+		sums=${NP_HERE:-}/.staging/$ver/SHA256SUMS
+		if [ -f "$sums" ]; then
+			np_installed_container_matches "$ver" "$sums" || kept=$?
+		fi
+		if [ "$kept" = 1 ]; then
+			np_say "The installed compute container does not match the release checksum. Downloading it again."
+		else
+			np_say "Using the compute container already installed at $NP_CONTAINERS/pyp-$ver.sif"
+			np_retire_regular_container || return 1
+			np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
+			bytes=$(stat -c '%s' "$NP_CONTAINERS/pyp-$ver.sif" 2>/dev/null || echo 0)
+			np_write_fetch_status verified "$bytes" "$bytes" ""
+			return 0
+		fi
 	fi
 	if [ "$restage" = 1 ] && [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
 		keep_live=1
@@ -1396,10 +1445,12 @@ np_fetch_containers() {
 	if [ "$keep_live" = 1 ]; then
 		mv -f "$dest" "$dir/pyp-$ver.sif"
 		rm -f "$dir/pyp.sif.restage"
+		np_container_record "$dir/pyp-$ver.sif" match "$actual"
 		np_say "Staged the updated compute container. Run nextpyp upgrade $ver to install it."
 	else
 		np_publish_fetched_container "$dest" "$ver"
 		rm -f "$dir/pyp.sif.restage"
+		np_container_record "$NP_CONTAINERS/pyp-$ver.sif" match "$actual"
 	fi
 	np_write_fetch_status verified "$bytes" "$bytes" ""
 	np_say "container download: verified"
@@ -1474,6 +1525,7 @@ Description=nextPYP
 
 [Service]
 Type=forking
+TimeoutStartSec=300
 ExecStart=$NP_HERE/nextpyp start
 ExecStop=$NP_HERE/nextpyp stop
 
@@ -1569,6 +1621,7 @@ Description=nextPYP-rprox
 
 [Service]
 Type=forking
+TimeoutStartSec=300
 Restart=always
 RestartSec=1
 # instance stop kills the Apptainer process with SIGKILL. That is a successful stop.
@@ -1593,12 +1646,21 @@ np_slurm_ssh() {
 	key=$home/.ssh/id_ed25519
 	if [ ! -f "$key" ] && [ ! -f "$home/.ssh/id_rsa" ]; then
 		np_say "[root] Create an ed25519 key for $user so the website can reach $PYP_SLURM_HOST."
-		mkdir -p "$home/.ssh"
+		# Create ~/.ssh as $user. A root-owned directory leaves ssh-keygen unable to write.
 		if [ "$(id -u)" = 0 ]; then
-			sudo -u "$user" ssh-keygen -t ed25519 -N "" -f "$key"
+			install -d -o "$user" -g "$(id -gn "$user" 2>/dev/null || printf '%s' "$user")" -m 700 "$home/.ssh"
+			if ! sudo -u "$user" ssh-keygen -t ed25519 -N "" -f "$key"; then
+				np_warn "Could not create $key for $user. The website will not reach $PYP_SLURM_HOST until that key exists."
+				return 0
+			fi
 		elif [ "$user" = "$(id -un)" ]; then
 			# A regular-account install: the service account is this login.
-			ssh-keygen -t ed25519 -N "" -f "$key"
+			mkdir -p "$home/.ssh"
+			chmod 700 "$home/.ssh"
+			if ! ssh-keygen -t ed25519 -N "" -f "$key"; then
+				np_warn "Could not create $key. The website will not reach $PYP_SLURM_HOST until that key exists."
+				return 0
+			fi
 		else
 			np_say "Run: sudo -u $user ssh-keygen -t ed25519 -N \"\" -f $key"
 			return 0
