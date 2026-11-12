@@ -64,8 +64,6 @@
     PYP_SLURM_HOST: "{{ nextpyp_slurm_host }}"
     PYP_SLURM_LOCAL: "{{ nextpyp_slurm_local }}"
     PYP_SLURM_PATH: "{{ nextpyp_slurm_path }}"
-    PYP_QUEUES: "{{ nextpyp_queues }}"
-    PYP_GPU_QUEUES: "{{ nextpyp_gpu_queues }}"
     PYP_DIST: "{{ nextpyp_dist }}"
   when: nextpyp_installed.stdout | default('') | length == 0
 

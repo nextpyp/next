@@ -408,12 +408,6 @@ EOF
 		if [ -n "${PYP_SLURM_PATH:-}" ]; then
 			printf "path = '%s'\n" "$PYP_SLURM_PATH"
 		fi
-		if [ -n "${PYP_QUEUES:-}" ]; then
-			printf 'queues = %s\n' "$(np_quote_list "$PYP_QUEUES")"
-		fi
-		if [ -n "${PYP_GPU_QUEUES:-}" ]; then
-			printf 'gpuQueues = %s\n' "$(np_quote_list "$PYP_GPU_QUEUES")"
-		fi
 	fi
 }
 
@@ -463,7 +457,7 @@ np_installer_vars_set() {
 		PYP_SLURM_HOST PYP_SLURM_PATH PYP_SLURM_LOCAL PYP_ADMIN PYP_ADMIN_GROUP \
 		PYP_ALLOW_ROOT_OWNER PYP_INSTALL_DEPS PYP_NEW_INSTALL PYP_DIST PYP_FETCH \
 		PYP_USER_SERVICE PYP_PROFILE PYP_CONTAINER_SOURCE PYP_NV PYP_ROCM PYP_HOST \
-		PYP_TRUSTED_PROXIES PYP_QUEUES PYP_GPU_QUEUES
+		PYP_TRUSTED_PROXIES
 	do
 		if [ -n "${!key:-}" ]; then
 			return 0
@@ -736,7 +730,7 @@ np_wizard_cluster() {
 NP_WIZARD_KEYS="PYP_WIZARD_DONE PYP_INSTALL_DIR PYP_PROFILE PYP_CREATE PYP_USER PYP_GROUP PYP_STORAGE \
 PYP_STORAGE_OK PYP_LOCAL PYP_SHARED_DATA PYP_SHARED_EXEC PYP_SCRATCH PYP_BINDS \
 PYP_REMOTE PYP_AUTH PYP_WEBHOST PYP_DOMAIN PYP_SLURM_LOCAL PYP_SLURM_HOST \
-PYP_SLURM_PATH PYP_GPU_QUEUES PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
+PYP_SLURM_PATH PYP_FETCH PYP_USER_SERVICE PYP_INSTALL_DEPS \
 PYP_CONTAINER_SOURCE PYP_CLI_SHARE"
 
 np_wizard_write() { # file
@@ -856,7 +850,7 @@ np_wizard_maybe() { # directory for the answer file's parent
 }
 
 np_run_wizard() {
-	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 gpu="" bad oldifs part need_apptainer need_wget
+	local answers=$1 here=${NP_HERE:-$PWD} dir def ans cluster=0 bad oldifs part need_apptainer need_wget
 	np_say "nextPYP setup. Press Enter to accept a default. --yes accepts every default."
 	need_apptainer=0
 	need_wget=0

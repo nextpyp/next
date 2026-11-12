@@ -42,9 +42,6 @@ nextpyp_trusted_proxies: ""
 nextpyp_slurm_host: ""
 nextpyp_slurm_local: ""
 nextpyp_slurm_path: ""
-nextpyp_queues: ""
-nextpyp_gpu_queues: ""
-
 # When installed.toml records another version: run nextpyp upgrade with these options.
 # Empty leaves the installed version alone.
 nextpyp_upgrade_options: "--drain --timeout 2h"

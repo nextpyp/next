@@ -16,8 +16,6 @@
         nextpyp_scratch: /scratch/nextpyp
         nextpyp_slurm_host: login.cluster.example.edu
         nextpyp_slurm_path: /usr/bin
-        nextpyp_queues: common
-        nextpyp_gpu_queues: gpu
         nextpyp_webhost: http://nextpyp.cluster.example.edu:8080
         nextpyp_auth: login
         nextpyp_remote: "true"

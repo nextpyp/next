@@ -4886,8 +4886,6 @@ grep -q 'slurm.userSwitch' "$ROOT/nextpyp-config" || fail "nextpyp-config does n
 grep -q 'ansible_become\|become: true' "$(cd "$ROOT/.." && pwd)/deploy/ansible/workstation.yml" || fail "the Ansible playbook does not become root"
 grep -q 'nextpyp_slurm_host' "$(cd "$ROOT/.." && pwd)/deploy/ansible/roles/nextpyp/defaults/main.yml" || fail "the Ansible role has no cluster variables"
 grep -q 'nextpyp upgrade' "$(cd "$ROOT/.." && pwd)/deploy/ansible/roles/nextpyp/tasks/main.yml" || fail "the Ansible role does not upgrade"
-grep -q 'gpuQueues' "$(cd "$ROOT/../.." && pwd)/pyp/src/pyp/system/utils.py" || fail "pyp does not read slurm.gpuQueues"
-
 echo "157. a broken local symlink is replaced, and a link to a directory is kept"
 RE=$SCRATCH/reinstall-local
 mkdir -p "$RE/dist" "$RE/real/db"
