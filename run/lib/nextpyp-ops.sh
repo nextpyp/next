@@ -4046,6 +4046,22 @@ np_start_service() {
 	"$NP_SCRIPT" start
 }
 
+# Local URL used to see whether the website process is listening.
+# Follows web.host: loopback and wildcard binds are checked on 127.0.0.1.
+# A hostname-only bind is checked on that hostname (127.0.0.1 would miss it).
+np_health_listen_url() { # port
+	local port=$1 host
+	host=$(np_toml_get "$(np_config_file)" host)
+	case "$host" in
+		"" | 0.0.0.0 | :: | 127.0.0.1 | localhost | ::1)
+			printf 'http://127.0.0.1:%s/' "$port"
+			;;
+		*)
+			printf 'http://%s:%s/' "$host" "$port"
+			;;
+	esac
+}
+
 # The address a person opens. A configured webhost wins. Otherwise follow the bind address.
 np_health_open_url() { # port
 	local port=$1 webhost host name
@@ -4144,7 +4160,7 @@ np_health_clear() {
 }
 
 np_health_poll() {
-	local port i max spin mark live bar
+	local port i max spin mark live bar url
 	local -a bars
 	if [ -n "${NP_HEALTH_CMD:-}" ]; then
 		# shellcheck disable=SC2086
@@ -4153,6 +4169,7 @@ np_health_poll() {
 	fi
 	port=$(np_toml_get "$(np_config_file)" port)
 	[ -n "$port" ] || port=8080
+	url=$(np_health_listen_url "$port")
 	max=${NP_HEALTH_MAX:-60}
 	i=0
 	spin='|/-\\'
@@ -4160,7 +4177,7 @@ np_health_poll() {
 	live=0
 	np_health_live >/dev/null && live=1
 	while [ "$i" -lt "$max" ]; do
-		if np_health_probe "http://127.0.0.1:${port}/"; then
+		if np_health_probe "$url"; then
 			np_health_clear
 			np_say "Website is answering."
 			np_health_announce "$port"
@@ -4271,7 +4288,7 @@ np_start_wait() { # local dir
 		return 0
 	fi
 	np_start_show_boot_log
-	np_say "ERROR: The instance started, but nothing answered at http://127.0.0.1:${port}/."
+	np_say "ERROR: The instance started, but nothing answered at $(np_health_listen_url "$port")."
 	np_say "       The website was still starting, or it stopped during startup."
 	np_say "       Read ${NP_LOCAL:-}/logs/init.log, ${NP_LOCAL:-}/logs/micromon, and ${NP_LOCAL:-}/logs/mongod."
 	return 1

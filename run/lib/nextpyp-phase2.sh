@@ -1691,9 +1691,9 @@ np_install_phase2() {
 	np_firewall_rules || true
 	np_install_rprox_inline || true
 	np_write_logrotate "$NP_HERE/nextpyp.logrotate" || true
-	# A non-root install waits for the website inside the user unit, and that
-	# wait exits this step on timeout. Start the download first so the exit
-	# cannot skip it. A root install already waited in an earlier step.
+	# Start the download before any website wait that can exit this step.
+	# A root install also starts it before np_install_start_service; a second
+	# call is harmless (start --no-block on an already-started unit).
 	np_enable_background_fetch || true
 	if [ "${PYP_USER_SERVICE:-}" = "true" ] && [ "${NP_OSCAPS:-}" != "root" ]; then
 		np_write_user_unit || true

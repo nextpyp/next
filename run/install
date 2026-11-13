@@ -1591,6 +1591,11 @@ EOF
 
     # Check before the first start. A failed check must not start the service.
     ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
+    # Start the background container download before the website health wait.
+    # A failed wait exits this script and would otherwise skip phase2's fetch start.
+    NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED_EXEC="$sharedExecDir" \
+      NP_OSCAPS="$oscaps" PYP_FETCH="${PYP_FETCH:-}" \
+      bash -c 'source "$1"; np_enable_background_fetch' _ "$ops_lib" || true
     NP_HERE="$here" NP_LOCAL="$localDir" NP_INSTALL_WAIT=1 \
       bash -c 'source "$1"; np_install_start_service "$2" "$3"' _ "$ops_lib" "$appDaemon" "$bindir/nextpyp"
 

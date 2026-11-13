@@ -1840,6 +1840,12 @@ url=$(NP_HERE=$HEALTH np_health_open_url 8080)
 printf 'host = "0.0.0.0"\nport = "9090"\n' > "$HEALTH/config.toml"
 url=$(NP_HERE=$HEALTH np_health_open_url 9090)
 [ "$url" = "http://$(hostname -f 2>/dev/null || hostname):9090/" ] || fail "an open bind did not use this machine: $url"
+printf 'host = "next.example.edu"\nport = "8080"\nwebhost = "http://localhost:8080"\n' > "$HEALTH/config.toml"
+url=$(NP_HERE=$HEALTH np_health_listen_url 8080)
+[ "$url" = "http://next.example.edu:8080/" ] || fail "a hostname bind still probed loopback: $url"
+printf 'host = "0.0.0.0"\nport = "8080"\n' > "$HEALTH/config.toml"
+url=$(NP_HERE=$HEALTH np_health_listen_url 8080)
+[ "$url" = "http://127.0.0.1:8080/" ] || fail "a wildcard bind did not probe loopback: $url"
 grep -q 'np_start_wait' "$ROOT/nextpyp" || fail "start does not wait for the website"
 WAIT=$SCRATCH/start-wait
 mkdir -p "$WAIT/logs"
@@ -2829,6 +2835,10 @@ grep -q 'This installer will not wait for it' "$ROOT/lib/nextpyp-phase2.sh" || f
 fetchline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_enable_background_fetch' | head -n 1 | cut -d: -f1)
 unitline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_write_user_unit' | head -n 1 | cut -d: -f1)
 [ -n "$fetchline" ] && [ -n "$unitline" ] && [ "$fetchline" -lt "$unitline" ] || fail "a non-root website wait can still skip the container download"
+fetchline=$(grep -n 'np_enable_background_fetch' "$ROOT/install" | head -n 1 | cut -d: -f1)
+startline=$(grep -n 'np_install_start_service' "$ROOT/install" | head -n 1 | cut -d: -f1)
+[ -n "$fetchline" ] && [ -n "$startline" ] && [ "$fetchline" -lt "$startline" ] \
+	|| fail "a root website wait can still skip the container download"
 envline=$(grep -n '^write_install_env$' "$ROOT/install" | head -n 1 | cut -d: -f1)
 unitline=$(grep -n 'EnvironmentFile=-' "$ROOT/install" | head -n 1 | cut -d: -f1)
 [ -n "$envline" ] && [ -n "$unitline" ] && [ "$envline" -lt "$unitline" ] || fail "install.env is written after the unit"
