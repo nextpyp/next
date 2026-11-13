@@ -6138,8 +6138,9 @@ np_container_write_probe() { # path
 	local a b
 	[ -f "$1" ] && [ ! -L "$1" ] || return 0
 	a=$(np_sample_size "$1" 0)
+	# Keep the same default in the guard and in sleep (empty used to break sleep).
 	if [ "${NP_WRITE_PROBE_SEC:-1}" != 0 ]; then
-		sleep "${NP_WRITE_PROBE_SEC}"
+		sleep "${NP_WRITE_PROBE_SEC:-1}"
 	fi
 	b=$(np_sample_size "$1" 1)
 	if [ "$a" != "$b" ]; then

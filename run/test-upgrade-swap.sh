@@ -1588,6 +1588,8 @@ out=$(NP_HERE=$HALF NP_CONTAINERS=$HALF/containers NP_SIZE_SAMPLES="10 40" NP_WR
 set -e
 printf '%s\n' "$out" | grep -q 'still being written' || fail "a growing container was not named"
 printf '%s\n' "$out" | grep -q 'wget -O' || fail "the cause was not named"
+grep -q 'sleep "${NP_WRITE_PROBE_SEC:-1}"' "$ROOT/lib/nextpyp-ops.sh" \
+	|| fail "write probe sleep drops the default interval"
 : > "$HALF/containers/pyp.sif"
 set +e
 out=$(NP_HERE=$HALF NP_CONTAINERS=$HALF/containers NP_WRITE_PROBE_SEC=0 np_container_write_probe "$HALF/containers/pyp.sif")
