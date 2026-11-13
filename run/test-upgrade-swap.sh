@@ -4607,7 +4607,7 @@ chmod 0755 "$SCRATCH/sudo-rm"
 [ ! -S "$SW/local/sock/host-processor-$dead" ] || fail "a socket the current account could not remove was kept"
 grep -q -- '-u' "$SCRATCH/sudo-rm.log" || fail "the socket was not removed as its owner: $(cat "$SCRATCH/sudo-rm.log")"
 grep -q 'np_reexec_as_service' "$ROOT/nextpyp" || fail "start does not switch to the service account"
-grep -q 'continue as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
+grep -q 'continues as the service account' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not say start runs as the service account"
 idle=$(np_warn_stop_idle 0)
 printf '%s\n' "$idle" | grep -q 'WARN: nextPYP is not running.' || fail "stop of a stopped website was silent: $idle"
 busy=$(np_warn_stop_idle 1)
