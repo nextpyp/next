@@ -146,6 +146,26 @@ NP_HERE=$BADC/install NP_CONTAINERS=$BADC/containers NP_SHA256_CMD=$SCRATCH/sha-
 [ "$rc" = 1 ] || fail "a recorded mismatch returned $rc"
 [ ! -s "$SCRATCH/sha-again.log" ] || fail "a recorded mismatch hashed the container again"
 
+echo "3a3. a wrong-size installed container skips the checksum"
+SIZEC=$SCRATCH/size-skip
+mkdir -p "$SIZEC/containers" "$SIZEC/install/.staging/1.2.0"
+printf 'version = "1.2.0"\n' > "$SIZEC/install/installed.toml"
+printf 'short-container\n' > "$SIZEC/containers/pyp-1.2.0.sif"
+printf 'abc  pyp.sif\n' > "$SIZEC/install/.staging/1.2.0/SHA256SUMS"
+printf 'Content-Length: 47244640256\n' > "$SCRATCH/size-headers"
+rm -f "$SCRATCH/sha-again.log"
+rc=0
+out=$(
+	NP_HERE=$SIZEC/install NP_CONTAINERS=$SIZEC/containers \
+		NP_HEADERS=$SCRATCH/size-headers NP_SHA256_CMD=$SCRATCH/sha-again \
+		np_installed_container_matches 1.2.0 "$SIZEC/install/.staging/1.2.0/SHA256SUMS" 2>&1
+) || rc=$?
+[ "$rc" = 1 ] || fail "a wrong-size container returned $rc"
+printf '%s\n' "$out" | grep -q 'Skipping the checksum' || fail "a wrong-size container was still hashed: $out"
+[ ! -s "$SCRATCH/sha-again.log" ] || fail "a wrong-size container hashed the file"
+grep -q '^mismatch abc ' "$SIZEC/containers/pyp-1.2.0.sif.sha256" || fail "a wrong-size mismatch was not recorded"
+unset NP_HEADERS
+
 echo "3c. a missing container for the recorded version downloads in the background"
 MISS=$SCRATCH/miss-dl
 mkdir -p "$MISS/containers" "$MISS/install/.staging/1.2.0"

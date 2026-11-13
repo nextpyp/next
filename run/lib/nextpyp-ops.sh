@@ -2353,6 +2353,18 @@ np_live_file() { # relative name
 	esac
 }
 
+# Published byte size of a release file, or empty when unknown.
+# Prefers a local PYP_DIST copy, then a cheap remote size probe (not a download).
+np_release_bytes() { # relative name, version
+	local rel=$1 ver=$2
+	if [ -n "${PYP_DIST:-}" ] && [ -f "$PYP_DIST/$rel" ]; then
+		stat -c '%s' -- "$PYP_DIST/$rel"
+		return 0
+	fi
+	[ -n "$ver" ] || return 1
+	np_remote_size "${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/$rel" 2>/dev/null || return 1
+}
+
 # Remember whether this container file matched a checksum. The next check hashes
 # again only when the file's size or mtime changed, or the expected checksum did.
 np_container_record() { # path, match|mismatch, hash
@@ -2397,7 +2409,7 @@ np_installed_container_path() { # version
 # 0 when the installed container matches the pyp.sif line. 1 when it does not,
 # or when no container is installed. 2 when the manifest has no pyp.sif line.
 np_installed_container_matches() { # version, sums file
-	local ver=$1 sums=$2 path expected actual bytes state
+	local ver=$1 sums=$2 path expected actual bytes state want
 	path=$(np_installed_container_path "$ver")
 	[ -n "$path" ] || return 1
 	expected=$(np_manifest_hash "$sums" pyp.sif)
@@ -2413,6 +2425,19 @@ np_installed_container_matches() { # version, sums file
 			;;
 	esac
 	bytes=$(stat -L -c '%s' "$path" 2>/dev/null || echo 0)
+	# A wrong-size file cannot match. Skip hashing tens of GiB when the release
+	# length is already known and disagrees (12 GiB vs 44 GiB, for example).
+	want=$(np_release_bytes pyp.sif "$ver" || true)
+	case "$want" in
+		'' | *[!0-9]* | 0) ;;
+		*)
+			if [ "$bytes" != "$want" ]; then
+				np_progress_line "Installed pyp.sif is $(np_bytes_gib "$bytes") GiB; the release is $(np_bytes_gib "$want") GiB. Skipping the checksum."
+				np_container_record "$path" mismatch "$expected"
+				return 1
+			fi
+			;;
+	esac
 	if [ "${bytes:-0}" -ge 67108864 ]; then
 		np_progress_line "Checking the installed pyp.sif ($(np_bytes_gib "$bytes") GiB). This is not a new download."
 	fi
@@ -2427,14 +2452,27 @@ np_installed_container_matches() { # version, sums file
 }
 
 # Copy an installed file into staging when its checksum already matches the manifest.
-np_reuse_live() { # relative name, destination, sums file
-	local rel=$1 dest=$2 sums=$3 live expected actual bytes live_real inst_real record
+# Optional version is the release being staged; used for a cheap size probe.
+np_reuse_live() { # relative name, destination, sums file, [version]
+	local rel=$1 dest=$2 sums=$3 ver=${4:-} live expected actual bytes live_real inst_real record want
 	live=$(np_live_file "$rel")
 	[ -n "$live" ] && [ -f "$live" ] || return 1
 	expected=$(awk -v n="$rel" '$2 == n { print $1; exit }' "$sums")
 	[ -n "$expected" ] || return 1
 	bytes=$(stat -L -c '%s' "$live" 2>/dev/null || echo 0)
 	if [ "${bytes:-0}" -ge 67108864 ]; then
+		[ -n "$ver" ] || ver=${NP_VERSION:-}
+		[ -n "$ver" ] || ver=$(np_installed_get version)
+		want=$(np_release_bytes "$rel" "$ver" || true)
+		case "$want" in
+			'' | *[!0-9]* | 0) ;;
+			*)
+				if [ "$bytes" != "$want" ]; then
+					np_progress_line "Installed $rel is $(np_bytes_gib "$bytes") GiB; the release is $(np_bytes_gib "$want") GiB. Skipping the checksum."
+					return 1
+				fi
+				;;
+		esac
 		np_progress_line "Checking the installed $rel ($(np_bytes_gib "$bytes") GiB). This is not a new download."
 	fi
 	actual=$(np_sha256_file "$live")
@@ -2675,7 +2713,7 @@ np_prefetch() { # version
 			np_progress "already staged: $rel"
 			continue
 		fi
-		if [ -f "$stage/SHA256SUMS" ] && np_reuse_live "$rel" "$dest" "$stage/SHA256SUMS"; then
+		if [ -f "$stage/SHA256SUMS" ] && np_reuse_live "$rel" "$dest" "$stage/SHA256SUMS" "$ver"; then
 			continue
 		fi
 		required=0
