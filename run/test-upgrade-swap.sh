@@ -3776,6 +3776,40 @@ rootlay=$(NP_HERE=$OWN/install NP_LOCAL=$OWN/local NP_SHARED=$OWN/shared NP_SHAR
 printf '%s\n' "$rootlay" | grep -q 'layout: root-owned' || fail "a root-owned install was not named"
 grep -q 'mixed ownership' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name mixed ownership"
 
+echo "131b. program-file listing prunes local/shared when config uses another mount path"
+ALIAS=$SCRATCH/alias-install
+mkdir -p "$ALIAS/install/workflows" "$ALIAS/install/local/db" "$ALIAS/install/shared/sessions/deep"
+printf 'web\n' > "$ALIAS/install/nextPYP.sif"
+printf 'db\n' > "$ALIAS/install/local/db/mongod.lock"
+printf 'session\n' > "$ALIAS/install/shared/sessions/deep/huge.dat"
+# Config names the same trees through a path find would not prune by string match.
+listed=$(NP_HERE=$ALIAS/install \
+	NP_LOCAL=$ALIAS/other/local \
+	NP_SHARED=$ALIAS/other/shared \
+	NP_SHARED_EXEC=$ALIAS/install \
+	np_list_program_files)
+printf '%s\n' "$listed" | grep -q 'nextPYP.sif' || fail "program files omitted the website container"
+if printf '%s\n' "$listed" | grep -q 'mongod.lock'; then
+	fail "program files walked local/ when NP_LOCAL used another mount path"
+fi
+if printf '%s\n' "$listed" | grep -q 'huge.dat'; then
+	fail "program files walked shared/ when NP_SHARED used another mount path"
+fi
+: > "$SCRATCH/alias-chown.log"
+conv=$(NP_HERE=$ALIAS/install \
+	NP_LOCAL=$ALIAS/other/local \
+	NP_SHARED=$ALIAS/other/shared \
+	NP_SHARED_EXEC=$ALIAS/install \
+	NP_STAT_OWNER=$SCRATCH/stat-owner \
+	NP_CHOWN=$SCRATCH/fake-chown \
+	NP_CHOWN_LOG=$SCRATCH/alias-chown.log \
+	np_convert_root_install alice)
+printf '%s\n' "$conv" | grep -q 'Converting a root-owned install' || fail "alias-path conversion was not announced"
+if grep -q 'huge.dat\|mongod.lock' "$SCRATCH/alias-chown.log"; then
+	fail "alias-path conversion chowned a data file under local/ or shared/"
+fi
+grep -q 'nextPYP.sif' "$SCRATCH/alias-chown.log" || fail "alias-path conversion skipped the website container"
+
 echo "132. the SLURM template is installed with the release"
 PEBDIST=$SCRATCH/peb-dist
 PEBHOME=$SCRATCH/peb-home

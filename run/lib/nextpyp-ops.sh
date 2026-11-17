@@ -7903,22 +7903,20 @@ np_path_owner() { # path
 # Program files, not the service account's local/ or shared/ trees.
 # sharedExec containers and workflows are included; they are program files.
 np_list_program_files() {
-	local p
+	local p local_dir shared_dir
 	[ -n "${NP_HERE:-}" ] && [ -d "$NP_HERE" ] || return 0
-	if [ -n "${NP_LOCAL:-}" ] && [ -n "${NP_SHARED:-}" ]; then
-		find "$NP_HERE" \
-			\( -path "$NP_LOCAL" -o -path "$NP_LOCAL/*" \) -prune -o \
-			\( -path "$NP_SHARED" -o -path "$NP_SHARED/*" \) -prune -o \
-			-print
-	elif [ -n "${NP_LOCAL:-}" ]; then
-		find "$NP_HERE" \
-			\( -path "$NP_LOCAL" -o -path "$NP_LOCAL/*" \) -prune -o -print
-	elif [ -n "${NP_SHARED:-}" ]; then
-		find "$NP_HERE" \
-			\( -path "$NP_SHARED" -o -path "$NP_SHARED/*" \) -prune -o -print
-	else
-		find "$NP_HERE" -print
-	fi
+	# Always prune local/ and shared/ under NP_HERE by those names. Configured
+	# NP_LOCAL / NP_SHARED may name the same trees through another mount
+	# (for example /nfs vs /fastrs). find -path is string-exact, so pruning only
+	# the config paths would walk the data trees and appear to hang.
+	local_dir=${NP_LOCAL:-$NP_HERE/local}
+	shared_dir=${NP_SHARED:-$NP_HERE/shared}
+	find "$NP_HERE" \
+		\( -path "$NP_HERE/local" -o -path "$NP_HERE/local/*" \) -prune -o \
+		\( -path "$NP_HERE/shared" -o -path "$NP_HERE/shared/*" \) -prune -o \
+		\( -path "$local_dir" -o -path "$local_dir/*" \) -prune -o \
+		\( -path "$shared_dir" -o -path "$shared_dir/*" \) -prune -o \
+		-print
 	case "${NP_SHARED_EXEC:-}" in
 		"" | "$NP_HERE" | "$NP_HERE"/*) ;;
 		*)
