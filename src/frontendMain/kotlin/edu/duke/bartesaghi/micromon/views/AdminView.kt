@@ -216,7 +216,7 @@ class AdminView : View {
 				AdminPypTab(lazyTab.elem)
 			}
 
-			addTab("Jobs", "fas fa-user-cog") { lazyTab ->
+			addTab("Project Runs", "fas fa-user-cog") { lazyTab ->
 				AdminJobsTab(lazyTab.elem, info)
 			}
 
@@ -226,7 +226,7 @@ class AdminView : View {
 					addTab("Templates", "fas fa-file-code") { lazyTab ->
 						AdminClusterTemplatesTab(lazyTab.elem)
 					}
-					addTab("Slurm", "fas fa-list") { lazyTab ->
+					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
 						AdminSlurmTab(lazyTab.elem)
 					}
 				}

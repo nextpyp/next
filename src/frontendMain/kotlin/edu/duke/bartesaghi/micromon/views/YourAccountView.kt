@@ -114,10 +114,18 @@ class YourAccountView : View {
 				addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
 					lazyTab.elem.add(AppsPanel(session))
 				}
+				addTab("Alarms", "fas fa-bell") { lazyTab ->
+					lazyTab.elem.add(AlarmsPanel())
+				}
 				addTab("My Jobs", "fas fa-tasks") { lazyTab ->
 					lazyTab.elem.myJobsTab()
 				}
-				addTab("Cluster account", "fas fa-key") { lazyTab ->
+				addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
+					lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
+						add(MyWorkflowsPanel())
+					}
+				}
+				addTab("Cluster Account", "fas fa-key") { lazyTab ->
 					AppScope.launch(block = accountLoad@{
 						val account = try {
 							Services.admin.clusterAccount()
@@ -161,18 +169,10 @@ class YourAccountView : View {
 						}
 					})
 				}
-				addTab("Alarms", "fas fa-bell") { lazyTab ->
-					lazyTab.elem.add(AlarmsPanel())
-				}
 				if (info.clusterMode == ClusterMode.SLURM) {
 					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
 						lazyTab.elem.addCssClass("slurm-queue-host")
 						lazyTab.elem.add(SlurmQueuePanel(admin = false))
-					}
-				}
-				addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
-					lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
-						add(MyWorkflowsPanel())
 					}
 				}
 				addTab("Administration", "fas fa-cogs") { lazyTab ->
@@ -320,7 +320,7 @@ class YourAccountView : View {
 				AdminPypTab(lazyTab.elem)
 			}
 
-			addTab("Jobs", "fas fa-user-cog") { lazyTab ->
+			addTab("Project Runs", "fas fa-user-cog") { lazyTab ->
 				AdminJobsTab(lazyTab.elem, info)
 			}
 
@@ -330,7 +330,7 @@ class YourAccountView : View {
 					addTab("Cluster templates", "fas fa-file-code") { lazyTab ->
 						AdminClusterTemplatesTab(lazyTab.elem)
 					}
-					addTab("Slurm", "fas fa-list") { lazyTab ->
+					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
 						AdminSlurmTab(lazyTab.elem)
 					}
 				}
