@@ -2521,6 +2521,27 @@ set -e
 printf '%s\n' "$out" | grep -q 'disk full' || fail "the download error was not shown"
 NP_HERE=$FS NP_SHARED_EXEC=$FS np_write_fetch_status verified 100 100 ""
 NP_HERE=$FS NP_SHARED_EXEC=$FS np_doctor_fetch_status
+
+echo "75b. fetch-status heals a stuck verifying bar after publish"
+HEAL=$SCRATCH/fetch-heal
+mkdir -p "$HEAL/containers"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$HEAL" > "$HEAL/installed.toml"
+printf 'published-container\n' > "$HEAL/containers/pyp-1.2.0.sif"
+ln -sfn pyp-1.2.0.sif "$HEAL/containers/pyp.sif"
+printf 'match abc 20 1\n' > "$HEAL/containers/pyp-1.2.0.sif.sha256"
+cat > "$HEAL/containers/fetch-status.json" << 'EOF'
+{
+  "state": "verifying",
+  "bytes": 46944088064,
+  "total": 46944088064,
+  "error": ""
+}
+EOF
+chmod 0444 "$HEAL/containers/fetch-status.json"
+out=$(NP_HERE=$HEAL NP_SHARED_EXEC=$HEAL NP_CONTAINERS=$HEAL/containers np_fetch_status_show)
+printf '%s\n' "$out" | grep -q 'verified' || fail "a stuck verifying status was not healed: $out"
+grep -q '"state": "verified"' "$HEAL/containers/fetch-status.json" || fail "heal did not rewrite fetch-status.json"
+
 rm -f "$status"
 out=$(NP_HERE=$FS NP_SHARED_EXEC=$FS np_fetch_status_show)
 printf '%s\n' "$out" | grep -q 'No container download is recorded' || fail "a missing download status was not named"

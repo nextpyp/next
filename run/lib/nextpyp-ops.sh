@@ -5401,14 +5401,72 @@ np_write_fetch_status() { # state, bytes, total, error
 }
 EOF
 	chmod 0644 "$tmp" 2>/dev/null || true
+	# A previous publish left mode 0444. Some exports refuse cp -f onto that
+	# until the live file is writable again.
+	np_as_dir_owner "$dir" chmod u+w "$path" 2>/dev/null || chmod u+w "$path" 2>/dev/null || true
 	if ! np_as_dir_owner "$dir" cp -f "$tmp" "$path" 2>/dev/null; then
 		if ! cp -f "$tmp" "$path" 2>/dev/null; then
-			rm -f "$tmp"
-			return 1
+			# Last resort: unlink then copy (cp -f should do this; NFS sometimes does not).
+			np_as_dir_owner "$dir" rm -f "$path" 2>/dev/null || rm -f "$path" 2>/dev/null || true
+			if ! np_as_dir_owner "$dir" cp -f "$tmp" "$path" 2>/dev/null && ! cp -f "$tmp" "$path" 2>/dev/null; then
+				rm -f "$tmp"
+				return 1
+			fi
 		fi
 	fi
 	rm -f "$tmp"
 	np_as_dir_owner "$dir" chmod 0444 "$path" 2>/dev/null || chmod 0444 "$path" 2>/dev/null || true
+}
+
+# Mark the compute container ready. Retries once so a crash between publish and
+# this write does not leave fetch-status stuck on verifying at 100%.
+np_fetch_mark_verified() { # bytes
+	local bytes=${1:-0} n=0
+	case "$bytes" in
+		'' | *[!0-9]*) bytes=0 ;;
+	esac
+	while [ "$n" -lt 2 ]; do
+		if np_write_fetch_status verified "$bytes" "$bytes" ""; then
+			return 0
+		fi
+		n=$((n + 1))
+		sleep 0.1
+	done
+	np_warn "Could not write fetch-status verified. Run: nextpyp fetch-status"
+	return 1
+}
+
+# A finished publish can leave state=verifying when the process dies after the
+# checksum (or after writing the .sha256 sidecar) and before verified. Heal when
+# the live container is already in place and nothing holds the fetch lock.
+np_fetch_heal_verified() {
+	local path state bytes total ver live stamp
+	np_load_paths
+	path=$(np_fetch_status_path)
+	[ -f "$path" ] || return 0
+	state=$(np_json_field "$path" state)
+	[ "$state" = verifying ] || return 0
+	np_fetch_is_running && return 0
+	bytes=$(np_json_field "$path" bytes)
+	total=$(np_json_field "$path" total)
+	case "$bytes" in
+		'' | *[!0-9]*) return 0 ;;
+	esac
+	case "$total" in
+		'' | *[!0-9]* | 0) return 0 ;;
+	esac
+	[ "$bytes" -ge "$total" ] || return 0
+	ver=$(np_installed_get version)
+	[ -n "$ver" ] || return 0
+	[ -n "${NP_CONTAINERS:-}" ] || return 0
+	live=$NP_CONTAINERS/pyp-$ver.sif
+	[ -s "$live" ] || return 0
+	[ -L "$NP_CONTAINERS/pyp.sif" ] || return 0
+	stamp=$live.sha256
+	# Sidecar means the checksum finished. Without it, hashing may still be in
+	# the early "already installed" path which does not hold the fetch lock.
+	[ -f "$stamp" ] || return 0
+	np_fetch_mark_verified "$total" >/dev/null 2>&1 || true
 }
 
 np_fetch_status_show() {
@@ -5419,6 +5477,8 @@ np_fetch_status_show() {
 		np_say "No container download is recorded."
 		return 0
 	fi
+	# Heal a stuck verifying bar after a crash between publish and verified.
+	np_fetch_heal_verified
 	state=$(np_json_field "$path" state)
 	bytes=$(np_json_field "$path" bytes)
 	total=$(np_json_field "$path" total)
@@ -5494,6 +5554,7 @@ np_doctor_fetch_status() {
 	np_load_paths
 	path=$(np_fetch_status_path)
 	[ -f "$path" ] || return 0
+	np_fetch_heal_verified
 	mode=$(stat -c '%a' -- "$path" 2>/dev/null || true)
 	case "${mode: -1}" in
 		2 | 3 | 6 | 7)

@@ -1403,7 +1403,7 @@ np_fetch_containers() {
 				else
 					bytes=$(stat -L -c '%s' "$live" 2>/dev/null || echo 0)
 				fi
-				np_write_fetch_status verified "$bytes" "$bytes" ""
+				np_fetch_mark_verified "$bytes" || true
 				return 0
 			fi
 		fi
@@ -1422,6 +1422,8 @@ np_fetch_containers() {
 		np_fetch_say_running "${NP_FETCH_BUSY_PID:-}"
 		return 0
 	fi
+	# Drop the lock on interrupt or crash so a later fetch-status can heal.
+	trap 'np_fetch_release' EXIT
 	NP_FETCH_TOTAL=$(np_fetch_expected_bytes "$url" "$source")
 	# A previous attempt may have left a complete staged file. Reuse it instead of
 	# downloading another 44 GiB beside it.
@@ -1451,7 +1453,8 @@ np_fetch_containers() {
 		if ! np_fetch_file "$url" "$dest" "pyp.sif" 1; then
 			touch "$dir/.done"
 			wait "$loop" 2>/dev/null || true
-			np_write_fetch_status failed 0 0 "download failed"
+			np_write_fetch_status failed 0 0 "download failed" || true
+			trap - EXIT
 			np_fetch_release
 			return 4
 		fi
@@ -1474,9 +1477,10 @@ np_fetch_containers() {
 	fi
 	actual=$(np_sha256_file "$dest")
 	if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
-		np_write_fetch_status failed "$bytes" "$bytes" "checksum mismatch"
+		np_write_fetch_status failed "$bytes" "$bytes" "checksum mismatch" || true
 		np_warn "Checksum mismatch for pyp.sif."
 		np_say "Re-run: nextpyp fetch-containers"
+		trap - EXIT
 		np_fetch_release
 		# Do not return failure: Restart=on-failure would download in a loop.
 		return 0
@@ -1484,21 +1488,26 @@ np_fetch_containers() {
 	if [ "$keep_live" = 1 ]; then
 		mv -f "$dest" "$dir/pyp-$ver.sif"
 		rm -f "$dir/pyp.sif.restage"
+		# Status before the sidecar: a crash must not leave verifying at 100%.
+		np_fetch_mark_verified "$bytes" || true
 		np_container_record "$dir/pyp-$ver.sif" match "$actual"
 		np_say "Staged the updated compute container. Run nextpyp upgrade $ver to install it."
 	else
 		np_publish_fetched_container "$dest" "$ver" || {
-			np_write_fetch_status failed "$bytes" "$bytes" "publish failed"
+			np_write_fetch_status failed "$bytes" "$bytes" "publish failed" || true
 			np_warn "Could not publish the staged compute container."
 			np_say "Re-run: nextpyp fetch-containers"
+			trap - EXIT
 			np_fetch_release
 			return 0
 		}
 		rm -f "$dir/pyp.sif.restage"
+		# Publish succeeded: mark verified before the sidecar write.
+		np_fetch_mark_verified "$bytes" || true
 		np_container_record "$NP_CONTAINERS/pyp-$ver.sif" match "$actual"
 	fi
-	np_write_fetch_status verified "$bytes" "$bytes" ""
 	np_say "container download: verified"
+	trap - EXIT
 	np_fetch_release
 }
 
