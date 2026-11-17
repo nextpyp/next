@@ -137,7 +137,10 @@ np_color_line() { # whole line
 	fi
 	case "$line" in
 		"ERROR:"*) printf '\033[31mERROR:\033[0m%s' "${line#ERROR:}" ;;
+		"PROBLEM:"*) printf '\033[1;31mPROBLEM:\033[0m%s' "${line#PROBLEM:}" ;;
 		"WARN:"*) printf '\033[33mWARN:\033[0m%s' "${line#WARN:}" ;;
+		"doctor: problems found"*) printf '\033[1;31m%s\033[0m' "$line" ;;
+		"doctor: ok"*) printf '\033[1;32m%s\033[0m' "$line" ;;
 		"[root]"*) printf '\033[36m[root]\033[0m%s' "${line#\[root\]}" ;;
 		*) printf '%s' "$line" ;;
 	esac
@@ -239,6 +242,11 @@ np_hash_cursor() { # pid, file
 
 np_warn() {
 	np_say "WARN: $*"
+}
+
+# A doctor check that fails the verdict. Distinct from WARN (advisory) and ERROR (abort).
+np_problem() {
+	np_say "PROBLEM: $*"
 }
 
 # stop found neither the website instance nor a processor socket.
@@ -648,7 +656,7 @@ np_doctor_version_info() {
 	file=${NP_VERSION_INFO:-$NP_HERE/version-info.js}
 	[ -f "$file" ] || return 0
 	if ! out=$(np_parse_version_info "$file"); then
-		np_warn "version-info.js was not used. It is not a list of version numbers."
+		np_problem "version-info.js was not used. It is not a list of version numbers."
 		np_say "The file is never executed."
 		return 1
 	fi
@@ -1289,7 +1297,7 @@ np_report_new_files() {
 		[ -d "$NP_HERE/$root" ] || continue
 		while IFS= read -r -d '' file; do
 			rel=${file#"$NP_HERE/"}
-			np_warn "Local edits were kept in ${rel%.new}. The release copy is $rel."
+			np_problem "Local edits were kept in ${rel%.new}. The release copy is $rel."
 			found=1
 		done < <(find "$NP_HERE/$root" -type f -name '*.new' -print0)
 	done
@@ -3219,7 +3227,7 @@ np_doctor_user_processors() {
 	fi
 	case ",${opts:-}," in
 		*,root_squash,* | *,root_squash_all,*)
-			np_warn "$dir is exported with root_squash (${opts})."
+			np_problem "$dir is exported with root_squash (${opts})."
 			rc=1
 			;;
 	esac
@@ -3230,16 +3238,16 @@ np_doctor_user_processors() {
 		user=${user#user-processor-}
 		uid=$(stat -c %u "$f" 2>/dev/null || true)
 		if [ -z "$uid" ]; then
-			np_warn "Could not read the owner of $f."
+			np_problem "Could not read the owner of $f."
 			rc=1
 			continue
 		fi
 		if np_prove_user_processor "$f" "$uid" "${NP_SERVICE:-$user}"; then
 			np_say "$f runs as uid $uid."
 		else
-			np_warn "$f did not run as uid $uid."
+			np_problem "$f did not run as uid $uid."
 			if [ -n "${NP_PROVE_ERR:-}" ]; then
-				np_warn "$NP_PROVE_ERR"
+				np_problem "$NP_PROVE_ERR"
 			fi
 			if [ -n "$opts" ]; then
 				np_warn "Mount options for $dir: $opts"
@@ -5389,7 +5397,7 @@ np_doctor_fetch_status() {
 	mode=$(stat -c '%a' -- "$path" 2>/dev/null || true)
 	case "${mode: -1}" in
 		2 | 3 | 6 | 7)
-			np_warn "$path is writable by others (mode $mode)."
+			np_problem "$path is writable by others (mode $mode)."
 			np_say "Restrict it with: chmod 0444 $path"
 			return 1
 			;;
@@ -5397,7 +5405,7 @@ np_doctor_fetch_status() {
 	state=$(np_json_field "$path" state)
 	case "$state" in
 		failed)
-			np_warn "The container download failed."
+			np_problem "The container download failed."
 			np_say "error: $(np_json_field "$path" error)"
 			return 1
 			;;
@@ -5707,7 +5715,7 @@ np_logs_private() { # directory
 	case "$last" in
 		0) return 0 ;;
 	esac
-	np_warn "$1 is readable by everyone (mode $mode)."
+	np_problem "$1 is readable by everyone (mode $mode)."
 	np_say "Restrict it with: chmod 0750 $1"
 	return 1
 }
@@ -5741,7 +5749,7 @@ np_maintenance_age() {
 	now=$(date +%s)
 	mtime=$(stat -c %Y "$NP_HERE/maintenance")
 	if [ $((now - mtime)) -gt 3600 ]; then
-		np_warn "The maintenance flag is older than an hour. Clear it with: nextpyp maintenance off"
+		np_problem "The maintenance flag is older than an hour. Clear it with: nextpyp maintenance off"
 		return 1
 	fi
 	np_say "Maintenance is on."
@@ -5937,7 +5945,7 @@ np_config_backup_mode() { # config.toml path
 		[ -f "$bak" ] || continue
 		bmode=$(stat -c '%a' -- "$bak")
 		if [ "$bmode" != "$mode" ]; then
-			np_warn "$bak is mode $bmode, but $config is mode $mode."
+			np_problem "$bak is mode $bmode, but $config is mode $mode."
 			np_say "Match it with: chmod $mode $bak"
 			problem=1
 		fi
@@ -5995,7 +6003,7 @@ np_pending_config_warn() {
 	config=$(np_config_file)
 	[ -f "$pending" ] || return 0
 	if np_config_has_secret "$pending"; then
-		np_warn "The pending configuration contains a secret."
+		np_problem "The pending configuration contains a secret."
 		np_say "Remove that key from $pending and set it with: nextpyp config set"
 		return 1
 	fi
@@ -6003,7 +6011,7 @@ np_pending_config_warn() {
 	pending_mtime=$(stat -c %Y -- "$pending")
 	config_mtime=$(stat -c %Y -- "$config")
 	if [ "$pending_mtime" -lt "$config_mtime" ]; then
-		np_warn "Pending configuration is older than $config."
+		np_problem "Pending configuration is older than $config."
 		np_say "config.toml was changed after $pending was saved."
 		np_say "Review that pending file before applying it."
 		return 1
@@ -6100,7 +6108,7 @@ np_config_secret_mode() { # config path
 	if ! np_valid_account "${group:-}"; then
 		group=$(stat -c '%G' -- "$file" 2>/dev/null || true)
 	fi
-	np_warn "$file contains a secret and is readable by everyone."
+	np_problem "$file contains a secret and is readable by everyone."
 	np_say "Restrict it to the service group:"
 	if np_valid_account "${group:-}"; then
 		np_say "  chgrp $group -- $file"
@@ -6420,7 +6428,7 @@ np_retention_report() {
 		fi
 	done
 	if [ "$count" -gt 2 ]; then
-		np_warn "More than two container versions are on disk."
+		np_problem "More than two container versions are on disk."
 		np_say "The current and previous versions are kept. Run nextpyp prune --when-idle after the jobs holding an older container have finished."
 		return 1
 	fi
@@ -6608,7 +6616,7 @@ np_report_container() {
 		if [ -f "$NP_CONTAINERS/$target" ]; then
 			np_say "container: $target"
 		else
-			np_warn "pyp.sif points at $target, which is missing."
+			np_problem "pyp.sif points at $target, which is missing."
 			return 1
 		fi
 		return 0
@@ -6620,18 +6628,19 @@ np_report_container() {
 			np_container_manifest_mismatch "$live" || problem=1
 			return "$problem"
 		fi
-		np_warn "pyp.sif is a regular file. Do not replace it with wget -O. Run nextpyp upgrade so it becomes a symlink."
+		np_problem "pyp.sif is a regular file. Do not replace it with wget -O. Run nextpyp upgrade so it becomes a symlink."
 		np_container_write_probe "$live" || true
 		np_container_manifest_mismatch "$live" || true
 		return 1
 	fi
-	np_warn "pyp.sif is missing from $NP_CONTAINERS."
 	# A background download has not written the file yet. That is not a failure.
 	# A missing file with no download running is.
 	if np_container_download_running; then
+		np_warn "pyp.sif is missing from $NP_CONTAINERS."
 		np_say "The container download is still running."
 		return 0
 	fi
+	np_problem "pyp.sif is missing from $NP_CONTAINERS."
 	return 1
 }
 
@@ -6653,7 +6662,7 @@ np_doctor_summary() {
 	local out config
 	if [ -n "${NP_SUMMARY:-}" ]; then
 		if ! out=$("$NP_SUMMARY" 2>&1); then
-			np_warn "The configuration summary failed."
+			np_problem "The configuration summary failed."
 			printf '%s\n' "$out" | np_redact_proxy
 			return 1
 		fi
@@ -6673,7 +6682,7 @@ np_doctor_summary() {
 		"$NP_HERE/nextPYP.sif" java -Xmx64M -Djava.awt.headless=true \
 		-Dlogback.configurationFile=logback-cli.xml @/opt/micromon/bin/classpath.txt \
 		edu.duke.bartesaghi.micromon.CliKt summary 2>&1); then
-		np_warn "The configuration summary failed."
+		np_problem "The configuration summary failed."
 		printf '%s\n' "$out" | np_redact_proxy
 		return 1
 	fi
@@ -6708,7 +6717,7 @@ np_warn_private_domain() { # hostname, or PYP_DOMAIN
 	[ -n "$name" ] || return 0
 	case "$name" in
 		*[!A-Za-z0-9.-]* | -* | *. | .*)
-			np_warn "PYP_DOMAIN is not a hostname: $name"
+			np_problem "PYP_DOMAIN is not a hostname: $name"
 			np_say "Use PYP_REMOTE=true and port 8080 instead of PYP_DOMAIN."
 			return 1
 			;;
@@ -6718,13 +6727,13 @@ np_warn_private_domain() { # hostname, or PYP_DOMAIN
 	elif command -v getent >/dev/null 2>&1; then
 		ips=$(getent ahosts "$name" 2>/dev/null | awk '{print $1}' | sort -u) || ips=""
 	else
-		np_warn "Cannot look up $name because getent is not installed."
+		np_problem "Cannot look up $name because getent is not installed."
 		np_say "Caddy cannot obtain a public certificate for a name this machine cannot resolve."
 		np_say "Use PYP_REMOTE=true and port 8080 instead of PYP_DOMAIN."
 		return 1
 	fi
 	if [ -z "$ips" ]; then
-		np_warn "$name does not resolve."
+		np_problem "$name does not resolve."
 		np_say "Caddy cannot obtain a public certificate for a name that does not resolve."
 		np_say "Use PYP_REMOTE=true and port 8080 instead of PYP_DOMAIN."
 		return 1
@@ -6739,7 +6748,7 @@ np_warn_private_domain() { # hostname, or PYP_DOMAIN
 $ips
 EOF
 	if [ "$public" = 0 ]; then
-		np_warn "$name resolves to a private address."
+		np_problem "$name resolves to a private address."
 		np_say "Caddy cannot obtain a public certificate for that name."
 		np_say "Use PYP_REMOTE=true and port 8080 instead of PYP_DOMAIN."
 		return 1
@@ -6797,11 +6806,11 @@ np_doctor_bind_path() { # absolute path
 	runner=${NP_APPTAINER:-apptainer}
 	pyp=${NP_CONTAINERS:-}/pyp.sif
 	if [ ! -x "$runner" ] && ! command -v "$runner" >/dev/null 2>&1; then
-		np_warn "Apptainer is not available, so the path was not opened inside the container."
+		np_problem "Apptainer is not available, so the path was not opened inside the container."
 		return 1
 	fi
 	if [ ! -e "$pyp" ]; then
-		np_warn "Compute container not found at $pyp."
+		np_problem "Compute container not found at $pyp."
 		return 1
 	fi
 	if "$runner" exec --no-home --bind "$bind" "$pyp" test -r "$path"; then
@@ -6832,12 +6841,12 @@ np_doctor_webhost() {
 	if grep -q '^[[:space:]]*\[slurm\]' "$config" 2>/dev/null; then
 		case "$webhost" in
 			"")
-				np_warn "web.webhost is not set, but SLURM is configured."
+				np_problem "web.webhost is not set, but SLURM is configured."
 				np_say "Compute nodes need the URL of this website."
 				return 1
 				;;
 			http://127.0.0.1* | https://127.0.0.1* | http://localhost* | https://localhost* | 'http://[::1]'* | 'https://[::1]'*)
-				np_warn "web.webhost is $webhost, but SLURM is configured."
+				np_problem "web.webhost is $webhost, but SLURM is configured."
 				np_say "Compute nodes cannot reach a loopback address on the web server."
 				np_say "Set web.webhost to the URL the compute nodes use."
 				return 1
@@ -6848,7 +6857,7 @@ np_doctor_webhost() {
 	case "$webhost" in
 		http://* | https://*) ;;
 		*)
-			np_warn "web.webhost is not an http URL: $webhost"
+			np_problem "web.webhost is not an http URL: $webhost"
 			return 1
 			;;
 	esac
@@ -6866,7 +6875,7 @@ np_doctor_webhost() {
 			return 0
 			;;
 		*)
-			np_warn "web.webhost: no answer from $webhost"
+			np_problem "web.webhost: no answer from $webhost"
 			return 1
 			;;
 	esac
@@ -6876,20 +6885,28 @@ np_doctor_report() {
 	local problems=0 live target free
 	np_load_paths
 	local installed_version
-	installed_version=$(np_installed_get version)
-	if [ "${NP_INSTALLED_BROKEN:-}" = 1 ]; then
-		problems=1
-	elif [ -n "$installed_version" ]; then
-		np_say "version: $installed_version"
-	elif [ -f "$(np_installed_file)" ]; then
-		np_warn "installed.toml has no version. This install is treated as unknown."
+	# Parse before capturing get output: a command substitution would drop
+	# NP_INSTALLED_BROKEN set inside np_installed_get.
+	if [ -f "$(np_installed_file)" ] && ! np_installed_parse_ok; then
+		np_problem "installed.toml could not be read or parsed. This install is treated as unknown."
 		problems=1
 	else
-		np_warn "No installed.toml. This install has not recorded a version."
-		problems=1
+		installed_version=$(np_installed_get version)
+		if [ "${NP_INSTALLED_BROKEN:-}" = 1 ]; then
+			np_problem "installed.toml could not be read or parsed. This install is treated as unknown."
+			problems=1
+		elif [ -n "$installed_version" ]; then
+			np_say "version: $installed_version"
+		elif [ -f "$(np_installed_file)" ]; then
+			np_problem "installed.toml has no version. This install is treated as unknown."
+			problems=1
+		else
+			np_problem "No installed.toml. This install has not recorded a version."
+			problems=1
+		fi
 	fi
 	if [ -f "$NP_HERE/.swap-in-progress" ]; then
-		np_warn "An interrupted upgrade is recorded. Run nextpyp start to undo it, or nextpyp upgrade <version>."
+		np_problem "An interrupted upgrade is recorded. Run nextpyp start to undo it, or nextpyp upgrade <version>."
 		problems=1
 	fi
 	np_maintenance_age || problems=1
@@ -6943,9 +6960,9 @@ np_doctor_report() {
 	[ "$problems" -eq 0 ]
 }
 
-# One line first. The checks are printed only with -v (NP_DOCTOR_VERBOSE=1).
+# Verdict first. PROBLEM and ERROR lines are always shown; the rest needs -v.
 np_doctor() {
-	local details problems=0
+	local details problems=0 line
 	np_recover_journal
 	details=$(np_doctor_report 2>&1) || problems=$?
 	if [ "$problems" -eq 0 ]; then
@@ -6953,8 +6970,16 @@ np_doctor() {
 	else
 		np_say "doctor: problems found"
 	fi
-	if [ "${NP_DOCTOR_VERBOSE:-}" = 1 ] && [ -n "$details" ]; then
-		printf '%s\n' "$details"
+	if [ "${NP_DOCTOR_VERBOSE:-}" = 1 ]; then
+		[ -n "$details" ] && printf '%s\n' "$details"
+	elif [ "$problems" -ne 0 ] && [ -n "$details" ]; then
+		while IFS= read -r line || [ -n "$line" ]; do
+			case "$line" in
+				PROBLEM:* | ERROR:*) printf '%s\n' "$line" ;;
+			esac
+		done <<EOF
+$details
+EOF
 	fi
 	[ "$problems" -eq 0 ]
 }
@@ -7042,7 +7067,7 @@ np_doctor_gpu() {
 		np_say "standalone GPUs: 0 (set by [standalone] availableGpus)"
 		return 0
 	fi
-	np_warn "This machine has a GPU, but the website counted 0 GPUs."
+	np_problem "This machine has a GPU, but the website counted 0 GPUs."
 	np_say "Jobs that ask for a GPU will wait forever for one."
 	if np_want_rocm && ! np_want_nv; then
 		np_say "Add PYP_ROCM=true to $NP_HERE/install.env and run: nextpyp restart"
@@ -8019,7 +8044,7 @@ np_doctor_ownership() {
 		np_say "layout: root-owned"
 		recorded=$(np_installed_get owner 2>/dev/null || true)
 		if [ -n "$recorded" ] && [ "$recorded" != "root" ]; then
-			np_warn "Program files belong to root, but the recorded owner is $recorded."
+			np_problem "Program files belong to root, but the recorded owner is $recorded."
 			return 1
 		fi
 		return 0
@@ -8521,20 +8546,20 @@ np_doctor_user_switch() {
 			done
 		fi
 		if [ "$n" -gt 1 ]; then
-			np_warn "This install uses setuid helpers for $n users. A job can become another linked user. Run nextpyp migrate-user-switch."
+			np_problem "This install uses setuid helpers for $n users. A job can become another linked user. Run nextpyp migrate-user-switch."
 			return 1
 		fi
 		return 0
 	fi
 	helper=${NP_HELPER:-/usr/libexec/nextpyp/user-processor}
 	if [ ! -f "$helper" ]; then
-		np_warn "The sudo helper $helper is not installed."
+		np_problem "The sudo helper $helper is not installed."
 		return 1
 	fi
 	np_say "user switch: $mode, helper $helper"
 	if [ -n "${NP_SUDO_L:-}" ]; then
 		if ! "$NP_SUDO_L" "$helper"; then
-			np_warn "The service account cannot run $helper through sudo."
+			np_problem "The service account cannot run $helper through sudo."
 			return 1
 		fi
 	fi

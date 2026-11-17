@@ -1396,6 +1396,12 @@ off=$(NO_COLOR=1 np_warn "plain")
 printf '%s' "$off" | grep -q $'\033' && fail "NO_COLOR did not disable colour"
 err=$(NP_COLOR=1 np_say "ERROR: boom")
 printf '%s' "$err" | grep -q $'\033\[31mERROR:' || fail "an error was not coloured"
+prob=$(NP_COLOR=1 np_problem "fix me")
+printf '%s' "$prob" | grep -q $'\033\[1;31mPROBLEM:' || fail "a problem was not coloured"
+okline=$(NP_COLOR=1 np_say "doctor: ok")
+printf '%s' "$okline" | grep -q $'\033\[1;32mdoctor: ok' || fail "doctor ok was not coloured"
+badline=$(NP_COLOR=1 np_say "doctor: problems found")
+printf '%s' "$badline" | grep -q $'\033\[1;31mdoctor: problems found' || fail "doctor problems was not coloured"
 root=$(NP_COLOR=1 np_say "[root] systemctl start nextPYP")
 printf '%s' "$root" | grep -q $'\033\[36m\[root\]' || fail "a root step was not coloured"
 
@@ -3597,13 +3603,16 @@ brief=$(NP_HERE=$BADDOC NP_LOCAL=$BADDOC NP_SHARED=$BADDOC NP_SHARED_EXEC=$BADDO
 [ "$rc" = 1 ] || fail "a damaged install exited $rc, expected 1"
 first=$(printf '%s\n' "$brief" | head -n 1)
 [ "$first" = "doctor: problems found" ] || fail "the problem line was [$first]"
-if printf '%s\n' "$brief" | grep -q 'could not be parsed'; then
-	fail "the problem detail was printed without -v"
+printf '%s\n' "$brief" | grep -q '^PROBLEM:.*could not be read or parsed' || fail "doctor did not name the damaged record without -v: $brief"
+if printf '%s\n' "$brief" | grep -q '^version:'; then
+	fail "doctor printed advisory details without -v"
 fi
 full=$(NP_HERE=$BADDOC NP_LOCAL=$BADDOC NP_SHARED=$BADDOC NP_SHARED_EXEC=$BADDOC NP_CLI= NP_SUMMARY= PYP_DOMAIN= PYP_USER= NP_DOCTOR_VERBOSE=1 np_doctor 2>/dev/null || true)
-printf '%s\n' "$full" | grep -q 'could not be parsed' || fail "doctor -v did not name the damaged record"
+printf '%s\n' "$full" | grep -q 'could not be read or parsed' || fail "doctor -v did not name the damaged record"
 grep -q -- '--verbose' "$ROOT/nextpyp" || fail "nextpyp doctor does not accept -v"
-grep -q 'doctor: ok' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name the doctor verdict"
+PYP_DOCS=${PYP_DOCS:-/fastrs/bartesaghi/ab690/nextpyp/pyp/docs}
+grep -q 'doctor: ok' "$PYP_DOCS/start/operate.rst" || fail "the operate page does not name the doctor verdict"
+grep -q 'PROBLEM:' "$PYP_DOCS/start/operate.rst" || fail "the operate page does not name PROBLEM lines"
 
 echo "128. a mistyped command names the nearest subcommand"
 assert_eq "$(np_suggest_command upgarde)" "upgrade"
