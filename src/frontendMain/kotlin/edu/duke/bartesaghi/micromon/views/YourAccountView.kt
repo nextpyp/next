@@ -89,16 +89,7 @@ class YourAccountView : View {
 
 		barMain.div("Hello, ${session.name}", classes = setOf("job-meta-info"))
 
-		val loadingElem = content.loading("Loading ...")
-		AppScope.launch {
-			val info = try {
-				Admin.info.get()
-			} catch (t: Throwable) {
-				content.remove(loadingElem)
-				content.errorMessage(t)
-				return@launch
-			}
-			content.remove(loadingElem)
+		fun applyAccountChrome(info: AdminInfo) {
 			if (info.groups.isNotEmpty()) {
 				barMain.div("Group(s): ${info.groups.sortedBy { it.name }.joinToString(", ") { it.name }}", classes = setOf("job-meta-info"))
 			}
@@ -109,75 +100,112 @@ class YourAccountView : View {
 					"fas fa-key"
 				).onGoToSetPassword()
 			}
+		}
 
-			content.lazyTabPanel {
-				addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
-					lazyTab.elem.add(AppsPanel(session))
+		// Show tabs immediately; do not block the whole page on Admin.info (which can be slow
+		// for admins). Chrome fields that need info fill in when the cache is ready.
+		val cachedInfo = Admin.info.peek()
+		if (cachedInfo != null) {
+			applyAccountChrome(cachedInfo)
+		} else {
+			AppScope.launch {
+				try {
+					applyAccountChrome(Admin.info.get())
+				} catch (_: Throwable) {
+					// Password / groups chrome is optional; tabs already work without it.
 				}
-				addTab("Alarms", "fas fa-bell") { lazyTab ->
-					lazyTab.elem.add(AlarmsPanel())
+			}
+		}
+
+		// Cluster Queue is Slurm-only. When info is not cached yet, show the tab optimistically
+		// and confirm mode when the tab is first opened.
+		val showClusterQueue = when (cachedInfo?.clusterMode) {
+			ClusterMode.Standalone, ClusterMode.LoadTesting -> false
+			ClusterMode.SLURM, null -> true
+		}
+
+		content.lazyTabPanel {
+			addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
+				lazyTab.elem.add(AppsPanel(session))
+			}
+			addTab("Alarms", "fas fa-bell") { lazyTab ->
+				lazyTab.elem.add(AlarmsPanel())
+			}
+			addTab("My Jobs", "fas fa-tasks") { lazyTab ->
+				lazyTab.elem.myJobsTab()
+			}
+			addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
+				lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
+					add(MyWorkflowsPanel())
 				}
-				addTab("My Jobs", "fas fa-tasks") { lazyTab ->
-					lazyTab.elem.myJobsTab()
-				}
-				addTab("My Workflows", "fas fa-project-diagram") { lazyTab ->
-					lazyTab.elem.div(classes = setOf("tab", "my-workflows-tab")) {
-						add(MyWorkflowsPanel())
+			}
+			addTab("Cluster Account", "fas fa-key") { lazyTab ->
+				AppScope.launch(block = accountLoad@{
+					val account = try {
+						Services.admin.clusterAccount()
+					} catch (t: Throwable) {
+						lazyTab.elem.errorMessage(t)
+						return@accountLoad
 					}
-				}
-				addTab("Cluster Account", "fas fa-key") { lazyTab ->
-					AppScope.launch(block = accountLoad@{
-						val account = try {
-							Services.admin.clusterAccount()
-						} catch (t: Throwable) {
-							lazyTab.elem.errorMessage(t)
-							return@accountLoad
-						}
-						lazyTab.elem.div(classes = setOf("tab")) {
-							div(classes = setOf("admin-sheet")) {
-								val card = div(classes = setOf("admin-card"))
-								card.apply {
-									h3("Connect cluster account")
-									p("Login-node switching is ${account.mode}.")
-									val line = account.authorizedKeysLine
-									if (line != null) {
-										p("On the login node, append this line to ~/.ssh/authorized_keys:")
-										div(line, classes = setOf("admin-command"))
-										val os = account.osUser
-										if (os != null) {
-											button("Verify").onClick {
-												AppScope.launch {
-													val check = Services.admin.checkUserProcessor(os)
-													val problems = check.problems
-													if (problems.isNullOrEmpty()) {
-														card.p("Verified as ${check.username}.")
-													} else {
-														card.div(
-															problems.joinToString("\n"),
-															classes = setOf("admin-notice", "warn")
-														)
-													}
+					lazyTab.elem.div(classes = setOf("tab")) {
+						div(classes = setOf("admin-sheet")) {
+							val card = div(classes = setOf("admin-card"))
+							card.apply {
+								h3("Connect cluster account")
+								p("Login-node switching is ${account.mode}.")
+								val line = account.authorizedKeysLine
+								if (line != null) {
+									p("On the login node, append this line to ~/.ssh/authorized_keys:")
+									div(line, classes = setOf("admin-command"))
+									val os = account.osUser
+									if (os != null) {
+										button("Verify").onClick {
+											AppScope.launch {
+												val check = Services.admin.checkUserProcessor(os)
+												val problems = check.problems
+												if (problems.isNullOrEmpty()) {
+													card.p("Verified as ${check.username}.")
+												} else {
+													card.div(
+														problems.joinToString("\n"),
+														classes = setOf("admin-notice", "warn")
+													)
 												}
 											}
 										}
 									}
-									for (problem in account.problems) {
-										div(problem, classes = setOf("admin-notice", "warn"))
-									}
+								}
+								for (problem in account.problems) {
+									div(problem, classes = setOf("admin-notice", "warn"))
 								}
 							}
 						}
-					})
-				}
-				if (info.clusterMode == ClusterMode.SLURM) {
-					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
+					}
+				})
+			}
+			if (showClusterQueue) {
+				addTab("Cluster Queue", "fas fa-list") { lazyTab ->
+					AppScope.launch {
+						val mode = Admin.info.peek()?.clusterMode
+							?: try {
+								Admin.info.get().clusterMode
+							} catch (_: Throwable) {
+								null
+							}
+						if (mode != null && mode != ClusterMode.SLURM) {
+							lazyTab.elem.div(
+								"Cluster queue is only available when using Slurm.",
+								classes = setOf("tab", "empty")
+							)
+							return@launch
+						}
 						lazyTab.elem.addCssClass("slurm-queue-host")
 						lazyTab.elem.add(SlurmQueuePanel(admin = false))
 					}
 				}
-				addTab("Administration", "fas fa-cogs") { lazyTab ->
-					lazyTab.elem.adminTab()
-				}
+			}
+			addTab("Administration", "fas fa-cogs") { lazyTab ->
+				lazyTab.elem.adminTab()
 			}
 		}
 	}

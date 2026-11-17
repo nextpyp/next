@@ -344,11 +344,19 @@ class DashboardView : View {
 		}
 		mainHost.add(snapshotElem)
 		AppScope.launch {
-			val info = Admin.info.get()
-			val report = info.databaseSnapshot
-			if (!info.adminLoggedIn || report == null) {
+			val info = try {
+				Admin.info.get()
+			} catch (_: Throwable) {
 				return@launch
 			}
+			if (!info.adminLoggedIn) {
+				return@launch
+			}
+			val report = try {
+				Services.admin.databaseSnapshot().unwrap()
+			} catch (_: Throwable) {
+				null
+			} ?: return@launch
 			snapshotElem.span(report.sentence())
 			snapshotElem.visible = true
 		}

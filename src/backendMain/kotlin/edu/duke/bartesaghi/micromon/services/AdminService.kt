@@ -63,6 +63,8 @@ actual class AdminService : IAdminService {
 		val user = call.auth()
 
 		// don't need to authenticate for this one
+		// Keep this path cheap: every page chrome call hits getInfo. Heavy probes
+		// (container retention counts, database du/reflink) belong on dedicated endpoints.
 		return AdminInfo(
 			needsBootstrap = Config.instance.web.auth.hasUsers && Database.instance.users.countUsers() <= 0,
 			adminLoggedIn = user?.isAdmin ?: false,
@@ -72,10 +74,13 @@ actual class AdminService : IAdminService {
 			clusterMode = Cluster.instance.clusterMode,
 			groups = user?.groups ?: emptySet(),
 			maintenance = MaintenanceNotice.read(),
-			containerNotice = ContainerFetch.notice(),
-			retainedContainers = SetupContainerCounts.read(),
-			databaseSnapshot = if (user?.isAdmin == true) DatabaseSnapshot.read() else null
+			containerNotice = ContainerFetch.notice()
 		)
+	}
+
+	override suspend fun databaseSnapshot(): Option<DatabaseSnapshotReport> = sanitizeExceptions {
+		call.authOrThrow().adminOrThrow()
+		DatabaseSnapshot.read().toOption()
 	}
 
 	override suspend fun getUsers(): List<User> = sanitizeExceptions {

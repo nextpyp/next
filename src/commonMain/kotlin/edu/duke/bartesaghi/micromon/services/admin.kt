@@ -17,6 +17,10 @@ interface IAdminService {
 	@KVBindingRoute("admin/info")
 	suspend fun getInfo(): AdminInfo
 
+	/** Database size / reflink probe for the dashboard footer. Kept off getInfo so page chrome stays fast. */
+	@KVBindingRoute("admin/databaseSnapshot")
+	suspend fun databaseSnapshot(): Option<DatabaseSnapshotReport>
+
 	/** Download progress for the banner. Cheap enough to poll while a fetch is running. */
 	@KVBindingRoute("admin/containerFetch")
 	suspend fun containerFetch(): Option<ContainerNotice>
@@ -169,9 +173,9 @@ data class AdminInfo(
 	val maintenance: String? = null,
 	/** Set while the compute container is downloading, being checked, or missing. */
 	val containerNotice: ContainerNotice? = null,
-	/** Versioned containers and how many running or queued jobs are pinned to each. */
+	/** Unused by getInfo; kept for wire compatibility. */
 	val retainedContainers: List<RetainedContainer> = emptyList(),
-	/** Size of the website database and whether a snapshot copy would be instant. */
+	/** Unused by getInfo; use [IAdminService.databaseSnapshot] instead. */
 	val databaseSnapshot: DatabaseSnapshotReport? = null
 )
 
