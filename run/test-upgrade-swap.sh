@@ -93,8 +93,12 @@ hash=$(sha256sum "$SKIPDL/containers/pyp-1.2.0.sif" | awk '{print $1}')
 printf '%s  pyp.sif\n' "$hash" > "$SKIPDL/install/.staging/1.2.0/SHA256SUMS"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$NP_WGET_LOG"\nexit 1\n' > "$SCRATCH/wget-refuse"
 chmod 0755 "$SCRATCH/wget-refuse"
+# NP_HEADERS blocks a real Content-Length from the release server, which would
+# make these tiny fixtures look wrong-sized and force a re-download.
+: > "$SCRATCH/no-remote-size"
 NP_UPGRADE=1 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers NP_LOCK_HELD=1 \
 	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-refuse.log \
+	NP_HEADERS=$SCRATCH/no-remote-size \
 	np_prefetch "1.2.0" >"$SCRATCH/skip-dl.out"
 grep -q 'checksum ok: pyp.sif' "$SCRATCH/skip-dl.out" || fail "the installed container was not hashed: $(cat "$SCRATCH/skip-dl.out")"
 grep -q 'does not download it' "$SCRATCH/skip-dl.out" || fail "an installed container was not kept: $(cat "$SCRATCH/skip-dl.out")"
@@ -108,6 +112,7 @@ rm -f "$SCRATCH/sha-again.log"
 NP_UPGRADE=1 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers NP_LOCK_HELD=1 \
 	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-again.log \
 	NP_SHA256_CMD=$SCRATCH/sha-again \
+	NP_HEADERS=$SCRATCH/no-remote-size \
 	np_prefetch "1.2.0" >"$SCRATCH/skip-again.out"
 grep -q 'checksum ok: pyp.sif' "$SCRATCH/skip-again.out" || fail "a recorded match was hashed again: $(cat "$SCRATCH/skip-again.out")"
 [ ! -s "$SCRATCH/sha-again.log" ] || fail "a recorded match hashed the container again"
@@ -115,11 +120,55 @@ rm -f "$SCRATCH/wget-fetch.log"
 NP_HERE=$SKIPDL/install NP_CONTAINERS=$SKIPDL/containers \
 	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-fetch.log \
 	NP_SHA256_CMD=$SCRATCH/sha-again \
+	NP_HEADERS=$SCRATCH/no-remote-size \
 	np_fetch_containers >"$SCRATCH/fetch-kept.out"
 grep -q 'already installed' "$SCRATCH/fetch-kept.out" || fail "fetch-containers hashed a recorded match: $(cat "$SCRATCH/fetch-kept.out")"
 if [ -f "$SCRATCH/wget-fetch.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-fetch.log"; then
 	fail "fetch-containers downloaded a container that already matched"
 fi
+
+echo "3a1. fetch-containers keeps a legacy regular pyp.sif without re-downloading"
+LEGF=$SCRATCH/legacy-fetch
+mkdir -p "$LEGF/containers" "$LEGF/install/.staging/1.2.0" "$LEGF/install/logs"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$LEGF" > "$LEGF/install/installed.toml"
+printf 'legacy-live-container\n' > "$LEGF/containers/pyp.sif"
+leghash=$(sha256sum "$LEGF/containers/pyp.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "$leghash" > "$LEGF/install/.staging/1.2.0/SHA256SUMS"
+rm -f "$SCRATCH/wget-legacy.log"
+NP_HERE=$LEGF/install NP_CONTAINERS=$LEGF/containers \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-legacy.log \
+	NP_HEADERS=$SCRATCH/no-remote-size \
+	np_fetch_containers >"$SCRATCH/legacy-fetch.out"
+grep -q 'already installed' "$SCRATCH/legacy-fetch.out" || fail "legacy pyp.sif was not kept: $(cat "$SCRATCH/legacy-fetch.out")"
+if [ -f "$SCRATCH/wget-legacy.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-legacy.log"; then
+	fail "legacy pyp.sif was downloaded again: $(cat "$SCRATCH/wget-legacy.log")"
+fi
+[ -f "$LEGF/containers/pyp-1.2.0.sif" ] || fail "legacy pyp.sif was not promoted to pyp-1.2.0.sif"
+[ -L "$LEGF/containers/pyp.sif" ] || fail "pyp.sif was not retargeted to a symlink"
+assert_eq "$(readlink "$LEGF/containers/pyp.sif")" "pyp-1.2.0.sif"
+assert_eq "$(cat "$LEGF/containers/pyp-1.2.0.sif")" "legacy-live-container"
+
+echo "3a1b. fetch-containers reuses a complete staged pyp.sif"
+STAGEDF=$SCRATCH/staged-fetch
+mkdir -p "$STAGEDF/containers/.staging/1.2.0" "$STAGEDF/install/.staging/1.2.0" "$STAGEDF/install/logs"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$STAGEDF" > "$STAGEDF/install/installed.toml"
+printf 'already-staged-container\n' > "$STAGEDF/containers/.staging/1.2.0/pyp.sif"
+stagehash=$(sha256sum "$STAGEDF/containers/.staging/1.2.0/pyp.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "$stagehash" > "$STAGEDF/install/.staging/1.2.0/SHA256SUMS"
+# Remote size matches the staged file so skip_fetch accepts it.
+printf 'Content-Length: %s\n' "$(wc -c < "$STAGEDF/containers/.staging/1.2.0/pyp.sif" | tr -d ' ')" > "$SCRATCH/staged-headers"
+rm -f "$SCRATCH/wget-staged.log"
+NP_HERE=$STAGEDF/install NP_CONTAINERS=$STAGEDF/containers \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-staged.log \
+	NP_HEADERS=$SCRATCH/staged-headers \
+	np_fetch_containers >"$SCRATCH/staged-fetch.out"
+grep -q 'already staged' "$SCRATCH/staged-fetch.out" || fail "staged pyp.sif was not reused: $(cat "$SCRATCH/staged-fetch.out")"
+if [ -f "$SCRATCH/wget-staged.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-staged.log"; then
+	fail "a complete staged pyp.sif was downloaded again: $(cat "$SCRATCH/wget-staged.log")"
+fi
+[ -f "$STAGEDF/containers/pyp-1.2.0.sif" ] || fail "staged pyp.sif was not published"
+assert_eq "$(cat "$STAGEDF/containers/pyp-1.2.0.sif")" "already-staged-container"
+unset NP_HEADERS
 
 echo "3a2. an installed container that does not match its checksum is downloaded again"
 BADC=$SCRATCH/bad-container

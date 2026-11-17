@@ -1376,21 +1376,36 @@ np_fetch_containers() {
 	# stays in place until upgrade swaps it; the new copy is only staged.
 	local restage=0 keep_live=0
 	[ -f "$dir/pyp.sif.restage" ] && restage=1
-	if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ] && [ "$restage" = 0 ]; then
-		local kept=0 sums
-		sums=${NP_HERE:-}/.staging/$ver/SHA256SUMS
-		if [ -f "$sums" ]; then
-			np_installed_container_matches "$ver" "$sums" || kept=$?
-		fi
-		if [ "$kept" = 1 ]; then
-			np_say "The installed compute container does not match the release checksum. Downloading it again."
-		else
-			np_say "Using the compute container already installed at $NP_CONTAINERS/pyp-$ver.sif"
-			np_retire_regular_container || return 1
-			np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
-			bytes=$(stat -c '%s' "$NP_CONTAINERS/pyp-$ver.sif" 2>/dev/null || echo 0)
-			np_write_fetch_status verified "$bytes" "$bytes" ""
-			return 0
+	# Versioned pyp-$ver.sif or a legacy regular pyp.sif both count as installed.
+	# --replace starts nextPYP-fetch while only the legacy name exists
+	# (ConditionPathExists=!pyp-$ver.sif). Without this skip, fetch-containers
+	# re-downloads under Restart=on-failure even though jobs already use pyp.sif.
+	if [ "$restage" = 0 ]; then
+		local live kept=0 sums
+		live=$(np_installed_container_path "$ver")
+		if [ -n "$live" ] && [ -s "$live" ]; then
+			sums=${NP_HERE:-}/.staging/$ver/SHA256SUMS
+			if [ -f "$sums" ]; then
+				np_installed_container_matches "$ver" "$sums" || kept=$?
+			fi
+			if [ "$kept" = 1 ]; then
+				np_say "The installed compute container does not match the release checksum. Downloading it again."
+			else
+				np_say "Using the compute container already installed at $live"
+				if [ ! -f "$NP_CONTAINERS/pyp-$ver.sif" ] && [ -f "$NP_CONTAINERS/pyp.sif" ] && [ ! -L "$NP_CONTAINERS/pyp.sif" ]; then
+					chmod 0444 "$NP_CONTAINERS/pyp.sif" 2>/dev/null || true
+					np_as_dir_owner "$NP_CONTAINERS" mv -f "$NP_CONTAINERS/pyp.sif" "$NP_CONTAINERS/pyp-$ver.sif" || return 1
+				fi
+				if [ -f "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+					np_retire_regular_container || return 1
+					np_retarget_container "pyp-$ver.sif" "$NP_CONTAINERS" || return 1
+					bytes=$(stat -L -c '%s' "$NP_CONTAINERS/pyp-$ver.sif" 2>/dev/null || echo 0)
+				else
+					bytes=$(stat -L -c '%s' "$live" 2>/dev/null || echo 0)
+				fi
+				np_write_fetch_status verified "$bytes" "$bytes" ""
+				return 0
+			fi
 		fi
 	fi
 	if [ "$restage" = 1 ] && [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
@@ -1399,7 +1414,7 @@ np_fetch_containers() {
 	partial=$dir/pyp.sif.partial
 	dest=$dir/pyp.sif
 	url=${PYP_MIRROR:-${PYP_WWW:-https://nextpyp.app/files/pyp/$ver}}/pyp.sif
-	local source="" have=0
+	local source="" have=0 skip_fetch=0
 	if [ -n "${PYP_DIST:-}" ]; then
 		source=$PYP_DIST/pyp.sif
 	fi
@@ -1408,25 +1423,41 @@ np_fetch_containers() {
 		return 0
 	fi
 	NP_FETCH_TOTAL=$(np_fetch_expected_bytes "$url" "$source")
-	if [ -f "$partial" ]; then
-		have=$(stat -c '%s' "$partial" 2>/dev/null || echo 0)
+	# A previous attempt may have left a complete staged file. Reuse it instead of
+	# downloading another 44 GiB beside it.
+	if [ -s "$dest" ] && [ ! -f "$partial" ]; then
+		have=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
+		case "$NP_FETCH_TOTAL" in
+			'' | *[!0-9]* | 0) skip_fetch=1 ;;
+			*) [ "$have" = "$NP_FETCH_TOTAL" ] && skip_fetch=1 ;;
+		esac
+		if [ "$skip_fetch" = 1 ]; then
+			np_say "Using the compute container already staged at $dest"
+		fi
 	fi
-	np_write_fetch_status downloading "$have" "$NP_FETCH_TOTAL" ""
-	# Clear the previous run's stop flag before the watcher starts. An empty
-	# NP_FETCH_DONE left .done in place, so the watcher exited at once and
-	# fetch-status stayed at 0 while wget kept writing the partial file.
-	rm -f "$dir/.done"
-	NP_FETCH_DONE=$dir/.done np_fetch_progress_loop "$partial" &
-	local loop=$!
-	if ! np_fetch_file "$url" "$dest" "pyp.sif" 1; then
+	if [ "$skip_fetch" = 0 ]; then
+		if [ -f "$partial" ]; then
+			have=$(stat -c '%s' "$partial" 2>/dev/null || echo 0)
+		else
+			have=0
+		fi
+		np_write_fetch_status downloading "$have" "$NP_FETCH_TOTAL" ""
+		# Clear the previous run's stop flag before the watcher starts. An empty
+		# NP_FETCH_DONE left .done in place, so the watcher exited at once and
+		# fetch-status stayed at 0 while wget kept writing the partial file.
+		rm -f "$dir/.done"
+		NP_FETCH_DONE=$dir/.done np_fetch_progress_loop "$partial" &
+		local loop=$!
+		if ! np_fetch_file "$url" "$dest" "pyp.sif" 1; then
+			touch "$dir/.done"
+			wait "$loop" 2>/dev/null || true
+			np_write_fetch_status failed 0 0 "download failed"
+			np_fetch_release
+			return 4
+		fi
 		touch "$dir/.done"
 		wait "$loop" 2>/dev/null || true
-		np_write_fetch_status failed 0 0 "download failed"
-		np_fetch_release
-		return 4
 	fi
-	touch "$dir/.done"
-	wait "$loop" 2>/dev/null || true
 	bytes=$(stat -c '%s' "$dest" 2>/dev/null || echo 0)
 	np_write_fetch_status verifying 0 "$bytes" ""
 	np_say "verifying pyp.sif"
@@ -1439,8 +1470,10 @@ np_fetch_containers() {
 	if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
 		np_write_fetch_status failed "$bytes" "$bytes" "checksum mismatch"
 		np_warn "Checksum mismatch for pyp.sif."
+		np_say "Re-run: nextpyp fetch-containers"
 		np_fetch_release
-		return 4
+		# Do not return failure: Restart=on-failure would download in a loop.
+		return 0
 	fi
 	if [ "$keep_live" = 1 ]; then
 		mv -f "$dest" "$dir/pyp-$ver.sif"
@@ -1448,7 +1481,13 @@ np_fetch_containers() {
 		np_container_record "$dir/pyp-$ver.sif" match "$actual"
 		np_say "Staged the updated compute container. Run nextpyp upgrade $ver to install it."
 	else
-		np_publish_fetched_container "$dest" "$ver"
+		np_publish_fetched_container "$dest" "$ver" || {
+			np_write_fetch_status failed "$bytes" "$bytes" "publish failed"
+			np_warn "Could not publish the staged compute container."
+			np_say "Re-run: nextpyp fetch-containers"
+			np_fetch_release
+			return 0
+		}
 		rm -f "$dir/pyp.sif.restage"
 		np_container_record "$NP_CONTAINERS/pyp-$ver.sif" match "$actual"
 	fi
