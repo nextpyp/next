@@ -80,6 +80,8 @@ object NotesHeader {
 		val infoString = prop("jobInfoString") as? String
 		if (!infoString.isNullOrBlank()) {
 			val displayInfo = when (this) {
+				is SingleParticleHelixInimodel2dData ->
+					infoString.replace("particles", "classes").replace("projections", "classes")
 				is TomographyRelionRefinementData,
 				is TomographyRelionClass3dData,
 				is TomographyInitialRefineRelionData,
@@ -87,8 +89,7 @@ object NotesHeader {
 				is SingleParticleRelionClass3dData,
 				is SingleParticleRelionRefinementData,
 				is SingleParticleRelionCtfRefineData,
-				is SingleParticleRelionPolishData,
-				is SingleParticleHelixInimodel2dData -> infoString.replace("projections", "particles")
+				is SingleParticleRelionPolishData -> infoString.replace("projections", "particles")
 				else -> infoString
 			}
 			val isSva = this is Tomography3DAVGData

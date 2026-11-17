@@ -141,6 +141,24 @@ fun Job.directParentJob(): Job? {
 	return try { id.resolveJob<Job>() } catch (_: Exception) { null }
 }
 
+/** Walk parents so Stack operations between Class Selection and helix still uses the selection count. */
+fun Job.findUpstreamClassSelectionJob(): SingleParticleClassSelectionJob? {
+	var current: Job? = this
+	val seen = mutableSetOf<String>()
+	while (current != null) {
+		val id = current.id ?: break
+		if (!seen.add(id)) break
+		if (current is SingleParticleClassSelectionJob) {
+			return current
+		}
+		val parents = current.inputs.toList()
+		current = if (parents.size == 1) {
+			try { parents[0].resolveJob<Job>() } catch (_: Exception) { null }
+		} else null
+	}
+	return null
+}
+
 fun Job.spaDisplayedParticleCount(): Long =
 	when (this) {
 		is SingleParticleClassSelectionJob -> storedDisplayedParticleCount() ?: 0L
@@ -154,7 +172,8 @@ fun Job.spaDisplayedParticleCount(): Long =
 		is SingleParticleRelionCtfRefineJob,
 		is SingleParticleRelionPolishJob,
 		is SingleParticleInitialRefineRelionJob ->
-			directParentJob()?.spaDisplayedParticleCount()
+			findUpstreamClassSelectionJob()?.selectedParticleCount()
+				?: directParentJob()?.spaDisplayedParticleCount()
 				?: spaSourceCounts().numParticles
 		else -> spaSourceCounts().numParticles
 	}

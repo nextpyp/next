@@ -100,7 +100,7 @@ class SingleParticleHelixInimodel2dNode(
 			}
 			if (job.jobInfoString.split(":").size > 1) {
 				div {
-					text(job.jobInfoString.split(":")[1].replace("projections", "particles").trim())
+					text(job.jobInfoString.split(":")[1].replace("particles", "classes").trim())
 				}
 				div {
 					text(job.jobInfoString.split(":")[0].trim())

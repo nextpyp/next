@@ -437,13 +437,14 @@ object PypService {
 					job is ImageHandlerStatus -> null
 					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
+					job is SingleParticleHelixInimodel2dJob ->
+						"Iteration $iteration: $particlesUsed classes"
 					job is TomographyRelionRefinementJob
 						|| job is TomographyRelionClass3dJob
 						|| job is TomographyInitialRefineRelionJob
 						|| job is SingleParticleInitialRefineRelionJob
 						|| job is SingleParticleRelionClass3dJob
-						|| job is SingleParticleRelionRefinementJob
-						|| job is SingleParticleHelixInimodel2dJob ->
+						|| job is SingleParticleRelionRefinementJob ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal particles"
 					else ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal projections"

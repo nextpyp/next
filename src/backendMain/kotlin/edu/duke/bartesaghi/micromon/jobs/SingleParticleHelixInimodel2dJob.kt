@@ -77,11 +77,8 @@ class SingleParticleHelixInimodel2dJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			try {
-				jobInfoWithSourceParticleCounts(jobInfoString ?: "")
-			} catch (_: Throwable) {
-				jobInfoString ?: ""
-			}
+			// Show class count from PYP ("N classes"), not rewritten particle totals.
+			jobInfoString ?: ""
 		)
 
 	fun findUpstreamClass2dJob(): SingleParticleClass2dRefinementJob? {
@@ -99,8 +96,19 @@ class SingleParticleHelixInimodel2dJob(
 	}
 
 	fun findUpstreamClassSelectionJob(): SingleParticleClassSelectionJob? {
-		val parent = inRefinements?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
-		return parent as? SingleParticleClassSelectionJob
+		// Walk ancestors so Stack operations (or other blocks) between Class
+		// Selection and helix still inherit the real selected-class list.
+		var current: Job? = inRefinements?.let { try { it.resolveJob<Job>() } catch (_: Exception) { null } }
+		while (current != null) {
+			if (current is SingleParticleClassSelectionJob) {
+				return current
+			}
+			val parentInputs = current.inputs.toList()
+			current = if (parentInputs.size == 1) {
+				try { parentInputs[0].resolveJob<Job>() } catch (_: Exception) { null }
+			} else null
+		}
+		return null
 	}
 
 	fun selectDir() =
@@ -174,19 +182,9 @@ class SingleParticleHelixInimodel2dJob(
 		update()
 	}
 
-	fun diagramImageURL(): String {
-		val latest = try {
-			HelixReprojections.locate(HelixReprojections.dir(dir))
-		} catch (_: Throwable) {
-			HelixReprojections.Located.EMPTY
-		}
-		val iteration = latest.iteration
-		if (iteration != null && latest.summed != null) {
-			return "/kv/jobs/${idOrThrow}/helixReprojections/$iteration/summed/0/image/${ImageSize.Small.id}"
-		}
-		return representativeImage()?.let { representativeImageUrl(it) }
+	fun diagramImageURL(): String =
+		representativeImage()?.let { representativeImageUrl(it) }
 			?: "img/placeholder/${ImageSize.Small.id}"
-	}
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values
