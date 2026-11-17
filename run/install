@@ -1138,20 +1138,33 @@ mkdir_owned "$sharedDataDir/sessions" "$username" "$groupname"
 mkdir_owned "$sharedDataDir/groups" "$username" "$groupname"
 
 # The user-processors folder needs some special care, since it houses set-uid executables:
-# The folder should be owned by the service account, and the service group.
-# But we need to explicitly set the service group for this folder, since the group might
-# be something other than the service group chosen in this installer by default,
-# ie, the parent folder's group, or the service account's default group.
+# Helpers inherit this folder's group (setgid). The website must be in that group to
+# run them; regular users must not be, or they could impersonate each other.
+# Prefer the service account's private group when it exists. PYP_GROUP / the group of
+# shared/ is often a lab group that includes regular users, and is wrong here.
 # And it is *vitally* important the user-processors folder have the tmpdir bit set,
 # so the service account can't overwrite the users' executables.
 userProcessorsDir="$sharedDataDir/user-processors"
-mkdir_owned "$userProcessorsDir" "$username" "$groupname" ugo=rwx,+t
+upProcessorsGroup=$groupname
+if getent group "$username" >/dev/null 2>&1; then
+  upProcessorsGroup=$username
+fi
+mkdir_owned "$userProcessorsDir" "$username" "$upProcessorsGroup" ugo=rwx,+t
 
 updirGroup=$(folder_group "$userProcessorsDir")
-if [ "$updirGroup" != "$groupname" ]; then
-  echo "WARNING: User-processors folders is owned by group $updirGroup"
-  echo "         but it should be owned by $groupname instead. Attemping to fix ..."
-  $sharedExecDo chown ":$groupname" "$userProcessorsDir"
+if [ "$updirGroup" != "$upProcessorsGroup" ]; then
+  echo "WARNING: User-processors folder is owned by group $updirGroup"
+  echo "         but it should be owned by $upProcessorsGroup instead. Attempting to fix ..."
+  # sharedExecDo is often the admin and cannot chown this path. Root chown may also
+  # fail on squashed network filesystems; the service account owns the folder and can
+  # chgrp to a group it belongs to.
+  if chown ":$upProcessorsGroup" "$userProcessorsDir" 2>/dev/null; then
+    :
+  elif [ "$oscaps" = "root" ] && sudo -u "$username" chown ":$upProcessorsGroup" "$userProcessorsDir" 2>/dev/null; then
+    :
+  else
+    echo "WARNING: could not change group of $userProcessorsDir to $upProcessorsGroup; leaving $updirGroup"
+  fi
 fi
 
 
