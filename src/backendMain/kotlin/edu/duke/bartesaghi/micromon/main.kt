@@ -172,6 +172,7 @@ fun Application.main(config: Config.Web) {
 
 		// add the KVision JSON-RPC routes
 		applyRoutes(AdminServiceManager)
+		applyRoutes(AlarmsServiceManager)
 		applyRoutes(ProjectsServiceManager)
 		applyRoutes(JobsServiceManager)
 		applyRoutes(ClusterJobsServiceManager)
@@ -312,6 +313,7 @@ fun Application.main(config: Config.Web) {
 	Database.init()
 	UpdateCheck.start()
 	JobRunner.init()
+	AlarmDispatcher.init(Backend.instance)
 	Cluster.startReconcileLoop()
 	AdminService.init()
 	Session.init()

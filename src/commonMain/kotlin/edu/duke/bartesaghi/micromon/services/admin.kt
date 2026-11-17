@@ -129,6 +129,8 @@ data class SetupStatus(
 	val formsEnabled: Boolean,
 	val slurmConfigured: Boolean,
 	val webhostWarning: String?,
+	/** Browser-facing URL for alarm links (`web.publicUrl`), empty when unset. */
+	val publicUrl: String,
 	val installedVersion: String?,
 	val latestVersion: String?,
 	val fetchState: String?,

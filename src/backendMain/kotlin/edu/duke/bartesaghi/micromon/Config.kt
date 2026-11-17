@@ -193,6 +193,11 @@ class Config(toml: String) {
 		val sharedExecDir: Path,
 		val auth: AuthType,
 		val webhost: String,
+		/**
+		 * Browser-facing base URL for human links (alarm notifications).
+		 * When null/blank, [webhost] is used. Keep [webhost] as the cluster-reachable URL.
+		 */
+		val publicUrl: String?,
 		val debug: Boolean,
 		val cmdSendmail: String?,
 		val filesystems: List<Filesystem>,
@@ -231,6 +236,18 @@ class Config(toml: String) {
 				val emailAddress: String
 			)
 		}
+
+		/**
+		 * Origin for links people open from alarm notifications.
+		 * Strips a trailing `/` or `/#` so callers can always append `/#/…` SPA paths.
+		 */
+		fun alarmLinkBase(): String {
+			val raw = publicUrl?.trim()?.takeIf { it.isNotEmpty() } ?: webhost
+			return raw.trimEnd('/')
+				.removeSuffix("/#")
+				.removeSuffix("#")
+				.trimEnd('/')
+		}
 	}
 	val web: Web
 
@@ -254,6 +271,7 @@ class Config(toml: String) {
 				sharedExecDir = getStringOrThrow("sharedExecDir").toPath(),
 				auth = AuthType[getString("auth")] ?: AuthType.Login,
 				webhost = getString("webhost") ?: "http://$host:$port",
+				publicUrl = getString("publicUrl")?.trim()?.takeIf { it.isNotEmpty() },
 				debug = getBoolean("debug") ?: false,
 				cmdSendmail = getString("sendmail"),
 				filesystems = mapTables("web.filesystem") { table, pos ->
@@ -374,6 +392,7 @@ class Config(toml: String) {
 			|  shared exec dir:  ${web.sharedExecDir}
 			|             auth:  ${web.auth}
 			|          webhost:  ${web.webhost}
+			|       public URL:  ${web.publicUrl ?: "(same as webhost)"}
 			|            debug:  ${web.debug}
 			|     sendmail cmd:  ${web.cmdSendmail}
 			|         heap MiB:  ${web.heapMiB}

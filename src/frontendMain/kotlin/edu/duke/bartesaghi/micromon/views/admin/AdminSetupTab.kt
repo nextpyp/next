@@ -84,6 +84,29 @@ class AdminSetupTab(val elem: Container) {
 						}
 					}
 				}
+
+				div(classes = setOf("admin-card", "admin-setup-form")) {
+					h3("Alarm links")
+					p("Browser URL used in alarm notifications (web.publicUrl). Leave blank to use web.webhost. This does not change the cluster callback URL.")
+					val publicUrl: Text = text(value = status.publicUrl.ifBlank { null }) {
+						label = "Public website URL for alarms"
+						placeholder = "https://nextpyp.example.edu"
+					}
+					button("Save alarm link URL", "fas fa-save").onClick {
+						val value = publicUrl.value?.trim().orEmpty()
+						AppScope.launch {
+							try {
+								Services.admin.savePendingConfig(listOf(PendingChange("web.publicUrl", value)))
+								Alert.show(
+									caption = "Saved",
+									text = "Run nextpyp config apply, then nextpyp restart."
+								)
+							} catch (t: Throwable) {
+								errorMessage(t)
+							}
+						}
+					}
+				}
 			}
 		}
 	}

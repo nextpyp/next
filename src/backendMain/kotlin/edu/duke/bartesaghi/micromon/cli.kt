@@ -103,6 +103,9 @@ private fun printSummary() {
 	if (web.webhost.isNotBlank()) {
 		println("webhost: ${web.webhost}")
 	}
+	if (!web.publicUrl.isNullOrBlank()) {
+		println("publicUrl: ${web.publicUrl}")
+	}
 }
 
 /**

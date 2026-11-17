@@ -30,6 +30,7 @@ SCHEMA = {
     "web.port": ("int", "Website port."),
     "web.auth": ("enum:none,login,reverse-proxy", "How people log in."),
     "web.webhost": ("string", "URL the cluster uses to reach the website."),
+    "web.publicUrl": ("string", "Browser URL for alarm links. Leave unset to use web.webhost."),
     "web.trustedProxies": ("array", "Addresses allowed to send the user header."),
     "web.authHeader": ("string", "Header that carries an already-authenticated user."),
     "web.updateCheck": ("bool", "Daily check for a newer nextPYP. false skips it."),

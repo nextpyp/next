@@ -135,6 +135,7 @@ object SetupChecklist {
 			formsEnabled = config.web.auth != AuthType.None,
 			slurmConfigured = slurm,
 			webhostWarning = webhostWarning,
+			publicUrl = config.web.publicUrl.orEmpty(),
 			installedVersion = installed,
 			latestVersion = latest,
 			fetchState = fetchState,
@@ -149,6 +150,14 @@ object SetupChecklist {
 				throw io.kvision.remote.ServiceException(
 					"A secret cannot be saved here. Set it with: nextpyp config set ${change.key}"
 				)
+			}
+			if (change.key == "web.publicUrl") {
+				val trimmed = change.value.trim()
+				if (trimmed.isNotEmpty() && !trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+					throw io.kvision.remote.ServiceException(
+						"web.publicUrl must start with http:// or https://"
+					)
+				}
 			}
 		}
 		val dir = Config.instance.web.localDir.resolve("pending")

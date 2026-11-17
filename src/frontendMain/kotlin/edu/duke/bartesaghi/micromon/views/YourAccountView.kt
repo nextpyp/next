@@ -161,6 +161,9 @@ class YourAccountView : View {
 						}
 					})
 				}
+				addTab("Alarms", "fas fa-bell") { lazyTab ->
+					lazyTab.elem.add(AlarmsPanel())
+				}
 				if (info.clusterMode == ClusterMode.SLURM) {
 					addTab("Cluster Queue", "fas fa-list") { lazyTab ->
 						lazyTab.elem.addCssClass("slurm-queue-host")

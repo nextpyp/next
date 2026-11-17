@@ -179,6 +179,7 @@ class DatabaseConnection(val client: MongoClient) : AutoCloseable {
 	val sessionExports = SessionExports(db)
 	val appTokens = AppTokens(db)
 	val appTokenRequests = AppTokenRequests(db)
+	val alarmSettings = AlarmSettings(db)
 
 	init {
 		// after all database collections are up and running,
