@@ -1463,8 +1463,14 @@ np_fetch_containers() {
 	np_say "verifying pyp.sif"
 	local expected="" sums actual
 	sums=${NP_HERE:-}/.staging/$ver/SHA256SUMS
-	if [ -f "$sums" ]; then
-		expected=$(awk -v n=pyp.sif '$2 == n { print $1; exit }' "$sums")
+	if [ -f "$sums" ] && [ ! -r "$sums" ]; then
+		# A root install on root_squash left nobody:600. Repair when we can.
+		chmod a+r "$sums" 2>/dev/null || true
+	fi
+	if [ -f "$sums" ] && [ -r "$sums" ]; then
+		expected=$(np_manifest_hash "$sums" pyp.sif)
+	elif [ -f "$sums" ]; then
+		np_warn "Cannot read $sums (permission denied). Continuing without a checksum check."
 	fi
 	actual=$(np_sha256_file "$dest")
 	if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then

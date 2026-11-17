@@ -2032,6 +2032,10 @@ np_fetch_file() { # url, dest, dist-relative, required
 		fi
 	fi
 	mv -f "$part" "$dest"
+	# A mktemp/umask-0600 SHA256SUMS is unreadable after root_squash (nobody:600).
+	case "$rel" in
+		SHA256SUMS) chmod a+r "$dest" 2>/dev/null || true ;;
+	esac
 }
 
 # An optional file the release does not publish is not a failed upgrade.
@@ -2592,8 +2596,8 @@ np_background_missing_container() { # version [mismatch]
 }
 
 np_manifest_hash() { # sums file, relative name
-	[ -f "$1" ] || return 0
-	awk -v n="$2" '$2 == n { print $1; exit }' "$1"
+	[ -f "$1" ] && [ -r "$1" ] || return 0
+	awk -v n="$2" '$2 == n { print $1; exit }' "$1" 2>/dev/null || true
 }
 
 # The version directory "test" is published again under the same name. A staged
@@ -2615,6 +2619,10 @@ np_refresh_staged_manifest() { # base url, staging dir
 				np_say "Updated SHA256SUMS from the release."
 			fi
 			mv -f "$tmp/$rel" "$dest"
+			# mktemp downloads are mode 0600; keep the staged manifest readable.
+			if [ "$rel" = "SHA256SUMS" ]; then
+				chmod a+r "$dest" 2>/dev/null || true
+			fi
 		fi
 		rm -rf "$tmp"
 	done
@@ -8573,6 +8581,11 @@ np_install_login_node() {
 
 np_migrate_user_switch() {
 	local dir user mode
+	# The CLI loads paths, but direct callers and an empty NP_SHARED still need
+	# sharedDir from config/installed.toml so the user-processors loop runs.
+	if [ -z "${NP_SHARED:-}" ] && declare -F np_load_paths >/dev/null; then
+		np_load_paths || true
+	fi
 	mode=$(np_config_user_switch)
 	dir=${NP_SHARED:-}/user-processors
 	if [ "${1:-}" = --revert ]; then

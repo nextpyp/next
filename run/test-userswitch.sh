@@ -82,6 +82,14 @@ printf '[web]\nuserSwitch = "setuid"\n' > "$MIG/config.toml"
 NP_HERE=$MIG NP_SHARED=$MIG/shared np_migrate_user_switch
 [ -f "$MIG/shared/user-processors/user-processor-alice" ] || fail "migrate deleted a helper before it was asked"
 
+echo "userswitch: migrate loads sharedDir when NP_SHARED is unset"
+MIG2=$SCRATCH/migrate2
+mkdir -p "$MIG2/shared/user-processors"
+printf 'old\n' > "$MIG2/shared/user-processors/user-processor-alice"
+printf '[web]\nsharedDir = "%s/shared"\nuserSwitch = "setuid"\n' "$MIG2" > "$MIG2/config.toml"
+out=$(unset NP_SHARED; NP_HERE=$MIG2 np_migrate_user_switch 2>&1) || true
+printf '%s\n' "$out" | grep -q 'Would add alice' || fail "migrate did not see user-processors without NP_SHARED: $out"
+
 echo "userswitch: doctor tells a setuid install with two users to migrate"
 DOC=$SCRATCH/doc
 mkdir -p "$DOC/shared/user-processors" "$DOC/local"

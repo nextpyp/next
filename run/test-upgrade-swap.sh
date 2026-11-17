@@ -170,6 +170,39 @@ fi
 assert_eq "$(cat "$STAGEDF/containers/pyp-1.2.0.sif")" "already-staged-container"
 unset NP_HEADERS
 
+echo "3a1c. fetch-containers repairs an unreadable staged SHA256SUMS and publishes"
+PERM=$SCRATCH/sums-perm
+mkdir -p "$PERM/containers/.staging/1.2.0" "$PERM/install/.staging/1.2.0" "$PERM/install/logs"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$PERM" > "$PERM/install/installed.toml"
+printf 'perm-staged-container\n' > "$PERM/containers/.staging/1.2.0/pyp.sif"
+permhash=$(sha256sum "$PERM/containers/.staging/1.2.0/pyp.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "$permhash" > "$PERM/install/.staging/1.2.0/SHA256SUMS"
+# nobody:600 on root_squash is unreadable to the admin; mode 000 is the same for the owner.
+chmod 000 "$PERM/install/.staging/1.2.0/SHA256SUMS"
+printf 'Content-Length: %s\n' "$(wc -c < "$PERM/containers/.staging/1.2.0/pyp.sif" | tr -d ' ')" > "$SCRATCH/perm-headers"
+rm -f "$SCRATCH/wget-perm.log"
+NP_HERE=$PERM/install NP_CONTAINERS=$PERM/containers \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-perm.log \
+	NP_HEADERS=$SCRATCH/perm-headers \
+	np_fetch_containers >"$SCRATCH/perm-fetch.out"
+[ -f "$PERM/containers/pyp-1.2.0.sif" ] || fail "unreadable SHA256SUMS blocked publish: $(cat "$SCRATCH/perm-fetch.out")"
+[ -L "$PERM/containers/pyp.sif" ] || fail "unreadable SHA256SUMS left pyp.sif as a regular file"
+[ -r "$PERM/install/.staging/1.2.0/SHA256SUMS" ] || fail "fetch did not repair SHA256SUMS mode"
+unset NP_HEADERS
+
+echo "3a1d. np_fetch_file makes SHA256SUMS world-readable"
+SUMDEST=$SCRATCH/sums-fetch
+mkdir -p "$SUMDEST" "$SCRATCH/sums-dist"
+# Simulate a umask-0600 source the way mktemp leaves release checksums.
+printf 'abc  pyp.sif\n' > "$SCRATCH/sums-dist/SHA256SUMS"
+chmod 0600 "$SCRATCH/sums-dist/SHA256SUMS"
+PYP_DIST=$SCRATCH/sums-dist np_fetch_file unused "$SUMDEST/SHA256SUMS" SHA256SUMS 1
+mode=$(stat -c %a "$SUMDEST/SHA256SUMS")
+case "$mode" in
+	*4 | *5 | *6 | *7) ;; # last octal digit has other-read
+	*) fail "SHA256SUMS mode is $mode, not world-readable" ;;
+esac
+
 echo "3a2. an installed container that does not match its checksum is downloaded again"
 BADC=$SCRATCH/bad-container
 mkdir -p "$BADC/containers" "$BADC/install/.staging/1.2.0" "$BADC/install/logs"

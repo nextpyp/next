@@ -1285,7 +1285,12 @@ else
     fi
     bash -c 'source "$1"; np_verify_installer "$2" "$3" "$4"' _ "$ops_lib" "$sums_tmp" "$0" "$version"
     $hereDo mkdir -p "$stage_dir"
-    cp -f "$sums_tmp" "$stage_dir/SHA256SUMS"
+    # mktemp is mode 0600. On a root_squash export a root-owned copy becomes
+    # nobody:600 and later nextpyp fetch-containers cannot read it. Write as the
+    # folder owner and make the manifest world-readable like the other release files.
+    chmod a+r "$sums_tmp"
+    $hereDo cp -f "$sums_tmp" "$stage_dir/SHA256SUMS"
+    $hereDo chmod a+r "$stage_dir/SHA256SUMS"
     rm -f "$sums_tmp"
   fi
   echo "Downloading installation files from $www ..."
@@ -1342,7 +1347,8 @@ download_optional "$hereDo" "templates/default.peb" "$here" u=rw,go=r
 # SHA256SUMS is the file list. Anything the built-in downloads did not stage is copied now.
 if [ -n "$PYP_DIST" ] && [ -f "$PYP_DIST/SHA256SUMS" ]; then
   $hereDo mkdir -p "$stage_dir"
-  cp -f "$PYP_DIST/SHA256SUMS" "$stage_dir/SHA256SUMS"
+  $hereDo cp -f "$PYP_DIST/SHA256SUMS" "$stage_dir/SHA256SUMS"
+  $hereDo chmod a+r "$stage_dir/SHA256SUMS"
 fi
 if [ -f "$ops_lib" ] && [ -f "$stage_dir/SHA256SUMS" ]; then
   bash -c 'source "$1"; np_install_manifest_rest "$2" "$3"' _ "$ops_lib" "$stage_dir" "$www"

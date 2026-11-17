@@ -1205,6 +1205,7 @@ case "$1" in
   migrate-user-switch)
     np_load_ops
     np_prepare_here
+    np_load_paths
     np_migrate_user_switch "${2:-}"
     ;;
 
