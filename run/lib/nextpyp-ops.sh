@@ -3376,8 +3376,9 @@ np_doctor_path() {
 	np_show_namei "$NP_SHARED"
 	[ -d "$NP_SHARED" ] || return 0
 	[ -n "$service" ] || return 0
-	np_can_reach "$service" "$NP_SHARED"
-	rc=$?
+	# Capture under set -e: a skipped check (2) must not abort doctor.
+	rc=0
+	np_can_reach "$service" "$NP_SHARED" || rc=$?
 	NP_DOCTOR_PATH=""
 	[ "$rc" = 1 ] && return 1
 	return 0
@@ -3387,8 +3388,9 @@ np_doctor_path() {
 # existing per-user processor. A skipped check does not fail startup.
 np_check_shared() { # path, service account, shared data dir
 	local path=$1 service=$2 shared=$3 rc f user
-	np_can_reach "$service" "$path"
-	rc=$?
+	# Capture under set -e: return 2 (cannot check) must not abort start.
+	rc=0
+	np_can_reach "$service" "$path" || rc=$?
 	if [ "$rc" = 1 ]; then
 		exit 1
 	fi
@@ -3398,8 +3400,8 @@ np_check_shared() { # path, service account, shared data dir
 		user=$(basename "$f")
 		user=${user#user-processor-}
 		[ "$user" = "$service" ] && continue
-		np_can_reach "$user" "$path"
-		rc=$?
+		rc=0
+		np_can_reach "$user" "$path" || rc=$?
 		if [ "$rc" = 1 ]; then
 			np_warn "$user cannot open $path. Jobs for that user may fail."
 		fi

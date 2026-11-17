@@ -721,8 +721,9 @@ case "$1" in
     setup
     usersetup "$2"
     np_load_ops
-    np_can_reach "$username" "$shareddatadir"
-    reach_rc=$?
+    # Capture under set -e: return 2 (cannot check) must not abort user-add.
+    reach_rc=0
+    np_can_reach "$username" "$shareddatadir" || reach_rc=$?
     if [ "$reach_rc" = 1 ]; then
       echo "ERROR: $username cannot open $shareddatadir, so a user-processor was not created." >&2
       exit 1

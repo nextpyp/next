@@ -673,6 +673,21 @@ rc=$?
 set -e
 [ "$rc" = 2 ] || fail "unchecked account rc $rc, expected 2"
 
+echo "19b. a skipped per-user reach check does not abort under set -e"
+SHARECHK=$SCRATCH/check-shared-skip
+mkdir -p "$SHARECHK/user-processors"
+# Opaque file so the loop finds a different account that cannot be probed.
+touch "$SHARECHK/user-processors/user-processor-not-a-real-account"
+# Service account is this process: first check succeeds without sudo.
+# The other account returns 2 (cannot check). That must not kill start.
+set -e
+np_check_shared "$SHARECHK" "$(id -un)" "$SHARECHK"
+set +e
+out=$(np_check_shared "$SHARECHK" "$(id -un)" "$SHARECHK" 2>&1)
+set -e
+printf '%s\n' "$out" | grep -q 'Cannot check whether not-a-real-account' \
+	|| fail "skipped per-user check was silent: $out"
+
 echo "20. nosuid options, a dead socket, and a second install directory"
 np_opts_have_nosuid "rw,nosuid,nodev"
 np_opts_have_nosuid "rw,relatime" && fail "relatime was treated as nosuid"
