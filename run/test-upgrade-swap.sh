@@ -190,6 +190,45 @@ if grep -q '/pyp.sif' "$SCRATCH/wget-miss.log"; then
 	fail "the missing container was downloaded in the foreground: $(cat "$SCRATCH/wget-miss.log")"
 fi
 
+echo "3c2. a second container download is refused while one is running"
+DUP=$SCRATCH/dup-fetch
+mkdir -p "$DUP/containers" "$DUP/install/logs"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$DUP" > "$DUP/install/installed.toml"
+mkdir -p "$DUP/containers/.fetch.lock.d"
+printf '%s\n' "$$" > "$DUP/containers/.fetch.lock.d/pid"
+printf '#!/bin/sh\ntouch "$NP_SPAWN_MARK"\n' > "$SCRATCH/spawn-dup"
+chmod 0755 "$SCRATCH/spawn-dup"
+rm -f "$SCRATCH/spawned-dup"
+out=$(NP_HERE=$DUP/install NP_CONTAINERS=$DUP/containers \
+	NP_FETCH_SPAWN=$SCRATCH/spawn-dup NP_SPAWN_MARK=$SCRATCH/spawned-dup \
+	np_background_missing_container 1.2.0)
+printf '%s\n' "$out" | grep -q 'already running' || fail "a busy download was not named: $out"
+printf '%s\n' "$out" | grep -q 'fetch-status' || fail "a busy download did not say how to watch: $out"
+[ ! -f "$SCRATCH/spawned-dup" ] || fail "a second background download was started"
+rm -f "$SCRATCH/wget-dup.log"
+out=$(NP_HERE=$DUP/install NP_CONTAINERS=$DUP/containers \
+	NP_WGET=$SCRATCH/wget-refuse NP_WGET_LOG=$SCRATCH/wget-dup.log \
+	np_fetch_containers || true)
+printf '%s\n' "$out" | grep -q 'already running' || fail "fetch-containers did not refuse a busy download: $out"
+if [ -f "$SCRATCH/wget-dup.log" ] && grep -q 'pyp.sif' "$SCRATCH/wget-dup.log"; then
+	fail "fetch-containers downloaded while another download held the lock"
+fi
+# A stale lock from a dead pid is cleared so a new download can start.
+mkdir -p "$DUP/containers/.fetch.lock.d"
+printf '999999\n' > "$DUP/containers/.fetch.lock.d/pid"
+rm -f "$SCRATCH/spawned-stale"
+out=$(NP_HERE=$DUP/install NP_CONTAINERS=$DUP/containers \
+	NP_FETCH_SPAWN=$SCRATCH/spawn-dup NP_SPAWN_MARK=$SCRATCH/spawned-stale \
+	np_background_missing_container 1.2.0)
+printf '%s\n' "$out" | grep -q 'download in the background' || fail "a stale fetch lock blocked a new download: $out"
+i=0
+while [ ! -f "$SCRATCH/spawned-stale" ] && [ "$i" -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+[ -f "$SCRATCH/spawned-stale" ] || fail "a stale fetch lock prevented starting a download"
+rm -rf "$DUP/containers/.fetch.lock.d"
+
 echo "3d. a background container download does not end as nothing to do"
 end=$(NP_PHASE_I=1 NP_PHASE_N=3 NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
 printf '%s\n' "$end" | grep -q 'downloading in the background' || fail "the ending hid the background download: $end"

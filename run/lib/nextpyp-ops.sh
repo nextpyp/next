@@ -2550,6 +2550,16 @@ np_background_missing_container() { # version [mismatch]
 	if [ -f "$dir/pyp-$ver.sif.partial" ] && [ ! -e "$dir/pyp.sif.partial" ]; then
 		mv -f "$dir/pyp-$ver.sif.partial" "$dir/pyp.sif.partial"
 	fi
+	NP_CONTAINER_BACKGROUND=1
+	if np_fetch_is_running; then
+		if [ "${2:-}" = "mismatch" ]; then
+			np_say "The installed compute container does not match the release checksum."
+		else
+			np_say "The compute container is missing."
+		fi
+		np_fetch_say_running "$(np_fetch_holder_pid 2>/dev/null || true)"
+		return 0
+	fi
 	if [ "${2:-}" = "mismatch" ]; then
 		np_say "The installed compute container does not match the release checksum."
 		np_say "It will download again in the background. Watch it with: nextpyp fetch-status"
@@ -2557,7 +2567,6 @@ np_background_missing_container() { # version [mismatch]
 		np_say "The compute container is missing. It will download in the background."
 		np_say "This upgrade will not wait. Watch it with: nextpyp fetch-status"
 	fi
-	NP_CONTAINER_BACKGROUND=1
 	if [ -n "${NP_FETCH_SPAWN:-}" ]; then
 		"$NP_FETCH_SPAWN" >/dev/null 2>&1 &
 		return 0
@@ -5249,6 +5258,89 @@ np_maintenance_off() {
 # The service account can read the download state and cannot change it.
 np_fetch_status_path() {
 	printf '%s/fetch-status.json' "${NP_CONTAINERS:-}"
+}
+
+# One compute-container download at a time. A directory lock works on NFS/Ceph
+# where flock on a file does not keep another process out.
+np_fetch_lock_dir() {
+	local base=${NP_CONTAINERS:-}
+	if [ -z "$base" ] && [ -n "${NP_HERE:-}" ]; then
+		base=$NP_HERE/containers
+	fi
+	printf '%s/.fetch.lock.d' "$base"
+}
+
+np_fetch_holder_pid() {
+	local dir pid
+	dir=$(np_fetch_lock_dir)
+	[ -d "$dir" ] || return 1
+	pid=$(head -n 1 "$dir/pid" 2>/dev/null || true)
+	[ -n "$pid" ] || return 1
+	printf '%s\n' "$pid"
+}
+
+# 0 when a download lock or the fetch unit is already active.
+np_fetch_is_running() {
+	local pid state
+	[ "${NP_FETCH_RUNNING:-}" = 1 ] && return 0
+	pid=$(np_fetch_holder_pid 2>/dev/null || true)
+	if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+		return 0
+	fi
+	if [ -n "${NP_SYSTEMCTL:-}" ]; then
+		state=$("$NP_SYSTEMCTL" is-active nextPYP-fetch 2>/dev/null || true)
+	elif command -v systemctl >/dev/null 2>&1; then
+		state=$(systemctl is-active nextPYP-fetch 2>/dev/null || true)
+	else
+		state=
+	fi
+	case "$state" in
+		active | activating) return 0 ;;
+	esac
+	return 1
+}
+
+np_fetch_say_running() { # optional pid
+	if [ -n "${1:-}" ]; then
+		np_say "A compute container download is already running (pid $1)."
+	else
+		np_say "A compute container download is already running."
+	fi
+	np_say "Watch it with: nextpyp fetch-status"
+}
+
+# 0 when this process holds the download lock. 1 when another download has it.
+np_fetch_acquire() {
+	local dir pid
+	[ "${NP_FETCH_LOCK_HELD:-}" = 1 ] && return 0
+	[ -n "${NP_CONTAINERS:-}" ] || np_load_paths
+	dir=$(np_fetch_lock_dir)
+	mkdir -p "$(dirname -- "$dir")" 2>/dev/null || true
+	if mkdir "$dir" 2>/dev/null; then
+		printf '%s\n' "${BASHPID:-$$}" > "$dir/pid"
+		NP_FETCH_LOCK_HELD=1
+		return 0
+	fi
+	pid=$(head -n 1 "$dir/pid" 2>/dev/null || true)
+	if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+		rm -rf "$dir"
+		if mkdir "$dir" 2>/dev/null; then
+			printf '%s\n' "${BASHPID:-$$}" > "$dir/pid"
+			NP_FETCH_LOCK_HELD=1
+			return 0
+		fi
+		pid=$(head -n 1 "$dir/pid" 2>/dev/null || true)
+	fi
+	NP_FETCH_BUSY_PID=$pid
+	return 1
+}
+
+np_fetch_release() {
+	local dir
+	[ "${NP_FETCH_LOCK_HELD:-}" = 1 ] || return 0
+	dir=$(np_fetch_lock_dir)
+	rm -rf "$dir"
+	NP_FETCH_LOCK_HELD=0
 }
 
 np_json_field() { # file, key

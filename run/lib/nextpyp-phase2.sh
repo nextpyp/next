@@ -1403,6 +1403,10 @@ np_fetch_containers() {
 	if [ -n "${PYP_DIST:-}" ]; then
 		source=$PYP_DIST/pyp.sif
 	fi
+	if ! np_fetch_acquire; then
+		np_fetch_say_running "${NP_FETCH_BUSY_PID:-}"
+		return 0
+	fi
 	NP_FETCH_TOTAL=$(np_fetch_expected_bytes "$url" "$source")
 	if [ -f "$partial" ]; then
 		have=$(stat -c '%s' "$partial" 2>/dev/null || echo 0)
@@ -1418,6 +1422,7 @@ np_fetch_containers() {
 		touch "$dir/.done"
 		wait "$loop" 2>/dev/null || true
 		np_write_fetch_status failed 0 0 "download failed"
+		np_fetch_release
 		return 4
 	fi
 	touch "$dir/.done"
@@ -1434,6 +1439,7 @@ np_fetch_containers() {
 	if [ -n "$expected" ] && [ "$actual" != "$expected" ]; then
 		np_write_fetch_status failed "$bytes" "$bytes" "checksum mismatch"
 		np_warn "Checksum mismatch for pyp.sif."
+		np_fetch_release
 		return 4
 	fi
 	if [ "$keep_live" = 1 ]; then
@@ -1448,6 +1454,7 @@ np_fetch_containers() {
 	fi
 	np_write_fetch_status verified "$bytes" "$bytes" ""
 	np_say "container download: verified"
+	np_fetch_release
 }
 
 np_fetch_status_watch() {
@@ -1483,6 +1490,10 @@ np_enable_background_fetch() {
 	fi
 	np_say "The compute container is about 44 GiB. This installer will not wait for it."
 	np_say "Watch the download with: $watch"
+	if np_fetch_is_running; then
+		np_fetch_say_running "$(np_fetch_holder_pid 2>/dev/null || true)"
+		return 0
+	fi
 	if [ "${NP_OSCAPS:-}" = "root" ] || [ "$(id -u)" = 0 ]; then
 		# The fetch unit has no [Install] section, so enable prints a long notice and
 		# does not survive a reboot. --now would also wait here for the whole download.
