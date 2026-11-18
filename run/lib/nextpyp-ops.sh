@@ -9175,7 +9175,9 @@ np_run_early_root_steps() {
 	NP_ROOT_DIR=""
 }
 
-# Check, then start. A failed check must not start the service.
+# Check, then start (or restart when already running). A failed check must not
+# start the service. ./install --replace publishes new program files under a
+# live unit; systemctl start is a no-op then, so restart is required.
 # NP_SYSTEMCTL replaces systemctl. NP_SKIP_CHECK=1 skips the check.
 np_install_start_service() { # unit, nextpyp
 	local unit=$1 nextpyp=$2
@@ -9188,7 +9190,15 @@ np_install_start_service() { # unit, nextpyp
 				"Fix the problem, then run: systemctl start $unit"
 		fi
 	fi
-	if ! np_systemctl start "$unit"; then
+	if np_systemctl is-active --quiet "$unit" 2>/dev/null; then
+		np_say "Restarting $unit so it loads the new program files."
+		if ! np_systemctl restart "$unit"; then
+			np_fail "$NP_HEALTH" \
+				"nextPYP did not restart." \
+				"The new program files are installed, but the previous instance is still running." \
+				"Run: systemctl restart $unit"
+		fi
+	elif ! np_systemctl start "$unit"; then
 		np_fail "$NP_HEALTH" \
 			"nextPYP did not start." \
 			"systemd reported a failure after the check passed." \

@@ -1303,7 +1303,10 @@ STARTLOG=$SCRATCH/start-systemctl.log
 cat > "$SCRATCH/systemctl-rec" << EOF
 #!/bin/sh
 printf '%s\n' "\$*" >> "$STARTLOG"
-exit 0
+case "\$*" in
+	"is-active --quiet "*) exit 1 ;;
+	*) exit 0 ;;
+esac
 EOF
 chmod +x "$SCRATCH/systemctl-rec"
 cat > "$SCRATCH/nextpyp-bad" << 'EOF'
@@ -1324,6 +1327,30 @@ EOF
 chmod +x "$SCRATCH/nextpyp-ok"
 NP_SYSTEMCTL=$SCRATCH/systemctl-rec np_install_start_service nextPYP "$SCRATCH/nextpyp-ok"
 grep -qx 'start nextPYP' "$STARTLOG" || fail "systemctl start did not run after a passing check"
+if grep -qx 'restart nextPYP' "$STARTLOG"; then
+	fail "systemctl restart ran for an inactive unit: $(cat "$STARTLOG")"
+fi
+
+echo "31a. an already-running unit is restarted so new program files load"
+: > "$STARTLOG"
+cat > "$SCRATCH/systemctl-active" << EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$STARTLOG"
+case "\$*" in
+	"is-active --quiet nextPYP") exit 0 ;;
+	"restart nextPYP") exit 0 ;;
+	"start nextPYP") exit 0 ;;
+	*) exit 0 ;;
+esac
+EOF
+chmod +x "$SCRATCH/systemctl-active"
+out=$(NP_SYSTEMCTL=$SCRATCH/systemctl-active np_install_start_service nextPYP "$SCRATCH/nextpyp-ok")
+printf '%s\n' "$out" | grep -q 'Restarting nextPYP so it loads the new program files.' \
+	|| fail "an active unit was not described as restarting: $out"
+grep -qx 'restart nextPYP' "$STARTLOG" || fail "systemctl restart did not run for an active unit: $(cat "$STARTLOG")"
+if grep -qx 'start nextPYP' "$STARTLOG"; then
+	fail "systemctl start ran for an already-active unit: $(cat "$STARTLOG")"
+fi
 
 echo "31b. a root install shows the startup countdown in this terminal"
 ROOTWAIT=$SCRATCH/root-wait
