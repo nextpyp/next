@@ -1552,14 +1552,13 @@ np_enable_background_fetch() {
 		# The fetch unit has no [Install] section, so enable prints a long notice and
 		# does not survive a reboot. --now would also wait here for the whole download.
 		np_say "[root] starting the container download in the background"
-		np_systemctl start --no-block nextPYP-fetch || np_warn "Could not start nextPYP-fetch. Run: nextpyp fetch-containers"
-		# start --no-block succeeds when a condition skips the unit. That happens
-		# when an older regular pyp.sif is still treated as a finished download.
-		if np_systemctl show -p ConditionResult --value nextPYP-fetch 2>/dev/null | grep -qx no; then
-			np_warn "nextPYP-fetch did not start. Its condition says the compute container is already installed."
-			np_say "Run: nextpyp fetch-containers"
+		if np_try_start_fetch_unit; then
+			return 0
 		fi
-		return 0
+		# start --no-block succeeds when a condition skips the unit. That happens
+		# when an older pyp.sif is still present (restage / mismatch). Fall through
+		# to nohup so the download still starts.
+		np_warn "nextPYP-fetch did not start (missing unit, or its condition skipped an existing container)."
 	fi
 	if [ "${NP_USER_SYSTEMD:-}" = 1 ] || { command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; }; then
 		# A failed transient unit stays loaded. systemd-run then refuses the same name.
@@ -1570,9 +1569,12 @@ np_enable_background_fetch() {
 		fi
 		"${NP_SYSTEMD_RUN:-systemd-run}" --user --unit nextpyp-fetch "$(np_config_bin >/dev/null; printf '%s' "${NP_SCRIPT:-$NP_HERE/nextpyp}")" fetch-containers \
 			|| np_warn "Could not start a user download. Run: nextpyp fetch-containers"
-	else
-		np_say "Run nextpyp fetch-containers to resume the download. A user service is not available."
+		return 0
 	fi
+	if np_spawn_fetch_containers; then
+		return 0
+	fi
+	np_say "Run nextpyp fetch-containers to resume the download. A user service is not available."
 }
 
 np_write_user_unit() {

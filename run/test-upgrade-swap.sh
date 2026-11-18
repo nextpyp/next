@@ -220,6 +220,7 @@ grep -q 'does not match the release checksum' "$SCRATCH/mismatch.out" || fail "a
 grep -q 'download again in the background' "$SCRATCH/mismatch.out" || fail "a bad container was not downloaded again: $(cat "$SCRATCH/mismatch.out")"
 grep -q 'does not download it' "$SCRATCH/mismatch.out" && fail "a bad container was treated as installed: $(cat "$SCRATCH/mismatch.out")"
 [ -f "$SCRATCH/spawned-mismatch" ] || fail "the replacement download was not started"
+[ -f "$BADC/containers/.staging/1.2.0/pyp.sif.restage" ] || fail "a mismatched container was not marked for staging"
 grep -q '^mismatch abc ' "$BADC/containers/pyp-1.2.0.sif.sha256" || fail "the failed checksum was not recorded"
 rm -f "$SCRATCH/sha-again.log"
 rc=0
@@ -310,6 +311,80 @@ while [ ! -f "$SCRATCH/spawned-stale" ] && [ "$i" -lt 20 ]; do
 done
 [ -f "$SCRATCH/spawned-stale" ] || fail "a stale fetch lock prevented starting a download"
 rm -rf "$DUP/containers/.fetch.lock.d"
+
+echo "3c3. a skipped nextPYP-fetch unit still starts the download"
+SKIP=$SCRATCH/fetch-skip
+mkdir -p "$SKIP/containers" "$SKIP/install/logs"
+printf 'version = "1.2.0"\n' > "$SKIP/install/installed.toml"
+cat > "$SCRATCH/systemctl-skip" << 'EOF'
+#!/bin/sh
+echo "$@" >> "$NP_SYSTEMCTL_LOG"
+case "$*" in
+	"start --no-block nextPYP-fetch") exit 0 ;;
+	"show -p ConditionResult --value nextPYP-fetch") printf 'no\n'; exit 0 ;;
+	*) exit 0 ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/systemctl-skip"
+# Mode 644: adopted copies on root_squash often lose +x. bash must still run it.
+cat > "$SCRATCH/nextpyp-skip" << 'EOF'
+#!/bin/bash
+case "${1:-}" in
+	fetch-containers) touch "$NP_SPAWN_MARK" ;;
+esac
+EOF
+chmod 0644 "$SCRATCH/nextpyp-skip"
+rm -f "$SCRATCH/spawned-skip"
+: > "$SCRATCH/systemctl-skip.log"
+out=$(NP_HERE=$SKIP/install NP_CONTAINERS=$SKIP/containers \
+	NP_SYSTEMCTL=$SCRATCH/systemctl-skip NP_SYSTEMCTL_LOG=$SCRATCH/systemctl-skip.log \
+	NP_SCRIPT=$SCRATCH/nextpyp-skip NP_SPAWN_MARK=$SCRATCH/spawned-skip \
+	np_background_missing_container 1.2.0 mismatch)
+printf '%s\n' "$out" | grep -q 'download again in the background' || fail "a skipped unit hid the mismatch: $out"
+i=0
+while [ ! -f "$SCRATCH/spawned-skip" ] && [ "$i" -lt 20 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+[ -f "$SCRATCH/spawned-skip" ] || fail "a skipped fetch unit did not fall back to starting the download"
+grep -q 'start --no-block nextPYP-fetch' "$SCRATCH/systemctl-skip.log" || fail "the fetch unit was not tried first"
+grep -q 'Background download log:' <<<"$out" || fail "a nohup fallback did not name its log: $out"
+
+echo "3c4. a fetch unit that starts is not also spawned under nohup"
+OKUNIT=$SCRATCH/fetch-unit-ok
+mkdir -p "$OKUNIT/containers" "$OKUNIT/install/logs"
+printf 'version = "1.2.0"\n' > "$OKUNIT/install/installed.toml"
+cat > "$SCRATCH/systemctl-ok" << 'EOF'
+#!/bin/sh
+echo "$@" >> "$NP_SYSTEMCTL_LOG"
+case "$*" in
+	"start --no-block nextPYP-fetch") exit 0 ;;
+	"show -p ConditionResult --value nextPYP-fetch") printf 'yes\n'; exit 0 ;;
+	*) exit 0 ;;
+esac
+EOF
+chmod 0755 "$SCRATCH/systemctl-ok"
+rm -f "$SCRATCH/spawned-ok"
+: > "$SCRATCH/systemctl-ok.log"
+out=$(NP_HERE=$OKUNIT/install NP_CONTAINERS=$OKUNIT/containers \
+	NP_SYSTEMCTL=$SCRATCH/systemctl-ok NP_SYSTEMCTL_LOG=$SCRATCH/systemctl-ok.log \
+	NP_SCRIPT=$SCRATCH/nextpyp-skip NP_SPAWN_MARK=$SCRATCH/spawned-ok \
+	np_background_missing_container 1.2.0)
+sleep 0.3
+[ ! -f "$SCRATCH/spawned-ok" ] || fail "a started fetch unit was also spawned under nohup"
+grep -q 'start --no-block nextPYP-fetch' "$SCRATCH/systemctl-ok.log" || fail "a healthy fetch unit was not started"
+
+echo "3c5. fetch-status names a pending restage while the old file is still verified"
+REST=$SCRATCH/fetch-restage-status
+mkdir -p "$REST/containers/.staging/1.2.0" "$REST/install"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$REST" > "$REST/install/installed.toml"
+printf '{\n  "state": "verified",\n  "bytes": 100,\n  "total": 100,\n  "error": ""\n}\n' \
+	> "$REST/containers/fetch-status.json"
+: > "$REST/containers/.staging/1.2.0/pyp.sif.restage"
+out=$(NP_HERE=$REST/install NP_CONTAINERS=$REST/containers np_fetch_status_show)
+printf '%s\n' "$out" | grep -q 'container download: verified' || fail "verified status was hidden: $out"
+printf '%s\n' "$out" | grep -q 'marked for download' || fail "a pending restage was not named: $out"
+printf '%s\n' "$out" | grep -q 'fetch-containers' || fail "a pending restage did not say how to start it: $out"
 
 echo "3d. a background container download does not end as nothing to do"
 end=$(NP_PHASE_I=1 NP_PHASE_N=3 NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
@@ -3013,8 +3088,11 @@ fi
 if grep -q 'enable --now nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh"; then
 	fail "the installer waits while the fetch unit is enabled"
 fi
-grep -q 'start --no-block nextPYP-fetch' "$ROOT/lib/nextpyp-phase2.sh" || fail "the fetch unit is not started in the background"
+grep -q 'np_try_start_fetch_unit' "$ROOT/lib/nextpyp-phase2.sh" || fail "the fetch unit is not started in the background"
+grep -q 'np_try_start_fetch_unit' "$ROOT/lib/nextpyp-ops.sh" || fail "a skipped fetch unit has no start helper"
+grep -q 'start --no-block nextPYP-fetch' "$ROOT/lib/nextpyp-ops.sh" || fail "the fetch unit start helper is missing"
 grep -q 'This installer will not wait for it' "$ROOT/lib/nextpyp-phase2.sh" || fail "the installer does not say it is leaving the download running"
+grep -q 'np_spawn_fetch_containers' "$ROOT/lib/nextpyp-phase2.sh" || fail "a skipped fetch unit does not fall back to nohup"
 fetchline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_enable_background_fetch' | head -n 1 | cut -d: -f1)
 unitline=$(awk '/^np_install_phase2\(\)/,/^}/' "$ROOT/lib/nextpyp-phase2.sh" | grep -n 'np_write_user_unit' | head -n 1 | cut -d: -f1)
 [ -n "$fetchline" ] && [ -n "$unitline" ] && [ "$fetchline" -lt "$unitline" ] || fail "a non-root website wait can still skip the container download"

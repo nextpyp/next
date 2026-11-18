@@ -2545,10 +2545,59 @@ np_staged_container_is_new() { # version
 	[ "$sm" -gt "$lm" ]
 }
 
+# Start nextPYP-fetch. 0 when the unit really started (or ConditionResult is
+# unknown). 1 when start failed, or ConditionPathExists skipped it because an
+# older pyp.sif is still present — common during a checksum restage.
+np_try_start_fetch_unit() {
+	local ok=1 state=
+	if [ -n "${NP_SYSTEMCTL:-}" ]; then
+		"$NP_SYSTEMCTL" start --no-block nextPYP-fetch >/dev/null 2>&1 && ok=0
+	elif [ "$(id -u)" = 0 ]; then
+		systemctl start --no-block nextPYP-fetch >/dev/null 2>&1 && ok=0
+	elif sudo -n systemctl start --no-block nextPYP-fetch >/dev/null 2>&1; then
+		ok=0
+	else
+		return 1
+	fi
+	[ "$ok" = 0 ] || return 1
+	if [ -n "${NP_SYSTEMCTL:-}" ]; then
+		state=$("$NP_SYSTEMCTL" show -p ConditionResult --value nextPYP-fetch 2>/dev/null || true)
+	elif [ "$(id -u)" = 0 ]; then
+		state=$(systemctl show -p ConditionResult --value nextPYP-fetch 2>/dev/null || true)
+	else
+		state=$(sudo -n systemctl show -p ConditionResult --value nextPYP-fetch 2>/dev/null || true)
+	fi
+	# Empty state: hosts/fakes that cannot show — treat start as success.
+	[ "$state" = "no" ] && return 1
+	return 0
+}
+
+# Spawn fetch-containers under nohup. Adopted copies can lose +x on root_squash.
+np_spawn_fetch_containers() {
+	local cmd
+	cmd=${NP_SCRIPT:-${NP_EXEC_COPY_PATH:-}}
+	if [ -z "$cmd" ]; then
+		cmd=$(command -v nextpyp 2>/dev/null || true)
+	fi
+	if [ -z "$cmd" ]; then
+		np_warn "Could not start the background download. Run: nextpyp fetch-containers"
+		return 1
+	fi
+	mkdir -p "${NP_HERE:-}/logs"
+	if [ -x "$cmd" ]; then
+		nohup "$cmd" fetch-containers >>"${NP_HERE:-}/logs/container-fetch.log" 2>&1 &
+	else
+		nohup bash "$cmd" fetch-containers >>"${NP_HERE:-}/logs/container-fetch.log" 2>&1 &
+	fi
+	disown 2>/dev/null || true
+	np_say "Background download log: ${NP_HERE:-}/logs/container-fetch.log"
+	return 0
+}
+
 # The recorded version has no compute container. Start the download and return
 # without waiting. A partial file from an earlier attempt is resumed.
 np_background_missing_container() { # version [mismatch]
-	local ver=$1 dir cmd
+	local ver=$1 dir
 	dir=$(np_container_staging "$ver")
 	mkdir -p "$dir" "${NP_HERE:-}/logs"
 	if [ -f "$dir/pyp-$ver.sif.partial" ] && [ ! -e "$dir/pyp.sif.partial" ]; then
@@ -2575,24 +2624,12 @@ np_background_missing_container() { # version [mismatch]
 		"$NP_FETCH_SPAWN" >/dev/null 2>&1 &
 		return 0
 	fi
-	if [ -n "${NP_SYSTEMCTL:-}" ]; then
-		"$NP_SYSTEMCTL" start --no-block nextPYP-fetch >/dev/null 2>&1 && return 0
-	elif [ "$(id -u)" = 0 ]; then
-		systemctl start --no-block nextPYP-fetch >/dev/null 2>&1 && return 0
-	elif sudo -n systemctl start --no-block nextPYP-fetch >/dev/null 2>&1; then
+	if np_try_start_fetch_unit; then
 		return 0
 	fi
-	cmd=${NP_SCRIPT:-${NP_EXEC_COPY_PATH:-}}
-	if [ -z "$cmd" ]; then
-		cmd=$(command -v nextpyp 2>/dev/null || true)
-	fi
-	if [ -z "$cmd" ]; then
-		np_warn "Could not start the background download. Run: nextpyp fetch-containers"
-		return 0
-	fi
-	nohup "$cmd" fetch-containers >>"${NP_HERE:-}/logs/container-fetch.log" 2>&1 &
-	disown 2>/dev/null || true
-	np_say "Background download log: ${NP_HERE:-}/logs/container-fetch.log"
+	# start --no-block succeeds when ConditionPathExists skips the unit because
+	# the old container is still in place. Fall through so a restage still runs.
+	np_spawn_fetch_containers || true
 }
 
 np_manifest_hash() { # sums file, relative name
@@ -2724,6 +2761,11 @@ np_prefetch() { # version
 						np_warn "SHA256SUMS has no pyp.sif line, so the installed container was not hashed."
 					fi
 				else
+					# Keep the live file for running jobs; fetch-containers stages
+					# the replacement beside it when this marker is present.
+					if [ -s "$NP_CONTAINERS/pyp-$ver.sif" ]; then
+						: > "$cstage/pyp.sif.restage"
+					fi
 					np_background_missing_container "$ver" mismatch
 				fi
 			else
@@ -5537,6 +5579,15 @@ np_fetch_status_show() {
 		np_say "$line"
 		if [ -n "$error" ]; then
 			np_say "error: $error"
+		fi
+	fi
+	# A restage marker means the verified file is the old one still in use.
+	# Saying only "verified" hid that the replacement never started.
+	if [ "$state" = "verified" ] && [ -n "${NP_CONTAINERS:-}" ]; then
+		ver=$(np_installed_get version)
+		[ -n "$ver" ] || ver=${NP_VERSION:-}
+		if [ -n "$ver" ] && [ -f "$NP_CONTAINERS/.staging/$ver/pyp.sif.restage" ]; then
+			np_say "A newer compute container is marked for download. Run: nextpyp fetch-containers"
 		fi
 	fi
 }
