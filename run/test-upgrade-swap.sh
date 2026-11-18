@@ -594,6 +594,40 @@ set -e
 [ ! -e "$BADC/pyp.sif" ] || fail "a mismatched container link was kept"
 [ ! -e "$BADC/pyp-9.9.9.sif" ] || fail "a mismatched versioned container was kept"
 
+echo "7b. verify-tree trusts a staged pyp.sif match sidecar and does not hash again"
+VOK=$SCRATCH/verify-sidecar-ok
+mkdir -p "$VOK"
+printf 'staged-container\n' > "$VOK/pyp-1.2.0.sif"
+ln -s "pyp-1.2.0.sif" "$VOK/pyp.sif"
+hash=$(sha256sum "$VOK/pyp-1.2.0.sif" | awk '{print $1}')
+printf '%s  pyp.sif\n' "$hash" > "$VOK/SHA256SUMS"
+np_container_record "$VOK/pyp-1.2.0.sif" match "$hash"
+printf '#!/bin/sh\nprintf called >> "%s"\nexit 1\n' "$SCRATCH/verify-sha.log" > "$SCRATCH/verify-sha"
+chmod 0755 "$SCRATCH/verify-sha"
+rm -f "$SCRATCH/verify-sha.log"
+out=$(NP_SHA256_CMD=$SCRATCH/verify-sha np_verify_tree "$VOK" "$VOK/SHA256SUMS")
+printf '%s\n' "$out" | grep -q 'checksum ok: pyp.sif' || fail "a recorded staged match was not accepted: $out"
+[ ! -s "$SCRATCH/verify-sha.log" ] || fail "a recorded staged match was hashed again"
+[ -f "$VOK/pyp-1.2.0.sif" ] || fail "a recorded staged match was removed"
+
+echo "7c. verify-tree removes a staged pyp.sif with a recorded mismatch without hashing"
+VBAD=$SCRATCH/verify-sidecar-bad
+mkdir -p "$VBAD"
+printf 'staged-bad\n' > "$VBAD/pyp-1.2.0.sif"
+ln -s "pyp-1.2.0.sif" "$VBAD/pyp.sif"
+printf 'abc  pyp.sif\n' > "$VBAD/SHA256SUMS"
+np_container_record "$VBAD/pyp-1.2.0.sif" mismatch abc
+rm -f "$SCRATCH/verify-sha.log"
+set +e
+( NP_SHA256_CMD=$SCRATCH/verify-sha np_verify_tree "$VBAD" "$VBAD/SHA256SUMS" >"$SCRATCH/verify-bad.out" 2>&1 )
+rc=$?
+set -e
+[ "$rc" = 5 ] || fail "a recorded staged mismatch exit was $rc, expected 5"
+[ ! -s "$SCRATCH/verify-sha.log" ] || fail "a recorded staged mismatch was hashed"
+[ ! -e "$VBAD/pyp.sif" ] || fail "a recorded staged mismatch link was kept"
+[ ! -e "$VBAD/pyp-1.2.0.sif" ] || fail "a recorded staged mismatch file was kept"
+grep -q 'recorded earlier' "$SCRATCH/verify-bad.out" || fail "a recorded staged mismatch did not say why: $(cat "$SCRATCH/verify-bad.out")"
+
 echo "8. a second install on a managed tree does nothing"
 MANAGED=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-managed.XXXXXX")
 mkdir -p "$MANAGED/dist"

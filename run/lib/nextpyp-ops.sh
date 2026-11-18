@@ -2163,7 +2163,7 @@ np_remove_staged() { # path
 }
 
 np_verify_tree() { # staging-dir, sums-file
-	local dir=$1 sums=$2 line name expected actual bytes
+	local dir=$1 sums=$2 line name expected actual bytes path record state
 	[ -f "$sums" ] || return 0
 	while IFS= read -r line || [ -n "$line" ]; do
 		case "$line" in
@@ -2180,24 +2180,54 @@ np_verify_tree() { # staging-dir, sums-file
 			continue
 		fi
 		# Sums name files as published (pyp.sif). The staged container uses the versioned name.
-		if [ ! -f "$dir/$name" ]; then
+		path=$dir/$name
+		if [ ! -f "$path" ]; then
 			continue
 		fi
+		# pyp.sif -> pyp-<version>.sif: the sidecar lives beside the real file.
+		record=$path
+		if [ -L "$path" ]; then
+			record=$(readlink -f "$path" 2>/dev/null || true)
+			[ -n "$record" ] && [ -f "$record" ] || record=$path
+		fi
+		# fetch-containers already hashed the compute container and wrote a
+		# sidecar. Trust a fresh match so upgrade does not read 44 GiB again.
+		case "$name" in
+			pyp.sif | pyp-*.sif)
+				state=$(np_container_record_state "$record" "$expected" || true)
+				case "$state" in
+					match)
+						np_progress "checksum ok: $name"
+						continue
+						;;
+					mismatch)
+						np_remove_staged "$path"
+						np_fail "$NP_VERIFY" \
+							"Checksum mismatch for $name." \
+							"Expected $expected (recorded earlier)." \
+							"The staged copy was removed. Re-run the same command to download it again."
+						;;
+				esac
+				;;
+		esac
 		# Say which file this is before the hash. pyp.sif takes several minutes,
 		# and the samples below redraw a single line.
-		bytes=$(stat -L -c '%s' "$dir/$name" 2>/dev/null || echo 0)
+		bytes=$(stat -L -c '%s' "$path" 2>/dev/null || echo 0)
 		if [ "${bytes:-0}" -ge 67108864 ]; then
 			np_progress "Checking $name ($(np_bytes_gib "$bytes") GiB)"
 		fi
-		actual=$(np_sha256_file "$dir/$name")
+		actual=$(np_sha256_file "$path")
 		if [ "$actual" != "$expected" ]; then
 			# wget -c treats a full-size file as finished, so a bad copy must be removed.
-			np_remove_staged "$dir/$name"
+			np_remove_staged "$path"
 			np_fail "$NP_VERIFY" \
 				"Checksum mismatch for $name." \
 				"Expected $expected, got $actual." \
 				"The staged copy was removed. Re-run the same command to download it again."
 		fi
+		case "$name" in
+			pyp.sif | pyp-*.sif) np_container_record "$record" match "$actual" ;;
+		esac
 		np_progress "checksum ok: $name"
 	done < "$sums"
 }
