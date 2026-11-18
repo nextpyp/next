@@ -3542,6 +3542,51 @@ grep -q 'not in /tmp' "$SCRATCH/exec-ro.out" || fail "an unwritable install dire
 grep -q '0600' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not describe the running copy"
 grep -q 'support-bundle' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/operate.rst" || fail "the operate page does not name who may write a support bundle"
 
+echo "116b. post-activate check runs a mode-0600 upgrade copy with bash"
+CHECK0600=$SCRATCH/check-0600
+mkdir -p "$CHECK0600"
+cat > "$CHECK0600/nextpyp" <<'EOF'
+#!/bin/bash
+case "${1:-}" in
+	check) echo check-ok; exit 0 ;;
+	activejobs) echo "0 nextPYP jobs"; exit 0 ;;
+	*) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+EOF
+chmod 0600 "$CHECK0600/nextpyp"
+set +e
+"$CHECK0600/nextpyp" check >/dev/null 2>&1
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "a mode-0600 nextpyp was directly executable"
+out=$(NP_SCRIPT=$CHECK0600/nextpyp np_run_script check)
+printf '%s\n' "$out" | grep -q 'check-ok' || fail "np_run_script did not run the mode-0600 copy with bash"
+NP_SCRIPT=$CHECK0600/nextpyp np_slurm_job_count
+[ "$NP_JOB_SOURCE" = nextpyp ] || fail "activejobs through a mode-0600 copy did not use nextpyp"
+[ "$NP_JOB_COUNT" = 0 ] || fail "activejobs through a mode-0600 copy counted $NP_JOB_COUNT"
+FAKECTL=$SCRATCH/check-0600-systemctl
+mkdir -p "$FAKECTL"
+LOG0600=$SCRATCH/check-0600-systemctl.log
+: > "$LOG0600"
+cat > "$FAKECTL/systemctl" <<'EOF'
+#!/bin/sh
+echo "$@" >> "$NP_SYSTEMCTL_LOG"
+case "$1" in
+	cat) exit 0 ;;
+	is-active) exit 0 ;;
+	stop|start) exit 0 ;;
+	*) exit 0 ;;
+esac
+EOF
+chmod 0755 "$FAKECTL/systemctl"
+# np_finish_service must not treat Permission denied on the 0600 copy as a failed check.
+NP_MANAGE_SERVICE=1 NP_SERVICE_STOPPED=1 NP_SKIP_CHECK= \
+	NP_SCRIPT=$CHECK0600/nextpyp \
+	NP_SYSTEMCTL=$FAKECTL/systemctl NP_SYSTEMCTL_LOG=$LOG0600 \
+	NP_HEALTH_CMD=true \
+	np_finish_service
+grep -q '^start ' "$LOG0600" || fail "finish_service did not start after a mode-0600 check"
+
 echo "117. a release note containing an escape sequence prints sanitised"
 NOTE=$SCRATCH/note-tree
 DIST=$SCRATCH/note-dist

@@ -1263,16 +1263,17 @@ np_refresh_user_processors() {
 		return 0
 	fi
 	if [ "$(np_euid)" != 0 ]; then
-		bin=${NP_SCRIPT:-}
-		if [ -z "$bin" ] && [ -x "$NP_HERE/nextpyp" ]; then
-			bin=$NP_HERE/nextpyp
-		fi
+		bin=$(np_script_path)
 		if [ -n "${NP_SUDO:-}" ] && [ -n "$bin" ]; then
-			if "$NP_SUDO" -n -- "$bin" upgrade-users; then
+			if [ -x "$bin" ] && "$NP_SUDO" -n -- "$bin" upgrade-users; then
+				return 0
+			elif [ ! -x "$bin" ] && "$NP_SUDO" -n -- bash "$bin" upgrade-users; then
 				return 0
 			fi
 		elif [ -z "${NP_EUID:-}" ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1 && [ -n "$bin" ]; then
-			if sudo -n -- "$bin" upgrade-users; then
+			if [ -x "$bin" ] && sudo -n -- "$bin" upgrade-users; then
+				return 0
+			elif [ ! -x "$bin" ] && sudo -n -- bash "$bin" upgrade-users; then
 				return 0
 			fi
 		fi
@@ -2602,13 +2603,38 @@ np_try_start_fetch_unit() {
 	return 0
 }
 
+# Path used to call nextpyp during upgrade/service manage. Tests set NP_SCRIPT.
+np_script_path() {
+	local script=${NP_SCRIPT:-}
+	if [ -z "$script" ] && [ -n "${NP_EXEC_COPY_PATH:-}" ]; then
+		script=$NP_EXEC_COPY_PATH
+	fi
+	if [ -z "$script" ] && [ -n "${NP_HERE:-}" ] && [ -f "$NP_HERE/nextpyp" ]; then
+		script=$NP_HERE/nextpyp
+	fi
+	if [ -z "$script" ]; then
+		script=$(command -v nextpyp 2>/dev/null || true)
+	fi
+	printf '%s\n' "$script"
+}
+
+# Run nextpyp. The upgrade private copy is mode 0600, so invoke it with bash
+# when the path is not executable (same rule as the root→owner reexec).
+np_run_script() {
+	local script
+	script=$(np_script_path)
+	[ -n "$script" ] || return 127
+	if [ -x "$script" ]; then
+		"$script" "$@"
+	else
+		bash "$script" "$@"
+	fi
+}
+
 # Spawn fetch-containers under nohup. Adopted copies can lose +x on root_squash.
 np_spawn_fetch_containers() {
 	local cmd
-	cmd=${NP_SCRIPT:-${NP_EXEC_COPY_PATH:-}}
-	if [ -z "$cmd" ]; then
-		cmd=$(command -v nextpyp 2>/dev/null || true)
-	fi
+	cmd=$(np_script_path)
 	if [ -z "$cmd" ]; then
 		np_warn "Could not start the background download. Run: nextpyp fetch-containers"
 		return 1
@@ -3057,11 +3083,22 @@ np_timeout_seconds() {
 # job rows when the website could be asked. Echoes a count, or "unknown".
 # A labeled list is counted from its summary line. Older JOB rows still count.
 np_slurm_job_count() {
-	local out summary
+	local out summary script rc=1
 	NP_JOB_SOURCE=unknown
 	NP_JOB_LINES=""
 	NP_JOB_COUNT=unknown
-	if [ -n "${NP_SCRIPT:-}" ] && out=$(timeout 20 "$NP_SCRIPT" activejobs 2>/dev/null); then
+	# Only the caller-supplied NP_SCRIPT (upgrade injects the private copy).
+	# Do not fall through to NP_HERE/nextpyp: that would skip squeue in tests
+	# and on hosts where the website is down but a nextpyp binary is on disk.
+	script=${NP_SCRIPT:-}
+	if [ -n "$script" ]; then
+		if [ -x "$script" ]; then
+			out=$(timeout 20 "$script" activejobs 2>/dev/null) && rc=0 || rc=$?
+		else
+			out=$(timeout 20 bash "$script" activejobs 2>/dev/null) && rc=0 || rc=$?
+		fi
+	fi
+	if [ "$rc" = 0 ]; then
 		NP_JOB_SOURCE=nextpyp
 		summary=$(printf '%s\n' "$out" | grep -E '^[0-9]+ nextPYP job' | head -n 1 || true)
 		if [ -n "$summary" ]; then
@@ -4159,10 +4196,10 @@ np_stop_service() {
 	fi
 	if command -v apptainer >/dev/null 2>&1 && apptainer instance list 2>/dev/null | grep -q 'nextPYP'; then
 		np_say "Stopping the nextPYP instance so the database snapshot is consistent."
-		"$NP_SCRIPT" stop || np_fail "$NP_PREFLIGHT" \
+		np_run_script stop || np_fail "$NP_PREFLIGHT" \
 			"Could not stop nextPYP." \
 			"apptainer instance stop failed." \
-			"Run: $NP_SCRIPT stop"
+			"Run: nextpyp stop"
 		NP_SERVICE_STOPPED=1
 	fi
 }
@@ -4180,7 +4217,7 @@ np_start_service() {
 		fi
 		return 0
 	fi
-	"$NP_SCRIPT" start
+	np_run_script start
 }
 
 # Local URL used to see whether the website process is listening.
@@ -4451,7 +4488,8 @@ np_finish_service() {
 	[ "${NP_MANAGE_SERVICE:-}" = 1 ] || return 0
 	[ "${NP_SERVICE_STOPPED:-0}" = 1 ] || return 0
 	if [ "${NP_SKIP_CHECK:-}" != 1 ]; then
-		if ! "$NP_SCRIPT" check; then
+		# NP_SCRIPT is often the upgrade private copy (mode 0600). Use np_run_script.
+		if ! np_run_script check; then
 			np_warn "The new version failed its check. Restoring the previous files."
 			np_rollback "" || true
 			np_start_service || np_warn "Could not start the previous version. Run: nextpyp start"

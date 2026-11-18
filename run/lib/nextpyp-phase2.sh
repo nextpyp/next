@@ -54,8 +54,8 @@ np_config_commit() { # editor args after the copy path are in the function via t
 	cat -- "$tmp" > "$file.tmp-$$"
 	cat -- "$file.tmp-$$" > "$file"
 	rm -f -- "$tmp" "$file.tmp-$$"
-	if [ "${NP_SKIP_CONFIG_CHECK:-}" != 1 ] && [ -n "${NP_SCRIPT:-}" ] && [ -x "$NP_SCRIPT" ]; then
-		if ! "$NP_SCRIPT" check; then
+	if [ "${NP_SKIP_CONFIG_CHECK:-}" != 1 ] && [ -n "$(np_script_path)" ]; then
+		if ! np_run_script check; then
 			local bak
 			bak=$(ls -1t -- "$(dirname -- "$file")"/config.toml.bak-* 2>/dev/null | head -n 1)
 			if [ -n "$bak" ]; then
@@ -92,7 +92,11 @@ np_config_set() {
 	np_config_secret_mode "$(np_config_target)" || true
 	if [ "$restart" = "--restart" ]; then
 		np_say "[root] nextpyp restart"
-		"${NP_SCRIPT:-nextpyp}" restart
+		if [ -n "$(np_script_path)" ]; then
+			np_run_script restart
+		else
+			nextpyp restart
+		fi
 	else
 		np_say "restart required: nextpyp restart"
 	fi
