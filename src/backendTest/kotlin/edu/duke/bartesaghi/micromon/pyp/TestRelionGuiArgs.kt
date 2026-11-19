@@ -78,6 +78,46 @@ class TestRelionGuiArgs : FunSpec({
 		}
 	}
 
+	test("translateRelionGuiEnumValue accepts legacy integer healpix orders") {
+		val args = Args.fromToml(
+			"""
+			|[blocks.tomo_relion_refine]
+			|name = "Refine"
+			|description = "refine"
+			|tabs = [ "relion_gui_autosampling" ]
+			|
+			|[tabs.relion_gui_autosampling]
+			|_name = "Auto-sampling"
+			|_description = "auto"
+			|
+			|[tabs.relion_gui_autosampling.healpix_order]
+			|name = "Initial angular sampling"
+			|description = "sampling"
+			|type = "enum"
+			|enum = { 0_1 = "0.1", 0_2 = "0.2", 0_5 = "0.5", 0_9 = "0.9", 1_8 = "1.8", 3_7 = "3.7", 7_5 = "7.5", "15" = "15", "30" = "30" }
+			|default = "7_5"
+			|
+			|[tabs.relion_gui_autosampling.auto_local_healpix_order]
+			|name = "Local sampling from auto-refine"
+			|description = "local"
+			|type = "enum"
+			|enum = { 0_1 = "0.1", 0_2 = "0.2", 0_5 = "0.5", 0_9 = "0.9", 1_8 = "1.8", 3_7 = "3.7", 7_5 = "7.5", "15" = "15", "30" = "30" }
+			|default = "1_8"
+			|
+			""".trimMargin()
+		)
+		val healpix = args.arg("relion_gui_autosampling", "healpix_order")!!
+		val local = args.arg("relion_gui_autosampling", "auto_local_healpix_order")!!
+		2.translateRelionGuiEnumValue(healpix) shouldBe "7_5"
+		4.translateRelionGuiEnumValue(local) shouldBe "1_8"
+		// Same conversion the workflow loader applies before ArgValues.set
+		val values = ArgValues(args)
+		values[healpix] = 2.translateTomlValueForReading(healpix).translateRelionGuiEnumValue(healpix)
+		values[local] = 4.translateTomlValueForReading(local).translateRelionGuiEnumValue(local)
+		values[healpix] shouldBe "7_5"
+		values[local] shouldBe "1_8"
+	}
+
 	test("auto-sampling enum and class3d bounds parse from TOML") {
 		val args = Args.fromToml(
 			"""

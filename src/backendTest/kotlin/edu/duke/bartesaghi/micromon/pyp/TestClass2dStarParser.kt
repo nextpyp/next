@@ -158,6 +158,28 @@ class TestClass2dStarParser : FunSpec({
 		Class2dSplitIds.storageId("run_it200", "/data/relion/Class2D/run_it200_classes.webp") shouldBe "run_it200"
 	}
 
+	test("normalizeStem strips a trailing _classes suffix") {
+		Class2dSplitIds.normalizeStem("run_it012_classes") shouldBe "run_it012"
+		Class2dSplitIds.normalizeStem("split2_run_it200_classes") shouldBe "split2_run_it200"
+		Class2dSplitIds.normalizeStem("run_it012") shouldBe "run_it012"
+		Class2dSplitIds.storageId("run_it012_classes", null) shouldBe "run_it012"
+		Class2dSplitIds.storageId(
+			"run_it200_classes",
+			"/data/relion/Class2D/split2/run_it200_classes.webp"
+		) shouldBe "split2_run_it200"
+	}
+
+	test("indexStored merges legacy _classes ids onto normalized stems") {
+		val legacy = TwoDClasses(
+			ownerId = "job-1",
+			twoDClassesId = "run_it012_classes",
+			classes = listOf(TwoDClassData(1, 10), TwoDClassData(2, 20))
+		)
+		val indexed = TwoDClasses.indexStored(listOf(legacy))
+		indexed["run_it012"]!!.classes.map { it.numParticles } shouldBe listOf(10, 20)
+		indexed["run_it012_classes"]!!.classes.map { it.numParticles } shouldBe listOf(10, 20)
+	}
+
 	test("reads class averages from Class2D/splitN") {
 		val dir = Files.createTempDirectory("class2d-split-webp")
 		try {
@@ -236,6 +258,20 @@ class TestClass2dStarParser : FunSpec({
 		TwoDClasses.countsFromClassDistribution(classes, 200)!!.map { it.numParticles } shouldBe listOf(50, 150)
 		TwoDClasses.countsFromClassDistribution(classes, 0) shouldBe null
 		TwoDClasses.countsFromClassDistribution(listOf(TwoDClassData(1, 0)), 10) shouldBe null
+	}
+
+	test("softParticleCounts prefers significant samples then distribution") {
+		val withSamples = listOf(
+			TwoDClassData(1, 0, mapOf("rlnNrOfSignificantSamples" to 40.0, "rlnClassDistribution" to 0.4)),
+			TwoDClassData(2, 0, mapOf("rlnNrOfSignificantSamples" to 60.0, "rlnClassDistribution" to 0.6))
+		)
+		TwoDClasses.softParticleCounts(withSamples)!!.map { it.numParticles } shouldBe listOf(40, 60)
+		val withDist = listOf(
+			TwoDClassData(1, 0, mapOf("rlnClassDistribution" to 0.25)),
+			TwoDClassData(2, 0, mapOf("rlnClassDistribution" to 0.75))
+		)
+		TwoDClasses.softParticleCounts(withDist, 200)!!.map { it.numParticles } shouldBe listOf(50, 150)
+		TwoDClasses.softParticleCounts(withDist, null) shouldBe null
 	}
 
 	test("reuses particle counts only when the data star mtime matches") {

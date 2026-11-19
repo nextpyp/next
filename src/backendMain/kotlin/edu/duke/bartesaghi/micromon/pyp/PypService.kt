@@ -748,16 +748,18 @@ object PypService {
 			metadataLabels = fromMetadata?.labels ?: emptyList(),
 			imageFile = imageFile
 		)
-		twoDClasses.write()
-
-		if (fromMetadata == null && owner is ClusterJobOwner.Job) {
+		// Soft occupancy only — never scan *_data.star on the live publish path.
+		val allZero = twoDClasses.classes.isEmpty()
+			|| twoDClasses.classes.all { it.numParticles == 0 }
+		if (owner is ClusterJobOwner.Job && (fromMetadata == null || allZero)) {
 			try {
 				val job = Job.fromIdOrThrow(owner.id)
-				twoDClasses = TwoDClasses.withMetadata(job, twoDClasses)
+				twoDClasses = TwoDClasses.withMetadata(job, twoDClasses, forceParticleCounts = false)
 			} catch (t: Throwable) {
 				log.debug("writeClasses: failed to parse class metadata for {}", twoDClasses.twoDClassesId, t)
 			}
 		}
+		twoDClasses.write()
 
 		log.debug("writeClasses: {}: id={}", owner, twoDClasses.twoDClassesId)
 

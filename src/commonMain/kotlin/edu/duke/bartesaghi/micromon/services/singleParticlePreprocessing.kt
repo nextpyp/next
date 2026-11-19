@@ -209,6 +209,16 @@ object Class2dSplitIds {
 	fun fileStem(twoDClassesId: String): String =
 		twoDClassesId.replace(prefix, "")
 
+	/**
+	 * Strip a trailing `_classes` so live-publish ids (`run_it012_classes`) match
+	 * disk webp stems (`run_it012`).
+	 */
+	fun normalizeStem(classesId: String): String {
+		val split = parseSplitIndex(classesId)
+		val stem = fileStem(classesId).removeSuffix("_classes")
+		return if (split != null) "split${split}_$stem" else stem
+	}
+
 	/** Relion iteration in `run_itNNN`, ignoring file mtime. Null when the id is not an iteration. */
 	fun iterationNumber(twoDClassesId: String): Int? =
 		iteration.find(fileStem(twoDClassesId))?.groupValues?.get(1)?.toIntOrNull()
@@ -226,10 +236,11 @@ object Class2dSplitIds {
 	 * its own id so the 2D classification tabs can tell them apart.
 	 */
 	fun storageId(classesId: String, imageFile: String?): String {
-		if (parseSplitIndex(classesId) != null) {
-			return classesId
+		val normalized = normalizeStem(classesId)
+		if (parseSplitIndex(normalized) != null) {
+			return normalized
 		}
-		val split = splitIndexFromPath(imageFile) ?: return classesId
-		return "split${split}_$classesId"
+		val split = splitIndexFromPath(imageFile) ?: return normalized
+		return "split${split}_$normalized"
 	}
 }

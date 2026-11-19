@@ -75,6 +75,23 @@ class TwoDClasses(
 			}
 		}
 
+		/**
+		 * Soft occupancy from model metadata only — no data.star read.
+		 * Prefers `rlnNrOfSignificantSamples`, then `rlnClassDistribution * total`.
+		 */
+		fun softParticleCounts(classes: List<TwoDClassData>, total: Long? = null): List<TwoDClassData>? {
+			if (classes.isEmpty()) {
+				return null
+			}
+			if (classes.all { it.metadata["rlnNrOfSignificantSamples"] != null }) {
+				return classes.map { cls ->
+					val samples = cls.metadata["rlnNrOfSignificantSamples"] ?: 0.0
+					cls.copy(numParticles = kotlin.math.round(samples).toInt().coerceAtLeast(0))
+				}
+			}
+			return total?.let { countsFromClassDistribution(classes, it) }
+		}
+
 		fun fromDoc(doc: Document): TwoDClasses {
 			val twoDClassesId = doc.getString("twoDClassesId") ?: throw NoSuchElementException("2D classes document has no classes id")
 			return TwoDClasses(
@@ -123,20 +140,39 @@ class TwoDClasses(
 		 */
 		fun forJob(job: Job): List<TwoDClasses> {
 			val stored = getAll(job.idOrThrow).map { it.withSplitFromImage() }
-			val storedById = stored.associateBy { it.twoDClassesId }
+			val storedById = indexStored(stored)
 			val onDisk = iterationsOnDisk(job.idOrThrow, class2dDir(job), storedById)
 			if (onDisk.isEmpty()) {
 				return stored
 			}
 			val diskIds = onDisk.map { it.twoDClassesId }.toSet()
-			val extras = stored.filter { it.twoDClassesId !in diskIds && it.splitIndex != null }
+			val extras = stored.filter {
+				Class2dSplitIds.normalizeStem(it.twoDClassesId) !in diskIds && it.splitIndex != null
+			}
 			return extras + onDisk
 		}
 
 		/**
-		 * Particle rows are counted for the newest iteration only. Older iterations
-		 * keep the class list from their model star.
+		 * Index by both the normalized stem and legacy `run_it*_classes` ids so live
+		 * publishes merge onto disk-discovered iterations.
 		 */
+		internal fun indexStored(stored: List<TwoDClasses>): Map<String, TwoDClasses> {
+			val map = linkedMapOf<String, TwoDClasses>()
+			fun putBest(key: String, item: TwoDClasses) {
+				val prev = map[key]
+				val itemHasCounts = item.classes.any { it.numParticles > 0 }
+				val prevHasCounts = prev?.classes?.any { it.numParticles > 0 } == true
+				if (prev == null || (!prevHasCounts && itemHasCounts)) {
+					map[key] = item
+				}
+			}
+			for (item in stored) {
+				putBest(item.twoDClassesId, item)
+				putBest(Class2dSplitIds.normalizeStem(item.twoDClassesId), item)
+			}
+			return map
+		}
+
 		/**
 		 * Highest `run_itNNN`. File mtime is not iteration order: a later write of an
 		 * earlier iteration must not hide the final data star the selection job filters.
@@ -146,14 +182,31 @@ class TwoDClasses(
 				Class2dSplitIds.iterationNumber(it.twoDClassesId) ?: Int.MIN_VALUE
 			}.thenBy { it.created })
 
+		/**
+		 * Newest iteration may recount from the data star once. Older all-zero
+		 * iterations (and a still-zero final after that) use soft occupancy only.
+		 */
 		fun withLatestParticleCounts(job: Job, classes: List<TwoDClasses>): List<TwoDClasses> {
 			val latestId = finalByIteration(classes)?.twoDClassesId
+			val totalHint = job.storedDisplayedParticleCount()
+				?: classes.asReversed()
+					.firstOrNull { item -> item.classes.any { it.numParticles > 0 } }
+					?.classes
+					?.sumOf { it.numParticles.toLong() }
+					?.takeIf { it > 0L }
 			return classes.map { item ->
 				val isFinal = item.twoDClassesId == latestId
-				if (item.classes.isEmpty() || isFinal) {
-					withMetadata(job, item, forceParticleCounts = isFinal)
+				val enriched = when {
+					item.classes.isEmpty() || isFinal ->
+						withMetadata(job, item, forceParticleCounts = isFinal)
+					else -> item
+				}
+				if (enriched.classes.isNotEmpty() && enriched.classes.all { it.numParticles == 0 }) {
+					softParticleCounts(enriched.classes, totalHint)
+						?.let { enriched.copy(classes = it) }
+						?: enriched
 				} else {
-					item
+					enriched
 				}
 			}
 		}
@@ -204,7 +257,11 @@ class TwoDClasses(
 		}
 
 		fun particleCountsFresh(job: Job, twoDClasses: TwoDClasses): Boolean =
-			particleCountsCurrent(twoDClasses.particleStarMillis, dataStarMillis(job, twoDClasses), twoDClasses.classes.size)
+			particleCountsCurrent(
+				twoDClasses.particleStarMillis,
+				dataStarMillis(job, twoDClasses),
+				twoDClasses.classes.size
+			)
 
 		fun dataStarMillis(job: Job, twoDClasses: TwoDClasses): Long {
 			val star = Class2dStarParser.locateStar(
@@ -228,10 +285,13 @@ class TwoDClasses(
 				val stem = webp.name.removeSuffix("_classes.webp")
 				val id = if (splitIndex != null) "split${splitIndex}_$stem" else stem
 				val existing = known[id]
+					?: known["${id}_classes"]
+					?: known[Class2dSplitIds.normalizeStem(id)]
 				if (existing != null && existing.classes.isNotEmpty()) {
 					val existingImage = existing.imageFile?.let { java.nio.file.Paths.get(it) }
 					val existingImageOk = existingImage != null && existingImage.exists() && existingImage.isRegularFile()
 					return@map existing.copy(
+						twoDClassesId = id,
 						imageFile = if (existingImageOk) existing.imageFile else webp.toAbsolutePath().toString(),
 						splitIndex = existing.splitIndex ?: splitIndex
 					)
@@ -350,13 +410,27 @@ class TwoDClasses(
 			return maxOf(table.classes.size, table.classes.maxOfOrNull { it.classNum } ?: 0)
 		}
 
+		/**
+		 * Enrich class rows from model metadata. A full `*_data.star` scan runs only
+		 * when [forceParticleCounts] is true (newest iteration on gallery load).
+		 * Live publishes must call with [forceParticleCounts] false.
+		 */
 		fun withMetadata(job: Job, twoDClasses: TwoDClasses, forceParticleCounts: Boolean = false): TwoDClasses {
 			if (JobDataLoadContext.skipFilesystemCounts) {
 				return twoDClasses
 			}
-			// A previous open already counted this exact data star. Do not read it again.
+			// Already processed this data star. Soft-fill zeros without re-reading it.
 			if (particleCountsFresh(job, twoDClasses)) {
-				return twoDClasses
+				if (twoDClasses.classes.any { it.numParticles > 0 }) {
+					return twoDClasses
+				}
+				val soft = softParticleCounts(twoDClasses.classes, job.storedDisplayedParticleCount())
+					?: return twoDClasses
+				val enriched = twoDClasses.copy(classes = soft)
+				if (soft != twoDClasses.classes) {
+					enriched.write()
+				}
+				return enriched
 			}
 			val needsEnrichment = forceParticleCounts
 				|| twoDClasses.classes.isEmpty()
@@ -364,16 +438,38 @@ class TwoDClasses(
 			if (!needsEnrichment) {
 				return twoDClasses
 			}
-			val distributed = job.storedDisplayedParticleCount()
-				?.let { countsFromClassDistribution(twoDClasses.classes, it) }
-			if (distributed != null) {
+			val soft = softParticleCounts(twoDClasses.classes, job.storedDisplayedParticleCount())
+			if (soft != null) {
 				val enriched = twoDClasses.copy(
-					classes = distributed,
+					classes = soft,
 					particleStarMillis = dataStarMillis(job, twoDClasses)
 				)
-				if (enriched.particleStarMillis != twoDClasses.particleStarMillis || distributed != twoDClasses.classes) {
+				if (enriched.particleStarMillis != twoDClasses.particleStarMillis || soft != twoDClasses.classes) {
 					enriched.write()
 				}
+				return enriched
+			}
+			// No large STAR reads on live publish / non-forced paths.
+			if (!forceParticleCounts) {
+				if (twoDClasses.classes.isNotEmpty()) {
+					return twoDClasses
+				}
+				// Structure only from the model star.
+				val table = Class2dStarParser.parseClassTable(
+					class2dDir(job, twoDClasses.twoDClassesId),
+					Class2dSplitIds.fileStem(twoDClasses.twoDClassesId),
+					countParticles = false
+				)
+				if (table.classes.isEmpty()) {
+					return twoDClasses
+				}
+				val enriched = twoDClasses.copy(
+					classes = table.classes.map { row ->
+						TwoDClassData(row.classNum, row.numParticles, row.metadata)
+					},
+					metadataLabels = table.labels.ifEmpty { twoDClasses.metadataLabels }
+				)
+				enriched.write()
 				return enriched
 			}
 			val table = Class2dStarParser.parseClassTable(
