@@ -415,6 +415,9 @@ class FilterTable<T:PreprocessingData>(
 		private var histBins: IntArray = IntArray(0)
 		private var histMin = 0.0
 		private var histMax = 1.0
+		/** When true, slider + histogram use an IQR-trimmed domain so outliers don't crush the plot. */
+		private var hideOutliers = false
+		private lateinit var trimOutliersButton: Button
 
 		private fun isTimeProp(prop: PreprocessingDataProperty): Boolean =
 			prop.id == MicrographProp.Time.id || prop.id == TiltSeriesProp.Time.id
@@ -463,7 +466,7 @@ class FilterTable<T:PreprocessingData>(
 				this@FilterElem.setExpanded(false)
 			}
 
-			val (min, max) = getRange()
+			val (min, max) = getDisplayRange()
 			val startMin = initialRange?.min ?: min
 			val startMax = initialRange?.max ?: max
 
@@ -474,7 +477,17 @@ class FilterTable<T:PreprocessingData>(
 						add(this@FilterElem.propSelect)
 					}
 					div(classes = setOf("ft-field", "ft-field-slider")) {
-						span("Range", classes = setOf("ft-field-caption"))
+						div(classes = setOf("ft-range-caption")) {
+							span("Range", classes = setOf("ft-field-caption"))
+							this@FilterElem.trimOutliersButton = button(
+								"",
+								icon = "fas fa-compress-alt",
+								classes = setOf("ft-icon-btn", "ft-trim-outliers")
+							).apply {
+								title = "Hide outliers and re-scale the histogram"
+								onClick { this@FilterElem.toggleHideOutliers() }
+							}
+						}
 						add(this@FilterElem.histHost)
 						val sliderHost = div(classes = setOf("ft-slider"))
 						this@FilterElem.sliderHost = sliderHost
@@ -507,6 +520,7 @@ class FilterTable<T:PreprocessingData>(
 			}
 
 			setInputs(startMin, startMax)
+			refreshTrimOutliersButton()
 			rebuildHistogram()
 			refreshChipLabel()
 			this@FilterTable.refreshLiveLine()
@@ -515,7 +529,8 @@ class FilterTable<T:PreprocessingData>(
 			propSelect.onEvent {
 				change = {
 					propId = propSelect.value ?: propId
-					val (nmin, nmax) = getRange()
+					hideOutliers = false
+					val (nmin, nmax) = getDisplayRange()
 					syncing = true
 					applySliderHostClass(prop)
 					slider.updateOptions(jsObject {
@@ -528,6 +543,7 @@ class FilterTable<T:PreprocessingData>(
 					slider.setMulti(arrayOf(nmin, nmax))
 					setInputs(nmin, nmax)
 					syncing = false
+					refreshTrimOutliersButton()
 					rebuildHistogram()
 					refreshChipLabel()
 					this@FilterTable.scheduleLiveFilter()
@@ -552,7 +568,7 @@ class FilterTable<T:PreprocessingData>(
 
 			fun applyFromInputs() {
 				if (syncing) return
-				val (rmin, rmax) = getRange()
+				val (rmin, rmax) = getDisplayRange()
 				val a = minInput.value?.toDoubleOrNull() ?: return
 				val b = maxInput.value?.toDoubleOrNull() ?: return
 				val lo = a.coerceIn(rmin, rmax)
@@ -580,16 +596,108 @@ class FilterTable<T:PreprocessingData>(
 				this@FilterTable.selectPropValue(prop, datum)
 			}
 
-		private fun getRange(): Pair<Double, Double> {
+		/** Full min/max of the property over all data (may include extreme outliers). */
+		private fun getDataRange(): Pair<Double, Double> {
 			val numbers = propValues()
 			val min = numbers.minOrNull() ?: 0.0
 			val max = (numbers.maxOrNull() ?: min).let { m -> if (m <= min) min + 1 else m }
 			return min to max
 		}
 
+		/**
+		 * Domain for the slider, pips, and histogram. When [hideOutliers] is on, uses Tukey
+		 * fences (Q1−1.5·IQR … Q3+1.5·IQR) so a few extremes don't crush the distribution.
+		 */
+		private fun getDisplayRange(): Pair<Double, Double> {
+			val full = getDataRange()
+			if (!hideOutliers) return full
+			return getTrimmedRange() ?: full
+		}
+
+		private fun getTrimmedRange(): Pair<Double, Double>? {
+			val numbers = propValues()
+			if (numbers.size < 8) return null
+			val sorted = numbers.sorted()
+			val q1 = percentile(sorted, 0.25)
+			val q3 = percentile(sorted, 0.75)
+			val iqr = q3 - q1
+			if (iqr <= 0.0) return null
+			val (dataMin, dataMax) = getDataRange()
+			val lo = (q1 - 1.5 * iqr).coerceAtLeast(dataMin)
+			val hi = (q3 + 1.5 * iqr).coerceAtMost(dataMax)
+			if (hi <= lo) return null
+			// Only useful if it actually shrinks the domain.
+			if (lo <= dataMin && hi >= dataMax) return null
+			return lo to hi
+		}
+
+		private fun percentile(sorted: List<Double>, fraction: Double): Double {
+			if (sorted.isEmpty()) return 0.0
+			if (sorted.size == 1) return sorted[0]
+			val pos = fraction.coerceIn(0.0, 1.0) * (sorted.size - 1)
+			val i = pos.toInt()
+			val f = pos - i
+			val a = sorted[i]
+			val b = sorted[(i + 1).coerceAtMost(sorted.lastIndex)]
+			return a + (b - a) * f
+		}
+
+		private fun toggleHideOutliers() {
+			val next = !hideOutliers
+			if (next && getTrimmedRange() == null) {
+				Toast.info("No outliers to hide for this property")
+				return
+			}
+			hideOutliers = next
+			applyDisplayRange()
+		}
+
+		private fun applyDisplayRange() {
+			val (nmin, nmax) = getDisplayRange()
+			val vals = try {
+				slider.getMulti()
+			} catch (_: Throwable) {
+				refreshTrimOutliersButton()
+				rebuildHistogram()
+				return
+			}
+			val lo = vals[0].toDouble().coerceIn(nmin, nmax)
+			val hi = vals[1].toDouble().coerceIn(nmin, nmax).coerceAtLeast(lo)
+			syncing = true
+			slider.updateOptions(jsObject {
+				range = jsObject {
+					this.min = nmin
+					this.max = nmax
+				}
+				pips = pipOptions(prop)
+			})
+			slider.setMulti(arrayOf(lo, hi))
+			setInputs(lo, hi)
+			syncing = false
+			refreshTrimOutliersButton()
+			rebuildHistogram()
+			refreshChipLabel()
+			this@FilterTable.scheduleLiveFilter()
+		}
+
+		private fun refreshTrimOutliersButton() {
+			if (!::trimOutliersButton.isInitialized) return
+			val canTrim = getTrimmedRange() != null
+			trimOutliersButton.enabled = canTrim || hideOutliers
+			if (hideOutliers) {
+				trimOutliersButton.icon = "fas fa-expand-alt"
+				trimOutliersButton.title = "Show full data range"
+				trimOutliersButton.addCssClass("active")
+			} else {
+				trimOutliersButton.icon = "fas fa-compress-alt"
+				trimOutliersButton.title = "Hide outliers and re-scale the histogram"
+				trimOutliersButton.removeCssClass("active")
+			}
+		}
+
 		private fun rebuildHistogram() {
 			val numbers = propValues()
-			val (min, max) = getRange()
+			val (min, max) = getDisplayRange()
 			histMin = min
 			histMax = max
 			val nBins = when {
@@ -601,6 +709,8 @@ class FilterTable<T:PreprocessingData>(
 			val bins = IntArray(nBins)
 			val span = max - min
 			for (v in numbers) {
+				// Values outside the display domain are omitted from the drawing (outliers).
+				if (v < min || v > max) continue
 				val i = if (span <= 0.0) {
 					0
 				} else {
@@ -708,7 +818,7 @@ class FilterTable<T:PreprocessingData>(
 			window.requestAnimationFrame {
 				val el = chip.getHTMLElement() ?: return@requestAnimationFrame
 				if (propChanged && chipMinWidthPx == 0) {
-					val (rmin, rmax) = getRange()
+					val (rmin, rmax) = getDataRange()
 					val seed = "${prop.label}: ${format(rmin)} – ${format(rmax)}"
 					val prev = chipLabel.content
 					chipLabel.content = seed

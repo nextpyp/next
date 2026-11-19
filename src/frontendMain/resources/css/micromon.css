@@ -17196,6 +17196,32 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 		line-height: 1.2;
 	}
 
+	.ft-range-caption {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 6px;
+		min-height: 24px;
+
+		> .ft-field-caption {
+			margin-bottom: 0;
+		}
+
+		> .ft-trim-outliers {
+			width: 24px;
+			height: 24px;
+			flex: 0 0 auto;
+			font-size: 0.72rem;
+
+			&.active {
+				border-color: var(--ft-accent);
+				color: var(--ft-accent);
+				background: var(--ft-adjacent);
+			}
+		}
+	}
+
 	.ft-filter-card-body > .ft-range-row {
 		display: flex;
 		flex-wrap: nowrap;
