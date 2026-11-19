@@ -5569,6 +5569,9 @@ np_fetch_heal_verified() {
 	ver=$(np_installed_get version)
 	[ -n "$ver" ] || return 0
 	[ -n "${NP_CONTAINERS:-}" ] || return 0
+	# A restage marker means the live file is still the old one. Do not heal to
+	# verified while a replacement download is supposed to run.
+	[ -f "$NP_CONTAINERS/.staging/$ver/pyp.sif.restage" ] && return 0
 	live=$NP_CONTAINERS/pyp-$ver.sif
 	[ -s "$live" ] || return 0
 	[ -L "$NP_CONTAINERS/pyp.sif" ] || return 0
@@ -6805,8 +6808,8 @@ np_write_fetch_unit() { # unit directory, nextpyp path, install.env, account, ve
 # The fetch unit runs as the administrator so a root-squashed export still accepts
 # the download, and stops once the compute container is in place.
 # NP_UNIT_DROPIN_DIR replaces /etc/systemd/system in tests.
-np_write_package_dropins() { # install.env, service account, download account, shared exec dir
-	local env=$1 user=$2 fetch_user=$3 execdir=$4 base=${NP_UNIT_DROPIN_DIR:-/etc/systemd/system}
+np_write_package_dropins() { # install.env, service account, download account, shared exec dir [version]
+	local env=$1 user=$2 fetch_user=$3 execdir=$4 ver=${5:-} base=${NP_UNIT_DROPIN_DIR:-/etc/systemd/system} done
 	mkdir -p "$base/nextPYP.service.d" "$base/nextPYP-fetch.service.d"
 	{
 		printf '%s\n' '# Written by nextpyp configure. The unit itself belongs to the nextpyp package.'
@@ -6819,9 +6822,13 @@ np_write_package_dropins() { # install.env, service account, download account, s
 	{
 		printf '%s\n' '# Written by nextpyp configure. The unit itself belongs to the nextpyp package.'
 		if [ -n "$execdir" ]; then
-			printf '%s\n' '[Unit]'
-			printf 'ConditionPathExists=!%s/containers/pyp.sif\n' "$execdir"
-			printf '\n'
+			[ -n "$ver" ] || ver=$(np_installed_get version 2>/dev/null || true)
+			done=$(np_fetch_done_path "$execdir" "$ver")
+			if [ -n "$done" ]; then
+				printf '%s\n' '[Unit]'
+				printf 'ConditionPathExists=!%s\n' "$done"
+				printf '\n'
+			fi
 		fi
 		printf '%s\n' '[Service]'
 		if [ -n "$fetch_user" ] && [ "$fetch_user" != "root" ]; then
@@ -6924,16 +6931,22 @@ np_report_container() {
 	return 1
 }
 
-# 0 while fetch-status.json says the compute container download is in progress.
+# 0 while fetch-status.json says the compute container download is in progress,
+# or a restage marker says the verified file is still the old one to replace.
 np_container_download_running() {
-	local path state
+	local path state ver
 	path=$(np_fetch_status_path)
-	[ -f "$path" ] || return 1
-	state=$(np_json_field "$path" state)
-	case "$state" in
-		downloading | verifying) return 0 ;;
-	esac
-	return 1
+	if [ -f "$path" ]; then
+		state=$(np_json_field "$path" state)
+		case "$state" in
+			downloading | verifying) return 0 ;;
+		esac
+	fi
+	[ -n "${NP_CONTAINERS:-}" ] || return 1
+	ver=$(np_installed_get version 2>/dev/null || true)
+	[ -n "$ver" ] || ver=${NP_VERSION:-}
+	[ -n "$ver" ] || return 1
+	[ -f "$NP_CONTAINERS/.staging/$ver/pyp.sif.restage" ]
 }
 
 # Print the parsed configuration. NP_SUMMARY replaces the website container in tests.

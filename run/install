@@ -108,7 +108,9 @@ sudo_preflight() {
     echo "       https://nextpyp.app/docs/start/install-web.html"
     return 0
   fi
-  if "$sudo_bin" -n -v >/dev/null 2>&1; then
+  # Use `true`, not `-v`. On some hosts NOPASSWD allows commands while
+  # `sudo -n -v` still fails because there is no cached timestamp to validate.
+  if "$sudo_bin" -n true >/dev/null 2>&1; then
     echo "sudo: ready"
     return 0
   fi
@@ -770,6 +772,8 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
     folderOwner=$(folder_owner "$1")
     if [ "$folderOwner" != "$2" ]; then
       echo "ERROR: existing folder $1 is owned by $folderOwner, but it should be owned by $2"
+      echo "       Fix the ownership, or choose a different path, then re-run ./install."
+      exit 1
     fi
 
   else
@@ -879,6 +883,11 @@ mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
 
         # all we can do here is be a regular user
         mkdir -p "$1"
+        # A setgid parent keeps its lab group. Apply $3 when we can so
+        # user-processors is not left on a shared group by accident.
+        if [ -n "${3:-}" ]; then
+          chgrp "$3" "$1" 2>/dev/null || true
+        fi
         if [ -n "$4" ]; then
           chmod "$4" "$1"
         fi
@@ -1162,8 +1171,21 @@ if [ "$updirGroup" != "$upProcessorsGroup" ]; then
     :
   elif [ "$oscaps" = "root" ] && sudo -u "$username" chown ":$upProcessorsGroup" "$userProcessorsDir" 2>/dev/null; then
     :
+  elif [ "$oscaps" = "root" ]; then
+    # A service install that leaves helpers on a lab group lets users impersonate each other.
+    echo "ERROR: could not change group of $userProcessorsDir to $upProcessorsGroup (still $updirGroup)."
+    echo "       Setuid user-processors inherit that group; a shared lab group is unsafe."
+    echo "       Fix the group as $username, then re-run ./install."
+    exit 3
   else
     echo "WARNING: could not change group of $userProcessorsDir to $upProcessorsGroup; leaving $updirGroup"
+  fi
+fi
+if [ "$oscaps" = "root" ]; then
+  updirGroup=$(folder_group "$userProcessorsDir")
+  if [ "$updirGroup" != "$upProcessorsGroup" ]; then
+    echo "ERROR: User-processors folder is still owned by group $updirGroup, not $upProcessorsGroup."
+    exit 3
   fi
 fi
 
@@ -1174,7 +1196,11 @@ fi
 fetch_owner=${admin:-$username}
 mkdir_owned "$sharedExecDir/containers" "$fetch_owner" ""
 if [ "$oscaps" = "root" ] && [ -n "$fetch_owner" ] && [ "$(folder_owner "$sharedExecDir/containers")" != "$fetch_owner" ]; then
-  chown "$fetch_owner" "$sharedExecDir/containers"
+  if ! chown "$fetch_owner" "$sharedExecDir/containers" 2>/dev/null; then
+    echo "ERROR: could not give $sharedExecDir/containers to $fetch_owner."
+    echo "       On a root-squashed network filesystem, create that folder as $fetch_owner first."
+    exit 3
+  fi
 fi
 
 
@@ -1558,8 +1584,8 @@ if [ "$oscaps" = "root" ]; then
     # decided: the account, the install.env written here, and the download owner.
     # A package upgrade replaces the units and leaves these drop-ins alone.
     echo "The nextpyp package owns the systemd units. Writing drop-ins in /etc/systemd/system."
-    bash -c 'source "$1"; np_write_package_dropins "$2" "$3" "$4" "$5"' \
-      _ "$ops_lib" "$here/install.env" "$username" "${admin:-$username}" "$sharedExecDir"
+    bash -c 'source "$1"; np_write_package_dropins "$2" "$3" "$4" "$5" "$6"' \
+      _ "$ops_lib" "$here/install.env" "$username" "${admin:-$username}" "$sharedExecDir" "$version"
   else
   # make the unit file for the application server
   appFile="/lib/systemd/system/$appDaemon.service"
@@ -1704,9 +1730,14 @@ NP_HERE="$here" bash -c 'source "$1"; np_append_tree_checksums "$2"' \
 write_install_env
 
 if [ -f "$ops_lib" ]; then
-  NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
+  if ! NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
     NP_OSCAPS="$oscaps" NP_SERVICE_USER="$username" NP_SERVICE_HOME="${home:-}" \
-    bash -c 'source "$1"; np_install_phase2' _ "$ops_lib" || true
+    bash -c 'source "$1"; np_install_phase2' _ "$ops_lib"
+  then
+    echo "ERROR: post-install setup failed (fetch unit, firewall, or related steps)."
+    echo "       See the messages above, then re-run ./install --replace after fixing them."
+    exit 3
+  fi
 fi
 
 echo ""

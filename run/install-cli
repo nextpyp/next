@@ -22,11 +22,37 @@ here=$(pwd)
 hostname=$(hostname)
 
 # Use an existing web install's container instead of downloading another 40 GB copy.
+# sharedExec is not always $web/sharedExec (PYP_STORAGE can nest local/shared/sharedExec).
 web_install=""
-if [ -n "${PYP_WEB_INSTALL:-}" ] && [ -e "$PYP_WEB_INSTALL/sharedExec/containers/pyp.sif" ]; then
-  web_install=$PYP_WEB_INSTALL
-elif [ -e /opt/nextpyp/sharedExec/containers/pyp.sif ]; then
-  web_install=/opt/nextpyp
+web_container=""
+web_shared_exec() { # install root -> sharedExec dir
+  local root=$1 execdir
+  if [ -f "$root/installed.toml" ]; then
+    execdir=$(sed -n 's/^sharedExecDir *= *"\(.*\)"/\1/p' "$root/installed.toml" | head -n 1)
+    if [ -n "$execdir" ]; then
+      printf '%s\n' "$execdir"
+      return 0
+    fi
+  fi
+  if [ -d "$root/sharedExec" ]; then
+    printf '%s\n' "$root/sharedExec"
+    return 0
+  fi
+  return 1
+}
+if [ -n "${PYP_WEB_INSTALL:-}" ]; then
+  execdir=$(web_shared_exec "$PYP_WEB_INSTALL" || true)
+  if [ -n "$execdir" ] && [ -e "$execdir/containers/pyp.sif" ]; then
+    web_install=$PYP_WEB_INSTALL
+    web_container=$execdir/containers/pyp.sif
+  fi
+fi
+if [ -z "$web_install" ] && [ -e /opt/nextpyp ]; then
+  execdir=$(web_shared_exec /opt/nextpyp || true)
+  if [ -n "$execdir" ] && [ -e "$execdir/containers/pyp.sif" ]; then
+    web_install=/opt/nextpyp
+    web_container=$execdir/containers/pyp.sif
+  fi
 fi
 if [ -z "$web_install" ]; then
   echo "No web install was adopted."
@@ -71,9 +97,9 @@ download "$cli" "pyp_rlp.sh" "$wwwcli" ugo=rx
 stage="$here/.staging/$version"
 mkdir -p "$stage"
 container_mode="owned"
-if [ -n "$web_install" ]; then
-  echo "Sharing the web install container at $web_install"
-  ln -sfn "$web_install/sharedExec/containers/pyp.sif" "$here/pyp.sif"
+if [ -n "$web_install" ] && [ -n "$web_container" ]; then
+  echo "Sharing the web install container at $web_container"
+  ln -sfn "$web_container" "$here/pyp.sif"
   if [ -d "$web_install/cli" ]; then
     rm -rf "$here/cli"
     ln -sfn "$web_install/cli" "$here/cli"

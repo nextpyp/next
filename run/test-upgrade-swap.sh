@@ -386,6 +386,19 @@ printf '%s\n' "$out" | grep -q 'container download: verified' || fail "verified 
 printf '%s\n' "$out" | grep -q 'marked for download' || fail "a pending restage was not named: $out"
 printf '%s\n' "$out" | grep -q 'fetch-containers' || fail "a pending restage did not say how to start it: $out"
 
+echo "3c6. a restage marker counts as a download still running"
+if ! NP_HERE=$REST/install NP_CONTAINERS=$REST/containers np_container_download_running; then
+	fail "a pending restage was not treated as an in-progress download"
+fi
+printf '{\n  "state": "verifying",\n  "bytes": 100,\n  "total": 100,\n  "error": ""\n}\n' \
+	> "$REST/containers/fetch-status.json"
+: > "$REST/containers/pyp-1.2.0.sif"
+ln -sfn pyp-1.2.0.sif "$REST/containers/pyp.sif"
+: > "$REST/containers/pyp-1.2.0.sif.sha256"
+NP_HERE=$REST/install NP_CONTAINERS=$REST/containers np_fetch_heal_verified
+state=$(np_json_field "$REST/containers/fetch-status.json" state)
+[ "$state" = verifying ] || fail "heal marked a restage as verified: $state"
+
 echo "3d. a background container download does not end as nothing to do"
 end=$(NP_PHASE_I=1 NP_PHASE_N=3 NP_HERE=$MISS/install NP_CONTAINERS=$MISS/containers np_upgrade_recorded_version 1.2.0)
 printf '%s\n' "$end" | grep -q 'downloading in the background' || fail "the ending hid the background download: $end"
@@ -2739,6 +2752,23 @@ found=$(find "$CLI/work/.previous" -name pyp.sif | head -n 1)
 [ "$(cat "$found")" = "legacy" ] || fail "the kept pyp.sif is not the old file"
 grep -q 'pyp-1.2.0.sif' "$SCRATCH/cli-layout.out" || true
 grep -q 'wget -O' "$ROOT/install-cli" && grep -q 'download "$here" "pyp.sif"' "$ROOT/install-cli" && fail "the CLI installer still writes the live pyp.sif"
+grep -q 'web_shared_exec' "$ROOT/install-cli" || fail "install-cli does not resolve sharedExecDir from installed.toml"
+WEB=$SCRATCH/cli-web-nested
+CLIA=$SCRATCH/cli-adopt
+rm -rf "$WEB" "$CLIA"
+mkdir -p "$WEB/nested/sharedExec/containers" "$WEB/cli" "$CLIA" "$CLIA/bin" "$CLIA/home"
+printf 'payload\n' > "$WEB/nested/sharedExec/containers/pyp.sif"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$WEB/nested/sharedExec" > "$WEB/installed.toml"
+printf '#!/bin/sh\nexit 0\n' > "$WEB/cli/launcher"
+chmod +x "$WEB/cli/launcher"
+cp "$CLI/bin/wget" "$CLIA/bin/wget"
+sed 's/__TARGET_VERSION__/1.2.0/' "$ROOT/install-cli" > "$CLIA/install-cli"
+chmod +x "$CLIA/install-cli"
+( umask 022; cd "$CLIA" && HOME="$CLIA/home" PATH="$CLIA/bin:$PATH" PYP_WEB_INSTALL=$WEB sh "$CLIA/install-cli" >"$SCRATCH/cli-adopt.out" )
+[ "$(readlink "$CLIA/pyp.sif")" = "$WEB/nested/sharedExec/containers/pyp.sif" ] \
+	|| fail "install-cli did not adopt the nested sharedExec container: $(readlink "$CLIA/pyp.sif" 2>/dev/null || true)"
+grep -q "Sharing the web install container at $WEB/nested/sharedExec/containers/pyp.sif" "$SCRATCH/cli-adopt.out" \
+	|| fail "install-cli did not name the nested container path"
 
 echo "77. a marked secret is not saved in the pending configuration"
 np_config_key_is_secret sendmail
@@ -5199,6 +5229,9 @@ grep -q 'EnvironmentFile=.*/opt/nextpyp/install.env' "$DROP/nextPYP.service.d/in
 grep -q '^ConditionPathExists=!/opt/nextpyp/sharedExec/containers/pyp.sif$' "$DROP/nextPYP-fetch.service.d/install.conf" || fail "the fetch drop-in did not skip a finished download"
 grep -q '^User=alice$' "$DROP/nextPYP-fetch.service.d/install.conf" || fail "the fetch drop-in did not run as the download account"
 [ "$(stat -c %a "$DROP/nextPYP.service.d/install.conf")" = 644 ] || fail "the drop-in is not 0644"
+NP_FORCE=1 NP_UNIT_DROPIN_DIR=$DROP np_write_package_dropins /opt/nextpyp/install.env nextpyp alice /opt/nextpyp/sharedExec 9.9.9 >/dev/null
+grep -q '^ConditionPathExists=!/opt/nextpyp/sharedExec/containers/pyp-9.9.9.sif$' "$DROP/nextPYP-fetch.service.d/install.conf" \
+	|| fail "a forced package drop-in did not wait for the versioned container"
 NP_UNIT_DROPIN_DIR=$DROP np_write_package_dropins /opt/nextpyp/install.env nextpyp root "" >/dev/null
 grep -q '^User=' "$DROP/nextPYP-fetch.service.d/install.conf" && fail "a root download account was written as User="
 grep -q 'ConditionPathExists' "$DROP/nextPYP-fetch.service.d/install.conf" && fail "an empty exec dir still wrote a condition"
@@ -5479,6 +5512,14 @@ chmod 755 "$PRIV/home/rapiduser"
 blocked=$(NP_ENTER_AS=$PRIV/enter np_blocked_ancestor "$PRIV/home/rapiduser/test" nextpyp || true)
 [ -z "$blocked" ] || fail "a searchable home was blocked: $blocked"
 owned=$(awk '/^mkdir_owned\(\)/,/^}/' "$ROOT/install")
+printf '%s\n' "$owned" | grep -q 'exit 1' || fail "mkdir_owned does not exit when an existing folder has the wrong owner"
+grep -q 'sudo_bin" -n true' "$ROOT/install" || fail "sudo_preflight still uses sudo -n -v instead of sudo -n true"
+grep -q 'could not give \$sharedExecDir/containers' "$ROOT/install" \
+	|| fail "a failed containers chown is not a hard error"
+grep -q 'Setuid user-processors inherit that group' "$ROOT/install" \
+	|| fail "a failed user-processors group fix is not a hard error in root mode"
+grep -q 'leaving \$updirGroup' "$ROOT/install" \
+	|| fail "user mode no longer warns when the user-processors group cannot be fixed"
 checkline=$(printf '%s\n' "$owned" | grep -n 'refuse_unreachable' | head -n 1 | cut -d: -f1)
 openline=$(printf '%s\n' "$owned" | grep -n 'chmod go+wx' | head -n 1 | cut -d: -f1)
 [ -n "$checkline" ] && [ -n "$openline" ] && [ "$checkline" -lt "$openline" ] || fail "the reach check does not run before the parent is opened"
