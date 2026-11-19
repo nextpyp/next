@@ -5901,8 +5901,11 @@ div.admin input.sessionSearch {
 	border-radius: var(--radius-lg);
 }
 
+/* Pending setup items: same soft warning wash as .admin-notice.warn
+   (status chip already marks "Still to do"; no left accent rail). */
 .admin-card.pending {
-	border-left: 3px solid var(--color-warning-icon);
+	background: #fbf6e8;
+	border-color: #e6d39a;
 }
 
 .admin-card-head {
