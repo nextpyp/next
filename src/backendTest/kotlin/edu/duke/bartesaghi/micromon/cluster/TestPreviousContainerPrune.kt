@@ -27,5 +27,11 @@ class TestPreviousContainerPrune : DescribeSpec({
 				listOf(null, "")
 			).shouldBe(true)
 		}
+
+		it("uses NEXTPYP_BIN when set") {
+			PreviousContainerPrune.nextpypBin("/opt/nextpyp/nextpyp").shouldBe("/opt/nextpyp/nextpyp")
+			PreviousContainerPrune.nextpypBin("  ").shouldBe("nextpyp")
+			PreviousContainerPrune.nextpypBin(null).shouldBe("nextpyp")
+		}
 	}
 })

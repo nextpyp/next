@@ -558,6 +558,20 @@ case "$1" in
     export NEXTPYP_HOSTPROCESSOR_PID
     export NEXTPYP_LOGS
 
+    # Absolute host path to nextpyp. The website asks the host-processor to run
+    # `nextpyp prune --when-idle` after the last job pinned to an older container
+    # finishes; that binary is not on PATH inside the Apptainer instance.
+    if [ -x "/usr/bin/nextpyp" ]; then
+      NEXTPYP_BIN=/usr/bin/nextpyp
+    elif [ -x "/usr/local/bin/nextpyp" ]; then
+      NEXTPYP_BIN=/usr/local/bin/nextpyp
+    elif [ -x "$installdir/nextpyp" ]; then
+      NEXTPYP_BIN="$installdir/nextpyp"
+    else
+      NEXTPYP_BIN="$(realpath "$0")"
+    fi
+    export NEXTPYP_BIN
+
     # set the config file path (on the host) to another environment variable so processes inside the container can see it
     # useful for spawning new containers from inside the container
     PYP_CONFIG_HOST=$configpath

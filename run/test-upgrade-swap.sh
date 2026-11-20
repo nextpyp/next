@@ -4727,6 +4727,37 @@ NP_HERE=$SVC NP_LOCAL=$SVC NP_SHARED_EXEC=$SVC NP_CONTAINERS=$SVC/containers \
 [ -f "$SVC/maintenance" ] || fail "a user-mode owner could not turn maintenance on"
 grep -q 'cannot turn maintenance on' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/security.rst" || fail "the security page does not name the service-account refusal"
 
+echo "141b. the service account may prune --when-idle when the containers folder is writable"
+PRUNE=$SCRATCH/svc-prune
+mkdir -p "$PRUNE/containers"
+printf 'version = "1.2.0"\npreviousVersion = "1.0.0"\nowner = "alice"\n' > "$PRUNE/installed.toml"
+printf 'PYP_USER=nextpyp\n' > "$PRUNE/install.env"
+printf 'old\n' > "$PRUNE/containers/pyp-1.0.0.sif"
+printf 'new\n' > "$PRUNE/containers/pyp-1.2.0.sif"
+ln -sfn pyp-1.2.0.sif "$PRUNE/containers/pyp.sif"
+IDLE=$SCRATCH/idle-jobs.sh
+cat > "$IDLE" << 'EOF'
+#!/bin/sh
+printf '%s\n' 'No nextPYP jobs are running.'
+EOF
+chmod +x "$IDLE"
+NP_HERE=$PRUNE NP_CONTAINERS=$PRUNE/containers NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
+	np_prune --when-idle >"$SCRATCH/svc-prune.out" 2>&1
+[ ! -f "$PRUNE/containers/pyp-1.0.0.sif" ] || fail "the service account could not prune when idle: $(cat "$SCRATCH/svc-prune.out")"
+[ -f "$PRUNE/containers/pyp-1.2.0.sif" ] || fail "prune removed the live container"
+printf 'old\n' > "$PRUNE/containers/pyp-1.0.0.sif"
+chmod a-w "$PRUNE/containers"
+rc=0
+NP_HERE=$PRUNE NP_CONTAINERS=$PRUNE/containers NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
+	np_prune --when-idle >"$SCRATCH/svc-prune-ro.out" 2>&1 || rc=$?
+chmod u+w "$PRUNE/containers"
+[ "$rc" = 0 ] || fail "an unwritable prune exited $rc"
+[ -f "$PRUNE/containers/pyp-1.0.0.sif" ] || fail "an unwritable prune deleted the previous container"
+grep -q 'not writable' "$SCRATCH/svc-prune-ro.out" || fail "an unwritable prune did not say so: $(cat "$SCRATCH/svc-prune-ro.out")"
+grep -q 'NEXTPYP_BIN=' "$ROOT/nextpyp" || fail "start does not export NEXTPYP_BIN for website prune"
+grep -q 'host-processor' "$ROOT/../src/backendMain/kotlin/edu/duke/bartesaghi/micromon/cluster/PreviousContainerPrune.kt" \
+	|| fail "website prune does not use the host-processor"
+
 echo "142. a support bundle keeps the three newest install transcripts"
 BUN=$SCRATCH/bundle-three
 mkdir -p "$BUN/logs" "$BUN/local/logs"

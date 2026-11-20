@@ -5723,10 +5723,34 @@ np_maintenance_show() {
 	np_say "Maintenance is off."
 }
 
+# prune --when-idle is also allowed for the service account: the website asks
+# the host-processor to run it when the last older-container job finishes.
+np_require_prune_actor() { # opt
+	local me service owner group
+	if [ "$1" != "--when-idle" ]; then
+		np_require_owner
+		return $?
+	fi
+	owner=$(np_installed_get owner)
+	[ -n "$owner" ] || return 0
+	me=$(np_user_name)
+	[ "$me" = "$owner" ] && return 0
+	[ "$me" = "root" ] && return 0
+	group=$(np_installed_get adminGroup)
+	if np_actor_in_group "$me" "$group"; then
+		return 0
+	fi
+	service=$(np_service_account_named || true)
+	if [ -n "$service" ] && [ "$me" = "$service" ]; then
+		return 0
+	fi
+	np_require_owner
+}
+
 np_prune() { # --force | --when-idle | ""
 	local opt=$1
 	np_load_paths
-	np_require_owner
+	np_require_prune_actor "$opt"
 	local cur old live_target f base forced=0
 	if [ "$opt" = "--force" ]; then
 		forced=1
@@ -5764,8 +5788,17 @@ np_prune() { # --force | --when-idle | ""
 			if [ "$forced" = 1 ]; then
 				np_warn "deleting $base while a job might still have it open. On NFS that job can fail with ESTALE."
 			fi
-			rm -f "$f"
-			np_say "deleted $base"
+			if [ ! -w "$NP_CONTAINERS" ]; then
+				np_warn "Cannot delete $base: $NP_CONTAINERS is not writable by $(np_user_name)."
+				np_say "Run nextpyp prune --when-idle as the administrator, or set PYP_PRUNE_TIMER=true before installing."
+				continue
+			fi
+			if rm -f "$f"; then
+				np_say "deleted $base"
+			else
+				np_warn "Could not delete $base."
+				np_say "Run nextpyp prune --when-idle as the administrator, or set PYP_PRUNE_TIMER=true before installing."
+			fi
 		else
 			np_say "previous container kept: $base"
 			np_say "Delete it with: nextpyp prune --force"

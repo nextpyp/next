@@ -44,6 +44,17 @@ case "$1" in
     export NEXTPYP_HOSTPROCESSOR_PID
     NEXTPYP_APPTAINER_ARGS=$apptainer_args
     export NEXTPYP_APPTAINER_ARGS
+    # Host path for website-triggered `nextpyp prune --when-idle` via host-processor.
+    if [ -x "/usr/bin/nextpyp" ]; then
+      NEXTPYP_BIN=/usr/bin/nextpyp
+    elif [ -x "/usr/local/bin/nextpyp" ]; then
+      NEXTPYP_BIN=/usr/local/bin/nextpyp
+    elif [ -x "$here/nextpyp" ]; then
+      NEXTPYP_BIN="$here/nextpyp"
+    else
+      NEXTPYP_BIN="$(command -v nextpyp 2>/dev/null || printf '%s' nextpyp)"
+    fi
+    export NEXTPYP_BIN
     PYP_CONFIG_HOST="$here/config.toml"
     export PYP_CONFIG_HOST
 
