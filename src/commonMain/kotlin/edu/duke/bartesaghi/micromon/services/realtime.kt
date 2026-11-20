@@ -88,6 +88,7 @@ object RealTimeServices {
 	val tomographyWarpPreprocessing by RealTimeService()
 	val tomographyRelionRefinement by RealTimeService()
 	val tomographyDenoisingEval by RealTimeService()
+	val tomographyMissAlignInfer by RealTimeService()
 	val tomographyPicking by RealTimeService()
 	val tomographySegmentationOpen by RealTimeService()
 	val tomographySegmentationClosed by RealTimeService()

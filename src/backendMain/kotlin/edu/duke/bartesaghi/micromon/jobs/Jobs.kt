@@ -66,6 +66,8 @@ object Jobs {
 		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineJob.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingJob.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalJob.Companion,
+		TomographyMissAlignTrainNodeConfig to TomographyMissAlignTrainJob.Companion,
+		TomographyMissAlignInferNodeConfig to TomographyMissAlignInferJob.Companion,
 		TomographyPickingNodeConfig to TomographyPickingJob.Companion,
 		TomographySegmentationOpenNodeConfig to TomographySegmentationOpenJob.Companion,
 		TomographySegmentationClosedNodeConfig to TomographySegmentationClosedJob.Companion,

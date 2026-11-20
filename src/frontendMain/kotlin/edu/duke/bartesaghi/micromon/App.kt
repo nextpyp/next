@@ -66,6 +66,8 @@ class App : Application() {
 				TomographyClass3dSelectionView.Companion,
 				TomographyDenoisingEvalView.Companion,
 				TomographyDenoisingTrainingView.Companion,
+				TomographyMissAlignInferView.Companion,
+				TomographyMissAlignTrainView.Companion,
 				TomographyImportDataView.Companion,
 				TomographyImportDataPureView.Companion,
 				TomographyRawDataView.Companion,

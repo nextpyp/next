@@ -91,6 +91,9 @@ interface NodeConfig {
 			/** A trained model for denoising (tomography) */
 			DenoisingModel("Denoising model"),
 
+			/** A trained model for MissAlign (tomography) */
+			MissAlignModel("MissAlign model"),
+
 			/** A trained model for denoising (single-particle) */
 			SingleParticleDenoisingModel("Denoising model"),
 

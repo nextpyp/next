@@ -121,6 +121,12 @@ object BlockViewContents {
 		register(TomographyDenoisingEvalNodeConfig) { job ->
 			TomographyDenoisingEvalView.mountBlockContent(this, project, job as TomographyDenoisingEvalData)
 		}
+		register(TomographyMissAlignTrainNodeConfig) { job ->
+			TomographyMissAlignTrainView.mountBlockContent(this, project, job as TomographyMissAlignTrainData)
+		}
+		register(TomographyMissAlignInferNodeConfig) { job ->
+			TomographyMissAlignInferView.mountBlockContent(this, project, job as TomographyMissAlignInferData)
+		}
 		register(TomographyPickingNodeConfig) { job ->
 			TomographyPickingView.mountBlockContent(this, project, job as TomographyPickingData)
 		}

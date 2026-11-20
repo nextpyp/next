@@ -62,6 +62,8 @@ object NodeConfigs {
 		TomographyMcoreRefineNodeConfig,
 		TomographyDenoisingTrainingNodeConfig,
 		TomographyDenoisingEvalNodeConfig,
+		TomographyMissAlignTrainNodeConfig,
+		TomographyMissAlignInferNodeConfig,
 		TomographyPickingNodeConfig,
 		TomographySegmentationOpenNodeConfig,
 		TomographySegmentationClosedNodeConfig,
@@ -486,6 +488,13 @@ object NodeConfigs {
 			&& inNodeConfig.id != TomographyInitialRefineRelionNodeConfig.ID
 			&& inNodeConfig.id != TomographyRelionClass3dNodeConfig.ID
 			&& inNodeConfig.id != TomographyRelionRefinementNodeConfig.ID
+		) {
+			return false
+		}
+		// MissAlign infer model input only from MissAlign train (pretrained uses PYP args).
+		if (inNodeConfig.id == TomographyMissAlignInferNodeConfig.ID
+			&& inData.id == TomographyMissAlignInferNodeConfig.inModel.id
+			&& outNodeConfig.id != TomographyMissAlignTrainNodeConfig.ID
 		) {
 			return false
 		}

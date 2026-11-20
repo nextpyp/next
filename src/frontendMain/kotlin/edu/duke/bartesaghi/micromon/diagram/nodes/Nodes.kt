@@ -69,6 +69,8 @@ object Nodes {
 		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineNode.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingNode.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalNode.Companion,
+		TomographyMissAlignTrainNodeConfig to TomographyMissAlignTrainNode.Companion,
+		TomographyMissAlignInferNodeConfig to TomographyMissAlignInferNode.Companion,
 		TomographyPickingNodeConfig to TomographyPickingNode.Companion,
 		TomographySegmentationOpenNodeConfig to TomographySegmentationOpenNode.Companion,
 		TomographySegmentationClosedNodeConfig to TomographySegmentationClosedNode.Companion,

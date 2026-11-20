@@ -87,6 +87,8 @@ object Services {
 	val tomographyMcoreRefine = TomographyMcoreRefineService()
 	val tomographyDenoisingTraining = TomographyDenoisingTrainingService()
 	val tomographyDenoisingEval = TomographyDenoisingEvalService()
+	val tomographyMissAlignTrain = TomographyMissAlignTrainService()
+	val tomographyMissAlignInfer = TomographyMissAlignInferService()
 	val tomographyPicking = TomographyPickingService()
 	val tomographySegmentationOpen = TomographySegmentationOpenService()
 	val tomographySegmentationClosed = TomographySegmentationClosedService()

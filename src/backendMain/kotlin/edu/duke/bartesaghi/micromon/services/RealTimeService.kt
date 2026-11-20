@@ -397,6 +397,10 @@ object RealTimeService {
 			tiltSeriesesService()
 		}
 
+		routing.webSocket(RealTimeServices.tomographyMissAlignInfer) {
+			tiltSeriesesService()
+		}
+
 		routing.webSocket(RealTimeServices.tomographyPicking) {
 			tiltSeriesesService()
 		}
