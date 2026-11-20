@@ -7,7 +7,7 @@ object TomographySegmentationOpenNodeConfig : NodeConfig {
 
 	override val id = ID
 	override val configId = "tomo_segment_open"
-	override val name = "Segmentation (membrain/tardis)"
+	override val name = "Segmentation (pre-trained models)"
 	override val hasFiles = true
 	
 	// TEMP: preview status during development
