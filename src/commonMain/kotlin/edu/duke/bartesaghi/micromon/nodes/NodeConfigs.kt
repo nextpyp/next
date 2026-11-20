@@ -76,6 +76,7 @@ object NodeConfigs {
 		TomographyParticlesTrainNodeConfig,
 		TomographyParticlesEvalNodeConfig,
 		TomographyFulltiltEvalNodeConfig,
+		TomographyEasymodeEvalNodeConfig,
 		TomographyDrgnTrainNodeConfig,
 		TomographyDrgnEvalNodeConfig,
 		TomographyDrgnEvalVolsNodeConfig,

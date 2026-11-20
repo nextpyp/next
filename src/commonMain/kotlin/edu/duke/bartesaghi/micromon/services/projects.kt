@@ -616,6 +616,7 @@ interface JobData {
 					subclass(TomographyParticlesTrainData::class)
 					subclass(TomographyParticlesEvalData::class)
 					subclass(TomographyFulltiltEvalData::class)
+					subclass(TomographyEasymodeEvalData::class)
 					subclass(TomographyDrgnTrainData::class)
 					subclass(TomographyDrgnEvalData::class)
 					subclass(TomographyDrgnEvalVolsData::class)
@@ -711,6 +712,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographyParticlesTrainData -> args
 	is TomographyParticlesEvalData -> args
 	is TomographyFulltiltEvalData -> args
+	is TomographyEasymodeEvalData -> args
 	is TomographyDrgnTrainData -> args
 	is TomographyDrgnEvalData -> args
 	is TomographyDrgnEvalVolsData -> args

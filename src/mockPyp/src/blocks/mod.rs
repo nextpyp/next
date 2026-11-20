@@ -14,6 +14,7 @@ mod tomo_milo_train;
 mod tomo_milo_eval;
 mod tomo_particles_eval;
 mod tomo_fulltilt_eval;
+mod tomo_easymode_eval;
 mod tomo_particles_train;
 mod tomo_coarse_refinement;
 mod tomo_import;
@@ -94,6 +95,8 @@ pub fn run(web: &Web, block_id: &str, args: &mut Args, args_config: &ArgsConfig,
 		tomo_particles_eval::run(web, args, args_config)
 	} else if block_id == tomo_fulltilt_eval::BLOCK_ID {
 		tomo_fulltilt_eval::run(web, args, args_config)
+	} else if block_id == tomo_easymode_eval::BLOCK_ID {
+		tomo_easymode_eval::run(web, args, args_config)
 	} else if block_id == tomo_coarse_refinement::BLOCK_ID {
 		tomo_coarse_refinement::run(web, args, args_config)
 	} else if block_id == tomo_import::BLOCK_ID {

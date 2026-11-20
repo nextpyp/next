@@ -80,6 +80,7 @@ object Jobs {
 		TomographyParticlesTrainNodeConfig to TomographyParticlesTrainJob.Companion,
 		TomographyParticlesEvalNodeConfig to TomographyParticlesEvalJob.Companion,
 		TomographyFulltiltEvalNodeConfig to TomographyFulltiltEvalJob.Companion,
+		TomographyEasymodeEvalNodeConfig to TomographyEasymodeEvalJob.Companion,
 		TomographyDrgnTrainNodeConfig to TomographyDrgnTrainJob.Companion,
 		TomographyDrgnEvalNodeConfig to TomographyDrgnEvalJob.Companion,
 		TomographyDrgnEvalVolsNodeConfig to TomographyDrgnEvalVolsJob.Companion,

@@ -96,6 +96,7 @@ object RealTimeServices {
 	val tomographyPickingClosed by RealTimeService()
 	val tomographyParticlesEval by RealTimeService()
 	val tomographyFulltiltEval by RealTimeService()
+	val tomographyEasymodeEval by RealTimeService()
 	val tomographyMiloEval by RealTimeService()
 	val tomographySessionData by RealTimeService()
 	val tomographyDrgnTrain by RealTimeService()

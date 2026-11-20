@@ -891,6 +891,7 @@ class ArgsInputs(
 							is SingleParticlePreprocessingNode,
 							is TomographyPreprocessingNode,
 							is TomographyPickingNode,
+							is TomographyEasymodeEvalNode,
 							is TomographyParticlesEvalNode -> Paths.join(it.jobDir, "frealign")
 
 							is SingleParticleCoarseRefinementNode,

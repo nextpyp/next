@@ -16,6 +16,7 @@ object LegacyPickingExtract {
 		"tomo_par_close",
 		"tomo_particles_eval",
 		"tomo_fulltilt_eval",
+		"tomo_easymode_eval",
 		"tomo_milo_eval"
 	)
 

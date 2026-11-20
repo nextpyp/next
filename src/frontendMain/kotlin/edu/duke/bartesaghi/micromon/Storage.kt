@@ -245,6 +245,7 @@ object Storage {
 	var tomographyPickingClosedTabIndex by IntStorageItem("tomographyPickingClosedTabIndex")
 	var tomographyParticlesEvalTabIndex by IntStorageItem("tomographyParticlesEvalTabIndex")
 	var tomographyFulltiltEvalTabIndex by IntStorageItem("tomographyFulltiltEvalTabIndex")
+	var tomographyEasymodeEvalTabIndex by IntStorageItem("tomographyEasymodeEvalTabIndex")
 	var tomographyDenoisingTrainingTabIndex by IntStorageItem("tomographyDenoisingTrainingTabIndex")
 	var tomographyDenoisingEvalTabIndex by IntStorageItem("tomographyDenoisingEvalTabIndex")
 	var tomographyMissAlignTrainTabIndex by IntStorageItem("tomographyMissAlignTrainTabIndex")

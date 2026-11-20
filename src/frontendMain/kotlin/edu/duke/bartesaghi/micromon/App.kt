@@ -75,6 +75,7 @@ class App : Application() {
 				TomographyMergeDataView.Companion,
 				TomographyMergeParticlesView.Companion,
 				TomographyFulltiltEvalView.Companion,
+				TomographyEasymodeEvalView.Companion,
 				TomographyMiloEvalView.Companion,
 				TomographyMiloTrainView.Companion,
 				TomographyParticlesEvalView.Companion,

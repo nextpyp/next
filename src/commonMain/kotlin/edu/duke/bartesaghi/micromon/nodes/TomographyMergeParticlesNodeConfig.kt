@@ -29,6 +29,7 @@ object TomographyMergeParticlesNodeConfig : NodeConfig {
 		TomographyPickingOpenNodeConfig.ID,
 		TomographyPickingClosedNodeConfig.ID,
 		TomographyMiloEvalNodeConfig.ID,
+		TomographyEasymodeEvalNodeConfig.ID,
 		TomographyPreprocessingNodeConfig.ID,
 		ID
 	)

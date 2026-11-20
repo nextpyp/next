@@ -249,6 +249,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(TomographyParticlesTrainServiceManager)
 		applyRoutes(TomographyParticlesEvalServiceManager)
 		applyRoutes(TomographyFulltiltEvalServiceManager)
+		applyRoutes(TomographyEasymodeEvalServiceManager)
 		applyRoutes(TomographyDrgnTrainServiceManager)
 		applyRoutes(TomographyDrgnEvalServiceManager)
 		applyRoutes(TomographyDrgnEvalVolsServiceManager)

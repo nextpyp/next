@@ -99,6 +99,7 @@ object Services {
 	val tomographyParticlesTrain = TomographyParticlesTrainService()
 	val tomographyParticlesEval = TomographyParticlesEvalService()
 	val tomographyFulltiltEval = TomographyFulltiltEvalService()
+	val tomographyEasymodeEval = TomographyEasymodeEvalService()
 	val tomographyDrgnTrain = TomographyDrgnTrainService()
 	val tomographyDrgnEval = TomographyDrgnEvalService()
 	val tomographyDrgnEvalVols = TomographyDrgnEvalVolsService()

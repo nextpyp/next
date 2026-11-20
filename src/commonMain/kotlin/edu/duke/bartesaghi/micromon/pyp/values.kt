@@ -417,6 +417,10 @@ val Args.detectFulltiltUseDenoised: Arg
 	get() = argOrThrow("detect_fulltilt", "use_denoised")
 val ArgValues.detectFulltiltUseDenoised: Boolean?
 	get() = getOrDefault(args.detectFulltiltUseDenoised) as Boolean
+val Args.detectEasymodeUseDenoised: Arg
+	get() = argOrThrow("detect_easymode", "use_denoised")
+val ArgValues.detectEasymodeUseDenoised: Boolean?
+	get() = getOrDefault(args.detectEasymodeUseDenoised) as Boolean
 
 val Args.detectMiloUseDenoised: Arg
 	get() = argOrThrow("detect_milo", "use_denoised")

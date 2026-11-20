@@ -163,6 +163,9 @@ object BlockViewContents {
 		register(TomographyFulltiltEvalNodeConfig) { job ->
 			TomographyFulltiltEvalView.mountBlockContent(this, project, job as TomographyFulltiltEvalData)
 		}
+		register(TomographyEasymodeEvalNodeConfig) { job ->
+			TomographyEasymodeEvalView.mountBlockContent(this, project, job as TomographyEasymodeEvalData)
+		}
 		register(TomographyDrgnTrainNodeConfig) { job ->
 			TomographyDrgnTrainView.mountBlockContent(this, project, job as TomographyDrgnTrainData)
 		}
