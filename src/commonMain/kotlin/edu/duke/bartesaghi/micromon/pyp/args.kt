@@ -1047,6 +1047,19 @@ sealed class ArgInput {
 	}
 
 	/**
+	 * Helps the user pick an easymode network (*.h5 easymode model or *.scnm Ais model)
+	 */
+	@Serializable
+	class EasymodeModel : ArgInput() {
+
+		companion object {
+			const val id = "easymodeModel"
+		}
+
+		override val argInputId = id
+	}
+
+	/**
 	 * Helps the user pick an initial model for 3D refinement from previous job outputs
 	 */
 	@Serializable

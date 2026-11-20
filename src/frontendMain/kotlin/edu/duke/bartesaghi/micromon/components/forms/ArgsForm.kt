@@ -961,6 +961,7 @@ class ArgsInputs(
 					is ArgInput.TopazTrainedModel -> ArgInputFile(arg, "*.sav", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.IsonetTrainedModel -> ArgInputFile(arg, "*.h5", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.Isonet2TrainedModel -> ArgInputFile(arg, "*.pt", outNodes) { Paths.join(it.jobDir, "train") }
+					is ArgInput.EasymodeModel -> ArgInputFile(arg, "*.h5|*.scnm")
 					is ArgInput.CryocareTrainedModel -> ArgInputFile(arg, "*.tar.gz", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.MilopypEvalCoordinates -> ArgInputFile(arg, "*.gzip", outNodes) { Paths.join(it.jobDir, "train") }
 					is ArgInput.MilopypPatches -> ArgInputFile(arg, "*.npz", outNodes) { Paths.join(it.jobDir, "train") }

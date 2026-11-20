@@ -236,6 +236,7 @@ fun TomlTable.getInput(key: String): ArgInput? {
 		ArgInput.TopazTrainedModel.id -> ArgInput.TopazTrainedModel()
 		ArgInput.IsonetTrainedModel.id -> ArgInput.IsonetTrainedModel()
 		ArgInput.Isonet2TrainedModel.id -> ArgInput.Isonet2TrainedModel()
+		ArgInput.EasymodeModel.id -> ArgInput.EasymodeModel()
 		ArgInput.CryocareTrainedModel.id -> ArgInput.CryocareTrainedModel()
 		ArgInput.MilopypEvalCoordinates.id -> ArgInput.MilopypEvalCoordinates()
 		ArgInput.MilopypPatches.id -> ArgInput.MilopypPatches()
