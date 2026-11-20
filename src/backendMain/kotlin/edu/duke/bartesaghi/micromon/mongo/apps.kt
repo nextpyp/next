@@ -4,7 +4,6 @@ import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.Filters
 import edu.duke.bartesaghi.micromon.auth.AppTokenInfo
 import edu.duke.bartesaghi.micromon.auth.AppTokenRequest
-import edu.duke.bartesaghi.micromon.toObjectId
 import org.bson.Document
 
 
@@ -24,7 +23,7 @@ class AppTokens(db: MongoDatabase) {
 		Filters.eq("userId", userId)
 
 	private fun filter(tokenId: String) =
-		Filters.eq("_id", tokenId.toObjectId())
+		tokenId.toObjectIdEqFilterOrNone("_id")
 
 	fun getAll(userId: String): List<AppTokenInfo> =
 		collection.find(filterAll(userId)).useCursor { cursor ->
@@ -81,7 +80,7 @@ class AppTokenRequests(db: MongoDatabase) {
 		Filters.eq("userId", userId)
 
 	private fun filter(requestId: String) =
-		Filters.eq("_id", requestId.toObjectId())
+		requestId.toObjectIdEqFilterOrNone("_id")
 
 	fun getAll(userId: String): List<AppTokenRequest> =
 		collection.find(filterAll(userId)).useCursor { cursor ->

@@ -8,7 +8,8 @@ import com.mongodb.client.model.UpdateOptions
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.cluster.logErrorPattern
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
-import edu.duke.bartesaghi.micromon.toObjectId
+import edu.duke.bartesaghi.micromon.toObjectIdOrNull
+import edu.duke.bartesaghi.micromon.toObjectIdOrThrow
 import edu.duke.bartesaghi.micromon.toStringId
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -40,7 +41,7 @@ class ClusterJobs(db: MongoDatabase) {
 			collection.deleteMany(Document())
 
 		fun filter(id: String) =
-			Filters.eq("_id", id.toObjectId())
+			id.toObjectIdEqFilterOrNone("_id")
 
 		/**
 		 * One array element's command strings, and the commands field's type.
@@ -71,13 +72,7 @@ class ClusterJobs(db: MongoDatabase) {
 			if (ids.isEmpty()) {
 				return emptyMap()
 			}
-			val objectIds = ids.mapNotNull { id ->
-				try {
-					id.toObjectId()
-				} catch (_: Throwable) {
-					null
-				}
-			}
+			val objectIds = ids.mapNotNull { id -> id.toObjectIdOrNull() }
 			if (objectIds.isEmpty()) {
 				return emptyMap()
 			}
@@ -134,7 +129,7 @@ class ClusterJobs(db: MongoDatabase) {
 
 			val doc = Document().apply {
 				if (id != null) {
-					set("_id", id.toObjectId())
+					set("_id", id.toObjectIdOrThrow())
 				}
 				doccer()
 			}

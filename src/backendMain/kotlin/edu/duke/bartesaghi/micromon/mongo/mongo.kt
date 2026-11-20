@@ -13,7 +13,8 @@ import com.mongodb.client.model.ReplaceOptions
 import edu.duke.bartesaghi.micromon.base62Decode
 import edu.duke.bartesaghi.micromon.base62Encode
 import edu.duke.bartesaghi.micromon.mongo.migrations.Migrations
-import edu.duke.bartesaghi.micromon.toObjectId
+import edu.duke.bartesaghi.micromon.toObjectIdOrNull
+import edu.duke.bartesaghi.micromon.toObjectIdOrThrow
 import edu.duke.bartesaghi.micromon.toStringId
 import org.bson.Document
 import java.util.concurrent.TimeUnit
@@ -402,8 +403,25 @@ fun <T> MongoCollection<Document>.create(creator: (String) -> Pair<T,Document>):
 		val id = createId()
 		val (thing, doc) = creator(id)
 		replaceOne(
-			Filters.eq("_id", id.toObjectId()),
+			id.toObjectIdEqFilterOrThrow("_id"),
 			doc
 		)
 		thing
 	}
+
+
+/**
+ * Returns a database filter that matches zero documents
+ */
+fun neverFilter() =
+	Filters.expr(Document().apply {
+		this["\$eq"] = listOf(0, 1)
+	})
+
+fun String.toObjectIdEqFilterOrThrow(fieldName: String) =
+	Filters.eq(fieldName, toObjectIdOrThrow() )
+
+fun String.toObjectIdEqFilterOrNone(fieldName: String) =
+	this.toObjectIdOrNull()
+		?.let { Filters.eq(fieldName, it ) }
+		?: neverFilter()

@@ -44,7 +44,7 @@ class TomographySession(
 		private fun TomographySessionArgs.toDoc() = Document().also { doc ->
 			doc["name"] = name
 			doc["path"] = path
-			doc["groupId"] = groupId
+			doc["groupId"] = groupId.checkValidObjectId()
 			doc["values"] = values
 		}
 

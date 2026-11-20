@@ -7,7 +7,7 @@ import com.mongodb.client.model.UpdateOptions
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.Group
 import edu.duke.bartesaghi.micromon.User
-import edu.duke.bartesaghi.micromon.toObjectId
+import edu.duke.bartesaghi.micromon.toObjectIdOrNull
 import edu.duke.bartesaghi.micromon.toStringId
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -157,7 +157,7 @@ class Groups(db: MongoDatabase) {
 	private val collection = db.getCollection("groups")
 
 	private fun filter(groupId: String) =
-		Filters.eq("_id", groupId.toObjectId())
+		groupId.toObjectIdEqFilterOrNone("_id")
 
 	/**
 	 * Creates a new group that is a copy of the given group,

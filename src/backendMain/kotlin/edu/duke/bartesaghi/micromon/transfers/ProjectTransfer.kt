@@ -22,6 +22,8 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
+import edu.duke.bartesaghi.micromon.mongo.toObjectIdEqFilterOrNone
+import edu.duke.bartesaghi.micromon.mongo.toObjectIdEqFilterOrThrow
 import edu.duke.bartesaghi.micromon.mongo.useCursor
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.projects.Project
@@ -47,7 +49,7 @@ import edu.duke.bartesaghi.micromon.services.ProjectTransferStatus
 import edu.duke.bartesaghi.micromon.services.TomographyPickingArgs
 import edu.duke.bartesaghi.micromon.services.TransferBlockPreview
 import edu.duke.bartesaghi.micromon.slowIOs
-import edu.duke.bartesaghi.micromon.toObjectId
+import edu.duke.bartesaghi.micromon.toObjectIdOrThrow
 import edu.duke.bartesaghi.micromon.toStringId
 import io.kvision.remote.ServiceException
 import kotlinx.coroutines.launch
@@ -117,7 +119,8 @@ class ProjectTransfer(
 	 * the document would turn that cancel into a failure.
 	 */
 	fun save(): Boolean {
-		val kept = collection.find(Filters.eq("_id", id.toObjectId())).useCursor { it.firstOrNull() }
+		val kept = collection.find(id.toObjectIdEqFilterOrThrow("_id"))
+			.useCursor { it.firstOrNull() }
 		if (clusterJobId.isNullOrBlank()) {
 			val existingId = kept?.getString("clusterJobId")
 			if (!existingId.isNullOrBlank()) {
@@ -130,12 +133,16 @@ class ProjectTransfer(
 		if (stored != null && stored != status && !stored.isActive()) {
 			return false
 		}
-		collection.replaceOne(Filters.eq("_id", id.toObjectId()), toDoc(), ReplaceOptions().upsert(true))
+		collection.replaceOne(
+			id.toObjectIdEqFilterOrThrow("_id"),
+			toDoc(),
+			ReplaceOptions().upsert(true)
+		)
 		return true
 	}
 
 	private fun toDoc() = Document().apply {
-		this["_id"] = id.toObjectId()
+		this["_id"] = id.toObjectIdOrThrow()
 		this["kind"] = kind.name
 		this["userId"] = userId
 		this["projectId"] = projectId
@@ -180,11 +187,9 @@ class ProjectTransfer(
 		}
 
 		fun get(transferId: String): ProjectTransfer? =
-			try {
-				collection.find(Filters.eq("_id", transferId.toObjectId())).useCursor { it.firstOrNull() }
-			} catch (_: Throwable) {
-				null
-			}?.let { fromDoc(it) }
+			collection.find(transferId.toObjectIdEqFilterOrNone("_id"))
+				.useCursor { it.firstOrNull() }
+				?.let { fromDoc(it) }
 
 		fun listForProject(userId: String, projectId: String): List<ProjectTransfer> =
 			collection.find(Filters.and(Filters.eq("userId", userId), Filters.eq("projectId", projectId)))

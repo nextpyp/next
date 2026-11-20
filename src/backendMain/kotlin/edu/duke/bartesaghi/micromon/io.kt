@@ -556,8 +556,20 @@ fun ByteArray.base62Encode(): String =
 fun String.base62Decode(): ByteArray =
 	Base62.createInstance().decode(this.toByteArray(Charsets.UTF_8))
 
-fun String.toObjectId(): ObjectId =
-	ObjectId(base62Decode())
+fun String.toObjectIdOrNull(): ObjectId? =
+	try {
+		ObjectId(base62Decode())
+	} catch (_: Throwable) {
+		null
+	}
+
+fun String.toObjectIdOrThrow(): ObjectId =
+	toObjectIdOrNull() ?: throw Error("Not a valid ObjectID: $this")
+
+fun String.checkValidObjectId(): String {
+	toObjectIdOrThrow()
+	return this
+}
 
 fun ObjectId.toStringId(): String =
 	toByteArray().base62Encode()

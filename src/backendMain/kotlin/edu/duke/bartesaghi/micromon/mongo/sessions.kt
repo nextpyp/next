@@ -27,7 +27,7 @@ class Sessions(db: MongoDatabase) {
 	}
 
 	fun filter(sessionId: String) =
-		Filters.eq("_id", sessionId.toObjectId())
+		sessionId.toObjectIdEqFilterOrNone("_id")
 
 	fun get(sessionId: String) =
 		collection.find(filter(sessionId)).useCursor { cursor ->
@@ -185,7 +185,7 @@ class SessionExports(db: MongoDatabase) {
 	}
 
 	fun filter(exportId: String) =
-		Filters.eq("_id", exportId.toObjectId())
+		exportId.toObjectIdEqFilterOrNone("_id")
 
 	fun get(exportId: String) =
 		collection.find(filter(exportId)).useCursor { cursor ->

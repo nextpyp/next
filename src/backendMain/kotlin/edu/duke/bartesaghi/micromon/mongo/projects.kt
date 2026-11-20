@@ -227,7 +227,7 @@ class Jobs(db: MongoDatabase) {
 	}
 
 	fun filter(jobId: String) =
-		Filters.eq("_id", jobId.toObjectId())
+		jobId.toObjectIdEqFilterOrNone("_id")
 
 	fun filterInProject(userId: String, projectId: String) =
 		Filters.and(
@@ -244,13 +244,7 @@ class Jobs(db: MongoDatabase) {
 		if (jobIds.isEmpty()) {
 			return emptyMap()
 		}
-		val objectIds = jobIds.mapNotNull { id ->
-			try {
-				id.toObjectId()
-			} catch (_: Throwable) {
-				null
-			}
-		}
+		val objectIds = jobIds.mapNotNull { id -> id.toObjectIdOrNull() }
 		if (objectIds.isEmpty()) {
 			return emptyMap()
 		}
