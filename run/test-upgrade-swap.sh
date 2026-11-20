@@ -4741,14 +4741,16 @@ cat > "$IDLE" << 'EOF'
 printf '%s\n' 'No nextPYP jobs are running.'
 EOF
 chmod +x "$IDLE"
-NP_HERE=$PRUNE NP_CONTAINERS=$PRUNE/containers NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
+NP_HERE=$PRUNE NP_LOCAL=$PRUNE NP_SHARED_EXEC=$PRUNE NP_CONTAINERS=$PRUNE/containers \
+	NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
 	np_prune --when-idle >"$SCRATCH/svc-prune.out" 2>&1
 [ ! -f "$PRUNE/containers/pyp-1.0.0.sif" ] || fail "the service account could not prune when idle: $(cat "$SCRATCH/svc-prune.out")"
 [ -f "$PRUNE/containers/pyp-1.2.0.sif" ] || fail "prune removed the live container"
 printf 'old\n' > "$PRUNE/containers/pyp-1.0.0.sif"
 chmod a-w "$PRUNE/containers"
 rc=0
-NP_HERE=$PRUNE NP_CONTAINERS=$PRUNE/containers NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
+NP_HERE=$PRUNE NP_LOCAL=$PRUNE NP_SHARED_EXEC=$PRUNE NP_CONTAINERS=$PRUNE/containers \
+	NP_SCRIPT=$IDLE NP_USER_NAME=nextpyp \
 	np_prune --when-idle >"$SCRATCH/svc-prune-ro.out" 2>&1 || rc=$?
 chmod u+w "$PRUNE/containers"
 [ "$rc" = 0 ] || fail "an unwritable prune exited $rc"
