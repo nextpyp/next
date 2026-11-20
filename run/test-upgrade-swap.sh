@@ -3266,6 +3266,24 @@ cmp -s "$PLAIN/workflows/plain.toml" <(printf 'newer\n') || fail "an unmodified 
 [ ! -e "$PLAIN/workflows/plain.toml.new" ] || fail "an unmodified workflow produced a release copy"
 grep -q 'name>.new' "$(cd "$ROOT/../.." && pwd)/pyp/docs/start/upgrade.rst" || fail "the upgrade page does not name the release copy"
 
+echo "106b. a reused version name replaces previous/\$old/workflows instead of nesting"
+REUSE=$SCRATCH/reuse-tree
+mkdir -p "$REUSE/workflows" "$REUSE/.staging/test/workflows" "$REUSE/previous/test/workflows"
+printf 'live\n' > "$REUSE/workflows/job.toml"
+printf 'staged\n' > "$REUSE/.staging/test/workflows/job.toml"
+printf 'stale\n' > "$REUSE/previous/test/workflows/job.toml"
+# A prior failed upgrade already nested once.
+mkdir -p "$REUSE/previous/test/workflows/workflows"
+printf 'nested\n' > "$REUSE/previous/test/workflows/workflows/job.toml"
+: > "$REUSE/journal"
+: > "$REUSE/sums"
+NP_HERE=$REUSE NP_JOURNAL=$REUSE/journal NP_FILE_SUMS=$REUSE/sums \
+	np_swap_editable_dir workflows "$REUSE/.staging/test" test
+cmp -s "$REUSE/workflows/job.toml" <(printf 'staged\n') || fail "the staged workflow was not installed"
+cmp -s "$REUSE/previous/test/workflows/job.toml" <(printf 'live\n') || fail "the live workflow was not stashed"
+[ ! -e "$REUSE/previous/test/workflows/workflows" ] || fail "a reused version nested workflows under previous/"
+[ ! -e "$REUSE/workflows/workflows" ] || fail "a reused version nested workflows under the live tree"
+
 echo "107. activation refreshes per-user processors, and one failure is not fatal"
 UP=$SCRATCH/user-procs
 mkdir -p "$UP/shared/user-processors" "$UP/install"

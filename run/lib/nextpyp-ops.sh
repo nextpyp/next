@@ -1201,7 +1201,7 @@ np_restore_local_edits() { # saved tree, installed tree, relative prefix
 }
 
 np_swap_editable_dir() { # relative dir, staging dir, previous version
-	local rel=$1 stage=$2 old=$3 src
+	local rel=$1 stage=$2 old=$3 src dest
 	src=$stage/$rel
 	[ -d "$src" ] || return 0
 	# prefetch creates the directory even when the release has no files in it.
@@ -1210,7 +1210,14 @@ np_swap_editable_dir() { # relative dir, staging dir, previous version
 	fi
 	mkdir -p "$NP_HERE/previous/$old"
 	if [ -d "$NP_HERE/$rel" ]; then
-		np_mv "$NP_HERE/$rel" "$NP_HERE/previous/$old/$rel"
+		dest=$NP_HERE/previous/$old/$rel
+		# Rolling channels reuse the version name (test, nightly). A previous
+		# upgrade already left previous/$old/$rel, and mv into that directory
+		# nests as $rel/$rel ("Directory not empty" on the next run).
+		if [ -e "$dest" ] || [ -L "$dest" ]; then
+			rm -rf -- "$dest"
+		fi
+		np_mv "$NP_HERE/$rel" "$dest"
 	fi
 	np_mv "$src" "$NP_HERE/$rel"
 	if [ -d "$NP_HERE/previous/$old/$rel" ]; then
