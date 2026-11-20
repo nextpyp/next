@@ -504,24 +504,28 @@ afterEvaluate {
 		create("frontendArchive", Jar::class).apply {
 
 			// if we're building for development, put webpack in development mode
-			val webpackTask = if (isDevBuildTask) {
-				"frontendBrowserDevelopmentWebpack"
-			} else {
-				"frontendBrowserProductionWebpack"
-			}
+			val webpackTask = project.tasks.getByName(
+				if (isDevBuildTask) {
+					"frontendBrowserDevelopmentWebpack"
+				} else {
+					"frontendBrowserProductionWebpack"
+				},
+				KotlinWebpack::class
+			)
+
+			// need to pass extra arguments to modern NodeJS to work with the old webpack tools
+			webpackTask.nodeArgs.add("--openssl-legacy-provider")
 
 			dependsOn(webpackTask)
 			group = "package"
 			archiveAppendix.set("frontend")
-			val distribution =
-				project.tasks.getByName(webpackTask, KotlinWebpack::class).destinationDirectory
-			from(distribution) {
+			from(webpackTask.destinationDirectory) {
 				include("*.*")
 			}
 			from(webDir)
 			duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 			into("/assets")
-			inputs.files(distribution, webDir)
+			inputs.files(webpackTask.destinationDirectory, webDir)
 			outputs.file(archiveFile)
 			manifest {
 				attributes(
