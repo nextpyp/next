@@ -459,10 +459,13 @@ tasks.withType<Test>().configureEach {
 
 
 fun getNodeJsBinaryExecutable(): String {
-	val nodeDir = NodeJsRootPlugin.apply(rootProject).nodeJsSetupTaskProvider.get().destination
+	val nodePlugin = NodeJsRootPlugin.apply(rootProject)
+	// need to use a modern version of to build things now I guess
+	nodePlugin.nodeVersion = "26.13.1" // LTS release as of 2026-Nov-20
+	val nodeDir = nodePlugin.nodeJsSetupTaskProvider.get().destination
 	val isWindows = System.getProperty("os.name").lowercase().contains("windows")
 	val nodeBinDir = if (isWindows) nodeDir else nodeDir.resolve("bin")
-	val command = NodeJsRootPlugin.apply(rootProject).nodeCommand
+	val command = nodePlugin.nodeCommand
 	val finalCommand = if (isWindows && command == "node") "node.exe" else command
 	return nodeBinDir.resolve(finalCommand).absolutePath
 }
