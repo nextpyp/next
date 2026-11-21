@@ -10,11 +10,13 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.diagram.nodes.deduplicate
 import edu.duke.bartesaghi.micromon.diagram.nodes.lazyLoadsDisplayCounts
 import edu.duke.bartesaghi.micromon.diagram.nodes.runProjectJobs
+import edu.duke.bartesaghi.micromon.nodes.BlockStage
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
 import edu.duke.bartesaghi.micromon.nodes.WorkflowSource
 import edu.duke.bartesaghi.micromon.nodes.WorkflowType
+import edu.duke.bartesaghi.micromon.nodes.blockStage
 import edu.duke.bartesaghi.micromon.nodes.compatibleWith
 import edu.duke.bartesaghi.micromon.nodes.standalone
 import edu.duke.bartesaghi.micromon.pyp.*
@@ -2002,14 +2004,18 @@ class ProjectView(val project: ProjectData) : View {
 			if (rows.isEmpty()) {
 				div("No blocks available.", classes = setOf("import-data-empty"))
 			} else {
-				for ((usingNode, input) in rows) {
-					useDataOptionCard(
-						node = usingNode,
-						description = blocksByConfigId[usingNode.configId]?.description,
-						enabled = usingNode.enabled
-					) {
-						closePopup()
-						createBlock(usingNode, sourceNode, sourceData, input)
+				val groups = BlockStage.group(rows, { (cfg, _) -> cfg.blockStage() }) { (cfg, _) -> cfg.name }
+				for ((stage, group) in groups) {
+					div(stage.displayName, classes = setOf("use-data-stage-header"))
+					for ((usingNode, input) in group) {
+						useDataOptionCard(
+							node = usingNode,
+							description = blocksByConfigId[usingNode.configId]?.description,
+							enabled = usingNode.enabled
+						) {
+							closePopup()
+							createBlock(usingNode, sourceNode, sourceData, input)
+						}
 					}
 				}
 			}

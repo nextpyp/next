@@ -7,10 +7,12 @@ import edu.duke.bartesaghi.micromon.components.forms.enableClickIf
 import edu.duke.bartesaghi.micromon.components.forms.onEnter
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
+import edu.duke.bartesaghi.micromon.nodes.BlockStage
 import edu.duke.bartesaghi.micromon.nodes.CompatibleWorkflow
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.WorkflowData
+import edu.duke.bartesaghi.micromon.nodes.blockStage
 import edu.duke.bartesaghi.micromon.nodes.compatibleWith
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.ProjectData
@@ -176,7 +178,7 @@ object BlockActionsMenu {
 			.distinctBy { it.inConfig.configId }
 	}
 
-	/** Nested menu items for [listAddBlockEntries], grouped Regular / Workflows / Legacy / Preview. */
+	/** Nested menu items for [listAddBlockEntries], grouped by stage within Regular / Legacy / Preview. */
 	fun addBlockMenuChildren(
 		node: Node,
 		onCreate: (
@@ -204,7 +206,7 @@ object BlockActionsMenu {
 
 		val byStatus = distinctEntries.groupBy { it.inConfig.status }
 		fun section(status: NodeConfig.NodeStatus) =
-			byStatus[status].orEmpty().sortedBy { it.inConfig.name }
+			byStatus[status].orEmpty()
 
 		val regular = section(NodeConfig.NodeStatus.Regular)
 		val legacy = section(NodeConfig.NodeStatus.Legacy)
@@ -232,12 +234,24 @@ object BlockActionsMenu {
 			onCreateWorkflow?.invoke(entry.workflow, node, entry.outData, entry.inData)
 		}
 
-		return buildList {
-			for (entry in regular) {
-				add(entryItem(entry))
+		fun MutableList<RowActionsMenu.Item>.addStageGrouped(entries: List<AddBlockEntry>) {
+			val groups = BlockStage.group(entries, { it.inConfig.blockStage() }) { it.inConfig.name }
+			for ((index, pair) in groups.withIndex()) {
+				val (stage, group) = pair
+				if (index > 0) {
+					add(RowActionsMenu.Item("", "", isSeparator = true))
+				}
+				add(RowActionsMenu.Item(stage.displayName, "", isHeader = true))
+				for (entry in group) {
+					add(entryItem(entry))
+				}
 			}
+		}
+
+		return buildList {
+			addStageGrouped(regular)
 			if (workflows.isNotEmpty()) {
-				if (regular.isNotEmpty()) {
+				if (isNotEmpty()) {
 					add(RowActionsMenu.Item("", "", isSeparator = true))
 				}
 				add(RowActionsMenu.Item("Workflows", "", isHeader = true))
@@ -246,22 +260,18 @@ object BlockActionsMenu {
 				}
 			}
 			if (legacy.isNotEmpty()) {
-				if (regular.isNotEmpty() || workflows.isNotEmpty()) {
+				if (isNotEmpty()) {
 					add(RowActionsMenu.Item("", "", isSeparator = true))
 				}
 				add(RowActionsMenu.Item("Legacy", "", isHeader = true))
-				for (entry in legacy) {
-					add(entryItem(entry))
-				}
+				addStageGrouped(legacy)
 			}
 			if (preview.isNotEmpty()) {
-				if (regular.isNotEmpty() || workflows.isNotEmpty() || legacy.isNotEmpty()) {
+				if (isNotEmpty()) {
 					add(RowActionsMenu.Item("", "", isSeparator = true))
 				}
 				add(RowActionsMenu.Item("Preview", "", isHeader = true))
-				for (entry in preview) {
-					add(entryItem(entry))
-				}
+				addStageGrouped(preview)
 			}
 		}
 	}
@@ -297,7 +307,7 @@ object BlockActionsMenu {
 		val distinctEntries = listAddBlockEntries(node)
 		val byStatus = distinctEntries.groupBy { it.inConfig.status }
 		fun section(status: NodeConfig.NodeStatus) =
-			byStatus[status].orEmpty().sortedBy { it.inConfig.name }
+			byStatus[status].orEmpty()
 
 		val regular = section(NodeConfig.NodeStatus.Regular)
 		val legacy = section(NodeConfig.NodeStatus.Legacy)
@@ -328,9 +338,21 @@ object BlockActionsMenu {
 					}
 			}
 
-			for (entry in regular) {
-				addEntry(entry)
+			fun addStageGrouped(entries: List<AddBlockEntry>, leadSeparator: Boolean) {
+				val groups = BlockStage.group(entries, { it.inConfig.blockStage() }) { it.inConfig.name }
+				for ((index, pair) in groups.withIndex()) {
+					val (stage, group) = pair
+					if (leadSeparator || index > 0) {
+						separator()
+					}
+					header(stage.displayName)
+					for (entry in group) {
+						addEntry(entry)
+					}
+				}
 			}
+
+			addStageGrouped(regular, leadSeparator = false)
 			if (workflows.isNotEmpty()) {
 				if (regular.isNotEmpty()) {
 					separator()
@@ -345,18 +367,14 @@ object BlockActionsMenu {
 					separator()
 				}
 				header("Legacy")
-				for (entry in legacy) {
-					addEntry(entry)
-				}
+				addStageGrouped(legacy, leadSeparator = false)
 			}
 			if (preview.isNotEmpty()) {
 				if (regular.isNotEmpty() || workflows.isNotEmpty() || legacy.isNotEmpty()) {
 					separator()
 				}
 				header("Preview")
-				for (entry in preview) {
-					addEntry(entry)
-				}
+				addStageGrouped(preview, leadSeparator = false)
 			}
 		}
 	}

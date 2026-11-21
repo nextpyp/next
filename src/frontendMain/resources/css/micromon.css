@@ -10887,6 +10887,20 @@ div.project-view div.use-data-popup.import-data-options {
 	max-width: min(70vw, 420px);
 }
 
+div.project-view div.use-data-popup .use-data-stage-header {
+	margin: 4px 2px 0;
+	padding: 0 2px;
+	font-size: 72%;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-muted, #8b93a7);
+}
+
+div.project-view div.use-data-popup .use-data-stage-header:first-child {
+	margin-top: 0;
+}
+
 div.project-view div.use-data-popup .use-data-option {
 	align-items: center;
 	gap: 10px;

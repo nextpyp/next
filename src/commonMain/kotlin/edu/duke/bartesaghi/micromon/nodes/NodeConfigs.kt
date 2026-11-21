@@ -101,6 +101,8 @@ object NodeConfigs {
 		if (duplicatedIds.isNotEmpty()) {
 			throw Error("Node IDs should be unique! Duplicated ids: $duplicatedIds")
 		}
+
+		BlockStage.assertCovers(this)
 	}
 
 	private val nodesLookup = nodes.associateBy { it.id }
