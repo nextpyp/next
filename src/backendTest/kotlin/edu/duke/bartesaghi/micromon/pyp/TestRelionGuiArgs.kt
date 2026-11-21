@@ -486,8 +486,8 @@ class TestRelionGuiArgs : FunSpec({
 		tilt.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
 
 		val threadsPerRank = args.arg("slurm", "relion_j")!!
-		threadsPerRank.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe false
-		threadsPerRank.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe false
+		threadsPerRank.hidden.isVisibleInBlock("spr_initial_refine_relion") shouldBe true
+		threadsPerRank.hidden.isVisibleInBlock("tomo_initial_refine_relion") shouldBe true
 		threadsPerRank.hidden.isVisibleInBlock("spr_relion_refine") shouldBe true
 		threadsPerRank.hidden.isVisibleInBlock("tomo_relion_refine") shouldBe true
 
