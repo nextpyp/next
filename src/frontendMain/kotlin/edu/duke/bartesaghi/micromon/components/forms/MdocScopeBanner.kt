@@ -20,7 +20,7 @@ class MdocScopeBanner(
 	/** Show the tilt-axis row (tomography only). */
 	private val showTiltAxis: Boolean = true,
 	/** Show the tilts-per-series row (tomography sessions; needs a full mdoc parse). */
-	private val showNumTilts: Boolean = false,
+	showNumTilts: Boolean = false,
 	/** Show preview warnings under the rows (e.g. sampled / unreadable files). */
 	private val showWarnings: Boolean = false,
 ) : SimplePanel(setOf("mdoc-scope-banner")) {
@@ -36,6 +36,13 @@ class MdocScopeBanner(
 
 	var enabled: Boolean = enabled
 		set(value) {
+			field = value
+			renderBody()
+		}
+
+	var showNumTilts: Boolean = showNumTilts
+		set(value) {
+			if (field == value) return
 			field = value
 			renderBody()
 		}
@@ -125,7 +132,10 @@ class MdocScopeBanner(
 					add(scopeRow("Pixel size (A)", p.scopePixel, currentPixel) { MdocScopeApply(pixel = it) })
 					add(scopeRow("Acceleration voltage (kV)", p.scopeVoltage, currentVoltage) { MdocScopeApply(voltage = it) })
 					if (showTiltAxis) {
-						add(scopeRow("Tilt-axis angle (degrees)", p.scopeTiltAxis, currentTiltAxis) { MdocScopeApply(tiltAxis = it) })
+						// Reference only: SerialEM measures this angle against a different axis than
+						// scope_tilt_axis, and the offset varies (often, but not always, 90 degrees),
+						// so the mdoc value cannot be applied as is.
+						add(scopeRow("Tilt-axis angle in mdoc (degrees)", p.scopeTiltAxis, currentTiltAxis, buildApply = null))
 					}
 					add(scopeRow("Dose per exposure (e/A^2)", p.scopeDose, currentDose) { MdocScopeApply(dose = it) })
 					if (showNumTilts) {
@@ -147,7 +157,8 @@ class MdocScopeBanner(
 		label: String,
 		field: MdocScopeFieldPreview,
 		current: Double?,
-		buildApply: (Double) -> MdocScopeApply,
+		/** null for values shown for reference only, which cannot be applied as is */
+		buildApply: ((Double) -> MdocScopeApply)?,
 	): Div =
 		Div(classes = setOf("mdoc-scope-banner-row")).apply {
 			span(label, classes = setOf("mdoc-scope-banner-field-label"))
@@ -166,7 +177,12 @@ class MdocScopeBanner(
 				else -> "missing"
 			}
 			span(valueText, classes = setOf("mdoc-scope-banner-value"))
-			if (enabled && field.present && reading != null) {
+			if (buildApply == null) {
+				span("reference only", classes = setOf("mdoc-scope-banner-apply-spacer", "mdoc-scope-banner-reference")).apply {
+					title = "SerialEM measures the tilt axis from a different reference than this parameter, " +
+						"and the offset varies, so set the Tilt-axis angle yourself."
+				}
+			} else if (enabled && field.present && reading != null) {
 				button("Apply", classes = setOf("mdoc-scope-banner-apply")).onClick {
 					applyOneField(label, reading, current, buildApply)
 				}

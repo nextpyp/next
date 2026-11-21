@@ -24642,3 +24642,113 @@ div.running-panel div.transfer-monitor div.transfer-title-line button.jobs-actio
 .args-form .tabs-nested.tab-group-single > div > ul.nav-tabs {
 	display: none !important;
 }
+
+/* Session parameters: Gain check tab (run bar above the shared gain check panels). */
+.session-gain-check .session-gain-check-bar {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.session-gain-check .session-gain-check-status {
+	color: var(--text-secondary);
+}
+
+.session-gain-check .session-gain-check-status.active {
+	color: var(--primary);
+}
+
+.session-gain-check .session-gain-check-hint {
+	margin-bottom: 12px;
+	padding: 8px 12px;
+	border-radius: 6px;
+	background: #fff8e6;
+	color: #8a6100;
+}
+
+.session-gain-check .session-gain-check-content > div + div {
+	margin-top: 16px;
+}
+
+.session-gain-check .session-gain-check-tabs > div > ul.nav-tabs + div,
+.session-gain-check .session-gain-check-tabs > ul.nav-tabs + div {
+	padding-top: 12px;
+}
+
+.session-gain-check .session-gain-check-empty {
+	color: var(--text-secondary);
+	padding: 8px 0;
+}
+
+/* the embedded log needs a height of its own, since the form scrolls rather than filling the page */
+.session-gain-check .session-gain-check-logs {
+	display: flex;
+	flex-direction: column;
+	height: 60vh;
+	min-height: 240px;
+}
+
+.session-gain-check .session-gain-check-logs > .log-streamer {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Launch + Logs sit together at the right: only Launch takes the free space before it */
+.session-gain-check .session-gain-check-tabs ul.nav-tabs > li:has(> a.nav-link .fa-file-alt) {
+	margin-left: 0 !important;
+}
+
+.session-gain-check .session-gain-check-launch {
+	display: flex;
+	flex-direction: column;
+	height: 60vh;
+	min-height: 240px;
+}
+
+.session-gain-check .session-gain-check-launch > .launch {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* Session gain check: EER frame count and "EER frames to average" suggestions */
+div.eer-frames-hint {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 6px 0 10px;
+	padding: 8px 10px;
+	border: 1px solid var(--bs-border-color, #dee2e6);
+	border-radius: 4px;
+	font-size: 90%;
+}
+
+div.eer-frames-hint-warning {
+	color: var(--bs-warning-text-emphasis, #997404);
+}
+
+div.eer-frames-hint-suggestions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+span.eer-frames-hint-label {
+	font-weight: 600;
+	opacity: 0.85;
+}
+
+button.eer-frames-hint-option {
+	font-size: 90%;
+	padding: 1px 8px;
+	width: auto;
+	font-variant-numeric: tabular-nums;
+}
+
+button.eer-frames-hint-option.eer-frames-hint-selected {
+	font-weight: 600;
+	opacity: 1;
+}

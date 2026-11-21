@@ -34,6 +34,9 @@ object SessionActionsMenu {
 		val canRead = SessionPermission.Read in session.permissions
 		val barActions = SessionBarActions()
 
+		// the menu is built from one snapshot of the session, so track the login it saves
+		var slurmLogin = session.slurmLogin
+
 		ProjectActions.addKebabButton(
 			container,
 			classes = setOf("row-actions-trigger", "project-actions-trigger", "block-action-btn-icon"),
@@ -60,6 +63,18 @@ object SessionActionsMenu {
 					})
 					add(RowActionsMenu.Item("Copy settings", "far fa-clone") {
 						showCopy(viewport, session)
+					})
+					add(RowActionsMenu.Item("SLURM cluster", "fas fa-server") {
+						SlurmLoginDialog.show(
+							subject = "this session",
+							explanation = "This session's jobs are submitted through this login node. " +
+								"The session folder must be visible on that cluster. " +
+								"The change applies the next time the session starts: " +
+								"a running session and the jobs it has submitted stay on their current cluster.",
+							current = slurmLogin,
+							save = { loginId -> Services.sessions.setSlurmLogin(session.sessionId, loginId) },
+							onSaved = { loginId -> slurmLogin = loginId }
+						)
 					})
 				}
 				if (canRead) {

@@ -336,7 +336,8 @@ fun TomlTable.getCondition(key: String): ArgCondition? {
 						?: throw TomlParseException("condition value was not recognized: try a string, int, float, boolean, or an array of them", pos)
 				)
 			},
-			groupId = value.getString("tab")
+			groupId = value.getString("tab"),
+			skipIfHidden = value.getBoolean("skip_if_hidden") ?: false
 		)
 
 		else -> throw TomlParseException("unrecognized conditionl value: $value", pos)

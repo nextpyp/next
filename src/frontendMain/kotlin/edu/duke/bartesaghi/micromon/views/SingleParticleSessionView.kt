@@ -447,6 +447,7 @@ class SingleParticleSessionView(
 				}
 
 				val mdocScope = SessionMdocScope(argsConfig, enabled = writeable, tomography = false)
+				val gainCheck = SessionGainCheck(argsConfig, enabled = writeable)
 
 				val form = body.formPanel<SingleParticleSessionArgs> {
 					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
@@ -455,7 +456,7 @@ class SingleParticleSessionView(
 					add(SingleParticleSessionArgs::values, ArgsForm(
 						argsConfig,
 						enabled = writeable,
-						extraTabs = listOf(extraTab),
+						extraTabs = listOf(extraTab, gainCheck.extraTab),
 						groupTabExtras = listOf(mdocScope.scopeTabExtra),
 						tabGroups = ArgsFormTabGroup.sessions,
 						resourcesSectionMode = ResourcesSectionMode.Session,
@@ -508,6 +509,7 @@ class SingleParticleSessionView(
 				form.init(session?.args)
 				refreshSessionFieldIcons()
 				mdocScope.attach(argsForm)
+				gainCheck.attach(argsForm, session?.sessionId)
 
 				if (newSession) {
 

@@ -30,6 +30,10 @@ class SessionMdocScope(
 		showWarnings = true,
 	)
 
+	/** pyp only reads stream.num_tilts when tilt information comes from filenames, not mdocs. */
+	private fun numTiltsUsed(values: ArgValues): Boolean =
+		tomography && pypArgs.streamNumTilts != null && (values.movieSource ?: "pattern") == "pattern"
+
 	/** Put this in the ArgsForm's `groupTabExtras` to show the banner atop the Microscope tab. */
 	val scopeTabExtra = ArgsForm.GroupTabExtra(
 		"scope",
@@ -75,6 +79,7 @@ class SessionMdocScope(
 
 	private fun onFormValuesChanged() {
 		val values = currentValues() ?: return
+		banner.showNumTilts = numTiltsUsed(values)
 		banner.setCurrentValues(
 			pixel = values.scopePixel?.v,
 			voltage = values.scopeVoltage,

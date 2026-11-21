@@ -123,7 +123,9 @@ class SingleParticleSession(
 			},
 			numMicrographs = stats.numItems,
 			numFrames = stats.numFramesOrTilts,
-			images = representativeImageUrls(stats.recentDataId)
+			images = representativeImageUrls(stats.recentDataId),
+			slurmLogin = slurmLogin,
+			slurmLoginName = slurmLoginName()
 		)
 	}
 

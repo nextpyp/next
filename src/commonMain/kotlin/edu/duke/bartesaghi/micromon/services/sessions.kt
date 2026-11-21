@@ -38,6 +38,10 @@ sealed interface SessionData {
 	val path: String
 	/** urls of representative images for the session, small size */
 	val images: List<String>
+	/** SLURM login node (cluster) for new session jobs; null follows the server default */
+	val slurmLogin: String?
+	/** display name of the login the session uses; null when SLURM is not configured */
+	val slurmLoginName: String?
 
 	val newestArgs: SessionArgs?
 	val newestDisplay: SessionDisplay?
@@ -109,7 +113,9 @@ data class SingleParticleSessionData(
 	val display: JobArgs<SingleParticleSessionDisplay>,
 	val numMicrographs: Long,
 	val numFrames: Long,
-	override val images: List<String> = emptyList()
+	override val images: List<String> = emptyList(),
+	override val slurmLogin: String? = null,
+	override val slurmLoginName: String? = null
 ) : SessionData {
 	override fun isChanged() = args.hasNext()
 
@@ -150,7 +156,9 @@ data class TomographySessionData(
 	val display: JobArgs<TomographySessionDisplay>,
 	val numTiltSeries: Long,
 	val numTilts: Long,
-	override val images: List<String> = emptyList()
+	override val images: List<String> = emptyList(),
+	override val slurmLogin: String? = null,
+	override val slurmLoginName: String? = null
 ) : SessionData {
 	override fun isChanged() = args.hasNext()
 
@@ -426,6 +434,10 @@ interface ISessionsService {
 	@KVBindingRoute("sessions/stop")
 	suspend fun stop(sessionId: String, daemon: SessionDaemon)
 
+	/** Set the SLURM login node (cluster) for the session's jobs; null follows the server default. Applies on the next start. */
+	@KVBindingRoute("sessions/setSlurmLogin")
+	suspend fun setSlurmLogin(sessionId: String, slurmLogin: String?)
+
 	@ExportServiceFunction(AppPermission.SessionControl)
 	@KVBindingRoute("sessions/cancel")
 	suspend fun cancel(sessionId: String)
@@ -493,6 +505,44 @@ interface ISessionsService {
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/countSizes")
 	suspend fun countSizes(sessionId: String): SessionSizes
+
+	/**
+	 * Launch a lightweight cluster job that previews the gain reference on one random movie or
+	 * tilt-series, using the given (possibly unsaved) session parameters. Works before the session is started.
+	 */
+	@ExportServiceFunction(AppPermission.SessionControl)
+	@KVBindingRoute("sessions/gainCheckLaunch")
+	suspend fun gainCheckLaunch(sessionId: String, values: ArgValuesToml)
+
+	@ExportServiceFunction(AppPermission.SessionRead)
+	@KVBindingRoute("sessions/gainCheckStatus")
+	suspend fun gainCheckStatus(sessionId: String): SessionGainCheckStatus
+}
+
+
+/** Status and results of the most recent session gain check job. */
+@Serializable
+data class SessionGainCheckStatus(
+	/** null when no gain check was ever run for this session */
+	val runStatus: RunStatus?,
+	val clusterJobId: String? = null,
+	/** when the most recent gain check was submitted, in epoch ms */
+	val submittedTimestamp: Long? = null,
+	/** when the most recent gain check ended, in epoch ms */
+	val finishedTimestamp: Long? = null,
+	/** true when the preview images exist on disk */
+	val hasImages: Boolean = false,
+	/** describes the previewed movie and gain, when a gain reference was configured */
+	val gainCheck: GainCheckData? = null,
+	/** the gain orientation the previews were made with: [fliph, flipv, rotation] */
+	val gainFliph: Boolean = false,
+	val gainFlipv: Boolean = false,
+	val gainRotation: Int = 0,
+	/** whether the preview was made with a gain reference configured */
+	val hadGainReference: Boolean = false,
+) {
+	val isActive: Boolean get() =
+		runStatus == RunStatus.Waiting || runStatus == RunStatus.Running
 }
 
 

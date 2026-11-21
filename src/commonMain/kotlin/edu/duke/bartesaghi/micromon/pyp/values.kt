@@ -295,6 +295,28 @@ val Args.movieNoFrames: Arg?
 val ArgValues.movieNoFrames: Boolean?
 	get() = args.movieNoFrames?.let { get(it) as Boolean? }
 
+/** "EER frames to average": successive EER frames summed into each frame when reading EER movies. */
+val Args.movieEerFrames: Arg?
+	get() = arg("movie", "eer_frames")
+val ArgValues.movieEerFrames: Long?
+	get() = args.movieEerFrames?.let { get(it) as Long? }
+
+
+/**
+ * Values for "EER frames to average" that split [frames] EER frames evenly, as (value, resulting frames).
+ * Prefers values leaving 10 to 200 averaged frames (typical for motion correction); falls back to every
+ * factor between 1 and [frames] when none do.
+ */
+fun eerFramesSuggestions(frames: Int): List<Pair<Int, Int>> {
+	if (frames < 2) {
+		return emptyList()
+	}
+	val factors = (1..frames).filter { frames % it == 0 }
+	val typical = factors.filter { frames / it in 10..200 && it > 1 }
+	val chosen = typical.ifEmpty { factors.filter { it in 2 until frames } }
+	return chosen.map { it to frames / it }
+}
+
 val Args.movieSource: Arg?
 	get() = arg("movie", "source")
 val ArgValues.movieSource: String?

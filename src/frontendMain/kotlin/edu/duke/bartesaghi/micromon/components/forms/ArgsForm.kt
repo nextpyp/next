@@ -46,6 +46,13 @@ class ArgsForm(
 	/** When not empty, tabs are organized into these groups, selected from a bar above the tab strip. */
 	val tabGroups: List<ArgsFormTabGroup> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
+	/**
+	 * Excluded args that are edited elsewhere in the same form (e.g. a session's Grouping tab
+	 * owns `movie.no_frames`) but whose stored values still drive conditions of visible rows.
+	 * Without this, a row conditioned on an excluded arg is always hidden.
+	 * Tabs refresh after [updateExternalArgValues].
+	 */
+	val externalConditionArgFullIds: Set<String> = emptySet(),
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	/** This block's directory. Continue from here browses `relion/` here, and is disabled when null. */
 	val currentJobDir: String? = null,
@@ -382,8 +389,20 @@ class ArgsForm(
 		private fun Arg.isConditionSatisfied(): Boolean {
 			val condition = condition
 				?: return true
-			val parentControl = controls[condition.targetFullId(groupId)]
-				?: return condition.groupId != null
+			val targetFullId = condition.targetFullId(groupId)
+			if (condition.isSkippedIn(form.blockId, values.args.arg(targetFullId))) {
+				return true
+			}
+			val parentControl = controls[targetFullId]
+			if (parentControl == null) {
+				if (targetFullId !in form.externalConditionArgFullIds) {
+					return condition.groupId != null
+				}
+				val parentArg = values.args.arg(targetFullId)
+					?: return condition.groupId != null
+				return externalConditionValue(values, parentArg) in condition.values
+					&& (parentArg.condition == null || parentArg.isConditionSatisfied())
+			}
 			val parentValue = parentControl.control.getValueAsString()
 				?: ""
 			if (parentValue !in condition.values) {
@@ -410,6 +429,11 @@ class ArgsForm(
 
 		fun updateExternalArgValues(update: (ArgValues) -> Unit) {
 			update(values)
+			if (form.externalConditionArgFullIds.isNotEmpty()) {
+				// e.g. turning off "No movie frames" on Grouping shows the Frame alignment tab again
+				refreshAllTabs(animate = true)
+				refreshParameterTabValidationStyles()
+			}
 		}
 
 		fun refreshControlValues() {
@@ -477,6 +501,7 @@ class ArgsForm(
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
 				excludeArgFullIds = form.excludeArgFullIds,
+				externalConditionArgFullIds = form.externalConditionArgFullIds,
 				implicitArgFullIds = implicitArgFullIds,
 				sectionizeResources = sectionizeResources,
 				resourcesSectionMode = form.resourcesSectionMode,
@@ -980,6 +1005,8 @@ class ArgsInputs(
 	val showAdvanced: () -> Boolean,
 	val showOnlySpecified: () -> Boolean,
 	val excludeArgFullIds: Set<String> = emptySet(),
+	/** See [ArgsForm.externalConditionArgFullIds]. */
+	val externalConditionArgFullIds: Set<String> = emptySet(),
 	/** Present for condition evaluation, but not shown as a form row. */
 	val implicitArgFullIds: Set<String> = emptySet(),
 	val sectionizeResources: Boolean = false,
@@ -1411,8 +1438,24 @@ class ArgsInputs(
 		// A cross-tab condition names an argument the block may not offer at all, which means the
 		// condition doesn't apply here. A same-tab condition naming a missing argument is a config
 		// error, so keep hiding the row.
-		val parentControl = controls[targetFullId(ownerGroupId)]
-			?: return groupId != null
+		val targetFullId = targetFullId(ownerGroupId)
+		// a switch this block hides, such as the session-only "Denoise tomograms": always show the rows
+		if (isSkippedIn(blockId, this@ArgsInputs.values.args.arg(targetFullId))) {
+			return true
+		}
+		val parentControl = controls[targetFullId]
+		if (parentControl == null) {
+			if (targetFullId !in externalConditionArgFullIds) {
+				return groupId != null
+			}
+			// edited on another tab of this form: use the stored value
+			// (inside this extension, plain `values` is the condition's accepted values)
+			val argValues = this@ArgsInputs.values
+			val externalArg = argValues.args.arg(targetFullId)
+				?: return groupId != null
+			return externalConditionValue(argValues, externalArg) in values
+				&& (externalArg.condition?.met(externalArg.groupId) ?: true)
+		}
 
 		val parentArg = parentControl.control.arg
 
@@ -1429,3 +1472,15 @@ class ArgsInputs(
 		return met
 	}
 }
+
+
+/**
+ * Stored (or default) value of an arg with no control in the form, formatted the way the
+ * arg's control would report it from getValueAsString, for matching against conditions.
+ */
+internal fun externalConditionValue(values: ArgValues, arg: Arg): String =
+	when (val value = values[arg] ?: arg.default?.value) {
+		null -> ""
+		is Double -> if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+		else -> value.toString()
+	}

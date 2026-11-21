@@ -289,21 +289,24 @@ class Arg(
 		if (!required || !hidden.isVisibleInBlock(blockId)) {
 			return false
 		}
-		return isConditionMet(values, mutableSetOf())
+		return isConditionMet(values, blockId, mutableSetOf())
 	}
 
-	private fun isConditionMet(values: ArgValues, seen: MutableSet<String>): Boolean {
+	private fun isConditionMet(values: ArgValues, blockId: String, seen: MutableSet<String>): Boolean {
 		val condition = condition ?: return true
 		if (!seen.add(fullId)) {
 			return true
 		}
 		val parent = values.args.arg(condition.targetFullId(groupId))
-			?: return condition.groupId != null
+		if (condition.isSkippedIn(blockId, parent)) {
+			return true
+		}
+		parent ?: return condition.groupId != null
 		val token = parent.conditionToken(values)
 		if (token !in condition.values) {
 			return false
 		}
-		return parent.isConditionMet(values, seen)
+		return parent.isConditionMet(values, blockId, seen)
 	}
 
 	private fun conditionToken(values: ArgValues): String {
@@ -1182,9 +1185,24 @@ class ArgCondition(
 	 * A cross-tab condition is skipped entirely on blocks that don't show the targeted argument,
 	 * since a block that never offers the choice can't be gated on it.
 	 */
-	val groupId: String? = null
+	val groupId: String? = null,
+	/**
+	 * Treat the condition as met on blocks that hide the tested argument (`skip_if_hidden = true`).
+	 *
+	 * Without it, a hidden argument still drives its conditions through its default value, which
+	 * some blocks rely on (for example `sva_mode` on the split SVA blocks). With it, a switch that
+	 * only some blocks offer, like the session-only "Denoise tomograms", gates its rows on those
+	 * blocks and leaves them always shown on the blocks where the step always runs.
+	 */
+	val skipIfHidden: Boolean = false
 ) {
 
 	fun targetFullId(ownerGroupId: String): String =
 		Arg.fullId(groupId ?: ownerGroupId, argId)
+
+	/** True when [skipIfHidden] applies: [blockId] hides [target], or doesn't have it at all. */
+	fun isSkippedIn(blockId: String?, target: Arg?): Boolean =
+		skipIfHidden
+			&& blockId != null
+			&& (target == null || !target.hidden.isVisibleInBlock(blockId))
 }

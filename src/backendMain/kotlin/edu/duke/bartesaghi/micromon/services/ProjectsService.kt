@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.auth.allowedPathOrThrow
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.Cluster
+import edu.duke.bartesaghi.micromon.cluster.slurm.checkedSlurmLogin
 import edu.duke.bartesaghi.micromon.jobs.BlockNotes
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobDataLoadContext
@@ -188,18 +189,6 @@ actual class ProjectsService : IProjectsService {
 		val project = user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
 		project.saveSlurmLogin(checkedSlurmLogin(slurmLogin))
 		project.toData(user)
-	}
-
-	private fun checkedSlurmLogin(id: String?): String? {
-		if (id.isNullOrBlank()) {
-			return null
-		}
-		val slurm = Config.instance.slurm
-			?: throw ServiceException("SLURM is not configured on this server")
-		if (slurm.loginById[id] == null) {
-			throw ServiceException("Unknown SLURM login node \"$id\"")
-		}
-		return id
 	}
 
 	override suspend fun suggestFolderName(name: String): String = sanitizeExceptions {

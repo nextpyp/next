@@ -95,7 +95,8 @@ class SessionExport(
 				dir = export.dir(session),
 				args = listOf("-params_file=$paramsPath"),
 				launchArgs = slurmArgValues.toSbatchArgs(),
-				template = slurmArgValues.slurmTemplateFor(SlurmResourceSection.Launch)
+				template = slurmArgValues.slurmTemplateFor(SlurmResourceSection.Launch),
+				loginId = session.slurmLogin
 			)
 			export.clusterJobId = clusterJob.id
 

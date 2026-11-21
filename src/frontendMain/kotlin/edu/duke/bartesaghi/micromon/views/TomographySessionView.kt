@@ -449,6 +449,7 @@ class TomographySessionView(
 				}
 
 				val mdocScope = SessionMdocScope(argsConfig, enabled = writeable, tomography = true)
+				val gainCheck = SessionGainCheck(argsConfig, enabled = writeable)
 				val grouping = SessionMovieGrouping(argsConfig, enabled = writeable)
 
 				val form = body.formPanel<TomographySessionArgs> {
@@ -458,9 +459,10 @@ class TomographySessionView(
 					add(TomographySessionArgs::values, ArgsForm(
 						argsConfig,
 						enabled = writeable,
-						extraTabs = listOf(extraTab, grouping.tab),
+						extraTabs = listOf(extraTab, gainCheck.extraTab, grouping.tab),
 						groupTabExtras = listOf(mdocScope.scopeTabExtra),
 						excludeArgFullIds = grouping.excludeArgFullIds,
+						externalConditionArgFullIds = grouping.externalConditionArgFullIds,
 						tabGroups = ArgsFormTabGroup.sessions,
 						resourcesSectionMode = ResourcesSectionMode.Session,
 					))
@@ -512,6 +514,7 @@ class TomographySessionView(
 				form.init(session?.args)
 				refreshSessionFieldIcons()
 				mdocScope.attach(argsForm)
+				gainCheck.attach(argsForm, session?.sessionId)
 				grouping.attach(argsForm)
 
 				if (newSession) {

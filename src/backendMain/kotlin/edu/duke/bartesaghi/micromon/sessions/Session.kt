@@ -16,6 +16,8 @@ import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession.Companion.Str
 import io.ktor.application.*
 import io.ktor.util.pipeline.*
 import io.kvision.remote.ServiceException
+import com.mongodb.client.model.Updates.set
+import com.mongodb.client.model.Updates.unset
 import org.bson.Document
 import org.bson.conversions.Bson
 import java.nio.file.Path
@@ -58,6 +60,13 @@ sealed class Session(
 
 	var listStats: SessionListStats? = null
 	var listStatsStale: Boolean = true
+
+	/**
+	 * SLURM login node (cluster) for this session's jobs. Null follows the server default.
+	 * Read when the session starts: jobs pyp submits later inherit their daemon's login,
+	 * so a change takes effect on the next start.
+	 */
+	var slurmLogin: String? = null
 
 
 	interface Type {
@@ -148,6 +157,7 @@ sealed class Session(
 		doc["type"] = type.id
 		doc["userId"] = userId
 		doc["created"] = created.toEpochMilli()
+		slurmLogin?.let { doc["slurmLogin"] = it }
 	}
 
 	protected open fun updateDoc(updates: MutableList<Bson>) {
@@ -159,6 +169,28 @@ sealed class Session(
 		created = Instant.ofEpochMilli(doc.getLong("created"))
 		listStats = doc.getDocument("listStats")?.let { SessionListStats.fromDoc(it) }
 		listStatsStale = doc.getBoolean("listStatsStale", listStats == null)
+		slurmLogin = doc.getString("slurmLogin")
+	}
+
+	fun saveSlurmLogin(loginId: String?) {
+		slurmLogin = loginId
+		Database.instance.sessions.update(idOrThrow, listOf(
+			if (loginId == null) {
+				unset("slurmLogin")
+			} else {
+				set("slurmLogin", loginId)
+			}
+		))
+	}
+
+	/** Display name of the login this session uses, or null when SLURM is not configured. */
+	fun slurmLoginName(): String? {
+		val slurm = Config.instance.slurm ?: return null
+		val id = slurmLogin
+		if (id.isNullOrBlank()) {
+			return slurm.defaultLogin.name
+		}
+		return slurm.loginById[id]?.name ?: id
 	}
 
 	fun storeListStats(stats: SessionListStats) {
@@ -317,12 +349,13 @@ sealed class Session(
 		ClusterJob.find(idOrThrow, notClusterName = SessionDaemon.values().map { it.clusterJobClusterName })
 
 
-	fun launchArgValues(): ArgValues {
+	/** Pyp args from [valuesToml] (by default, the newest session args), skipping values equal to their defaults. */
+	fun launchArgValues(valuesToml: ArgValuesToml? = newestArgValues()): ArgValues {
 
 		val values = ArgValues(Backend.instance.pypArgsWithMicromon)
 
 		// add arg values from this session
-		val jobValues = (this.newestArgValues() ?: "")
+		val jobValues = (valuesToml ?: "")
 			.toArgValues(Backend.instance.pypArgsWithMicromon)
 		for (arg in values.args.args) {
 
@@ -362,7 +395,9 @@ sealed class Session(
 			dir = dir,
 			args = listOf("-params_file=$paramsPath"),
 			launchArgs = argValues.toSbatchArgs(),
-			template = argValues.slurmTemplateFor(SlurmResourceSection.Launch)
+			template = argValues.slurmTemplateFor(SlurmResourceSection.Launch),
+			// the daemons pyp submits from here inherit this login
+			loginId = slurmLogin
 		)
 	}
 

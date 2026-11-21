@@ -25,7 +25,8 @@ object Migrations {
 		"particles" to ::migrationParticles,
 		"tkhashes" to ::migrationTokenHashes,
 		"relionwarpresources" to ::migrationRelionWarpResources,
-		"stalejobinputs" to ::migrationStaleJobInputs
+		"stalejobinputs" to ::migrationStaleJobInputs,
+		"denoisesegmentenable" to ::migrationDenoiseSegmentEnable
 	)
 
 	init {

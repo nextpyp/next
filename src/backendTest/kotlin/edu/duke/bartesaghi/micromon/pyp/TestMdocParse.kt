@@ -239,6 +239,38 @@ class TestMdocParse : FunSpec({
 		summarizeTiltCounts(emptyList()).present shouldBe false
 	}
 
+	test("tilt axis falls back to the title line when RotationAngle is missing") {
+		val text = """
+			PixelSpacing = 2.12
+			Voltage = 300
+			ImageFile = TS_54.mrc
+
+			[T = SerialEM: Digitized on EMBL Krios     Tilt axis angle = 85.3, binning = 1  spot = 9  camera = 0]
+
+			[ZValue = 0]
+			TiltAngle = -60.0
+			SubFramePath = X:\\data\\TS_54_001_-60.0.tif
+			DateTime = 15-Jan-23  14:32:01
+		""".trimIndent()
+		parseMdocScopeHeader(text).rotationAngle shouldBe 85.3
+		parseMdocText("/data/TS_54.mrc.mdoc", text, multipleMdocs = false).scope.rotationAngle shouldBe 85.3
+
+		// RotationAngle wins when both are present, matching pyp
+		val both = text.replace("TiltAngle = -60.0", "TiltAngle = -60.0\nRotationAngle = 175.4")
+		parseMdocScopeHeader(both).rotationAngle shouldBe 175.4
+		parseMdocText("/data/TS_54.mrc.mdoc", both, multipleMdocs = false).scope.rotationAngle shouldBe 175.4
+
+		parseMdocTitleTiltAxis("[T = Tilt axis angle = -94.7, binning = 2]") shouldBe -94.7
+		parseMdocTitleTiltAxis("[T = SerialEM: no axis here]") shouldBe null
+	}
+
+	test("SubFramePath with bracketed angle matches the bracket-free movie name") {
+		val movies = setOf("Position_04_001_-10.00_EER.eer", "Position_04_002_-7.00_EER.eer")
+		findMdocMovie("Position_04_001[-10.00]_EER.eer", "Position_04", movies, prefixWithMdoc = false) shouldBe
+			"Position_04_001_-10.00_EER.eer"
+		mdocFrameNameVariants("plain_001.tif") shouldBe listOf("plain_001.tif")
+	}
+
 	test("preview reports tilts per series") {
 		val a = parseMdocText("/data/TS_54.mrc.mdoc", seriesMdoc, multipleMdocs = true)
 		val b = parseMdocText("/data/TS_55.mrc.mdoc", seriesMdoc.replace("TS_54", "TS_55"), multipleMdocs = true)

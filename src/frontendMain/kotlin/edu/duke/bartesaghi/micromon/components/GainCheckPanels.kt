@@ -180,14 +180,22 @@ class GainLayerNames(
  * is also clear whether committing to a run would change anything.
  */
 class GainCheckPanels(
-	jobId: String,
+	/** Where the preview images are served, e.g. `/kv/jobs/<jobId>` or `/kv/sessions/<sessionId>/gainCheck` */
+	imageBaseUrl: String,
 	gainCheck: GainCheckData?,
 	initialTransform: GainTransform = GainTransform(),
-	onApply: (suspend (GainTransform) -> Boolean)? = null
+	onApply: (suspend (GainTransform) -> Boolean)? = null,
+	/** Appended to every image URL, e.g. `?v=<timestamp>` so re-runs aren't served from the browser cache */
+	imageQuery: String = "",
 ) : Div(classes = setOf("gain-check-panels")) {
 
-	private val correctionPanel = GainCorrectionPanel(jobId, gainCheck, initialTransform)
-	private val comparePanel = GainComparePanel(jobId, gainCheck, initialTransform, onApply) { transform ->
+	companion object {
+		fun jobImageBaseUrl(jobId: String) = "/kv/jobs/$jobId"
+		fun sessionImageBaseUrl(sessionId: String) = "/kv/sessions/$sessionId/gainCheck"
+	}
+
+	private val correctionPanel = GainCorrectionPanel(imageBaseUrl, imageQuery, gainCheck, initialTransform)
+	private val comparePanel = GainComparePanel(imageBaseUrl, imageQuery, gainCheck, initialTransform, onApply) { transform ->
 		correctionPanel.transform = transform
 	}
 
@@ -254,7 +262,8 @@ private class GainOverlayControls(
 
 
 private class GainComparePanel(
-	private val jobId: String,
+	private val imageBaseUrl: String,
+	private val imageQuery: String,
 	private val gainCheck: GainCheckData?,
 	initialTransform: GainTransform,
 	private val onApply: (suspend (GainTransform) -> Boolean)?,
@@ -267,10 +276,10 @@ private class GainComparePanel(
 ) {
 
 	private fun ImageSize.frameAverageUrl() =
-		"/kv/jobs/$jobId/frameAverageImage/$id"
+		"$imageBaseUrl/frameAverageImage/$id$imageQuery"
 
 	private fun ImageSize.gainReferenceUrl() =
-		"/kv/jobs/$jobId/gainReferenceImage/$id"
+		"$imageBaseUrl/gainReferenceImage/$id$imageQuery"
 
 	/** Starts from the block's current parameters, so the user can verify what they already set. */
 	private var transform = initialTransform
@@ -299,7 +308,7 @@ private class GainComparePanel(
 	/** Kept to hand because a quarter turn exchanges the gain reference's width and height. */
 	private val gainCaptionElem = Div(classes = setOf("gain-check-caption"))
 
-	private val profiles = GainProfilePlots(jobId)
+	private val profiles = GainProfilePlots(imageBaseUrl, imageQuery)
 
 	private val controlBtnClasses = setOf("btn-primary-chip", "panel-control-btn")
 
@@ -540,7 +549,8 @@ private class GainComparePanel(
  * so that a pair of curves can be read against a common axis whatever the two images' own sizes.
  */
 private class GainProfilePlots(
-	private val jobId: String
+	private val imageBaseUrl: String,
+	private val imageQuery: String
 ) : Div(classes = setOf("gain-profiles")) {
 
 	var transform: GainTransform = GainTransform()
@@ -643,8 +653,8 @@ private class GainProfilePlots(
 
 	/** Points the plots at a size of preview, and redraws once the pixels arrive. */
 	fun loadSources(size: ImageSize) {
-		frameSource.src = "/kv/jobs/$jobId/frameAverageImage/${size.id}"
-		gainSource.src = "/kv/jobs/$jobId/gainReferenceImage/${size.id}"
+		frameSource.src = "$imageBaseUrl/frameAverageImage/${size.id}$imageQuery"
+		gainSource.src = "$imageBaseUrl/gainReferenceImage/${size.id}$imageQuery"
 		// Every run writes its previews to the same URLs, and the sweep that revalidates the
 		// page's images only reaches ones in the document, which these never are. Without this a
 		// second run's curves would be the first run's, served from the browser's own cache.
@@ -878,7 +888,8 @@ private class GainProfilePlots(
  * is exact.
  */
 private class GainCorrectionPanel(
-	private val jobId: String,
+	private val imageBaseUrl: String,
+	private val imageQuery: String,
 	private val gainCheck: GainCheckData?,
 	initialTransform: GainTransform
 ) : SizedPanel(
@@ -903,7 +914,7 @@ private class GainCorrectionPanel(
 	private var loadFailure: String? = null
 
 	private fun ImageSize.gainCorrectedUrl() =
-		"/kv/jobs/$jobId/gainCorrectedImage/$id"
+		"$imageBaseUrl/gainCorrectedImage/$id$imageQuery"
 
 	private val canvasElem = document.createElement("canvas") as HTMLCanvasElement
 
@@ -1259,8 +1270,8 @@ private class GainCorrectionPanel(
 
 	private fun loadSources() {
 		loadFailure = null
-		frameSource.src = "/kv/jobs/$jobId/frameAverageImage/${size.id}"
-		gainSource.src = "/kv/jobs/$jobId/gainReferenceImage/${size.id}"
+		frameSource.src = "$imageBaseUrl/frameAverageImage/${size.id}$imageQuery"
+		gainSource.src = "$imageBaseUrl/gainReferenceImage/${size.id}$imageQuery"
 		// These never enter the document, so the revalidation sweep the block view runs over its
 		// dynamic images can't reach them, and the prediction would go on being drawn from previews
 		// the block no longer has. Revalidating re-fires the load, which redraws the canvas.

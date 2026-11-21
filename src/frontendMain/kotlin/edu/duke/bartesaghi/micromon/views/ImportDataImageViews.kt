@@ -80,7 +80,7 @@ private suspend fun mountImportDataImageContent(
 
 	if (!info.supportsGainCheck) {
 		content.div(classes = setOf("import-data-image-content")) {
-			add(ImportDataGainCorrectedImage(job.jobId))
+			add(ImportDataGainCorrectedImage(GainCheckPanels.jobImageBaseUrl(job.jobId)))
 		}
 		return
 	}
@@ -89,7 +89,7 @@ private suspend fun mountImportDataImageContent(
 	// and nothing was corrected, which makes the usual panel title a lie.
 	if (!info.hasGainReference) {
 		content.div(classes = setOf("import-data-image-content")) {
-			add(ImportDataGainCorrectedImage(job.jobId, title = "Frame Average"))
+			add(ImportDataGainCorrectedImage(GainCheckPanels.jobImageBaseUrl(job.jobId), title = "Frame Average"))
 		}
 		return
 	}
@@ -120,7 +120,7 @@ private suspend fun mountImportDataImageContent(
 	}
 
 	content.div(classes = setOf("import-data-image-content")) {
-		add(GainCheckPanels(job.jobId, gainCheck, info.gainTransform, onApply))
+		add(GainCheckPanels(GainCheckPanels.jobImageBaseUrl(job.jobId), gainCheck, info.gainTransform, onApply))
 	}
 }
 

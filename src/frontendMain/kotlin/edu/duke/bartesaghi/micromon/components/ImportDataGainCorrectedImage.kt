@@ -12,12 +12,15 @@ import io.kvision.html.Image
  * matching the [SizedPanel] controls used for Side View Projections.
  */
 class ImportDataGainCorrectedImage(
-	private val jobId: String,
+	/** Where the image is served, e.g. [GainCheckPanels.jobImageBaseUrl] */
+	private val imageBaseUrl: String,
 	title: String = "Gain Corrected Image",
+	/** Appended to the image URL, to get past the browser cache after a re-run */
+	private val imageQuery: String = "",
 ) : SizedPanel(title, Storage.importDataImageSize) {
 
 	private fun ImageSize.url() =
-		"/kv/jobs/$jobId/gainCorrectedImage/$id"
+		"$imageBaseUrl/gainCorrectedImage/$id$imageQuery"
 
 	// The dynamic class enrolls this in the revalidation sweep the block view runs when it mounts,
 	// so a preview deleted by "delete files and data" stops being served out of the browser's cache

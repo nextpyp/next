@@ -105,6 +105,16 @@ private val MONTHS = listOf(
 private val DATETIME_TWO_SPACES = Regex("""^(\d{2,4})-([A-Za-z]{3})-(\d{2,4})  (\d{1,2}):(\d{2}):(\d{2})$""")
 private val DATETIME_DAY_FIRST = Regex("""^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})  (\d{1,2}):(\d{2}):(\d{2})$""")
 
+// SerialEM title line, e.g. `[T = SerialEM: ...   Tilt axis angle = 85.1, binning = 1  spot = 9  camera = 0]`
+private val TITLE_TILT_AXIS = Regex("""Tilt axis angle\s*=\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Tilt-axis angle from an mdoc `[T = ...]` title line, or null when the line has none.
+ * Used when sections carry no `RotationAngle` (pyp itself only reads `RotationAngle`).
+ */
+fun parseMdocTitleTiltAxis(line: String): Double? =
+	if (line.startsWith("[T")) TITLE_TILT_AXIS.find(line)?.groupValues?.get(1)?.toDoubleOrNull() else null
+
 
 fun mdocDoubleStem(filename: String): String {
 	val base = filename.substringAfterLast('/').substringAfterLast('\\')
@@ -172,6 +182,19 @@ fun mdocPrefixedBasename(seriesName: String, basename: String, separator: String
 }
 
 
+/**
+ * Names a SubFramePath movie may have on disk, most literal first. SerialEM writes tilt angles
+ * in brackets (`Position_04_001[-10.00]_EER.eer`), which archives such as EMPIAR often store as
+ * `Position_04_001_-10.00_EER.eer`. Same rule as pyp `mdoc_frame_name_variants`.
+ */
+fun mdocFrameNameVariants(basename: String): List<String> =
+	if ('[' in basename || ']' in basename) {
+		listOf(basename, basename.replace("[", "_").replace("]", ""))
+	} else {
+		listOf(basename)
+	}
+
+
 fun findMdocMovie(
 	basename: String,
 	seriesName: String,
@@ -195,10 +218,15 @@ fun findMdocMovie(
 		}
 		return lower[candidate.lowercase()]
 	}
-	hit(basename)?.let { return it }
+	val variants = mdocFrameNameVariants(basename)
+	for (variant in variants) {
+		hit(variant)?.let { return it }
+	}
 	hit(seriesName)?.let { return it }
 	if (prefixWithMdoc) {
-		hit(mdocPrefixedBasename(seriesName, basename, separator))?.let { return it }
+		for (variant in variants) {
+			hit(mdocPrefixedBasename(seriesName, variant, separator))?.let { return it }
+		}
 		val suffix = basename.lowercase()
 		val suffixHits = movieBasenames.filter { name ->
 			val lowerName = name.lowercase()
@@ -276,6 +304,7 @@ fun parseMdocScopeHeader(text: String): MdocScopeFields {
 	var rotationAngle: Double? = null
 	var exposureDose: Double? = null
 	var magnification: Double? = null
+	var titleTiltAxis: Double? = null
 	var zValueCount = 0
 
 	for (rawLine in text.lineSequence()) {
@@ -286,6 +315,9 @@ fun parseMdocScopeHeader(text: String): MdocScopeFields {
 				if (zValueCount > 1) {
 					break
 				}
+			}
+			line.startsWith("[T") && titleTiltAxis == null -> {
+				titleTiltAxis = parseMdocTitleTiltAxis(line)
 			}
 			line.startsWith("PixelSpacing") && pixelSpacing == null -> {
 				pixelSpacing = line.substringAfter('=', "").trim().toDoubleOrNull()
@@ -318,7 +350,7 @@ fun parseMdocScopeHeader(text: String): MdocScopeFields {
 	return MdocScopeFields(
 		pixelSpacing = pixelSpacing,
 		voltage = voltage,
-		rotationAngle = rotationAngle,
+		rotationAngle = rotationAngle ?: titleTiltAxis,
 		exposureDose = exposureDose,
 		magnification = magnification
 	)
@@ -338,8 +370,8 @@ fun buildMdocScopePreview(
 	val firstRotation = scopes.firstNotNullOfOrNull { it.rotationAngle }
 	if (firstRotation != null && scopeTiltAxis != null && kotlin.math.abs(firstRotation - scopeTiltAxis) > 0.01) {
 		outWarnings.add(
-			"Specified tilt-axis angle $scopeTiltAxis does not match the value in the mdoc file $firstRotation. " +
-				"If you want to use the value from the mdoc file, apply it to Microscope parameters."
+			"Specified tilt-axis angle $scopeTiltAxis differs from the mdoc value $firstRotation. " +
+				"SerialEM measures it from a different reference, so they need not match; check the Tilt-axis angle in Microscope parameters."
 		)
 	}
 	return MdocPreview(
@@ -365,6 +397,7 @@ fun parseMdocText(path: String, text: String, multipleMdocs: Boolean): ParsedMdo
 	var rotationAngle: Double? = null
 	var exposureDose: Double? = null
 	var magnification: Double? = null
+	var titleTiltAxis: Double? = null
 	val frames = ArrayList<MdocTilt>()
 	val seriesName = mdocDoubleStem(path)
 	// DateTime may appear before SubFramePath. Hold it until the next frame,
@@ -376,6 +409,9 @@ fun parseMdocText(path: String, text: String, multipleMdocs: Boolean): ParsedMdo
 		when {
 			line.startsWith("[ZValue") -> {
 				pendingDateTime = null
+			}
+			line.startsWith("[T") && titleTiltAxis == null -> {
+				titleTiltAxis = parseMdocTitleTiltAxis(line)
 			}
 			line.startsWith("ImageFile") -> {
 				if (imageFileStem == null) {
@@ -454,7 +490,7 @@ fun parseMdocText(path: String, text: String, multipleMdocs: Boolean): ParsedMdo
 		scope = MdocScopeFields(
 			pixelSpacing = pixelSpacing,
 			voltage = voltage,
-			rotationAngle = rotationAngle,
+			rotationAngle = rotationAngle ?: titleTiltAxis,
 			exposureDose = exposureDose,
 			magnification = magnification
 		),
@@ -551,8 +587,8 @@ fun buildMdocPreview(
 	val firstRotation = parsedDocs.firstNotNullOfOrNull { it.scope.rotationAngle }
 	if (firstRotation != null && scopeTiltAxis != null && kotlin.math.abs(firstRotation - scopeTiltAxis) > 0.01) {
 		warnings.add(
-			"Specified tilt-axis angle $scopeTiltAxis does not match the value in the mdoc file $firstRotation. " +
-				"If you want to use the value from the mdoc file, apply it to Microscope parameters."
+			"Specified tilt-axis angle $scopeTiltAxis differs from the mdoc value $firstRotation. " +
+				"SerialEM measures it from a different reference, so they need not match; check the Tilt-axis angle in Microscope parameters."
 		)
 	}
 

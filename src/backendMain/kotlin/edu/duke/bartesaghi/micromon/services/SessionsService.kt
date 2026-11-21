@@ -4,6 +4,7 @@ import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
+import edu.duke.bartesaghi.micromon.cluster.slurm.checkedSlurmLogin
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.*
@@ -37,6 +38,32 @@ actual class SessionsService : ISessionsService, Service {
 				fun PipelineContext<Unit, ApplicationCall>.authSession(permission: SessionPermission): AuthInfo<Session> {
 					val sessionId = call.parameters.getOrFail("sessionId")
 					return call.authSession(sessionId, permission)
+				}
+
+				// gain check previews: same images as project raw-data blocks, from the session's gain_check folder
+				route("gainCheck") {
+
+					suspend fun PipelineContext<Unit, ApplicationCall>.respondGainCheckImage(
+						path: (Session) -> java.nio.file.Path,
+						cacheKey: WebCacheDir.Key
+					) {
+						call.respondExceptions {
+							val session = authSession(SessionPermission.Read).session
+							val size = parseSize()
+							ImageType.Webp.respondSized(call, path(session), size.info(SessionGainCheck.wwwDir(session), cacheKey))
+								?.respondPlaceholder(call, size)
+						}
+					}
+
+					get("gainCorrectedImage/{size}") {
+						respondGainCheckImage(SessionGainCheck::gainCorrectedPath, WebCacheDir.Keys.gainCorrected)
+					}
+					get("frameAverageImage/{size}") {
+						respondGainCheckImage(SessionGainCheck::frameAveragePath, WebCacheDir.Keys.frameAverage)
+					}
+					get("gainReferenceImage/{size}") {
+						respondGainCheckImage(SessionGainCheck::gainReferencePath, WebCacheDir.Keys.gainReference)
+					}
 				}
 
 				route("data/{dataId}") {
@@ -352,6 +379,13 @@ actual class SessionsService : ISessionsService, Service {
 		session.stop(daemon)
 	}
 
+	override suspend fun setSlurmLogin(sessionId: String, slurmLogin: String?) = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Write).session
+		// running daemons keep the login that accepted them, and their jobs follow them,
+		// so the new login applies the next time the session starts
+		session.saveSlurmLogin(checkedSlurmLogin(slurmLogin))
+	}
+
 	override suspend fun cancel(sessionId: String) = sanitizeExceptions {
 		val session = auth(sessionId, SessionPermission.Write).session
 		session.cancel()
@@ -537,6 +571,16 @@ actual class SessionsService : ISessionsService, Service {
 		val slurmArgValues = slurmValues.toArgValues(MicromonArgs.args)
 
 		SessionExport.launch(authed.user, authed.session, requestObj, slurmArgValues)
+	}
+
+	override suspend fun gainCheckLaunch(sessionId: String, values: ArgValuesToml) = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Write).session
+		SessionGainCheck.launch(session, values)
+	}
+
+	override suspend fun gainCheckStatus(sessionId: String): SessionGainCheckStatus = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Read).session
+		return SessionGainCheck.status(session)
 	}
 
 	override suspend fun cancelExport(exportId: String) = sanitizeExceptions {

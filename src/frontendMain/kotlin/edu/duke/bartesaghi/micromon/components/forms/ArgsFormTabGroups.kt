@@ -38,7 +38,7 @@ data class ArgsFormTabGroup(
 				name = "Setup",
 				icon = "fas fa-sliders-h",
 				groupIds = setOf("data", "gain", "scope", "stream"),
-				extraTabNames = setOf("Session", "Grouping"),
+				extraTabNames = setOf("Session", "Grouping", SessionGainCheck.TAB_NAME),
 			),
 			ArgsFormTabGroup(
 				name = "Pre-processing",

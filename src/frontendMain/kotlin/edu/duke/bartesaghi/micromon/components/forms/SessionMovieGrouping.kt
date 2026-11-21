@@ -39,6 +39,15 @@ class SessionMovieGrouping(
 		MicromonArgs.movieGroupingArgs.forEach { add(it.fullId) }
 	}
 
+	/**
+	 * Grouping args that other tabs are conditioned on: Frame alignment rows on
+	 * `movie.no_frames`, and `stream.num_tilts` on `movie.source`.
+	 */
+	val externalConditionArgFullIds: Set<String> = buildSet {
+		pypArgs.movieNoFrames?.let { add(it.fullId) }
+		pypArgs.movieSource?.let { add(it.fullId) }
+	}
+
 	private var argsForm: ArgsForm? = null
 	private var input: MovieGroupingInput? = null
 	private var sourcesKey: List<DataPathEntry>? = null

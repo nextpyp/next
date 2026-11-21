@@ -423,6 +423,8 @@ actual class TomographySessionService : ITomographySessionService, Service {
 				name = args.name,
 				path = args.path
 			)
+		// keep the copy on the same cluster
+		newSession.slurmLogin = session.slurmLogin
 		newSession.create()
 
 		return newSession.data(user)
