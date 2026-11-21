@@ -289,6 +289,16 @@ actual class ProjectsService : IProjectsService {
 		JobRunner(project).cancel(runId)
 	}
 
+	override suspend fun cancelJob(userId: String, projectId: String, runId: Int, jobId: String) = sanitizeExceptions {
+
+		// authenticate the user for this project
+		val user = call.authOrThrow()
+		val project = user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		// the runner only cancels jobId if it's part of this project's run
+		JobRunner(project).cancelJob(runId, jobId)
+	}
+
 	override suspend fun listRunning(userId: String): List<ProjectData> = sanitizeExceptions {
 
 		// authenticate the user

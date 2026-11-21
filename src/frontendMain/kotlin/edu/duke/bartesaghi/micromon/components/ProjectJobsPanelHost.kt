@@ -324,10 +324,10 @@ class ProjectJobsPanelHost(
 		}
 
 		BlockArgsForm.onStopRunningBlock = { jobId ->
-			jobsMonitor.cancelActiveRunForBlock(jobId)
+			jobsMonitor.cancelActiveBlock(jobId)
 		}
 		BlockArgsForm.isRunStoppingForBlock = { jobId ->
-			jobsMonitor.isStoppingRunForBlock(jobId)
+			jobsMonitor.isStoppingBlock(jobId)
 		}
 
 		return layout

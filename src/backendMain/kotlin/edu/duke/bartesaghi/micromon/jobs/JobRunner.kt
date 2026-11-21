@@ -545,6 +545,70 @@ class JobRunner(val project: Project) {
 		// otherwise, wait for the finished() calls to come in
 	}
 
+	/**
+	 * Cancels a single block in a run, along with every block waiting downstream of it
+	 * (in any active run). Other blocks in the same run that don't depend on [jobId] keep going.
+	 */
+	suspend fun cancelJob(runId: Int, jobId: String) {
+
+		val run = project.getRun(runId)
+			?: run {
+				Backend.log.warn("trying to cancel job $jobId, but can't find run $runId in project ${project.projectId}")
+				return
+			}
+
+		// only blocks in this project's run can be canceled through it
+		val jobRun = run.jobs.find { it.jobId == jobId }
+			?: run {
+				Backend.log.warn("trying to cancel job $jobId, but it's not in run $runId in project ${project.projectId}")
+				return
+			}
+
+		val job = Job.fromIdOrThrow(jobId)
+
+		when (jobRun.status) {
+
+			RunStatus.Waiting -> {
+
+				// not started yet, so just cancel it right now
+				jobRun.status = RunStatus.Canceled
+				project.updateRunJobStatus(run, jobId)
+
+				val jobData = job.data()
+				for (listener in listeners.values) {
+					listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, jobData, jobRun.status, null)
+				}
+
+				if (run.jobs.none { it.status == RunStatus.Waiting || it.status == RunStatus.Running }) {
+					finishRun(run)
+				}
+
+				skipDownstreamJobs(job, RunStatus.Canceled)
+				tryRunNextJobs()
+			}
+
+			RunStatus.Running -> {
+
+				// skip the downstream blocks now, rather than waiting for the cluster to confirm the cancel
+				skipDownstreamJobs(job, RunStatus.Canceled)
+
+				when (job.cancel(run.idOrThrow)) {
+
+					// the cluster isn't running anything for this block anymore,
+					// so there won't be a finish event later: finish it now
+					Cluster.CancelResult.UnknownJob,
+					Cluster.CancelResult.AllCanceled -> finished(runId, jobId, RunStatus.Canceled)
+
+					// finished() will get called when the cluster jobs end
+					Cluster.CancelResult.CancelRequested -> Unit
+				}
+			}
+
+			// already done, nothing to cancel
+			else -> Unit
+		}
+	}
+
 
 	interface Listener {
 		suspend fun onInit(userId: String, projectId: String, runId: Int, timestamp: Instant, jobIds: List<String>)

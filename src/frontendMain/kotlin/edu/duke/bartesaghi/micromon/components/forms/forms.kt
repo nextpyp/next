@@ -461,7 +461,7 @@ internal fun updateBlockPageRunButton(
 		button.title = if (stopping) {
 			"Click to send the stop signal again"
 		} else {
-			"Stop this block's run"
+			"Stop this block and any blocks waiting on it"
 		}
 		return
 	}

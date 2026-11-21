@@ -64,6 +64,10 @@ interface IProjectsService {
 	@KVBindingRoute("projects/cancelRun")
 	suspend fun cancelRun(userId: String, projectId: String, runId: Int)
 
+	/** Cancels one block in a run (and any blocks waiting downstream of it), leaving the rest of the run going */
+	@KVBindingRoute("projects/cancelJob")
+	suspend fun cancelJob(userId: String, projectId: String, runId: Int, jobId: String)
+
 	@KVBindingRoute("projects/listRunning")
 	suspend fun listRunning(userId: String): List<ProjectData>
 

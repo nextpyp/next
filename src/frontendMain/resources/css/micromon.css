@@ -12313,7 +12313,18 @@ div.project-view div.jobs-monitor div.run.stopping div.disclosure-label > div.ro
 	opacity: 1;
 }
 
-div.project-view div.jobs-monitor div.run.stopping button.jobs-action-btn.stop.stopping {
+/* per-block stop button: only on hover of that block's own row (not the whole run) */
+div.project-view div.jobs-monitor div.run div.job div.disclosure-label > div.row-actions {
+	opacity: 0;
+}
+
+div.project-view div.jobs-monitor div.run div.job > div.disclosure-content > div.disclosure-label:hover > div.row-actions,
+div.project-view div.jobs-monitor div.run div.job.stopping div.disclosure-label > div.row-actions {
+	opacity: 1;
+}
+
+div.project-view div.jobs-monitor div.run.stopping button.jobs-action-btn.stop.stopping,
+div.project-view div.jobs-monitor div.job.stopping button.jobs-action-btn.stop.stopping {
 	background: #fce8e8;
 	color: #c72e2e;
 	cursor: pointer;

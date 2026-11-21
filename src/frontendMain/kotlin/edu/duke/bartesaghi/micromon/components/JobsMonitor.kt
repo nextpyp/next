@@ -59,6 +59,7 @@ class JobsMonitor(
 		const val DeletedLabel = "(block was deleted)"
 		const val DeletedLogsText = "These logs are no longer available"
 		const val BlockNameMenuTitle = "Show block options"
+		const val StopBlockTitle = "Stop this block and any blocks waiting on it"
 
 		/** Cluster-job rows above this stay collapsed and out of the DOM until the block row is opened. */
 		const val ClusterJobsInlineLimit = 40
@@ -443,11 +444,32 @@ class JobsMonitor(
 				title = "Total component runtime"
 			}
 
+			val stopButton = Button(
+				"Stop",
+				classes = setOf("stop", "jobs-action-btn")
+			).apply {
+				title = StopBlockTitle
+				visible = false
+				enableClickIf(project.canWrite()) { event ->
+					cancel()
+					// prevent the disclosure from toggling
+					event.stopPropagation()
+				}
+			}
+			val actionsElem = Div(classes = setOf("row-actions")).apply {
+				add(stopButton)
+			}
+
+			/** True after a stop signal was sent for this block, until the block finishes */
+			var stopping = false
+				private set
+
 			val elem = Disclosure(
 				label = {
 					add(statusElem)
 					add(nameElem)
 					add(timingElem)
+					add(actionsElem)
 				},
 				disclosed = {
 					add(clusterJobsElem)
@@ -480,7 +502,51 @@ class JobsMonitor(
 				status = value
 				refreshDisplay()
 				updateBlockTiming()
+				updateStoppable()
 				this@RunEntry.updateProgress()
+			}
+
+			private fun updateStoppable() {
+				val active = status == RunStatus.Waiting || status == RunStatus.Running
+				if (!active) {
+					clearStoppingState()
+				}
+				stopButton.visible = active
+			}
+
+			private fun clearStoppingState() {
+				stopping = false
+				elem.removeCssClass("stopping")
+				stopButton.removeCssClass("stopping")
+				stopButton.text = "Stop"
+				stopButton.title = StopBlockTitle
+			}
+
+			/**
+			 * Stops just this block (and anything waiting downstream of it),
+			 * leaving the other blocks in the run going.
+			 */
+			fun cancel() {
+
+				if (status != RunStatus.Waiting && status != RunStatus.Running) {
+					return
+				}
+
+				// switch to the "stopping" state, but keep the button clickable so the
+				// user can re-issue the same cancel signal (eg, to nudge stuck jobs)
+				stopping = true
+				elem.addCssClass("stopping")
+				stopButton.addCssClass("stopping")
+				stopButton.text = "Stopping…"
+				stopButton.title = "Click to send the stop signal again"
+
+				AppScope.launch {
+					Services.projects.cancelJob(project.owner.id, project.projectId, runId, jobId)
+				}
+
+				if (BlockArgsForm.inlineContainer != null && BlockArgsForm.currentNode?.jobId == jobId) {
+					refreshInlineBlockFormActions()
+				}
 			}
 
 			/**
@@ -1957,25 +2023,26 @@ class JobsMonitor(
 		return null
 	}
 
-	/** Cancel the active run that includes [jobId], if any. */
-	fun cancelActiveRunForBlock(jobId: String): Boolean {
+	/**
+	 * Stop [jobId] in its active run, if any, along with the blocks waiting on it.
+	 * Other blocks in the same run keep going.
+	 */
+	fun cancelActiveBlock(jobId: String): Boolean {
 		for (run in runEntries.values.sortedByDescending { it.runId }) {
 			val jobEntry = run.jobEntries[jobId] ?: continue
 			if (jobEntry.status == RunStatus.Waiting || jobEntry.status == RunStatus.Running) {
-				run.cancel()
+				jobEntry.cancel()
 				return true
 			}
 		}
 		return false
 	}
 
-	/** True after a stop signal was sent for a run that includes [jobId]. */
-	fun isStoppingRunForBlock(jobId: String): Boolean {
+	/** True after a stop signal was sent for [jobId], or for a whole run that includes it. */
+	fun isStoppingBlock(jobId: String): Boolean {
 		for (run in runEntries.values.sortedByDescending { it.runId }) {
-			if (jobId !in run.jobEntries) {
-				continue
-			}
-			if (run.elem.hasCssClass("stopping")) {
+			val jobEntry = run.jobEntries[jobId] ?: continue
+			if (jobEntry.stopping || run.elem.hasCssClass("stopping")) {
 				return true
 			}
 		}
