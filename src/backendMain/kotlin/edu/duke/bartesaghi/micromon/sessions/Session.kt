@@ -381,15 +381,26 @@ sealed class Session(
 		}
 	}
 
+	/**
+	 * Non-daemon jobs that haven't finished yet: queued in Micromon or on the cluster, or running.
+	 * Finished jobs come from SessionsService.jobsLogs() instead, so queued jobs must be included here
+	 * or they vanish from the jobs panel on reload until the cluster starts them.
+	 */
 	fun runningJobs(): List<ClusterJob> {
 
 		val daemonNames = SessionDaemon.values()
 			.map { it.clusterJobClusterName }
 			.toSet()
 
+		val activeStatuses = setOf(
+			ClusterJob.Status.Submitted,
+			ClusterJob.Status.Launched,
+			ClusterJob.Status.Started
+		)
+
 		return ClusterJob.find(idOrThrow)
 			.filter { it.clusterName !in daemonNames }
-			.filter { it.getLog()?.status() == ClusterJob.Status.Started }
+			.filter { it.getLog()?.status() in activeStatuses }
 	}
 
 	/** starts one of the daemons */
