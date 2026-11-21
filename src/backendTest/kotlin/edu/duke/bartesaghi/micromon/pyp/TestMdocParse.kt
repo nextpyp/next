@@ -225,4 +225,25 @@ class TestMdocParse : FunSpec({
 		parsed.tilts[1].order shouldBe 1
 		parsed.tilts[1].dateTime?.minute shouldBe 33
 	}
+
+	test("tilt counts use the most common series size") {
+		val summary = summarizeTiltCounts(listOf(41, 41, 23, 41, 0))
+		summary.present shouldBe true
+		summary.consistent shouldBe false
+		summary.reading shouldBe 41.0
+		summary.min shouldBe 23.0
+		summary.max shouldBe 41.0
+
+		summarizeTiltCounts(listOf(35, 35)).consistent shouldBe true
+		summarizeTiltCounts(listOf(30, 40)).reading shouldBe 40.0
+		summarizeTiltCounts(emptyList()).present shouldBe false
+	}
+
+	test("preview reports tilts per series") {
+		val a = parseMdocText("/data/TS_54.mrc.mdoc", seriesMdoc, multipleMdocs = true)
+		val b = parseMdocText("/data/TS_55.mrc.mdoc", seriesMdoc.replace("TS_54", "TS_55"), multipleMdocs = true)
+		val preview = buildMdocPreview(listOf(a, b))
+		preview.scopeNumTilts.reading shouldBe 2.0
+		preview.scopeNumTilts.consistent shouldBe true
+	}
 })

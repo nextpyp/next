@@ -7,17 +7,32 @@ import io.kvision.html.*
 import io.kvision.panel.SimplePanel
 import kotlinx.browser.window
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 
 /**
  * Detect / apply microscope parameters from mdoc files.
- * Hosted at the top of the Microscope (`scope`) ArgsForm tab when Sources has mdocs.
+ * Hosted at the top of the Microscope (`scope`) ArgsForm tab when Sources has mdocs,
+ * and in session settings (see [SessionMdocScope]).
  */
 class MdocScopeBanner(
 	enabled: Boolean = true,
+	/** Show the tilt-axis row (tomography only). */
+	private val showTiltAxis: Boolean = true,
+	/** Show the tilts-per-series row (tomography sessions; needs a full mdoc parse). */
+	private val showNumTilts: Boolean = false,
+	/** Show preview warnings under the rows (e.g. sampled / unreadable files). */
+	private val showWarnings: Boolean = false,
 ) : SimplePanel(setOf("mdoc-scope-banner")) {
 
 	var onApplyScope: ((MdocScopeApply) -> Unit)? = null
+
+	/** When set, a Refresh button re-reads the mdoc files. */
+	var onRefresh: (() -> Unit)? = null
+		set(value) {
+			field = value
+			renderBody()
+		}
 
 	var enabled: Boolean = enabled
 		set(value) {
@@ -33,6 +48,7 @@ class MdocScopeBanner(
 	private var currentVoltage: Double? = null
 	private var currentTiltAxis: Double? = null
 	private var currentDose: Double? = null
+	private var currentNumTilts: Double? = null
 
 	private val body = div(classes = setOf("mdoc-scope-banner-body"))
 
@@ -41,11 +57,12 @@ class MdocScopeBanner(
 		renderBody()
 	}
 
-	fun setCurrentValues(pixel: Double?, voltage: Double?, tiltAxis: Double?, dose: Double?) {
+	fun setCurrentValues(pixel: Double?, voltage: Double?, tiltAxis: Double?, dose: Double?, numTilts: Int? = null) {
 		currentPixel = pixel
 		currentVoltage = voltage
 		currentTiltAxis = tiltAxis
 		currentDose = dose
+		currentNumTilts = numTilts?.toDouble()
 		renderBody()
 	}
 
@@ -54,6 +71,7 @@ class MdocScopeBanner(
 		apply.voltage?.let { currentVoltage = it }
 		apply.tiltAxis?.let { currentTiltAxis = it }
 		apply.dose?.let { currentDose = it }
+		apply.numTilts?.let { currentNumTilts = it.toDouble() }
 		renderBody()
 	}
 
@@ -72,7 +90,7 @@ class MdocScopeBanner(
 
 	private fun applyOneField(label: String, value: Double, current: Double?, build: (Double) -> MdocScopeApply) {
 		if (current != null && abs(current - value) > 0.01) {
-			if (window.confirm("Replace $label ($current) with the mdoc value ($value)?") != true) {
+			if (window.confirm("Replace $label (${formatValue(current)}) with the mdoc value (${formatValue(value)})?") != true) {
 				return
 			}
 		}
@@ -86,7 +104,15 @@ class MdocScopeBanner(
 			return
 		}
 		body.add(Div(classes = setOf("mdoc-scope-banner-layout")).apply {
-			span("From mdoc files", classes = setOf("mdoc-scope-banner-label"))
+			div(classes = setOf("mdoc-scope-banner-header")) {
+				span("From mdoc files", classes = setOf("mdoc-scope-banner-label"))
+				val refresh = onRefresh
+				if (refresh != null && !loading) {
+					button("Refresh", icon = "fas fa-sync-alt", classes = setOf("mdoc-scope-banner-refresh")).onClick {
+						refresh()
+					}
+				}
+			}
 			when {
 				loading ->
 					span("Reading mdoc files…", classes = setOf("mdoc-scope-banner-hint"))
@@ -98,8 +124,20 @@ class MdocScopeBanner(
 					val p = preview!!
 					add(scopeRow("Pixel size (A)", p.scopePixel, currentPixel) { MdocScopeApply(pixel = it) })
 					add(scopeRow("Acceleration voltage (kV)", p.scopeVoltage, currentVoltage) { MdocScopeApply(voltage = it) })
-					add(scopeRow("Tilt-axis angle (degrees)", p.scopeTiltAxis, currentTiltAxis) { MdocScopeApply(tiltAxis = it) })
+					if (showTiltAxis) {
+						add(scopeRow("Tilt-axis angle (degrees)", p.scopeTiltAxis, currentTiltAxis) { MdocScopeApply(tiltAxis = it) })
+					}
 					add(scopeRow("Dose per exposure (e/A^2)", p.scopeDose, currentDose) { MdocScopeApply(dose = it) })
+					if (showNumTilts) {
+						add(scopeRow("Number of tilts", p.scopeNumTilts, currentNumTilts) {
+							MdocScopeApply(numTilts = it.roundToInt())
+						})
+					}
+					if (showWarnings) {
+						for (warning in p.warnings) {
+							span(warning, classes = setOf("mdoc-scope-banner-warning"))
+						}
+					}
 				}
 			}
 		})
@@ -113,19 +151,22 @@ class MdocScopeBanner(
 	): Div =
 		Div(classes = setOf("mdoc-scope-banner-row")).apply {
 			span(label, classes = setOf("mdoc-scope-banner-field-label"))
+			val reading = field.reading
+			val range = if (field.min != null && field.max != null) {
+				"${formatValue(field.min)}–${formatValue(field.max)}"
+			} else {
+				null
+			}
 			val valueText = when {
 				!field.present -> "missing"
-				!field.consistent -> {
-					val min = field.min
-					val max = field.max
-					if (min != null && max != null) "conflict ($min–$max)" else "conflict"
-				}
-				field.reading != null -> field.reading.toString()
+				// e.g. tilt counts: a most-common value is offered even when series differ
+				!field.consistent && reading != null -> "${formatValue(reading)} (range $range)"
+				!field.consistent -> if (range != null) "conflict ($range)" else "conflict"
+				reading != null -> formatValue(reading)
 				else -> "missing"
 			}
 			span(valueText, classes = setOf("mdoc-scope-banner-value"))
-			val reading = field.reading
-			if (enabled && field.present && field.consistent && reading != null) {
+			if (enabled && field.present && reading != null) {
 				button("Apply", classes = setOf("mdoc-scope-banner-apply")).onClick {
 					applyOneField(label, reading, current, buildApply)
 				}
@@ -133,6 +174,9 @@ class MdocScopeBanner(
 				span("", classes = setOf("mdoc-scope-banner-apply-spacer"))
 			}
 		}
+
+	private fun formatValue(value: Double): String =
+		if (value == value.roundToInt().toDouble()) value.roundToInt().toString() else value.toString()
 }
 
 
@@ -140,8 +184,9 @@ data class MdocScopeApply(
 	val pixel: Double? = null,
 	val voltage: Double? = null,
 	val tiltAxis: Double? = null,
-	val dose: Double? = null
+	val dose: Double? = null,
+	val numTilts: Int? = null,
 ) {
 	val hasAny: Boolean
-		get() = pixel != null || voltage != null || tiltAxis != null || dose != null
+		get() = pixel != null || voltage != null || tiltAxis != null || dose != null || numTilts != null
 }

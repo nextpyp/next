@@ -51,6 +51,18 @@ interface IFormService {
 		scopeTiltAxis: Double? = null
 	): MdocPreview
 
+	/**
+	 * Microscope fields plus tilts per series, for pre-filling session settings.
+	 * Fully parses a sample of mdoc files (no movie cross-check).
+	 * When [mdocPaths] is empty, looks for *.mdoc next to [moviePaths].
+	 */
+	@KVBindingRoute("form/mdoc/session")
+	suspend fun previewMdocSession(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double? = null
+	): MdocPreview
+
 	@KVBindingRoute("form/clusterTemplates")
 	suspend fun clusterTemplates(): List<TemplateData>
 

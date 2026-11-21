@@ -446,6 +446,8 @@ class SingleParticleSessionView(
 					}
 				}
 
+				val mdocScope = SessionMdocScope(argsConfig, enabled = writeable, tomography = false)
+
 				val form = body.formPanel<SingleParticleSessionArgs> {
 					add(SingleParticleSessionArgs::name, nameText.proxy(), required = true)
 					add(SingleParticleSessionArgs::path, folderChooser.proxy(), required = true)
@@ -454,6 +456,8 @@ class SingleParticleSessionView(
 						argsConfig,
 						enabled = writeable,
 						extraTabs = listOf(extraTab),
+						groupTabExtras = listOf(mdocScope.scopeTabExtra),
+						tabGroups = ArgsFormTabGroup.sessions,
 						resourcesSectionMode = ResourcesSectionMode.Session,
 					))
 				}
@@ -503,6 +507,7 @@ class SingleParticleSessionView(
 
 				form.init(session?.args)
 				refreshSessionFieldIcons()
+				mdocScope.attach(argsForm)
 
 				if (newSession) {
 

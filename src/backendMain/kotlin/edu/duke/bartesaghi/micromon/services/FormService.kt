@@ -25,6 +25,7 @@ import edu.duke.bartesaghi.micromon.use
 import edu.duke.bartesaghi.micromon.pyp.MdocPreview
 import edu.duke.bartesaghi.micromon.pyp.MoviePatternPreview
 import edu.duke.bartesaghi.micromon.pyp.MoviePatternSuggestion
+import edu.duke.bartesaghi.micromon.pyp.ParsedMdoc
 import edu.duke.bartesaghi.micromon.pyp.buildMdocPreview
 import edu.duke.bartesaghi.micromon.pyp.buildMdocScopePreview
 import edu.duke.bartesaghi.micromon.pyp.markMdocMoviesFound
@@ -64,6 +65,9 @@ private const val MDOC_PREVIEW_PARSE_LIMIT = 24
 private const val MDOC_PREVIEW_LIST_LIMIT = 2000
 /** Sample size for header-only microscope-parameter reads. */
 private const val MDOC_SCOPE_SAMPLE_LIMIT = 32
+
+/** Max mdoc files read for session pre-fill when there is one mdoc per tilt (small files). */
+private const val MDOC_SESSION_ONE_PER_TILT_LIMIT = 500
 /** Bytes to read from each mdoc for scope headers. */
 private const val MDOC_SCOPE_HEAD_BYTES = 16 * 1024
 /** Movie basenames for mdoc↔movie cross-check (same-dir listing preferred). */
@@ -391,6 +395,55 @@ actual class FormService : IFormService, Service {
 			warnings.add("Could not read ${sampled.size - scopes.size} mdoc file(s).")
 		}
 		buildMdocScopePreview(scopes, mdocCount = mdocFiles.size, warnings = warnings, scopeTiltAxis = scopeTiltAxis)
+	}
+
+	override suspend fun previewMdocSession(
+		moviePaths: List<MoviePreviewPath>,
+		mdocPaths: List<String>,
+		scopeTiltAxis: Double?
+	): MdocPreview = sanitizeExceptions {
+		val user = call.authOrThrow()
+		val dirCache = FolderListCache(user)
+		val mdocFiles = listMdocFilesCached(user, mdocPaths, moviePaths, dirCache)
+		val multipleMdocs = mdocFiles.size != 1
+
+		suspend fun parse(paths: List<String>): List<ParsedMdoc> = coroutineScope {
+			paths.map { path ->
+				async {
+					try {
+						parseMdocText(path, Paths.get(path).readStringAs(user.osUsername), multipleMdocs = multipleMdocs)
+					} catch (t: Throwable) {
+						null
+					}
+				}
+			}.awaitAll().filterNotNull()
+		}
+
+		// A sample of one-mdoc-per-series files is enough for consistent fields and tilt counts.
+		// With one mdoc per tilt, every file of a series is needed to count its tilts, so read more.
+		var read = mdocFiles.take(MDOC_PREVIEW_PARSE_LIMIT)
+		var parsed = parse(read)
+		val onePerTilt = parsed.size > 1 && parsed.count { it.tilts.size <= 1 } >= parsed.size / 2
+		if (onePerTilt && mdocFiles.size > read.size) {
+			val more = mdocFiles.subList(read.size, minOf(mdocFiles.size, MDOC_SESSION_ONE_PER_TILT_LIMIT))
+			parsed = parsed + parse(more)
+			read = read + more
+		}
+
+		val warnings = ArrayList<String>()
+		if (read.size < mdocFiles.size) {
+			warnings.add("Read ${read.size} of ${mdocFiles.size} mdoc files.")
+		}
+		if (parsed.size < read.size) {
+			warnings.add("Could not read ${read.size - parsed.size} mdoc file(s).")
+		}
+		val preview = buildMdocPreview(parsed, scopeTiltAxis, listedMdocCount = mdocFiles.size)
+		// The per-series parse errors are for the Grouping tab; keep only general warnings here.
+		val seriesErrors = preview.series.flatMap { it.errors }.toSet()
+		preview.copy(
+			series = emptyList(),
+			warnings = (warnings + preview.warnings.filter { it !in seriesErrors }).distinct()
+		)
 	}
 
 	private suspend fun listPreviewFiles(user: User, paths: List<MoviePreviewPath>, limit: Int = 2000): GlobFileList =

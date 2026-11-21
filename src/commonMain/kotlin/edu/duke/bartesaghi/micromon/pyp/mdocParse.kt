@@ -87,7 +87,13 @@ data class MdocPreview(
 	val scopeVoltage: MdocScopeFieldPreview,
 	val scopeTiltAxis: MdocScopeFieldPreview,
 	val scopeDose: MdocScopeFieldPreview,
-	val scopeMagnification: MdocScopeFieldPreview
+	val scopeMagnification: MdocScopeFieldPreview,
+	/**
+	 * Tilts per series. [MdocScopeFieldPreview.reading] is the most common count even when
+	 * series disagree (e.g. a tilt-series still being acquired), so it can still be applied.
+	 * Only filled by full mdoc parses ([buildMdocPreview]), not header-only scope reads.
+	 */
+	val scopeNumTilts: MdocScopeFieldPreview = MdocScopeFieldPreview()
 )
 
 
@@ -564,7 +570,33 @@ fun buildMdocPreview(
 		scopeVoltage = summarizeScopeField(parsedDocs.map { it.scope.voltage }, 0.1),
 		scopeTiltAxis = summarizeScopeField(parsedDocs.map { it.scope.rotationAngle }, 0.01),
 		scopeDose = summarizeScopeField(parsedDocs.map { mdocExposureDoseOrNull(it.scope.exposureDose) }, 0.01),
-		scopeMagnification = summarizeScopeField(parsedDocs.map { it.scope.magnification }, 1.0)
+		scopeMagnification = summarizeScopeField(parsedDocs.map { it.scope.magnification }, 1.0),
+		scopeNumTilts = summarizeTiltCounts(series.map { it.tilts.size })
+	)
+}
+
+
+/**
+ * Summarize tilts per series. The reading is the most common non-zero count (ties go to the
+ * larger count), so a partially acquired or aborted series does not hide the usual value.
+ */
+fun summarizeTiltCounts(counts: List<Int>): MdocScopeFieldPreview {
+	val present = counts.filter { it > 0 }
+	if (present.isEmpty()) {
+		return MdocScopeFieldPreview(null, consistent = true, present = false)
+	}
+	val mode = present.groupingBy { it }.eachCount()
+		.entries
+		.maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })!!
+		.key
+	val min = present.minOrNull()!!
+	val max = present.maxOrNull()!!
+	return MdocScopeFieldPreview(
+		reading = mode.toDouble(),
+		consistent = min == max,
+		min = min.toDouble(),
+		max = max.toDouble(),
+		present = true
 	)
 }
 

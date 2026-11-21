@@ -10427,6 +10427,19 @@ div.mdoc-scope-banner-layout {
 	background: var(--bs-body-bg, #fff);
 }
 
+div.mdoc-scope-banner-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+button.mdoc-scope-banner-refresh {
+	font-size: 80%;
+	padding: 1px 8px;
+	min-height: 1.5em;
+	width: auto;
+}
+
 span.mdoc-scope-banner-label {
 	font-weight: 600;
 	font-size: 92%;
@@ -24542,4 +24555,90 @@ div.running-panel div.transfer-monitor div.transfer-title-line button.jobs-actio
 	margin-top: 2px;
 	font-size: 12px;
 	color: #767b90;
+}
+
+/*
+ * Args form tab groups: a group bar above the parameter tab strip (sessions).
+ * Same outlined segmented style as the primary tabs in block/session View panes.
+ */
+.args-form .args-form-tab-groups {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 12px;
+	flex-shrink: 0;
+}
+
+.args-form .args-form-tab-group-segments {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	width: fit-content;
+	max-width: 100%;
+	border: 1px solid var(--segmented-border);
+	border-radius: 7px;
+	background: transparent;
+	overflow: hidden;
+	box-sizing: border-box;
+}
+
+.args-form .args-form-tab-group-segments.tab-align-right {
+	margin-left: auto;
+}
+
+.args-form .args-form-tab-group {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--tab-compact-gap);
+	padding: var(--tab-block-view-primary-padding);
+	font-size: var(--tab-compact-font-size);
+	font-weight: 400;
+	line-height: 1.2;
+	color: var(--text-secondary);
+	background: transparent;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+	transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.args-form .args-form-tab-group + .args-form-tab-group {
+	border-left: 1px solid var(--segmented-border);
+}
+
+.args-form .args-form-tab-group .icon,
+.args-form .args-form-tab-group i {
+	font-size: 0.95em;
+	flex-shrink: 0;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+}
+
+.args-form .args-form-tab-group:hover:not(.active) {
+	background: transparent;
+	color: #3d4654;
+}
+
+.args-form .args-form-tab-group.active {
+	color: var(--primary);
+	background: var(--tabs-bar-selected);
+}
+
+.args-form .args-form-tab-group.tab-missing-required,
+.args-form .args-form-tab-group.tab-missing-required:hover {
+	color: #c95959;
+}
+
+.args-form .tabs-nested ul.nav-tabs > li.tab-group-hidden,
+.args-form .tabs-nested ul.nav-tabs .nav-item.tab-group-hidden {
+	display: none !important;
+}
+
+.args-form .tabs-nested.tab-group-single > ul.nav-tabs,
+.args-form .tabs-nested.tab-group-single > div > ul.nav-tabs {
+	display: none !important;
 }

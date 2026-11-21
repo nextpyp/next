@@ -5,6 +5,8 @@ import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.batch
 import edu.duke.bartesaghi.micromon.components.ToggleSwitch
 import edu.duke.bartesaghi.micromon.components.ArgsFormTabValidation
+import edu.duke.bartesaghi.micromon.components.TAB_ALIGN_RIGHT_CLASS
+import edu.duke.bartesaghi.micromon.components.TAB_MISSING_REQUIRED_CLASS
 import edu.duke.bartesaghi.micromon.components.ResourcesArgSection
 import edu.duke.bartesaghi.micromon.components.ResourcesSectionMode
 import edu.duke.bartesaghi.micromon.components.addArgsFormTab
@@ -41,6 +43,8 @@ class ArgsForm(
 	val extraTabs: List<ExtraTab> = emptyList(),
 	/** Extra UI prepended/appended inside a parameter group tab (by [GroupTabExtra.groupId]). */
 	val groupTabExtras: List<GroupTabExtra> = emptyList(),
+	/** When not empty, tabs are organized into these groups, selected from a bar above the tab strip. */
+	val tabGroups: List<ArgsFormTabGroup> = emptyList(),
 	val excludeArgFullIds: Set<String> = emptySet(),
 	val resourcesSectionMode: ResourcesSectionMode = ResourcesSectionMode.Block,
 	/** This block's directory. Continue from here browses `relion/` here, and is disabled when null. */
@@ -119,6 +123,13 @@ class ArgsForm(
 		private var resourcesTabIndexes: List<Int> = emptyList()
 		private val parameterTabInfos = ArrayList<ArgsFormParameterTabInfo>()
 
+		/** Resolved tab groups (from [ArgsForm.tabGroups], plus "Other" when needed); empty when not grouping. */
+		private var tabGroupList: List<ArgsFormTabGroup> = emptyList()
+		/** Index into [tabGroupList] for each tab, by tab index. */
+		private var tabGroupOfTab: List<Int> = emptyList()
+		private val tabGroupButtons = HashMap<Int, Div>()
+		private var activeTabGroup = 0
+
 		fun activeTabIndex(): Int? =
 			tabsPanel?.activeIndex?.takeIf { it >= 0 }
 
@@ -127,7 +138,88 @@ class ArgsForm(
 			if (index < 0 || index >= tabCount) {
 				return
 			}
+			tabGroupOfTab.getOrNull(index)?.let { activeTabGroup = it }
 			panel.activeIndex = index
+			scheduleTabGroups()
+		}
+
+		private fun usesTabGroups(): Boolean =
+			tabGroupList.isNotEmpty()
+
+		/** True when every row in this parameter tab is inactive due to conditions. */
+		private fun isTabConditionHidden(tabIndex: Int): Boolean {
+			val info = parameterTabInfos.firstOrNull { it.tabIndex == tabIndex }
+				?: return false
+			val tab = tabs[info.groupId]
+				?: return false
+			return !tab.hasConditionEligibleRows()
+		}
+
+		private fun tabsInGroup(groupIndex: Int): List<Int> =
+			tabGroupOfTab.indices.filter { tabGroupOfTab[it] == groupIndex }
+
+		private fun visibleTabsInGroup(groupIndex: Int): List<Int> =
+			tabsInGroup(groupIndex).filter { !isTabConditionHidden(it) }
+
+		private fun selectTabGroup(groupIndex: Int) {
+			val panel = tabsPanel ?: return
+			activeTabGroup = groupIndex
+			val active = panel.activeIndex
+			if (tabGroupOfTab.getOrNull(active) != groupIndex || isTabConditionHidden(active)) {
+				visibleTabsInGroup(groupIndex).firstOrNull()?.let { panel.activeIndex = it }
+			}
+			scheduleTabGroups()
+		}
+
+		/**
+		 * Show only the active group's tabs in the tab strip, and refresh the group bar.
+		 *
+		 * Uses KVision widget classes (on the [io.kvision.panel.Tab] `<li>`s), not DOM classList,
+		 * so it works before the form is mounted and survives KVision re-rendering the strip.
+		 * Classes only change when their state does, to avoid needless re-renders.
+		 */
+		private fun scheduleTabGroups() {
+			if (!usesTabGroups()) {
+				return
+			}
+			val panel = tabsPanel ?: return
+
+			// if every tab in the active group got hidden by conditions, move to a group that still has tabs
+			if (visibleTabsInGroup(activeTabGroup).isEmpty()) {
+				val fallback = tabGroupList.indices.firstOrNull { visibleTabsInGroup(it).isNotEmpty() }
+				if (fallback != null && fallback != activeTabGroup) {
+					activeTabGroup = fallback
+					visibleTabsInGroup(fallback).firstOrNull()?.let { panel.activeIndex = it }
+				}
+			}
+
+			for ((i, tab) in panel.getTabs().withIndex()) {
+				tab.setCssClass(TAB_GROUP_HIDDEN_CLASS, tabGroupOfTab.getOrNull(i) != activeTabGroup)
+			}
+
+			// a strip with a single tab just repeats the group name, so hide it
+			panel.setCssClass(TAB_GROUP_SINGLE_CLASS, visibleTabsInGroup(activeTabGroup).size <= 1)
+
+			for ((groupIndex, button) in tabGroupButtons) {
+				val show = visibleTabsInGroup(groupIndex).isNotEmpty()
+				if (button.visible != show) {
+					button.visible = show
+				}
+				button.setCssClass("active", groupIndex == activeTabGroup)
+			}
+		}
+
+		/** Turn a group's button red while any of its tabs has missing required values. */
+		private fun applyTabGroupValidation(validations: List<ArgsFormTabValidation>) {
+			if (!usesTabGroups()) {
+				return
+			}
+			for ((groupIndex, button) in tabGroupButtons) {
+				val missing = validations.any {
+					it.hasMissingRequired && tabGroupOfTab.getOrNull(it.tabIndex) == groupIndex
+				}
+				button.setCssClass(TAB_MISSING_REQUIRED_CLASS, missing)
+			}
 		}
 
 		fun refreshResourcesTabSeparation() {
@@ -162,6 +254,8 @@ class ArgsForm(
 					)
 				)
 			}
+
+			applyTabGroupValidation(validations)
 
 			if (validations.isEmpty()) {
 				return
@@ -212,7 +306,11 @@ class ArgsForm(
 		 */
 		private fun refreshConditionallyEmptyTabs() {
 			val panel = tabsPanel ?: return
-			val root = panel.getHTMLElement() ?: return
+			val root = panel.getHTMLElement() ?: run {
+				// not mounted yet: the group filter doesn't need the DOM
+				scheduleTabGroups()
+				return
+			}
 			var activeHidden = false
 			val active = panel.activeIndex
 
@@ -228,12 +326,18 @@ class ArgsForm(
 			}
 
 			if (activeHidden) {
-				val firstVisible = parameterTabInfos.firstOrNull { info ->
+				fun isShown(info: ArgsFormParameterTabInfo): Boolean {
 					val item = root.querySelector("ul.nav-tabs > li:nth-child(${info.tabIndex + 1})") as? HTMLElement
-						?: return@firstOrNull false
-					item.style.display != "none"
+						?: return false
+					return item.style.display != "none"
 				}
+				// prefer staying within the selected tab group
+				val firstVisible = parameterTabInfos.firstOrNull {
+						usesTabGroups() && tabGroupOfTab.getOrNull(it.tabIndex) == activeTabGroup && isShown(it)
+					}
+					?: parameterTabInfos.firstOrNull { isShown(it) }
 				if (firstVisible != null) {
+					tabGroupOfTab.getOrNull(firstVisible.tabIndex)?.let { activeTabGroup = it }
 					panel.activeIndex = firstVisible.tabIndex
 				} else {
 					// Fall back to any non-parameter tab (extras) still visible.
@@ -241,12 +345,15 @@ class ArgsForm(
 						val item = root.querySelector("ul.nav-tabs > li:nth-child(${i + 1})") as? HTMLElement
 							?: continue
 						if (item.style.display != "none") {
+							tabGroupOfTab.getOrNull(i)?.let { activeTabGroup = it }
 							panel.activeIndex = i
 							break
 						}
 					}
 				}
 			}
+
+			scheduleTabGroups()
 		}
 
 		fun areRequiredArgsSpecified(): Boolean =
@@ -403,12 +510,25 @@ class ArgsForm(
 				val resourcesTabIndexes = mutableListOf<Int>()
 				var nextTabIndex = 0
 
+				// group bar goes above the tab strip; buttons are added once we know which groups have tabs
+				val tabGroupBar = if (me.form.tabGroups.isNotEmpty()) {
+					me.div(classes = setOf("args-form-tab-groups"))
+				} else {
+					null
+				}
+				// index into form.tabGroups for each tab, or form.tabGroups.size for "Other"
+				val rawTabGroups = ArrayList<Int>()
+
 				fun trackTab(
 					name: String,
 					groupId: String?,
 					groupArgs: List<Arg>?,
 					extraTab: ExtraTab? = null,
 				) {
+					if (tabGroupBar != null) {
+						val index = me.form.tabGroups.indexOfFirst { it.contains(groupId, extraTab?.name) }
+						rawTabGroups.add(if (index >= 0) index else me.form.tabGroups.size)
+					}
 					if (isResourcesTab(name, groupId, groupArgs)) {
 						resourcesTabIndexes.add(nextTabIndex)
 					}
@@ -419,8 +539,17 @@ class ArgsForm(
 					nextTabIndex++
 				}
 
+				// parameter tabs that will be shown, so extra tabs anchored to a missing one fall back to their position
+				val shownGroupIds = me.form.args.groups
+					.filter { group ->
+						val groupArgs = me.form.args.args(group)
+						groupArgs.isNotEmpty() && !groupArgs.all { it.fullId in me.form.excludeArgFullIds }
+					}
+					.map { it.groupId }
+					.toSet()
+
 				val tabsPanel = me.tabPanel(classes = setOf("tabs", "tabs-nested")) {
-					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.Before }) {
+					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.Before && !it.placedAfterGroup(shownGroupIds) }) {
 						trackTab(tab.name, null, null, tab)
 						addArgsFormTab(tab.name, tab.elem)
 					}
@@ -440,6 +569,10 @@ class ArgsForm(
 							trackTab(group.name, group.groupId, groupArgs)
 							val tabContent = me.wrapGroupTabExtra(group.groupId, tab)
 							addArgsFormTab(group.name, tabContent, group.groupId, groupArgs)
+							for (extra in me.form.extraTabs.filter { it.afterGroupId == group.groupId }) {
+								trackTab(extra.name, null, null, extra)
+								addArgsFormTab(extra.name, extra.elem)
+							}
 						}
 					} else if (me.form.args.args.isNotEmpty()) {
 						val sectionize = isResourcesTab("Parameters", null, me.form.args.args)
@@ -449,7 +582,7 @@ class ArgsForm(
 						addArgsFormTab("Parameters", tab)
 					}
 
-					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.After }) {
+					for (tab in me.form.extraTabs.filter { it.position == ExtraTab.Position.After && !it.placedAfterGroup(shownGroupIds) }) {
 						trackTab(tab.name, null, null, tab)
 						addArgsFormTab(tab.name, tab.elem)
 					}
@@ -457,6 +590,37 @@ class ArgsForm(
 				me.tabsPanel = tabsPanel
 				me.tabCount = nextTabIndex
 				me.resourcesTabIndexes = resourcesTabIndexes
+
+				if (tabGroupBar != null) {
+					val allGroups = me.form.tabGroups + ArgsFormTabGroup(ArgsFormTabGroup.OTHER_NAME)
+					val usedRaw = rawTabGroups.distinct().sorted()
+					me.tabGroupList = usedRaw.map { allGroups[it] }
+					me.tabGroupOfTab = rawTabGroups.map { usedRaw.indexOf(it) }
+					me.activeTabGroup = me.tabGroupOfTab.getOrNull(tabsPanel.activeIndex) ?: 0
+					// segmented controls, like the View pane tabs; right-aligned groups (Resources) get their own
+					val leftSegments = tabGroupBar.div(classes = setOf("args-form-tab-group-segments"))
+					val rightSegments = if (me.tabGroupList.any { it.alignRight }) {
+						tabGroupBar.div(classes = setOf("args-form-tab-group-segments", TAB_ALIGN_RIGHT_CLASS))
+					} else {
+						null
+					}
+					for ((groupIndex, group) in me.tabGroupList.withIndex()) {
+						val segments = if (group.alignRight && rightSegments != null) rightSegments else leftSegments
+						val button = segments.div(classes = setOf("args-form-tab-group")) {
+							setAttribute("role", "tab")
+							if (group.icon != null) {
+								iconStyled(group.icon)
+							}
+							span(group.name)
+						}
+						button.onClick {
+							me.selectTabGroup(groupIndex)
+						}
+						me.tabGroupButtons[groupIndex] = button
+					}
+					me.scheduleTabGroups()
+				}
+
 				tabsPanel.scheduleResourcesTabSeparation(resourcesTabIndexes)
 				// Cross-tab conditions (for example Merge resources on nr_split) are
 				// evaluated as each tab is built, before later tabs' controls exist.
@@ -542,9 +706,14 @@ class ArgsForm(
 		val name: String,
 		val position: Position,
 		classes: Set<String> = emptySet(),
+		/** When set and that parameter tab is shown, place this tab right after it instead of at [position]. */
+		val afterGroupId: String? = null,
 		val initer: Container.() -> Unit,
 	) {
 		val elem = Div(classes = classes).apply(initer)
+
+		internal fun placedAfterGroup(shownGroupIds: Set<String>): Boolean =
+			afterGroupId != null && afterGroupId in shownGroupIds
 
 		var tabIndex: Int = -1
 

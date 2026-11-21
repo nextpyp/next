@@ -31,6 +31,15 @@ class MovieGroupingInput(
 	initialMdocPrefix: Boolean = false,
 	initialMdocPrefixSep: String = "_",
 	initialTiltScheme: String = "",
+	/** Name of the tab where the movie / mdoc paths are entered, for hints. */
+	private val sourcesName: String = "Sources",
+	/**
+	 * Show the "Order / angles" tilt-scheme editor when the pattern lacks SCANORD or ANGLE.
+	 * Sessions turn this off: they use stream.tilt_angles / stream.tilt_order instead.
+	 */
+	private val showTiltScheme: Boolean = true,
+	/** Fill empty pixel size / voltage from mdocs without asking (import blocks only). */
+	private val autoFillScope: Boolean = true,
 ) : SimplePanel(setOf("movie-grouping-input")) {
 
 	var onChange: (() -> Unit)? = null
@@ -339,7 +348,7 @@ class MovieGroupingInput(
 	}
 
 	private fun autoFillScopeIfNeeded() {
-		if (didAutoFillScope) {
+		if (!autoFillScope || didAutoFillScope) {
 			return
 		}
 		val preview = mdocScopePreview ?: return
@@ -446,7 +455,7 @@ class MovieGroupingInput(
 			target.add(annotatePanel())
 			val parts = parseMoviePatternParts(pattern)
 			val needsScheme = MoviePatternToken.ANGLE !in parts.tokens || MoviePatternToken.SCANORD !in parts.tokens
-			if (needsScheme) {
+			if (needsScheme && showTiltScheme) {
 				target.add(section("Order / angles") {
 					add(tiltSchemeContent())
 				})
@@ -474,8 +483,8 @@ class MovieGroupingInput(
 				when {
 					dataPathsProvider().none { it.path.isNotBlank() || !it.mdoc.isNullOrBlank() } -> {
 						lastSeriesCount = null
-						span("No Sources yet", classes = setOf("movie-grouping-summary"))
-						span("Add movie or mdoc paths on the Sources tab to preview grouping.", classes = setOf("movie-grouping-hint"))
+						span("No $sourcesName paths yet", classes = setOf("movie-grouping-summary"))
+						span("Add movie or mdoc paths on the $sourcesName tab to preview grouping.", classes = setOf("movie-grouping-hint"))
 					}
 					effectiveSource() == "pattern" -> {
 						val preview = previewMoviePattern(movieNames, pattern, filesTruncated, currentTiltScheme())
@@ -603,7 +612,7 @@ class MovieGroupingInput(
 			if (showSuggestions) {
 				add(Div(classes = setOf("movie-grouping-suggestions")).apply {
 					if (suggestions.isEmpty()) {
-						span("No pattern suggestions from the current Sources files.", classes = setOf("movie-grouping-hint"))
+						span("No pattern suggestions from the current $sourcesName files.", classes = setOf("movie-grouping-hint"))
 					} else {
 						suggestions.take(6).forEach { suggestion ->
 							div(classes = setOf("movie-grouping-suggestion")) {
@@ -641,7 +650,7 @@ class MovieGroupingInput(
 					)
 					if (examples.isEmpty()) {
 						span(
-							"No SCANORD values found yet. Add movie paths on Sources, or check the pattern.",
+							"No SCANORD values found yet. Add movie paths on $sourcesName, or check the pattern.",
 							classes = setOf("movie-grouping-warning")
 						)
 					} else {
@@ -656,7 +665,7 @@ class MovieGroupingInput(
 					)
 					if (examples.isEmpty()) {
 						span(
-							"No ANGLE values found yet. Add movie paths on Sources, or check the pattern.",
+							"No ANGLE values found yet. Add movie paths on $sourcesName, or check the pattern.",
 							classes = setOf("movie-grouping-warning")
 						)
 					} else {
@@ -777,7 +786,7 @@ class MovieGroupingInput(
 					description = if (mdocPrefix) {
 						"Builds a lookup name from the mdoc stem and SubFramePath basename (overlap merge when possible)."
 					} else {
-						"Looks for the SubFramePath basename as-is in Sources."
+						"Looks for the SubFramePath basename as-is in $sourcesName."
 					},
 				)
 			)
@@ -893,7 +902,7 @@ class MovieGroupingInput(
 	private fun annotatePanel(): Div =
 		section("Annotate a filename") {
 			if (movieNames.isEmpty()) {
-				span("Add movie paths on the Sources tab to annotate a real filename.", classes = setOf("movie-grouping-hint"))
+				span("Add movie paths on the $sourcesName tab to annotate a real filename.", classes = setOf("movie-grouping-hint"))
 				add(patternSecondaryControls())
 				return@section
 			}

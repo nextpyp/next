@@ -376,6 +376,12 @@ var ArgValues.streamSessionName: String?
 	get() = get(args.streamSessionName) as String?
 	set(value) { set(args.streamSessionName, value) }
 
+/** Tilts per series for tomography sessions (absent in single-particle session args). */
+val Args.streamNumTilts: Arg?
+	get() = arg("stream", "num_tilts")
+val ArgValues.streamNumTilts: Long?
+	get() = args.streamNumTilts?.let { get(it) as Long? }
+
 val Args.streamTransferLocal: Arg
 	get() = argOrThrow("stream", "transfer_local")
 var ArgValues.streamTransferLocal: Boolean?
@@ -1007,8 +1013,8 @@ object MicromonArgs {
 		type = ArgType.TBool(),
 		default = ArgValue.VBool(false),
 		required = false,
-		// Grouping UI on tomo raw-data import; PYP preprocess reads this from pyp_params.toml
-		hidden = ArgHidden.only(listOf("tomo_import_raw")),
+		// Grouping UI on tomo raw-data import and tomo sessions; PYP preprocess reads this from pyp_params.toml
+		hidden = ArgHidden.only(listOf("tomo_import_raw", "stream_tomo")),
 		target = ArgTarget.Micromon
 	)
 
@@ -1021,7 +1027,7 @@ object MicromonArgs {
 		default = ArgValue.VStr("_"),
 		required = false,
 		// Consumed by PYP resolve_mdoc_frame_path when movie_mdoc_prefix is set
-		hidden = ArgHidden.only(listOf("tomo_import_raw")),
+		hidden = ArgHidden.only(listOf("tomo_import_raw", "stream_tomo")),
 		target = ArgTarget.Micromon
 	)
 
