@@ -224,25 +224,35 @@ fun moviePatternTokenGroups(pattern: String): Map<MoviePatternToken, Int> {
 }
 
 
-fun matchMovieFilename(pattern: String, filename: String): MoviePatternMatch? {
+fun matchMovieFilename(pattern: String, filename: String): MoviePatternMatch? =
+	movieFilenameMatcher(pattern)?.invoke(filename)
+
+
+/**
+ * Compiles [pattern] once and returns a matcher that can be applied to many filenames,
+ * or null if the pattern does not compile.
+ */
+fun movieFilenameMatcher(pattern: String): ((String) -> MoviePatternMatch?)? {
 	val regex = try {
 		Regex(movie2regex(pattern))
 	} catch (t: Throwable) {
 		return null
 	}
-	val match = regex.matchEntire(filename)
-		?: return null
 	val groups = moviePatternTokenGroups(pattern)
-	fun group(token: MoviePatternToken): String? =
-		groups[token]?.let { index ->
-			if (index in match.groupValues.indices) match.groupValues[index].takeIf { it.isNotEmpty() } else null
+	return { filename ->
+		regex.matchEntire(filename)?.let { match ->
+			fun group(token: MoviePatternToken): String? =
+				groups[token]?.let { index ->
+					if (index in match.groupValues.indices) match.groupValues[index].takeIf { it.isNotEmpty() } else null
+				}
+			MoviePatternMatch(
+				filename = filename,
+				series = group(MoviePatternToken.TILTSERIES),
+				scanOrd = group(MoviePatternToken.SCANORD)?.toIntOrNull(),
+				angle = group(MoviePatternToken.ANGLE)?.toDoubleOrNull()
+			)
 		}
-	return MoviePatternMatch(
-		filename = filename,
-		series = group(MoviePatternToken.TILTSERIES),
-		scanOrd = group(MoviePatternToken.SCANORD)?.toIntOrNull(),
-		angle = group(MoviePatternToken.ANGLE)?.toDoubleOrNull()
-	)
+	}
 }
 
 

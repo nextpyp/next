@@ -266,6 +266,55 @@ suspend fun Path.globCountAsOrNull(username: String?, recursive: Boolean = false
 	}
 
 
+/**
+ * Walks the folder of this glob path (recursively if requested) and calls [onMatch]
+ * with the file name of every regular file or symlink matching the glob. No limit.
+ */
+suspend fun Path.globForEachAs(username: String?, recursive: Boolean = false, onMatch: (String) -> Unit) {
+	val parentDir = parent
+		?: return
+	val matcher = FileSystems.getDefault().getPathMatcher("glob:${fileName}")
+
+	suspend fun walk(current: Path) {
+		val listing = if (username != null) {
+			Backend.instance.userProcessors.get(username)
+				.listFolder(current)
+				.map { it.toFile() }
+				.toList()
+		} else {
+			Filesystem.listFolderFast(current.toString())
+				?: emptyList()
+		}
+		for (file in listing) {
+			when (file.type) {
+				Filesystem.File.Type.Reg,
+				Filesystem.File.Type.Lnk -> {
+					if (matcher.matches(Paths.get(file.name))) {
+						onMatch(file.name)
+					}
+				}
+				Filesystem.File.Type.Dir -> {
+					if (recursive && file.name != "." && file.name != "..") {
+						walk(current.resolve(file.name))
+					}
+				}
+				else -> {}
+			}
+		}
+	}
+
+	walk(parentDir)
+}
+
+suspend fun Path.globForEachAsOrNull(username: String?, recursive: Boolean = false, onMatch: (String) -> Unit): Unit? =
+	try {
+		globForEachAs(username, recursive, onMatch)
+	} catch (t: Throwable) {
+		Backend.log.warn("Failed to walk GLOB: $this", t.cleanupStackTrace())
+		null
+	}
+
+
 suspend fun Path.globListAs(username: String?, recursive: Boolean = false, limit: Int = 2000): GlobFileList {
 	val parentDir = parent
 		?: return GlobFileList(emptyList(), emptyList(), 0, false)

@@ -2,7 +2,7 @@ package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
-import edu.duke.bartesaghi.micromon.linux.userprocessor.globListAsOrNull
+import edu.duke.bartesaghi.micromon.linux.userprocessor.globForEachAsOrNull
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyRawDataNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
@@ -122,20 +122,24 @@ class TomographyRawDataJob(
 		}
 
 		if (!noFrames && movieSource != "mdoc" && moviePattern.isNotBlank()) {
-			val names = ArrayList<String>()
-			for (storedPath in paths) {
-				val (displayPath, recursive) = parseDisplayDataPath(storedPath)
-				Paths.get(displayPath).globListAsOrNull(project.osUsername, recursive, 5000)?.let { listed ->
-					names.addAll(listed.names)
+			// walk every file (no cap) but keep only the distinct series IDs, not the file names
+			val matcher = movieFilenameMatcher(moviePattern)
+			if (matcher != null) {
+				val series = HashSet<String>()
+				var numMatched = 0
+				for (storedPath in paths) {
+					val (displayPath, recursive) = parseDisplayDataPath(storedPath)
+					Paths.get(displayPath).globForEachAsOrNull(project.osUsername, recursive) { name ->
+						matcher(name)?.let { match ->
+							numMatched += 1
+							match.series?.let { series.add(it) }
+						}
+					}
 				}
-			}
-			if (names.isNotEmpty()) {
-				val matched = names.mapNotNull { matchMovieFilename(moviePattern, it) }
-				val series = matched.mapNotNull { it.series }.toSet()
 				if (series.isNotEmpty()) {
 					return TomographyRawDataDisplay(
 						numTiltSeries = series.size,
-						numFiles = matched.size
+						numFiles = numMatched
 					)
 				}
 			}
