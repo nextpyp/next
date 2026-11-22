@@ -4,6 +4,8 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.*
 import edu.duke.bartesaghi.micromon.diagram.nodes.TomographyMiloEvalNode
 import edu.duke.bartesaghi.micromon.pyp.TiltSeriesesData
+import edu.duke.bartesaghi.micromon.pyp.detectMiloSkipTomograms
+import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
 import io.kvision.core.Widget
@@ -95,9 +97,15 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 		// load all the tilt series
 		val loadingElem = content.loading("Fetching tilt-series ...")
 		val data = TiltSeriesesData()
+		var skipTomograms = false
 		val pypStats = try {
 			delayAtLeast(200) {
 				data.loadForProject(job, job.args.finished?.values)
+				// when 3D tomogram visualizations were skipped, the Gallery and Tomograms tabs have no images
+				skipTomograms = job.args.finished?.values
+					?.toArgValues(TomographyMiloEvalNode.pypArgs.get())
+					?.detectMiloSkipTomograms
+					?: false
 				Services.jobs.pypStats(job.jobId)
 			}
 		} catch (t: Throwable) {
@@ -132,6 +140,10 @@ class TomographyMiloEvalView(override val project: ProjectData, val job: Tomogra
 					initialSelected = job.selectedClusters,
 					writable = project.canWrite()
 				))
+			}
+
+			if (skipTomograms) {
+				return@lazyTabPanel
 			}
 
 			addTab("Gallery", "fas fa-image") { lazyTab ->

@@ -455,6 +455,13 @@ val Args.detectMiloUseDenoised: Arg
 val ArgValues.detectMiloUseDenoised: Boolean?
 	get() = getOrDefault(args.detectMiloUseDenoised) as Boolean
 
+/** false when the arg is missing from the pyp config (e.g., older pyp versions) */
+val ArgValues.detectMiloSkipTomograms: Boolean
+	get() {
+		val arg = args.arg("detect_milo", "skip_tomograms") ?: return false
+		return (get(arg) ?: arg.default?.value) as? Boolean ?: false
+	}
+
 val Args.detectMiloNumClusters: Arg
 	get() = argOrThrow("detect_milo", "num_clusters")
 val ArgValues.detectMiloNumClusters: Int
