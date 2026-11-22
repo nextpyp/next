@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.cluster.slurm.Template
 import edu.duke.bartesaghi.micromon.linux.EnvVar
 import edu.duke.bartesaghi.micromon.linux.Posix
+import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.services.ClusterJobLaunchResultData
 import edu.duke.bartesaghi.micromon.services.ClusterJobLog
@@ -562,6 +563,21 @@ class ClusterJob(
 		} else {
 			logDir.resolve("out-$idOrThrow.log")
 		}
+
+	/**
+	 * Reads the output of a finished job (or array element) for the database, see [OutputLimits].
+	 *
+	 * The file is deleted when all of it was read. When only its start and end were, it is left in place,
+	 * since it is then the only complete copy, and [deleteLogFiles] removes it with the job.
+	 */
+	suspend fun readOutput(arrayIndex: Int? = null): String {
+		val path = outPath(arrayIndex)
+		val output = path.readOutputAs(osUsername)
+		if (!output.truncated) {
+			path.deleteAs(osUsername)
+		}
+		return output.text(path)
+	}
 
 	/**
 	 * Create a path to describe where the output file should be written.

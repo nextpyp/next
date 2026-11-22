@@ -38,6 +38,14 @@ object StreamLog {
 	 * here used to delay job completion for every other RPC on that pool.
 	 */
 	fun add(clusterJobId: String, arrayId: Int?, msg: StreamLogMsg) {
+		for (record in budget.admit(clusterJobId, arrayId, msg)) {
+			store(clusterJobId, arrayId, record)
+		}
+	}
+
+	private val budget = StreamLogBudget()
+
+	private fun store(clusterJobId: String, arrayId: Int?, msg: StreamLogMsg) {
 
 		// update the database
 		Database.instance.pypLog.add(clusterJobId) {
@@ -67,6 +75,7 @@ object StreamLog {
 	 * can finish the job even if a log tab is stalled.
 	 */
 	fun end(clusterJobId: String, arrayId: Int?, result: ClusterJob.Result) {
+		budget.forget(clusterJobId, arrayId)
 		for (listener in listenersFor(clusterJobId)) {
 			if (listener.arrayId == arrayId) {
 				listener.offerEnd(result)
@@ -81,6 +90,7 @@ object StreamLog {
 	 * per-element ending for a viewer to wait for, and waiting is what it would otherwise do.
 	 */
 	fun endAll(clusterJobId: String, result: ClusterJob.Result) {
+		budget.forget(clusterJobId, null)
 		for (listener in listenersFor(clusterJobId)) {
 			listener.offerEnd(result)
 		}

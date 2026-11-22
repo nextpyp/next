@@ -9,8 +9,6 @@ import edu.duke.bartesaghi.micromon.linux.Command
 import edu.duke.bartesaghi.micromon.linux.EnvVar
 import edu.duke.bartesaghi.micromon.linux.Posix
 import edu.duke.bartesaghi.micromon.linux.hostprocessor.HostProcessor
-import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
-import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
 import edu.duke.bartesaghi.micromon.services.StandaloneData
@@ -531,9 +529,7 @@ class PseudoCluster(val config: Config.Standalone) : Cluster {
 		// try to read the output file and delete it
 		val outPath = clusterJob.outPath(arrayIndex)
 		val out: String? = try {
-			val out = outPath.readStringAs(clusterJob.osUsername)
-			outPath.deleteAs(clusterJob.osUsername)
-			out
+			clusterJob.readOutput(arrayIndex)
 		} catch (t: Throwable) {
 			Backend.log.warn("Failed to retrieve cluster job output log file from: $outPath", t)
 			null

@@ -8,8 +8,6 @@ import com.mongodb.client.model.Projections
 import edu.duke.bartesaghi.micromon.linux.Command
 import edu.duke.bartesaghi.micromon.linux.CommandExecutor
 import edu.duke.bartesaghi.micromon.linux.LocalCommandExecutor
-import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteAs
-import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
@@ -375,9 +373,7 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		// read the job output and cleanup the log file
 		val outPath = clusterJob.outPath(arrayIndex)
 		val out: String? = try {
-			val out = outPath.readStringAs(clusterJob.osUsername)
-			outPath.deleteAs(clusterJob.osUsername)
-			out
+			clusterJob.readOutput(arrayIndex)
 		} catch (t: Throwable) {
 			Backend.log.warn("Failed to retrieve cluster job output log file from: $outPath", t)
 			// maybe it doesn't exist? probably the process just didn't write to stdout or stderr?

@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.cluster.arrayElementNames
 import edu.duke.bartesaghi.micromon.cluster.authClusterJobOrThrow
 import edu.duke.bartesaghi.micromon.cluster.authLocatedClusterJobOrThrow
 import edu.duke.bartesaghi.micromon.cluster.containsLogError
+import edu.duke.bartesaghi.micromon.cluster.readOutputAs
 import edu.duke.bartesaghi.micromon.cluster.seriesLogFileName
 import edu.duke.bartesaghi.micromon.cluster.seriesLogPath
 import edu.duke.bartesaghi.micromon.cluster.seriesLogTailLines
@@ -60,7 +61,8 @@ actual class ClusterJobsService : IClusterJobsService {
 			return data
 		}
 		val fileOut = try {
-			clusterJob.outPath().readStringAs(clusterJob.osUsername)
+			// a running job can already have written more than the website should load at once
+			clusterJob.outPath().let { it.readOutputAs(clusterJob.osUsername).text(it) }
 		} catch (_: Throwable) {
 			null
 		}
