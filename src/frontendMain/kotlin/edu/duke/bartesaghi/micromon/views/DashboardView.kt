@@ -515,7 +515,7 @@ class DashboardView : View {
 		)
 
 		val nameText = win.text(label = "Name")
-		val loginHolder = win.div()
+		val loginHolder = win.div(classes = setOf("create-project-login"))
 		var loginSelect: SelectInput? = null
 		val folderChooser = CreateFolderChooser().control("Folder")
 		val advancedCheck = LabeledToggle(
@@ -563,7 +563,7 @@ class DashboardView : View {
 				return@launch
 			}
 			loginHolder.div("SLURM login node")
-			val select = SelectInput(
+			val select = BodySelectInput(
 				logins.map { login ->
 					val suffix = if (login.default) " (default)" else ""
 					login.id to "${login.name}$suffix"

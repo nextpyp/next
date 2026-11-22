@@ -22590,6 +22590,23 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 	max-width: 50%;
 }
 
+/* Space between the SLURM login select and the folder-location toggle.
+   Empty (no margin) when there is only one login node. */
+.create-project-popup .create-project-login:not(:empty) {
+	margin-bottom: 14px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.create-project-popup .create-project-login > div:first-child {
+	white-space: nowrap;
+}
+
+.create-project-popup .create-project-login select {
+	width: auto;
+}
+
 
 /* PROJECT SHARING POPUP */
 
