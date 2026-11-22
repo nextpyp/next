@@ -144,9 +144,24 @@ class SpriteImage(
         }
         x = index % montage.tilesX
         y = index / montage.tilesX
-        img.left = (-x*100).perc
-        img.top = (-y*100).perc
-		display = Display.BLOCK
+		// Move the montage with a transform rather than left/top: transforms are
+		// composited on the GPU, while left/top force layout + repaint of the
+		// (very large) montage image on every frame, which makes scrubbing jumpy.
+		// Translate percentages are relative to the img itself, which spans
+		// tilesX x tilesY tiles.
+		val tx = -x*100.0/montage.tilesX
+		val ty = -y*100.0/montage.tilesY
+		val transform = "translate($tx%, $ty%)"
+		val imgElem = img.getHTMLElement()
+		if (imgElem != null) {
+			// write straight to the DOM to skip a KVision re-render per frame
+			imgElem.style.transform = transform
+		} else {
+			img.setStyle("transform", transform)
+		}
+		if (display != Display.BLOCK) {
+			display = Display.BLOCK
+		}
     }
 }
 

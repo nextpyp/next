@@ -339,20 +339,48 @@ class TomoParticlesImage(
 		}
 	}
 
-	private fun ParticlesInfo.makeMarker(particleId: Int, particle: Particle3D, zSlice: ValueUnbinnedI) {
-
-		val r = particle.r
-		val x = particle.x
-		val y = particle.y
-		val z = particle.z
-
-		// slice the particle sphere at the z-coordinate of the tomogram slice to get the reduced radius
+	/**
+	 * Slice the particle sphere at the z-coordinate of the tomogram slice to get the reduced radius,
+	 * or null if the sphere doesn't intersect the slice.
+	 */
+	private fun Particle3D.sliceRadius(zSlice: ValueUnbinnedI): ValueUnbinnedF? {
 		val dz = (z - zSlice).abs().toF()
 		val square = r*r - dz*dz
 		if (square < ValueUnbinnedF(0.0)) {
-			return
+			return null
 		}
-		val sliceRadius = square.sqrt()
+		return square.sqrt()
+	}
+
+	private fun placeParticle(marker: ParticleMarker, particle: Particle3D, sliceRadius: ValueUnbinnedF) {
+		val dims = tiltSeries.imageDims
+		marker.place(
+			particle.x.toF().toNormalizedX(dims),
+			particle.y.toF().toNormalizedY(dims),
+			sliceRadius.toNormalizedX(dims),
+			sliceRadius.toNormalizedY(dims)
+		)
+	}
+
+	/**
+	 * Shows the marker for the particle at the given slice, reusing an existing marker if there is one.
+	 * Returns true if a new marker widget was created.
+	 */
+	private fun ParticlesInfo.makeMarker(particleId: Int, particle: Particle3D, zSlice: ValueUnbinnedI): Boolean {
+
+		val sliceRadius = particle.sliceRadius(zSlice)
+			?: return false
+
+		// reuse the existing marker, if any: just resize it for this slice
+		// (only if it's still attached to the current sprite, which can be recreated on resize)
+		markersByParticleId[particleId]?.let { existing ->
+			if (existing.parent === playableSprite.sprite) {
+				placeParticle(existing, particle, sliceRadius)
+				return false
+			}
+			(existing.parent as? io.kvision.core.Container)?.remove(existing)
+			markersByParticleId.remove(particleId)
+		}
 
 		val marker = ParticleMarker(
 			onClick = {
@@ -369,30 +397,41 @@ class TomoParticlesImage(
 		markersByParticleId[particleId] = marker
 
 		playableSprite.sprite?.add(marker)
-		marker.place(
-			x.toF().toNormalizedX(tiltSeries.imageDims),
-			y.toF().toNormalizedY(tiltSeries.imageDims),
-			sliceRadius.toNormalizedX(tiltSeries.imageDims),
-			sliceRadius.toNormalizedY(tiltSeries.imageDims)
-		)
+		placeParticle(marker, particle, sliceRadius)
+		return true
 	}
 
-	private fun ParticlesInfo.createMarkersInRange(zSlice: ValueUnbinnedI) {
+	/**
+	 * Syncs this info's markers with the given slice: hides markers for particles that left the slice,
+	 * resizes the ones still in it, and creates markers for particles that entered it.
+	 * Returns true if any new marker widgets were created.
+	 */
+	private fun ParticlesInfo.updateMarkersInRange(sprite: SpriteImage, zSlice: ValueUnbinnedI): Boolean {
 
-		// make markers for all coords within the z-range of the slice
-		for ((particleId, particle) in particles) {
-
-			val r = particle.r
-			val z = particle.z
-
-			// skip coords that are out of range
-			val dz = (z - zSlice).toF()
-			if (dz*dz > r*r) {
-				continue
+		// remove markers whose particles no longer intersect this slice
+		val iter = markersByParticleId.entries.iterator()
+		while (iter.hasNext()) {
+			val (particleId, marker) = iter.next()
+			val particle = particles[particleId]
+			if (particle == null || particle.sliceRadius(zSlice) == null) {
+				sprite.remove(marker)
+				iter.remove()
 			}
-
-			makeMarker(particleId, particle, zSlice)
 		}
+
+		// make or update markers for all coords within the z-range of the slice
+		var created = false
+		for ((particleId, particle) in particles) {
+			if (makeMarker(particleId, particle, zSlice)) {
+				created = true
+			}
+		}
+		return created
+	}
+
+	private fun ParticlesInfo.removeAllMarkers(sprite: SpriteImage) {
+		markersByParticleId.values.forEach { sprite.remove(it) }
+		markersByParticleId.clear()
 	}
 
 	private fun updateParticlesCheckboxes() {
@@ -424,33 +463,35 @@ class TomoParticlesImage(
 		val sprite = playableSprite.sprite
 			?: return
 
-		// clear any previous particles
-		batch {
-			for (info in particlesInfos) {
-				info.markersByParticleId.values.forEach { sprite.remove(it) }
-				info.markersByParticleId.clear()
-			}
-			for (info in particlesInfosToCleanup) {
-				info.markersByParticleId.values.forEach { sprite.remove(it) }
-				info.markersByParticleId.clear()
-			}
-			particlesInfosToCleanup.clear()
-		}
-
 		// get the z-coordinate of the current slice, in unbinned voxels
 		val zSlice = sprite.index.sliceToUnbinnedZ(tiltSeries.imageDims)
 
-		// create markers for all the particles in range of the z slice
+		// Update markers incrementally in a single render pass: rebuilding every marker
+		// on each slice change makes scrubbing through the tomogram jumpy.
 		batch {
+
+			for (info in particlesInfosToCleanup) {
+				info.removeAllMarkers(sprite)
+			}
+			particlesInfosToCleanup.clear()
+
+			var created = false
 			for (info in particlesInfos) {
 				if (info.checkbox.value) {
-					info.createMarkersInRange(zSlice)
+					if (info.updateMarkersInRange(sprite, zSlice)) {
+						created = true
+					}
+				} else {
+					info.removeAllMarkers(sprite)
 				}
 			}
-		}
 
-		// Keep the scale bar above markers in the corner overlay stack.
-		sprite.add(scaleBar)
+			// Keep the scale bar above markers in the corner overlay stack.
+			// Only re-append it when the stack changed, since moving it forces a re-render.
+			if (created || scaleBar.parent != sprite) {
+				sprite.add(scaleBar)
+			}
+		}
 	}
 
 	private suspend fun onSpriteClick(sprite: SpriteImage, event: MouseEvent) {
@@ -534,7 +575,7 @@ class TomoParticlesImage(
 		particlesInfo.particles.remove(particleId)
 
 		// remove the marker
-		particlesInfo.markersByParticleId[particleId]
+		particlesInfo.markersByParticleId.remove(particleId)
 			?.let { playableSprite.sprite?.remove(it) }
 
 		particlesInfo.checkbox.update(particlesInfo)

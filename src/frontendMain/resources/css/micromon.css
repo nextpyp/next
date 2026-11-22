@@ -4920,7 +4920,11 @@ div.sized-panel > .sprite-controls-area:not(.sized-panel-image-frame) {
 
 .controllable-sprite img {
     position: absolute;
+    left: 0;
+    top: 0;
     max-width: unset !important;
+    /* frames are selected with transform: translate(); keep it on the compositor */
+    will-change: transform;
 }
 
 .sprite-controls-container {
