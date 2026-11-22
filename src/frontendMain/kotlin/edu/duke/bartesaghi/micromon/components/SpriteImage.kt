@@ -184,6 +184,7 @@ class PlayableSprite(
     private var playingInReverse = false
     private var frameLength = DEFAULT_FRAME_LENGTH
     private var userInterruptedPlaying = false
+    private var pendingSliderFrame: Int? = null
 
     /**
      * Fires after [play] or [pause] actually flips the playing state.
@@ -223,8 +224,15 @@ class PlayableSprite(
             className = "tomo-gif-slider"
 
             addEventListener("input", {
-				// reassign the current index to update the UI
-				navigate(currentIndex)
+				// Coalesce drag events to one update per animation frame: listeners
+				// (e.g. particle overlays) can rebuild many DOM nodes per index change,
+				// and running that for every input event makes the thumb lag.
+				if (ps.pendingSliderFrame == null) {
+					ps.pendingSliderFrame = window.requestAnimationFrame {
+						ps.pendingSliderFrame = null
+						navigate(currentIndex)
+					}
+				}
             })
             addEventListener("mousedown", {
                 if (ps.playing) {

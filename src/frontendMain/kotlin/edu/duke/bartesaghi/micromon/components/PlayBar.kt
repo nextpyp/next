@@ -107,6 +107,8 @@ class PlayBar(
 
 	private var interval: Int? = null
 
+	private var pendingSliderFrame: Int? = null
+
 	var onFrame: ((frame: Int) -> Unit) = {}
 
 	private val label = Label(classes = setOf("count-label"))
@@ -131,9 +133,16 @@ class PlayBar(
 
 		addEventListener("input", {
 			// NOTE: called when the slider changes
-			updateLabel()
-			counter = currentFrame - frames.first()
-			onFrame(currentFrame)
+			// coalesce drag events to one update per animation frame so heavy
+			// onFrame handlers don't make the thumb lag behind the pointer
+			if (pendingSliderFrame == null) {
+				pendingSliderFrame = window.requestAnimationFrame {
+					pendingSliderFrame = null
+					updateLabel()
+					counter = currentFrame - frames.first()
+					onFrame(currentFrame)
+				}
+			}
 		})
 		addEventListener("mousedown", {
 			pause()
