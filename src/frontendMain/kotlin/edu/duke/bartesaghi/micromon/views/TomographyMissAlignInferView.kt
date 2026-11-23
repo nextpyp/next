@@ -281,7 +281,7 @@ class TomographyMissAlignInferView(override val project: ProjectData, val job: T
 				return@e
 			}
 
-			val tomoPanel = TomoDualPanel(project, job, data, tiltSeries, showMissAlignLoss = true, hideSideViews = false, hideDownloadBadges = false, originalTabTitle = tiltSeries.id, pickingControls = null)
+			val tomoPanel = TomoDualPanel(project, job, data, tiltSeries, showMissAlignLoss = true, showAlignment = true, hideSideViews = false, hideDownloadBadges = false, originalTabTitle = tiltSeries.id, pickingControls = null)
 			tiltSeriesesElem.add(tomoPanel)
 			tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 			AppScope.launch {

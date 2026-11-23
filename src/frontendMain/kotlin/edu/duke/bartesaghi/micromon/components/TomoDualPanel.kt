@@ -44,6 +44,8 @@ class TomoDualPanel(
 	val showIsonetOutputs: Boolean = false,
 	/** MissAlign (infer): per-iteration optimization loss table */
 	val showMissAlignLoss: Boolean = false,
+	/** Read-only Alignment tab (same panels as TomoMultiPanel, without tilt exclusion editing) */
+	val showAlignment: Boolean = false,
 	val hideSideViews: Boolean = true,
 	val hideDownloadBadges: Boolean = false,
 	val hideOriginalTabWhenOnlyTab: Boolean = false,
@@ -103,7 +105,20 @@ class TomoDualPanel(
 	)
 
 	private val hasNonOriginalTabs =
-		showSegmented || showDenoised || showScores || showHeatMap || showIsonetOutputs || showMissAlignLoss
+		showSegmented || showDenoised || showScores || showHeatMap || showIsonetOutputs || showMissAlignLoss ||
+			showAlignment
+
+	// Alignment panel (only built when showAlignment), mirroring TomoMultiPanel
+	private val alignedTiltSeriesImage by lazy {
+		PlayableSpritePanel(
+			"/kv/jobs/${job.jobId}/data/${tiltSeries.id}/alignedTiltSeriesMontage",
+			"Aligned Tilt Series",
+			Storage::spriteAlignedTiltSeriesSize,
+			reserveAspectDims = tiltSeries.imageDims,
+			aspectCacheKey = PanelLayoutCache.ALIGNED_TILT,
+			measureDims = tiltSeries.imageDimsForMeasure()
+		)
+	}
 	private val showOriginalAsTab = !(hideOriginalTabWhenOnlyTab && !hasNonOriginalTabs)
 
 	/** Panels that edit the same 3D picking list ([pickingControls]); keep markers in sync when one updates. */
@@ -183,6 +198,20 @@ class TomoDualPanel(
 						self.particlesImage.loadParticles()
 					}
 				}
+			}
+		}
+
+		if ( self.showAlignment ) {
+			addTab("Alignment") { lazyTab ->
+				lazyTab.elem.addRearrangeablePanels(
+					RearrangeablePanels.TOMO_ALIGNMENT,
+					listOf(
+						"aligned" to self.alignedTiltSeriesImage,
+						"motion" to TiltSeriesMotionPlot(self.job, self.tiltSeries).apply {
+							loadData()
+						}
+					)
+				)
 			}
 		}
 
@@ -343,6 +372,24 @@ class TomoDualPanel(
 			isonetMaskedTomogramImage.load()
 		}
 
+		if ( showAlignment ) {
+			loadAlignment()
+		}
+
 		reapplyLogTabAlignment()
     }
+
+	/** Same data wiring as TomoMultiPanel.load(), for the read-only Alignment tab. */
+	private suspend fun loadAlignment() {
+		val metadata = Services.jobs.getDriftMetadata(job.jobId, tiltSeries.id)
+			.unwrap()
+			?: return
+
+		alignedTiltSeriesImage.load(metadata.tilts.size, metadata.tilts.size / 2 - 1) { sprite ->
+			// horizontal reference line for judging alignment, as in TomoMultiPanel
+			sprite.div(classes = setOf("tilt-reference-line")) {
+				div() // NOTE: this div is the line itself, the outer div is a container
+			}
+		}
+	}
 }
