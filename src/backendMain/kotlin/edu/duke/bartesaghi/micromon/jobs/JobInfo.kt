@@ -72,6 +72,13 @@ interface JobInfo {
 						continue
 					}
 
+					// skip args hidden on this ancestor: it never held a value for them, so it
+					// must not reset what an earlier ancestor set (e.g. train -> eval -> train
+					// keeps the first train block's epochs, learning rate, etc.)
+					if (!arg.hidden.isVisibleInBlock(job.baseConfig.configId)) {
+						continue
+					}
+
 					// copy the value, but remove any explicit defaults
 					// NOTE: this allows default values to override upstream values by removing them
 					values[arg] = jobValues[arg]
