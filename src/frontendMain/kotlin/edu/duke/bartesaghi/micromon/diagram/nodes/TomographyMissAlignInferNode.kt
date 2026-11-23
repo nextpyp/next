@@ -38,15 +38,22 @@ class TomographyMissAlignInferNode(
 		override fun makeNode(viewport: Viewport, diagram: Diagram, project: ProjectData, job: JobData) =
 			TomographyMissAlignInferNode(viewport, diagram, project, job as TomographyMissAlignInferData)
 
-		private fun splitTomogramsAndModel(input: CommonJobData.DataId): Pair<CommonJobData.DataId, CommonJobData.DataId?> =
+		/**
+		 * Infer needs tomograms; the model is optional. When created from a MissAlign (train)
+		 * block's model output, run on the same tomograms that block was trained on
+		 * ([trainNode]'s tomograms input) and wire its model.
+		 */
+		private fun splitTomogramsAndModel(input: CommonJobData.DataId, trainNode: Node? = null): Pair<CommonJobData.DataId, CommonJobData.DataId?> =
 			if (input.dataId == TomographyMissAlignTrainNodeConfig.model.id) {
-				throw IllegalArgumentException("tomograms input required to create ${config.id}")
+				val trainTomograms = trainNode?.baseJob?.common?.inputs?.get(TomographyMissAlignTrainNodeConfig.tomograms.id)
+					?: throw IllegalArgumentException("tomograms input required to create ${config.id}")
+				trainTomograms to input
 			} else {
 				input to null
 			}
 
 		override suspend fun showUseDataForm(viewport: Viewport, diagram: Diagram, project: ProjectData, outNode: Node, input: CommonJobData.DataId, copyFrom: Node?, callback: (Node) -> Unit) {
-			val (inTomograms, inModel) = splitTomogramsAndModel(input)
+			val (inTomograms, inModel) = splitTomogramsAndModel(input, outNode)
 			val defaultArgs = (copyFrom as TomographyMissAlignInferNode?)?.job?.args
 				?: JobArgs.fromNext(TomographyMissAlignInferArgs(newArgValues(project, input), null))
 			form(config.name, outNode, defaultArgs, true, saveAndRun = true) { args, runAfterSave ->
