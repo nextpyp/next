@@ -2,7 +2,6 @@ package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
 import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
-import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
@@ -15,8 +14,6 @@ import edu.duke.bartesaghi.micromon.services.*
 import org.bson.Document
 import org.bson.conversions.Bson
 import kotlin.io.path.div
-import kotlin.io.path.exists
-import kotlin.io.path.isRegularFile
 
 
 class SingleParticleHelixInimodel2dJob(
@@ -117,6 +114,8 @@ class SingleParticleHelixInimodel2dJob(
 	/**
 	 * After Class Selection, copy that block's selected classes.
 	 * After 2D Classification, write every class so PYP uses the full set.
+	 * Prefer the parent write's returned text over re-reading the file (CephFS
+	 * can report size 0 immediately after write and break the user-processor reader).
 	 */
 	suspend fun writeSelectedClassesFile() {
 		val project = projectOrThrow()
@@ -126,12 +125,6 @@ class SingleParticleHelixInimodel2dJob(
 		val parentSelection = findUpstreamClassSelectionJob()
 		val text = if (parentSelection != null) {
 			parentSelection.writeSelectedClassesFile()
-			val src = parentSelection.selectDir() / "selected_classes.txt"
-			if (src.exists() && src.isRegularFile()) {
-				src.readStringAs(project.osUsername)
-			} else {
-				parentSelection.selectedClassNums().joinToString("\n")
-			}
 		} else {
 			findUpstreamClass2dJob()?.allClassNums()?.joinToString("\n").orEmpty()
 		}

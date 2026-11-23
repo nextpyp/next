@@ -291,7 +291,8 @@ class SingleParticleClassSelectionJob(
 			?: 0.15
 	}
 
-	suspend fun writeSelectedClassesFile() {
+	/** Writes selected-class files and returns the main `selected_classes.txt` body. */
+	suspend fun writeSelectedClassesFile(): String {
 		val project = projectOrThrow()
 		val outDir = selectDir()
 		outDir.createDirsIfNeededAs(project.osUsername)
@@ -310,8 +311,10 @@ class SingleParticleClassSelectionJob(
 		} else {
 			classNums.filter { it !in excludedClassNums }
 		}
+		val text = included.joinToString("\n")
 		val file = outDir / "selected_classes.txt"
-		file.writeStringAs(project.osUsername, included.joinToString("\n"))
+		file.writeStringAs(project.osUsername, text)
+		return text
 	}
 
 	/**
