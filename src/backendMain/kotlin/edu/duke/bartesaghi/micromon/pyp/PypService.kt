@@ -87,6 +87,7 @@ object PypService {
 				"write_tiltseries" to ::writeTiltSeries,
 				"write_refinement" to ::writeRefinement,
 				"write_tomo_drgn_convergence" to ::writeTomoDrgnConvergence,
+				"write_missalign_training_metrics" to ::writeMissAlignTrainingMetrics,
 				"write_refinement_bundle" to ::writeRefinementBundle,
 				"write_classes" to ::writeClasses,
 				"write_particle_count" to ::writeParticleCount,
@@ -952,6 +953,39 @@ object PypService {
 			Backend.instance.projectEventListeners.getAll(job.userId, job.projectId)
 				.forEach { it.onJobUpdate(job.data()) }
 		}
+
+		return JsonRpcSuccess()
+	}
+
+	/**
+	 * Training curves from a MissAlign (train) run, resent in full every few minutes
+	 * while training goes on (see pyp's missalign_tools.run_missalign_train).
+	 */
+	suspend fun writeMissAlignTrainingMetrics(params: ObjectNode): JsonRpcResponse {
+
+		// lookup the job owner
+		val clusterJob = ClusterJob.get(params.getStringOrThrow("webid"))
+			?: return JsonRpcFailure("invalid webid")
+		val owner = clusterJob.findOwnerOrThrow()
+
+		// only valid on one kind of job
+		val job = when (owner) {
+			is ClusterJobOwner.Job -> owner.job as? TomographyMissAlignTrainJob
+			else -> null
+		} ?: return JsonRpcFailure("MissAlign training metrics only apply to ${TomographyMissAlignTrainJob.config.configId} jobs")
+
+		val node = params.getObject("metrics")
+			?: return JsonRpcFailure("missing metrics")
+		val metrics = try {
+			TomographyMissAlignTrainService.parseTrainingMetrics(node.toString())
+		} catch (t: Throwable) {
+			return JsonRpcFailure("invalid metrics: ${t.message}")
+		}
+		log.debug("writeMissAlignTrainingMetrics: {}: {} iterations", owner, metrics.iterations.size)
+
+		// store the canonical form, then notify any open block views
+		Database.instance.missAlignTrainingMetrics.set(job.idOrThrow, TomographyMissAlignTrainService.encodeTrainingMetrics(metrics))
+		TomographyMissAlignTrainJob.metricsListeners.send(job.idOrThrow, metrics)
 
 		return JsonRpcSuccess()
 	}

@@ -340,7 +340,13 @@ object RealTimeService {
 			micrographsService()
 		}
 
-		suspend fun DefaultWebSocketServerSession.tiltSeriesesService() {
+		/**
+		 * [onListen] can register extra per-job listeners for block-specific messages;
+		 * whatever it returns is closed with the connection.
+		 */
+		suspend fun DefaultWebSocketServerSession.tiltSeriesesService(
+			onListen: suspend DefaultWebSocketServerSession.(Job) -> AutoCloseable? = { null }
+		) {
 
 			val user = call.authOrThrow()
 
@@ -372,8 +378,13 @@ object RealTimeService {
 					}
 				}
 				.use {
-					// wait for the connection to close, then cleanup the listeners
-					incoming.waitForClose(outgoing)
+					val extra = onListen(job)
+					try {
+						// wait for the connection to close, then cleanup the listeners
+						incoming.waitForClose(outgoing)
+					} finally {
+						extra?.close()
+					}
 				}
 		}
 
@@ -399,6 +410,22 @@ object RealTimeService {
 
 		routing.webSocket(RealTimeServices.tomographyMissAlignInfer) {
 			tiltSeriesesService()
+		}
+
+		routing.webSocket(RealTimeServices.tomographyMissAlignTrain) {
+			tiltSeriesesService { job ->
+				val trainJob = job as? TomographyMissAlignTrainJob
+					?: return@tiltSeriesesService null
+				// listen first, then send what's stored, so no update falls in between
+				TomographyMissAlignTrainJob.metricsListeners.add(trainJob.idOrThrow).apply {
+					onMetrics = { metrics ->
+						outgoing.trySendMessage(RealTimeS2C.MissAlignTrainingMetricsUpdated(metrics))
+					}
+					runCatching { trainJob.trainingMetrics() }.getOrNull()?.let { metrics ->
+						outgoing.trySendMessage(RealTimeS2C.MissAlignTrainingMetricsUpdated(metrics))
+					}
+				}
+			}
 		}
 
 		routing.webSocket(RealTimeServices.tomographyPicking) {

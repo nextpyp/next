@@ -89,6 +89,7 @@ object RealTimeServices {
 	val tomographyRelionRefinement by RealTimeService()
 	val tomographyDenoisingEval by RealTimeService()
 	val tomographyMissAlignInfer by RealTimeService()
+	val tomographyMissAlignTrain by RealTimeService()
 	val tomographyPicking by RealTimeService()
 	val tomographySegmentationOpen by RealTimeService()
 	val tomographySegmentationClosed by RealTimeService()
@@ -727,6 +728,15 @@ sealed class RealTimeS2C {
 	@Serializable
 	data class TomographyDrgnTrainConvergence(
 		val convergence: TomoDrgnConvergence
+	) : RealTimeS2C()
+
+
+	// MissAlign messages
+
+	/** Sent once on connect (if there are any) and whenever pyp reports new training metrics. */
+	@Serializable
+	data class MissAlignTrainingMetricsUpdated(
+		val metrics: MissAlignTrainingMetrics
 	) : RealTimeS2C()
 }
 

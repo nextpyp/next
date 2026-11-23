@@ -165,6 +165,7 @@ class DatabaseConnection(val client: MongoClient) : AutoCloseable {
 	val sessionPreprocessingFilters = PreprocessingFilters(db, "preprocessing-filters-session")
 	val reconstructions = Reconstructions(db)
 	val tomoDrgnConvergence = TomoDrgnConvergence(db)
+	val missAlignTrainingMetrics = MissAlignTrainingMetricsCollection(db)
 	val twoDClasses = TwoDClasses(db)
 	val tiltSeries = TiltSerieses(db)
 	val tiltSeriesAvgRot = AvgRot(db, "tiltSeries-avgrot")

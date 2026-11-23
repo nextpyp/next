@@ -948,3 +948,46 @@ class TomoDrgnConvergence(db: MongoDatabase) {
 		)
 	}
 }
+
+
+/**
+ * Training curves for MissAlign (train) jobs, one document per job.
+ * Kept out of the job document itself since it grows to tens of kB and jobs are read often.
+ * The metrics are stored as a native BSON document, in the JSON shape of
+ * [edu.duke.bartesaghi.micromon.services.MissAlignTrainingMetrics].
+ */
+class MissAlignTrainingMetricsCollection(db: MongoDatabase) {
+
+	private val collection = db.getCollection("missAlignTrainingMetrics")
+
+	init {
+		collection.createIndex(Document().apply {
+			this["jobId"] = 1
+		}, IndexOptions().unique(true))
+	}
+
+	private fun filter(jobId: String) =
+		Filters.eq("jobId", jobId)
+
+	/** The stored metrics as JSON, or null if pyp hasn't sent any for this job. */
+	fun getJson(jobId: String): String? =
+		collection.find(filter(jobId)).useCursor { cursor ->
+			cursor.firstOrNull()
+		}?.get("metrics", Document::class.java)?.toJson()
+
+	fun set(jobId: String, json: String) {
+		collection.replaceOne(
+			filter(jobId),
+			Document().apply {
+				this["jobId"] = jobId
+				this["metrics"] = Document.parse(json)
+				this["timestamp"] = Instant.now().toEpochMilli()
+			},
+			ReplaceOptions().upsert(true)
+		)
+	}
+
+	fun delete(jobId: String) {
+		collection.deleteOne(filter(jobId))
+	}
+}

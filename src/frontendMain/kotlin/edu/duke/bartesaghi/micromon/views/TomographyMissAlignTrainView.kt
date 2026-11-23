@@ -57,6 +57,8 @@ class TomographyMissAlignTrainView(override val project: ProjectData, val job: T
 	override val elem = Div(classes = setOf("dock-page", "tomography-picking"))
 
 	private var gallery: HyperGallery<TiltSeriesData>? = null
+	private var trainingPlots: MissAlignTrainingPlots? = null
+	private var latestMetrics: MissAlignTrainingMetrics? = null
 	private var connector: WebsocketConnector? = null
 
 	override fun init(viewport: Viewport) {
@@ -105,15 +107,14 @@ class TomographyMissAlignTrainView(override val project: ProjectData, val job: T
 		content.lazyTabPanel {
 			persistence = Storage::tomographyMissAlignTrainTabIndex
 
-			addTab("Training Loss", "far fa-chart-bar") { lazyTab ->
-				lazyTab.elem.add(SizedPanel("Model loss", Storage.tomographyMissAlignTrainResultsSize).apply {
-					val img = image(ITomographyMissAlignTrainService.trainResultsPath(job.jobId), classes = setOf("full-width-image"))
-					img?.refresh()
-					onResize = { newSize: ImageSize ->
-						img.src = ITomographyMissAlignTrainService.trainResultsPath(job.jobId)
-						Storage.tomographyMissAlignTrainResultsSize = newSize
-					}
-				})
+			addTab("Training", "far fa-chart-bar") { lazyTab ->
+				trainingPlots = MissAlignTrainingPlots {
+					Services.tomographyMissAlignTrain.trainingMetrics(job.jobId).unwrap()
+				}.apply {
+					lazyTab.elem.add(this)
+					// the websocket may have delivered metrics before this tab was first opened
+					latestMetrics?.let { setMetrics(it) } ?: load()
+				}
 			}
 
 			addTab("Gallery", "fas fa-image") { lazyTab ->
@@ -128,7 +129,7 @@ class TomographyMissAlignTrainView(override val project: ProjectData, val job: T
 			}
 		}
 
-		val connector = WebsocketConnector(RealTimeServices.tomographyPicking) { signaler, input, output ->
+		val connector = WebsocketConnector(RealTimeServices.tomographyMissAlignTrain) { signaler, input, output ->
 			output.send(RealTimeC2S.ListenToTiltSerieses(job.jobId).toJson())
 			signaler.connected()
 			for (msgstr in input) {
@@ -138,6 +139,10 @@ class TomographyMissAlignTrainView(override val project: ProjectData, val job: T
 						data.update(msg.tiltSeries)
 						tiltSeriesStats.increment(data, msg.tiltSeries)
 						gallery?.update()
+					}
+					is RealTimeS2C.MissAlignTrainingMetricsUpdated -> {
+						latestMetrics = msg.metrics
+						trainingPlots?.setMetrics(msg.metrics)
 					}
 					else -> Unit
 				}
@@ -150,6 +155,7 @@ class TomographyMissAlignTrainView(override val project: ProjectData, val job: T
 	}
 
 	override fun close() {
+		trainingPlots?.close()
 		connector?.disconnect()
 	}
 }

@@ -24809,3 +24809,11 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	font-weight: 600;
 	opacity: 1;
 }
+
+/* MissAlign (train) training curves */
+.missalign-training-toolbar { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.missalign-training-panels { display: flex; flex-wrap: wrap; gap: 12px; }
+.missalign-training-note { font-size: 0.85em; color: #666; margin-top: 4px; max-width: 100%; }
+.missalign-training-table { margin-top: 16px; }
+.missalign-training-table table.missalign-loss td { padding: 2px 10px; }
+.missalign-training-table table.missalign-loss tr.header td { font-weight: bold; }

@@ -10,12 +10,25 @@ import io.ktor.application.*
 import io.ktor.routing.*
 import io.ktor.util.*
 import io.ktor.util.pipeline.*
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.io.path.div
 
 
 actual class TomographyMissAlignTrainService : ITomographyMissAlignTrainService, Service {
 
 	companion object {
+
+		// pyp sends the fields it knows; tolerate older/newer pyp versions
+		private val metricsJson = Json { ignoreUnknownKeys = true }
+
+		/** Decodes what pyp's missalign_tools.collect_missalign_training_metrics builds. */
+		fun parseTrainingMetrics(text: String): MissAlignTrainingMetrics =
+			metricsJson.decodeFromString(text)
+
+		fun encodeTrainingMetrics(metrics: MissAlignTrainingMetrics): String =
+			metricsJson.encodeToString(metrics)
 
 		fun init(routing: Routing) {
 
@@ -79,5 +92,19 @@ actual class TomographyMissAlignTrainService : ITomographyMissAlignTrainService,
 
 	override suspend fun getArgs(): String = sanitizeExceptions {
 		return TomographyMissAlignTrainJob.args().toJson()
+	}
+
+	override suspend fun trainingMetrics(jobId: String): Option<MissAlignTrainingMetrics> = sanitizeExceptions {
+
+		val job = jobId.authJob(ProjectPermission.Read).job
+
+		// pyp sends these while training runs, see PypService.writeMissAlignTrainingMetrics
+		return try {
+			job.trainingMetrics().toOption()
+		} catch (t: Throwable) {
+			// a malformed record shouldn't take down the whole block view
+			Backend.log.warn("failed to read MissAlign training metrics for job $jobId", t)
+			null.toOption()
+		}
 	}
 }

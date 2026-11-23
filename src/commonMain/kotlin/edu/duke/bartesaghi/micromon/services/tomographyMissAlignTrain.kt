@@ -22,6 +22,10 @@ interface ITomographyMissAlignTrainService {
 	@KVBindingRoute("node/${TomographyMissAlignTrainNodeConfig.ID}/getArgs")
 	suspend fun getArgs(): String /* Args but serialized */
 
+	/** Training curves written by pyp to train/missalign_metrics.json, or null before the first epoch finishes. */
+	@KVBindingRoute("node/${TomographyMissAlignTrainNodeConfig.ID}/trainingMetrics")
+	suspend fun trainingMetrics(jobId: String): Option<MissAlignTrainingMetrics>
+
 
 	companion object {
 
@@ -48,3 +52,42 @@ data class TomographyMissAlignTrainData(
 	override fun finishedArgValues() = args.finished?.values
 	override fun nextArgValues() = args.next?.values
 }
+
+/**
+ * What miss-alignment reports while training, one entry per training iteration.
+ * Per-epoch lists all have the same length as [MissAlignTrainingIteration.epochs];
+ * a null marks a value Lightning did not log for that epoch.
+ */
+@Serializable
+data class MissAlignTrainingMetrics(
+	val iterations: List<MissAlignTrainingIteration>,
+	val totalIterations: Int? = null
+)
+
+@Serializable
+data class MissAlignTrainingIteration(
+	val iteration: Int,
+	val label: String = "",
+	val epochs: List<Int> = emptyList(),
+	val steps: List<Long> = emptyList(),
+	/** total loss = triplet loss + precision regularization */
+	val trainLoss: List<Double?> = emptyList(),
+	val tripletLoss: List<Double?> = emptyList(),
+	val precisionReg: List<Double?> = emptyList(),
+	/** mean network score for correctly aligned patches (lower is better) */
+	val scoreAligned: List<Double?> = emptyList(),
+	/** mean network score for deliberately misaligned patches */
+	val scoreMisaligned: List<Double?> = emptyList(),
+	val meanPrecision: List<Double?> = emptyList(),
+	val learningRate: List<Double?> = emptyList(),
+	/** alignment run with this iteration's network on the training tilt-series */
+	val tiltSeries: List<MissAlignTrainingTiltSeries> = emptyList()
+)
+
+@Serializable
+data class MissAlignTrainingTiltSeries(
+	val name: String,
+	val initialLoss: Double,
+	val finalLoss: Double,
+	val steps: Int = 0
+)
