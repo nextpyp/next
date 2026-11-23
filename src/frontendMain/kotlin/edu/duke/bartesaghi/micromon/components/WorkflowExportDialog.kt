@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.components.forms.BodySelectInput
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.loading
 import edu.duke.bartesaghi.micromon.nodes.WorkflowAskArgRef
@@ -118,7 +119,7 @@ class WorkflowExportDialog(
 								arg.defaultAsk -> ArgMode.Ask
 								else -> ArgMode.Keep
 							}
-							val select = SelectInput(
+							val select = BodySelectInput(
 								options = ArgMode.values()
 									.filter { it != ArgMode.Auto || arg.supportsAuto }
 									.map { it.id to it.label },
