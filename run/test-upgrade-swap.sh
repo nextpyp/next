@@ -78,6 +78,42 @@ assert_eq "$(np_installed_get version)" "1.2.0"
 snap=$(echo "$NP_LOCAL"/db.previous-*)
 [ -d "$snap" ] || fail "missing database snapshot $snap"
 
+echo "2b. activate publishes staged lib/nextpyp-ops.sh (and friends)"
+LIBUP=$SCRATCH/lib-upgrade
+mkdir -p "$LIBUP/install/lib" "$LIBUP/install/.staging/1.3.0/lib" \
+	"$LIBUP/local/db" "$LIBUP/exec/containers"
+echo 'rows' > "$LIBUP/local/db/mongod.lock"
+printf 'version = "1.2.0"\nsharedExecDir = "%s"\n' "$LIBUP/exec" > "$LIBUP/install/installed.toml"
+printf 'old-ops\n' > "$LIBUP/install/lib/nextpyp-ops.sh"
+printf 'old-phase2\n' > "$LIBUP/install/lib/nextpyp-phase2.sh"
+printf 'old-config\n' > "$LIBUP/install/nextpyp-config"
+printf 'web\n' > "$LIBUP/install/.staging/1.3.0/nextPYP.sif"
+printf 'host\n' > "$LIBUP/install/.staging/1.3.0/host-processor"
+printf 'user\n' > "$LIBUP/install/.staging/1.3.0/user-processor"
+printf '#!/bin/bash\necho nextpyp\n' > "$LIBUP/install/.staging/1.3.0/nextpyp"
+printf 'new-ops\n' > "$LIBUP/install/.staging/1.3.0/lib/nextpyp-ops.sh"
+printf 'new-phase2\n' > "$LIBUP/install/.staging/1.3.0/lib/nextpyp-phase2.sh"
+printf 'new-config\n' > "$LIBUP/install/.staging/1.3.0/nextpyp-config"
+printf 'container\n' > "$LIBUP/exec/containers/pyp-1.3.0.sif"
+NP_HERE=$LIBUP/install NP_LOCAL=$LIBUP/local NP_CONTAINERS=$LIBUP/exec/containers \
+	NP_SHARED_EXEC=$LIBUP/exec np_activate "1.3.0" >/dev/null
+cmp -s "$LIBUP/install/lib/nextpyp-ops.sh" <(printf 'new-ops\n') \
+	|| fail "activate left the old nextpyp-ops.sh in place"
+cmp -s "$LIBUP/install/lib/nextpyp-phase2.sh" <(printf 'new-phase2\n') \
+	|| fail "activate left the old nextpyp-phase2.sh in place"
+cmp -s "$LIBUP/install/nextpyp-config" <(printf 'new-config\n') \
+	|| fail "activate left the old nextpyp-config in place"
+cmp -s "$LIBUP/install/previous/1.2.0/lib/nextpyp-ops.sh" <(printf 'old-ops\n') \
+	|| fail "activate did not stash the previous nextpyp-ops.sh"
+[ ! -e "$LIBUP/install/.staging/1.3.0/lib/nextpyp-ops.sh" ] \
+	|| fail "activate left the staged nextpyp-ops.sh behind"
+# Restore the tree from test 2 for the same-version checks below.
+NP_HERE=$SCRATCH/install
+NP_LOCAL=$SCRATCH/local
+NP_SHARED=$SCRATCH/shared
+NP_SHARED_EXEC=$SCRATCH/exec
+NP_CONTAINERS=$NP_SHARED_EXEC/containers
+
 echo "3. a second run of the same version does nothing"
 np_activate "1.2.0" | grep -q "nothing to do"
 

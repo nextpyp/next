@@ -104,9 +104,11 @@ np_suggest_command() { # typed word
 	return 1
 }
 
-# Files an upgrade replaces under the install directory. workflows/ and templates/
-# are included only when the staging directory actually contains them.
-NP_SMALL_FILES="nextPYP.sif host-processor user-processor nextpyp uninstall install-rprox"
+# Files an upgrade replaces under the install directory. Include the support
+# libs here so activate promotes a staged nextpyp-ops.sh; otherwise the new
+# copy sits in .staging/ forever while live lib/ keeps the old one.
+# workflows/ and templates/ are swapped separately when staging contains them.
+NP_SMALL_FILES="nextPYP.sif host-processor user-processor nextpyp uninstall install-rprox lib/nextpyp-ops.sh lib/nextpyp-phase2.sh nextpyp-config"
 
 # Every unit the installer can create. doctor, support-bundle, and uninstall share this list.
 NP_UNITS="nextPYP nextPYP-rprox nextPYP-fetch nextPYP-prune.service nextPYP-prune.timer"
