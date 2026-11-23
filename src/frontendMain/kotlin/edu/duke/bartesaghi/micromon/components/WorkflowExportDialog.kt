@@ -40,10 +40,7 @@ class WorkflowExportDialog(
 		}
 	}
 
-	private sealed class ArgChoice {
-		class Toggle(val arg: WorkflowExportArgPreview, val toggle: LabeledToggle) : ArgChoice()
-		class ModeSelect(val arg: WorkflowExportArgPreview, val select: SelectInput) : ArgChoice()
-	}
+	private class ArgChoice(val arg: WorkflowExportArgPreview, val select: SelectInput)
 
 	fun show(onExported: (WorkflowData) -> Unit = {}) {
 
@@ -114,26 +111,22 @@ class WorkflowExportDialog(
 								if (it.length > 80) append('…')
 							}
 						}
-						if (arg.supportsAuto) {
-							div(classes = setOf("workflow-export-arg-mode")) {
-								span(label, classes = setOf("workflow-export-arg-mode-label"))
-								val select = SelectInput(
-									options = ArgMode.values().map { it.id to it.label },
-									value = ArgMode.Auto.id,
-									classes = setOf("workflow-export-arg-mode-select")
-								)
-								add(select)
-								choices.add(ArgChoice.ModeSelect(arg, select))
+						div(classes = setOf("workflow-export-arg-mode")) {
+							span(label, classes = setOf("workflow-export-arg-mode-label"))
+							val defaultMode = when {
+								arg.supportsAuto -> ArgMode.Auto
+								arg.defaultAsk -> ArgMode.Ask
+								else -> ArgMode.Keep
 							}
-						} else {
-							val toggle = LabeledToggle(
-								value = arg.defaultAsk,
-								label = label,
-								title = "Ask for this argument when importing",
-								classes = setOf("labeled-toggle", "workflow-export-arg-toggle")
+							val select = SelectInput(
+								options = ArgMode.values()
+									.filter { it != ArgMode.Auto || arg.supportsAuto }
+									.map { it.id to it.label },
+								value = defaultMode.id,
+								classes = setOf("workflow-export-arg-mode-select")
 							)
-							choices.add(ArgChoice.Toggle(arg, toggle))
-							add(toggle)
+							add(select)
+							choices.add(ArgChoice(arg, select))
 						}
 					}
 				}
@@ -157,19 +150,10 @@ class WorkflowExportDialog(
 					val askArgs = ArrayList<WorkflowAskArgRef>()
 					val autoArgs = ArrayList<WorkflowAskArgRef>()
 					for (choice in choices) {
-						when (choice) {
-							is ArgChoice.Toggle -> {
-								if (choice.toggle.value) {
-									askArgs.add(WorkflowAskArgRef(choice.arg.instanceId, choice.arg.argFullId))
-								}
-							}
-							is ArgChoice.ModeSelect -> {
-								when (ArgMode[choice.select.value]) {
-									ArgMode.Ask -> askArgs.add(WorkflowAskArgRef(choice.arg.instanceId, choice.arg.argFullId))
-									ArgMode.Auto -> autoArgs.add(WorkflowAskArgRef(choice.arg.instanceId, choice.arg.argFullId))
-									ArgMode.Keep -> Unit
-								}
-							}
+						when (ArgMode[choice.select.value]) {
+							ArgMode.Ask -> askArgs.add(WorkflowAskArgRef(choice.arg.instanceId, choice.arg.argFullId))
+							ArgMode.Auto -> autoArgs.add(WorkflowAskArgRef(choice.arg.instanceId, choice.arg.argFullId))
+							ArgMode.Keep -> Unit
 						}
 					}
 
