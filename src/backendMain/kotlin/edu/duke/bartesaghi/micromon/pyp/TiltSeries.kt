@@ -265,6 +265,11 @@ class TiltSeries(private val doc: Document) {
 			?.readXF()
 			?: XF()
 
+	/** MissAlign (infer) only: a few numbers per iteration, small enough for this document */
+	val missAlignLoss: MissAlignLoss? =
+		doc.getDocument("missAlignLoss")
+			?.readMissAlignLoss()
+
 	// NOTE: resist the urge to store more data in this db document, especially if it's a lot of data
 	// the top-level micrograph data needs to stay small so we can load tens of thousands of them quickly
 	// for extra data storage, make a new collection, eg, BOXX and AVGROT
@@ -316,7 +321,8 @@ class TiltSeries(private val doc: Document) {
 			autoParticleCount,
 			autoVirionCount,
 			ctf.imageDims(),
-			dataBin = argValues?.dataBinOrDefault ?: 1L
+			dataBin = argValues?.dataBinOrDefault ?: 1L,
+			missAlignLoss = missAlignLoss
 		)
 
 	fun getDriftMetadata(pypValues: ArgValues) =
@@ -363,4 +369,41 @@ fun TiltSeries.propDouble(prop: TiltSeriesProp): Double =
 		TiltSeriesProp.AverageMotion -> xf.averageMotion()
 		TiltSeriesProp.MaxMotion -> xf.maxMotion()
 		TiltSeriesProp.NumParticles -> autoParticleCount.toDouble()
+		// NaN when absent (non-MissAlign blocks); these columns are only offered by MissAlign views
+		TiltSeriesProp.MissAlignImprovement -> missAlignLoss?.improvement ?: Double.NaN
+		TiltSeriesProp.MissAlignFinalLoss -> missAlignLoss?.finalLoss ?: Double.NaN
+		TiltSeriesProp.MissAlignSteps -> missAlignLoss?.steps?.toDouble() ?: Double.NaN
 	}
+
+
+fun MissAlignLoss.toDoc() = Document().apply {
+	set("improvement", improvement)
+	set("finalLoss", finalLoss)
+	set("steps", steps)
+	set("iterations", iterations.map { it.toDoc() })
+}
+
+fun MissAlignLossIteration.toDoc() = Document().apply {
+	set("iteration", iteration)
+	set("label", label)
+	set("initialLoss", initialLoss)
+	set("finalLoss", finalLoss)
+	set("steps", steps)
+}
+
+fun Document.readMissAlignLoss() = MissAlignLoss(
+	improvement = getDouble("improvement") ?: Double.NaN,
+	finalLoss = getDouble("finalLoss") ?: Double.NaN,
+	steps = getInteger("steps") ?: 0,
+	iterations = getList("iterations", Document::class.java)
+		?.map { it.readMissAlignLossIteration() }
+		?: emptyList()
+)
+
+fun Document.readMissAlignLossIteration() = MissAlignLossIteration(
+	iteration = getInteger("iteration") ?: 0,
+	label = getString("label") ?: "",
+	initialLoss = getDouble("initialLoss") ?: Double.NaN,
+	finalLoss = getDouble("finalLoss") ?: Double.NaN,
+	steps = getInteger("steps") ?: 0
+)

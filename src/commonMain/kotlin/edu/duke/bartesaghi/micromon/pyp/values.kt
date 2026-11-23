@@ -1201,6 +1201,9 @@ private val RELION_CLUSTER_JOB_NAMES = setOf(
 private val WARP_CLUSTER_JOB_NAMES = setOf(
 	"warptools_refine",
 	"warptools_export_particles",
+	// MissAlign train/infer GPU jobs take their resources from the Warp/M section (slurm_warp_*)
+	"missaligntrain",
+	"missaligninfer",
 )
 
 private val MERGE_CLUSTER_JOB_NAMES = setOf(

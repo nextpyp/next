@@ -10,6 +10,9 @@ import edu.duke.bartesaghi.micromon.toFixed
 import io.kvision.core.Container
 import io.kvision.html.Div
 import io.kvision.html.div
+import io.kvision.html.table
+import io.kvision.html.td
+import io.kvision.html.tr
 import io.kvision.toast.Toast
 import io.kvision.toast.ToastOptions
 import io.kvision.toast.ToastPosition
@@ -39,6 +42,8 @@ class TomoDualPanel(
 	val showScoreMetrics: Boolean = true,
 	val showHeatMap: Boolean = false,
 	val showIsonetOutputs: Boolean = false,
+	/** MissAlign (infer): per-iteration optimization loss table */
+	val showMissAlignLoss: Boolean = false,
 	val hideSideViews: Boolean = true,
 	val hideDownloadBadges: Boolean = false,
 	val hideOriginalTabWhenOnlyTab: Boolean = false,
@@ -98,7 +103,7 @@ class TomoDualPanel(
 	)
 
 	private val hasNonOriginalTabs =
-		showSegmented || showDenoised || showScores || showHeatMap || showIsonetOutputs
+		showSegmented || showDenoised || showScores || showHeatMap || showIsonetOutputs || showMissAlignLoss
 	private val showOriginalAsTab = !(hideOriginalTabWhenOnlyTab && !hasNonOriginalTabs)
 
 	/** Panels that edit the same 3D picking list ([pickingControls]); keep markers in sync when one updates. */
@@ -238,6 +243,12 @@ class TomoDualPanel(
 				}
 		}
 
+		if ( self.showMissAlignLoss ) {
+			addTab("MissAlign Loss") { lazyTab ->
+				self.addMissAlignLoss(lazyTab.elem)
+			}
+		}
+
 		addLogTab("Processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
 			Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
 		}
@@ -255,6 +266,40 @@ class TomoDualPanel(
 				}
 				addLogTab("Processed on ${Date(self.tiltSeries.timestamp).toLocaleString()}") {
 					Services.jobs.getLog(self.job.jobId, self.tiltSeries.id)
+				}
+			}
+		}
+	}
+
+	private fun addMissAlignLoss(container: Container) {
+		val loss = tiltSeries.missAlignLoss
+		if (loss == null || loss.iterations.isEmpty()) {
+			container.div("No MissAlign loss was reported for this tilt series.", classes = setOf("empty"))
+			return
+		}
+		container.div(
+			"Loss decreased by ${loss.improvement.toFixed(3)} in total over ${loss.iterations.size} iterations " +
+				"(${loss.steps} optimization steps). Each iteration uses its own model and binning, " +
+				"so compare losses within an iteration, not across iterations.",
+			classes = setOf("missalign-loss-summary")
+		)
+		container.table(classes = setOf("table", "missalign-loss")) {
+			tr(classes = setOf("header")) {
+				td("Iteration")
+				td("Mode")
+				td("Initial loss")
+				td("Final loss")
+				td("Decrease")
+				td("Steps")
+			}
+			for (iteration in loss.iterations) {
+				tr {
+					td(iteration.iteration.toString())
+					td(iteration.label)
+					td(iteration.initialLoss.toFixed(3))
+					td(iteration.finalLoss.toFixed(3))
+					td((iteration.initialLoss - iteration.finalLoss).toFixed(3))
+					td(iteration.steps.toString())
 				}
 			}
 		}

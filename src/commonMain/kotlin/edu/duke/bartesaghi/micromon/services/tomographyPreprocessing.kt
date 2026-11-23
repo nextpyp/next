@@ -65,7 +65,9 @@ data class TiltSeriesData(
 	 * Only used to scale the values shown by the scale bar and measure tool;
 	 * never folded into [imageDims] itself.
 	 */
-	val dataBin: Long = 1
+	val dataBin: Long = 1,
+	/** MissAlign (infer) only: per-iteration optimization loss; null for every other block. */
+	val missAlignLoss: MissAlignLoss? = null
 ) : PreprocessingData {
 
 	/** [imageDims] with [dataBin] applied — for scale bar / measure tool display only. */
@@ -98,6 +100,31 @@ data class TiltSeriesData(
 	fun ctffindUrl(session: SessionData, size: ImageSize): String =
 		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}"
 }
+
+
+/**
+ * MissAlign's optimization loss for one tilt series, as reported by pyp.
+ *
+ * Every iteration uses its own model checkpoint and binning, so absolute losses are
+ * not comparable across iterations; [improvement] sums how much each iteration lowered
+ * its own loss (positive = lower loss).
+ */
+@Serializable
+data class MissAlignLoss(
+	val improvement: Double,
+	val finalLoss: Double,
+	val steps: Int,
+	val iterations: List<MissAlignLossIteration>
+)
+
+@Serializable
+data class MissAlignLossIteration(
+	val iteration: Int,
+	val label: String,
+	val initialLoss: Double,
+	val finalLoss: Double,
+	val steps: Int
+)
 
 
 @Serializable
@@ -140,7 +167,10 @@ enum class TiltSeriesProp(
 	AngleAstig("Angast"),
 	AverageMotion("Average Motion (pixels)"),
 	MaxMotion("Max Motion (pixels)"),
-	NumParticles("Particles");
+	NumParticles("Particles"),
+	MissAlignImprovement("MissAlign Loss Decrease"),
+	MissAlignFinalLoss("MissAlign Final Loss"),
+	MissAlignSteps("MissAlign Steps");
 
 	override val id = "tiltSeries/${name.lowercase()}"
 
@@ -155,5 +185,13 @@ enum class TiltSeriesProp(
 		val tableColumns: List<TiltSeriesProp> = listOf(
 			CCC, Defocus1, Defocus2, AngleAstig, AverageMotion, MaxMotion, NumParticles
 		)
+
+		/** Only meaningful for MissAlign (infer); null on every other block's tilt series. */
+		val missAlignColumns: List<TiltSeriesProp> = listOf(
+			MissAlignImprovement, MissAlignFinalLoss, MissAlignSteps
+		)
+
+		/** Table/scatter columns for the MissAlign (infer) block. */
+		val missAlignTableColumns: List<TiltSeriesProp> = tableColumns + missAlignColumns
 	}
 }

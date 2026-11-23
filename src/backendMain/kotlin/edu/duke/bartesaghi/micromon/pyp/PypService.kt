@@ -35,6 +35,33 @@ private fun formatHelicalSymmetry(metadata: ObjectNode): String {
 	return "$prefix ${formatMapDensity(rise)} Å, twist ${formatMapDensity(twist)}°"
 }
 
+/**
+ * Parse pyp's `missalign_loss` tilt-series metadata
+ * (`{improvement, final, steps, iterations: [{iteration, label, initial, final, steps}]}`).
+ */
+internal fun parseMissAlignLoss(node: ObjectNode): MissAlignLoss {
+	val iterations = node.getArray("iterations")
+		?.let { array ->
+			array.indices().map { i ->
+				val entry = array.getObjectOrThrow(i, "missalign_loss.iterations")
+				MissAlignLossIteration(
+					iteration = entry.getIntOrThrow("iteration"),
+					label = entry.getString("label") ?: "",
+					initialLoss = entry.getDoubleOrThrow("initial"),
+					finalLoss = entry.getDoubleOrThrow("final"),
+					steps = entry.getInt("steps") ?: 0
+				)
+			}
+		}
+		?: emptyList()
+	return MissAlignLoss(
+		improvement = node.getDoubleOrThrow("improvement"),
+		finalLoss = node.getDoubleOrThrow("final"),
+		steps = node.getInt("steps") ?: iterations.sumOf { it.steps },
+		iterations = iterations
+	)
+}
+
 
 // this warning is incorrect here, the linter is probably confused by the reflection
 @Suppress("RedundantSuspendModifier")
@@ -540,6 +567,19 @@ object PypService {
 			?.readThresholds()
 		log.debug("tilt series metadata keys: {}", metadata?.fieldNames()?.asSequence()?.toList())
 
+		// MissAlign (infer) only: per-iteration optimization loss.
+		// Optional and non-fatal: a malformed payload must not lose the rest of the tilt series.
+		val missAlignLoss = metadata
+			?.getObject("missalign_loss")
+			?.let { node ->
+				try {
+					parseMissAlignLoss(node)
+				} catch (t: Throwable) {
+					log.warn("ignoring malformed missalign_loss for tilt series: {}", t.message)
+					null
+				}
+			}
+
 		// update the database
 		val tiltSeriesId = params.getStringOrThrow("tiltseries_id")
 		Database.instance.tiltSeries.write(owner.id, tiltSeriesId) {
@@ -550,6 +590,7 @@ object PypService {
 			virionsAndThresholds?.let { (virions, _) -> set("virionCount", virions.size) }
 			ctf?.let { set("ctf", it.toDoc()) }
 			xf?.let { set("xf", it.toDoc()) }
+			missAlignLoss?.let { set("missAlignLoss", it.toDoc()) }
 		}
 		avgrot?.let { Database.instance.tiltSeriesAvgRot.write(owner.id, tiltSeriesId, it) }
 		dmd?.let { Database.instance.tiltSeriesDriftMetadata.write(owner.id, tiltSeriesId, it) }

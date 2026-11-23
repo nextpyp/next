@@ -220,7 +220,8 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					"Tilt Series",
 					data.tiltSerieses,
 					TiltSeriesProp.tableColumns,
-					TiltSeriesProp.values().toList(),
+					// MissAlign columns are always blank here
+					TiltSeriesProp.values().filter { it !in TiltSeriesProp.missAlignColumns },
 					writable = project.canWrite(),
 					propValueOverride = { prop, ts ->
 						if (prop == TiltSeriesProp.NumParticles) {

@@ -199,6 +199,25 @@ object PreprocessingDataPropertyFormatters {
 			{ it.toString() },
 			intFormatter()
 		)
+
+		// MissAlign (infer) only; null (blank) for every other block
+		this[TiltSeriesProp.MissAlignImprovement] = formatter<TiltSeriesData>(
+			{ it.missAlignLoss?.improvement },
+			{ it.toFixed(3) },
+			doubleFormatter(3)
+		)
+
+		this[TiltSeriesProp.MissAlignFinalLoss] = formatter<TiltSeriesData>(
+			{ it.missAlignLoss?.finalLoss },
+			{ it.toFixed(3) },
+			doubleFormatter(3)
+		)
+
+		this[TiltSeriesProp.MissAlignSteps] = formatter<TiltSeriesData>(
+			{ it.missAlignLoss?.steps?.toDouble() },
+			{ it.toInt().toString() },
+			intFormatter()
+		)
 	}
 }
 

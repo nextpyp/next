@@ -144,8 +144,8 @@ class TomographyMissAlignInferView(override val project: ProjectData, val job: T
 				filterTable = FilterTable(
 					"Tilt Series",
 					data.tiltSerieses,
-					TiltSeriesProp.tableColumns,
-					TiltSeriesProp.tableColumns,
+					TiltSeriesProp.missAlignTableColumns,
+					TiltSeriesProp.missAlignTableColumns,
 					writable = project.canWrite(),
 					showDetail = { elem, index, tiltSeries ->
 						elem.add(TiltSeriesImage(project, job, tiltSeries).apply {
@@ -169,7 +169,7 @@ class TomographyMissAlignInferView(override val project: ProjectData, val job: T
 			addTab("Scatter", "fas fa-braille") { lazyTab ->
 				scatter = jobScatterSelect(
 					data.tiltSerieses,
-					TiltSeriesProp.tableColumns,
+					TiltSeriesProp.missAlignTableColumns,
 					writable = project.canWrite(),
 					jobId = job.jobId,
 					inclusion = inclusion,
@@ -281,7 +281,7 @@ class TomographyMissAlignInferView(override val project: ProjectData, val job: T
 				return@e
 			}
 
-			val tomoPanel = TomoDualPanel(project, job, data, tiltSeries,  hideSideViews = false, hideDownloadBadges = false, originalTabTitle = tiltSeries.id, pickingControls = null)
+			val tomoPanel = TomoDualPanel(project, job, data, tiltSeries, showMissAlignLoss = true, hideSideViews = false, hideDownloadBadges = false, originalTabTitle = tiltSeries.id, pickingControls = null)
 			tiltSeriesesElem.add(tomoPanel)
 			tomoPanel.tabs?.let { inclusion.wireDatumStatusTab(it, 0, tiltSeries.id) }
 			AppScope.launch {

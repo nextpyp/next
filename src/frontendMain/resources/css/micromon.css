@@ -22549,6 +22549,11 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 	min-height: 0;
 }
 
+/* MissAlign (infer): per-iteration loss table title row */
+.tomo-multipanel table.missalign-loss tr.header td {
+	font-weight: bold;
+}
+
 .log-view .log-scroller table {
 	overflow: visible;
 }
