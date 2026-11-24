@@ -28,6 +28,25 @@ object MiloClusterCounts {
 		return countsFromLabels(fromParquet, n)
 	}
 
+	/**
+	 * Number of clusters pyp actually produced: cluster_counts.txt has one entry per cluster
+	 * (range(n_cluster)), so this is the ground truth once the block has run.
+	 */
+	fun numClusters(jobDir: Path): Int? {
+		val path = jobDir / "train" / "cluster_counts.txt"
+		val text = try {
+			if (!path.exists()) {
+				return null
+			}
+			path.readText()
+		} catch (_: Throwable) {
+			return null
+		}
+		return text.split(Regex("[,\\s]+"))
+			.count { it.toIntOrNull() != null }
+			.takeIf { it > 0 }
+	}
+
 	internal fun countsFromLabels(labels: IntArray, n: Int): List<Int> {
 		if (n <= 0) {
 			return emptyList()

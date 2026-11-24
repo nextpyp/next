@@ -231,20 +231,34 @@ object PypService {
 		// NOTE: I don't think we need the parameter_id, it seems to be redundant if we already have the webid
 		val pypParams = params.getObjectOrThrow("parameters")
 		val values = ArgValues(Backend.instance.pypArgs)
+		// pyp filters against its own pyp_config.toml, which can be newer or older than the
+		// website's copy. Skip what we can't take instead of dropping the whole save, so one
+		// stale parameter doesn't leave the block with no parameters at all.
+		val skipped = ArrayList<String>()
 		for (key in pypParams.fieldNames()) {
 			val arg = values.args.arg(key)
-				?: throw BadRequestException("unrecognized parameter: $key. Is this defined in the PYP parameters configuration file?")
-			values[arg] = when (arg.type) {
-				is ArgType.TBool -> pypParams.getBool(key)
-				is ArgType.TEnum -> pypParams.getString(key)
-				is ArgType.TFloat -> pypParams.getDouble(key)
-				is ArgType.TFloat2 -> pypParams.getArray(key)?.let { array ->
-					array.getDoubleOrThrow(0, key) to array.getDoubleOrThrow(1, key)
-				}
-				is ArgType.TInt -> pypParams.getInt(key)
-				is ArgType.TPath -> pypParams.getString(key)
-				is ArgType.TStr -> pypParams.getString(key)
+			if (arg == null) {
+				skipped.add(key)
+				continue
 			}
+			try {
+				values[arg] = when (arg.type) {
+					is ArgType.TBool -> pypParams.getBool(key)
+					is ArgType.TEnum -> pypParams.getString(key)
+					is ArgType.TFloat -> pypParams.getDouble(key)
+					is ArgType.TFloat2 -> pypParams.getArray(key)?.let { array ->
+						array.getDoubleOrThrow(0, key) to array.getDoubleOrThrow(1, key)
+					}
+					is ArgType.TInt -> pypParams.getInt(key)
+					is ArgType.TPath -> pypParams.getString(key)
+					is ArgType.TStr -> pypParams.getString(key)
+				}
+			} catch (t: Throwable) {
+				skipped.add("$key (${t.message ?: t::class.simpleName})")
+			}
+		}
+		if (skipped.isNotEmpty()) {
+			log.warn("writeParameters: {} skipped parameters not accepted by the website's pyp_config.toml: {}", owner, skipped.joinToString(", "))
 		}
 
 		// update the database

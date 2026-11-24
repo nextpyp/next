@@ -96,9 +96,20 @@ class TomographyMiloEvalJob(
 	}
 
 	fun numClusters(): Int {
+		// what pyp actually produced wins over any parameter source
+		MiloClusterCounts.numClusters(dir)?.let { return it }
+
 		val fromParams = pypParameters()?.detectMiloNumClustersOrNull
 		if (fromParams != null && fromParams > 0) {
 			return fromParams
+		}
+		// this block's own args next: upstream blocks (eg MiLoPYP train) hide this
+		// parameter, so their stored value is usually just the default (60)
+		val own = (finishedArgValues() ?: newestArgValues())
+			?.toArgValues(Backend.instance.pypArgsWithMicromon)
+			?.detectMiloNumClustersOrNull
+		if (own != null && own > 0) {
+			return own
 		}
 		for (input in listOf(inModel, inTomograms)) {
 			val job = try {
@@ -114,11 +125,7 @@ class TomographyMiloEvalJob(
 				return n
 			}
 		}
-		return newestArgValues()
-			?.toArgValues(Backend.instance.pypArgsWithMicromon)
-			?.detectMiloNumClustersOrNull
-			?.takeIf { it > 0 }
-			?: 0
+		return 0
 	}
 
 	fun resolvedSelectedClusters(): List<Int> {
