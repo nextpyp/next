@@ -36,8 +36,9 @@ import org.bson.types.ObjectId
 import java.time.Instant
 
 
-/** File args that commonly bake `"auto"` in system TOML workflows. */
+/** File args whose paths can be resolved from upstream outputs when the block runs. */
 fun Arg.supportsWorkflowAuto(): Boolean =
+	fullId in setOf("detect_milo_read_patches", "detect_milo_patch_coordinates", "detect_milo_model") ||
 	when (input) {
 		is ArgInput.InitialModel,
 		is ArgInput.ParFile,
