@@ -694,7 +694,8 @@ enum class TomoPickMethod(
 	Import("import", { ParticlesList.autoParticles3D(it) }),
 	Manual("manual", { ParticlesList.manualParticles3D(it) }),
 	Virions("virions", { ParticlesList.autoParticles3D(it) }),
-	Pytom("pytom", { ParticlesList.autoParticles3D(it) });
+	Pytom("pytom", { ParticlesList.autoParticles3D(it) }),
+	Warp("warp", { ParticlesList.autoParticles3D(it) });
 
 	companion object {
 		operator fun get(id: String?): TomoPickMethod? =

@@ -418,7 +418,7 @@ class TomographyPickingView(override val project: ProjectData, val job: Tomograp
 					data,
 					tiltSeries,
 					showDenoised = showDenoisedTab,
-					showScores = tomoPickMethod == TomoPickMethod.Pytom || tomoPickMethod == TomoPickMethod.Auto,
+					showScores = tomoPickMethod == TomoPickMethod.Pytom || tomoPickMethod == TomoPickMethod.Warp || tomoPickMethod == TomoPickMethod.Auto,
 					hideDownloadBadges = tomoPickMethod != TomoPickMethod.Pytom,
 					showScoreMetrics = tomoPickMethod == TomoPickMethod.Pytom,
 					hideOriginalTabWhenOnlyTab = true,

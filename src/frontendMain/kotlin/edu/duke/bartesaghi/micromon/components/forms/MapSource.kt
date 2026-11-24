@@ -17,7 +17,8 @@ object MapSourceFields {
 		"relion_gui_io_ref",
 		"sva_external_reference_path",
 		"tomodrgn_rec_ref",
-		"helix_inimodel2d_iniref"
+		"helix_inimodel2d_iniref",
+		"tomo_pick_warp_template"
 	)
 
 	private val mask = setOf(
