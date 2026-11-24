@@ -27,7 +27,8 @@ private val RELION_FROM_SPLIT = renames("slurm_", "slurm_relion_") +
 
 private val RELION_FROM_MERGE = renames("slurm_merge_", "slurm_relion_")
 
-private val WARP_FROM_SPLIT = renames("slurm_", "slurm_warp_")
+// Warp/M has no Slurm account arg of its own; its jobs use slurm_account
+private val WARP_FROM_SPLIT = renames("slurm_", "slurm_warp_") - "slurm_account"
 
 /**
  * Relion and Warp/M blocks used to borrow the Split or Merge resource args, whichever
