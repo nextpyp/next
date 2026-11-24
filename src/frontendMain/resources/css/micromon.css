@@ -22896,73 +22896,138 @@ only declared inside the jobs-monitor, ops and session scopes, not here.
 }
 
 
-/* APPS VIEW */
+/* APPS PANEL
+   Built on the admin-sheet text styles and admin-status chips from Administration > Setup,
+   with a slightly richer card (header bar, permission tags, button footer). No accent rails. */
 
-.apps-view .requests,
-.apps-view .apps {
-	margin-left: 20px;
-	margin-bottom: 40px;
-	border-collapse: collapse;
-	border: 0;
+.apps-panel {
+	max-width: 960px;
 }
 
-/* put some spacing between the cells, but not along the outside of the table */
-.apps-view .requests > tr:not(:first-child) > td,
-.apps-view .apps > tr:not(:first-child) > td {
-	padding-top: 40px;
-}
-.apps-view .requests > tr > td:not(:first-child),
-.apps-view .apps > tr > td:not(:first-child) {
-	padding-left: 50px;
+.apps-panel > h3.apps-section-title {
+	font-size: 1.1rem;
 }
 
-.apps-view .requests > tr > td,
-.apps-view .apps td {
-	vertical-align: top;
+.apps-panel > h3.apps-section-gap {
+	margin-top: 20px;
 }
 
-.apps-view .request .name,
-.apps-view .app .name {
-	font-size: 120%;
-	font-weight: bold;
-}
-
-.apps-view .permissions {
-	margin-top: 8px;
-}
-
-/* put some spacing between the cells, but not along the outside of the table */
-.apps-view .permissions > tr:not(:first-child) > td {
-	padding-top: 10px;
-}
-.apps-view .permissions > tr > td:not(:first-child) {
-	padding-left: 20px;
-}
-
-.apps-view .permissions > tr > td {
-	vertical-align: top;
-}
-
-.apps-view .permissions .title {
-	font-weight: bold;
-}
-
-.apps-view .permissions .description {
-	max-width: 500px;
-}
-
-.apps-view .requests .buttons,
-.apps-view .apps .buttons {
-	display: flex;
-	flex-direction: row;
-	gap: 20px;
-}
-
-.apps-view .request .token-instructions {
-	max-width: 500px;
+.apps-panel .apps-list {
 	display: flex;
 	flex-direction: column;
+	gap: 14px;
+}
+
+.apps-panel .admin-card.empty {
+	color: var(--text-muted);
+	font-style: italic;
+}
+
+.apps-panel .apps-card {
+	background: var(--surface-panel);
+	border: 1px solid var(--border-edge);
+	border-radius: var(--radius-lg);
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+	overflow: hidden;
+}
+
+.apps-panel .apps-card-header {
+	display: flex;
+	align-items: center;
 	gap: 10px;
+	padding: 10px 16px;
+	background: var(--surface-chrome);
+	border-bottom: 1px solid var(--border-edge);
+}
+
+.apps-panel .apps-card-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-md);
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 0.85rem;
+	flex-shrink: 0;
+}
+
+.apps-panel .apps-card-header .name {
+	font-size: 1rem;
+	font-weight: 600;
+	color: var(--text-primary);
+}
+
+.apps-panel .apps-card-header .admin-status {
+	margin-left: auto;
+}
+
+.apps-panel .apps-card-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 14px 16px;
+}
+
+.apps-panel .apps-perms-label {
+	font-size: 0.75rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-muted);
+}
+
+.apps-panel .apps-permissions {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	column-gap: 16px;
+	row-gap: 6px;
+	align-items: baseline;
+}
+
+.apps-panel .apps-permissions .title {
+	justify-self: start;
+	padding: 1px 8px;
+	border-radius: var(--radius-sm);
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-family: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+	font-size: 0.82rem;
+	white-space: nowrap;
+}
+
+.apps-panel .apps-permissions .description {
+	color: var(--text-secondary);
+	font-size: 0.92rem;
+}
+
+.apps-panel .apps-card-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 10px 16px;
+	background: var(--surface-chrome);
+	border-top: 1px solid var(--border-edge);
+}
+
+.apps-panel .apps-card-footer .btn {
+	min-width: 92px;
+}
+
+.apps-panel .apps-token {
+	max-width: 680px;
+}
+
+.apps-panel .apps-token > p {
+	margin: 0;
+	color: var(--text-secondary);
+}
+
+@media (max-width: 600px) {
+	.apps-panel .apps-permissions {
+		grid-template-columns: 1fr;
+	}
 }
 
 

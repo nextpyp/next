@@ -52,25 +52,31 @@ interface IProjectsService {
 	@KVBindingRoute("projects/rename")
 	suspend fun rename(userId: String, projectId: String, name: String): ProjectData
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/get")
 	suspend fun get(userId: String, projectId: String): ProjectData
 
 	@KVBindingRoute("projects/newArgValues")
 	suspend fun newArgValues(userId: String, projectId: String, inData: CommonJobData.DataId, nodeId: String): ArgValuesToml
 
+	@ExportServiceFunction(AppPermission.ProjectControl)
 	@KVBindingRoute("projects/run")
 	suspend fun run(userId: String, projectId: String, jobIds: List<String>)
 
+	@ExportServiceFunction(AppPermission.ProjectControl)
 	@KVBindingRoute("projects/cancelRun")
 	suspend fun cancelRun(userId: String, projectId: String, runId: Int)
 
 	/** Cancels one block in a run (and any blocks waiting downstream of it), leaving the rest of the run going */
+	@ExportServiceFunction(AppPermission.ProjectControl)
 	@KVBindingRoute("projects/cancelJob")
 	suspend fun cancelJob(userId: String, projectId: String, runId: Int, jobId: String)
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/listRunning")
 	suspend fun listRunning(userId: String): List<ProjectData>
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/latestClusterJob")
 	suspend fun latestRunId(jobId: String): Int
 
@@ -80,12 +86,14 @@ interface IProjectsService {
 	@KVBindingRoute("projects/positionJobs")
 	suspend fun positionJobs(positions: List<JobPosition>)
 
+	@ExportServiceFunction(AppPermission.ProjectDelete)
 	@KVBindingRoute("projects/deleteJobs")
 	suspend fun deleteJobs(jobIds: List<String>)
 
 	@KVBindingRoute("projects/renameJob")
 	suspend fun renameJob(jobId: String, name: String): String /* JobData but serialized */
 
+	@ExportServiceFunction(AppPermission.ProjectDelete)
 	@KVBindingRoute("projects/wipeJob")
 	suspend fun wipeJob(jobId: String, deleteFilesAndData: Boolean): WipeJobResult
 
@@ -95,15 +103,18 @@ interface IProjectsService {
 	@KVBindingRoute("projects/setJobUpToDate")
 	suspend fun setJobUpToDate(jobId: String): String /* JobData but serialized */
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/olderRuns")
 	suspend fun olderRuns(userId: String, projectId: String): List<ProjectRunData>
 
 	@KVBindingRoute("projects/countSizes")
 	suspend fun countSizes(userId: String, projectId: String): ProjectSizes
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/stats")
 	suspend fun getProjectStats(userId: String, projectId: String): ProjectStats
 
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("projects/jobInfo")
 	suspend fun getJobInfo(jobId: String): BlockJobStats
 

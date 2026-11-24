@@ -6,23 +6,34 @@ import kotlinx.serialization.Serializable
 
 
 /**
- * Service for interacting with user projects
+ * Service for reading the logs and status of cluster jobs
+ * launched by your projects and sessions
  */
 @KVService
+@ExportService("ClusterJobs")
 interface IClusterJobsService {
 
+	/**
+	 * The cluster job's launch details and, for a single (non-array) job, its output.
+	 */
+	@ExportServiceFunction(AppPermission.ClusterJobRead)
 	@KVBindingRoute("clusterJobs/log")
 	suspend fun log(clusterJobId: String): ClusterJobLog
 
 	/**
 	 * One array element's output.
 	 *
-	 * [seriesName], when set, is one tilt series or micrograph inside a bundle. The response is that
+	 * `seriesName`, when set, is one tilt series or micrograph inside a bundle. The response is that
 	 * series' own log file rather than the element's combined output, which is several series long.
 	 */
+	@ExportServiceFunction(AppPermission.ClusterJobRead)
 	@KVBindingRoute("clusterJobs/arrayLog")
 	suspend fun arrayLog(clusterJobId: String, arrayId: Int, seriesName: String? = null): ClusterJobArrayLog
 
+	/**
+	 * The micrograph or tilt-series names each element of an array job works on.
+	 */
+	@ExportServiceFunction(AppPermission.ClusterJobRead)
 	@KVBindingRoute("clusterJobs/arrayElementNames")
 	suspend fun arrayElementNames(clusterJobId: String): ClusterJobArrayElementNames
 
@@ -31,16 +42,18 @@ interface IClusterJobsService {
 	 *
 	 * A bundle can hold hundreds of micrographs. This is that one element's names, rather than every
 	 * element's, so opening its log does not ship the whole grid.
-	 */
-	/**
-	 * The files one array element works on.
 	 *
-	 * [errorsOnly] keeps the files whose own log contains an error record. That is what Failed only
+	 * `errorsOnly` keeps the files whose own log contains an error record. That is what Failed only
 	 * shows inside a bundle: the element's exit code covers every file it ran.
 	 */
+	@ExportServiceFunction(AppPermission.ClusterJobRead)
 	@KVBindingRoute("clusterJobs/seriesNames")
 	suspend fun seriesNames(clusterJobId: String, arrayId: Int, errorsOnly: Boolean = false): ClusterJobSeriesNames
 
+	/**
+	 * Why the cluster job is still waiting in the queue, if it is.
+	 */
+	@ExportServiceFunction(AppPermission.ClusterJobRead)
 	@KVBindingRoute("clusterJobs/waitingReason")
 	suspend fun waitingReason(clusterJobId: String): String
 

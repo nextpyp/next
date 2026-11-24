@@ -94,6 +94,34 @@ enum class AppPermission(
 		""".trimMargin()
 	),
 
+	@ExportPermission("project_read")
+	ProjectRead(
+		"""
+			|Read-only access to your projects, their blocks, and their runs.
+		""".trimMargin()
+	),
+
+	@ExportPermission("project_write")
+	ProjectWrite(
+		"""
+			|Add blocks to your projects, and change their names and parameters.
+		""".trimMargin()
+	),
+
+	@ExportPermission("project_control")
+	ProjectControl(
+		"""
+			|Run blocks in your projects, and cancel runs.
+		""".trimMargin()
+	),
+
+	@ExportPermission("project_delete")
+	ProjectDelete(
+		"""
+			|Delete blocks in your projects, and wipe their data.
+		""".trimMargin()
+	),
+
 	@ExportPermission("project_listen")
 	ProjectListen(
 		"""
@@ -154,6 +182,13 @@ enum class AppPermission(
 	SessionListen(
 		"""
 			|Listen to individual session processing in real-time. 
+		""".trimMargin()
+	),
+
+	@ExportPermission("cluster_job_read")
+	ClusterJobRead(
+		"""
+			|Read the logs and status of cluster jobs launched by your projects and sessions.
 		""".trimMargin()
 	),
 

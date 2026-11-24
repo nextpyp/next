@@ -8,6 +8,7 @@ import kotlin.math.roundToInt
 
 
 @KVService
+@ExportService("Jobs")
 interface IJobsService {
 
 	@KVBindingRoute("jobs/micrograph")
@@ -16,12 +17,24 @@ interface IJobsService {
 	@KVBindingRoute("jobs/tiltSeries")
 	suspend fun getTiltSeries(jobId: String, tiltSeriesId: String): TiltSeriesData
 
+	/**
+	 * CTF fit (rotational average and estimates) for one micrograph or tilt-series in a block.
+	 */
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("jobs/avgrot")
 	suspend fun getAvgRot(jobId: String, dataId: String): List<AvgRotData>
 
+	/**
+	 * Frame motion (drift) for one micrograph or tilt-series in a block.
+	 */
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("jobs/motion")
 	suspend fun getMotion(jobId: String, dataId: String): List<MotionData>
 
+	/**
+	 * The processing log for one micrograph or tilt-series in a block.
+	 */
+	@ExportServiceFunction(AppPermission.ProjectRead)
 	@KVBindingRoute("jobs/log")
 	suspend fun getLog(jobId: String, dataId: String): String
 

@@ -505,6 +505,28 @@ class ModelCollector(val ctx: DokkaContext) : DocumentableToPageTranslator {
 				recurse()
 			}
 
+			// KDoc links like [name] or [Type.prop]: render the link text as inline code,
+			// since the Python docs have nothing to link to
+			is DocumentationLink -> {
+				write("``")
+				recurse()
+				write("``")
+			}
+
+			is B, is Strong -> {
+				write("**")
+				recurse()
+				write("**")
+			}
+
+			is I, is Em -> {
+				write("*")
+				recurse()
+				write("*")
+			}
+
+			is Br -> writeln()
+
 			// TODO: need to support any other HTML tags?
 
 			is CustomDocTag -> when (name) {

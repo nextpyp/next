@@ -176,6 +176,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(ProjectsServiceManager)
 		applyRoutes(JobsServiceManager)
 		applyRoutes(ClusterJobsServiceManager)
+		applyRoutes(ProjectJobsServiceManager)
 		applyRoutes(SingleParticleRawDataServiceManager)
 		applyRoutes(SingleParticleRelionDataServiceManager)
 		applyRoutes(SingleParticleMergeDataServiceManager)

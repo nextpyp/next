@@ -584,7 +584,9 @@ class PythonAPIRenderer(val ctx: DokkaContext) : Renderer {
 
 				} else {
 
-					writeln("return cls(")
+					// generic types need to remember their type ids, so to_json() can serialize them again
+					val isGeneric = type.typeParams.isNotEmpty()
+					writeln(if (isGeneric) "obj = cls(" else "return cls(")
 					indent {
 						for (prop in type.props) {
 
@@ -630,6 +632,15 @@ class PythonAPIRenderer(val ctx: DokkaContext) : Renderer {
 						}
 					}
 					writeln(")")
+					if (isGeneric) {
+						writeln("if type_ids is not None:")
+						indent {
+							for (typeParam in type.typeParams) {
+								writeln("obj._generics['${typeParam.name}'] = type_ids.get('${typeParam.name}')")
+							}
+						}
+						writeln("return obj")
+					}
 				}
 			}
 
@@ -1159,7 +1170,8 @@ private fun Model.TypeRef.renderReader(expr: String, model: Model, typeParams: L
 		"kotlin.collections" -> when (name) {
 			"List" -> "[${inner(0, "x")} for x in cast(List[Any], $expr)]"
 			"Set" -> "{${inner(0, "x")} for x in cast(Set[Any], $expr)}"
-			"Map" -> "{${inner(0, "k")}:${inner(1, "v")} for k,v in cast(Dict[str,Any], $expr)}"
+			// kotlinx.serialization writes maps with string keys as JSON objects
+			"Map" -> "{${inner(0, "k")}:${inner(1, "v")} for k,v in cast(Dict[str,Any], $expr).items()}"
 			else -> throw Error("Don't know how to read kotlin collection type: $name")
 		}
 
@@ -1238,7 +1250,8 @@ private fun Model.TypeRef.renderWriter(varname: String, model: Model, typeParams
 
 			when (name) {
 				"List", "Set" -> "[${inner(0, "x")} for x in $varname]"
-				"Map" -> "[[${inner(0, "k")},${inner(1, "v")}] for k,v in $varname]"
+				// a JSON object, as kotlinx.serialization reads maps with string keys
+				"Map" -> "{${inner(0, "k")}:${inner(1, "v")} for k,v in $varname.items()}"
 				else -> throw Error("Don't know how to read kotlin collection type: $name")
 			}
 		}
