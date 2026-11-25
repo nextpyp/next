@@ -87,7 +87,6 @@ class SessionGainCheck(
 	private var status: SessionGainCheckStatus? = null
 	private var launching = false
 	private var pollJob: Job? = null
-	private var wasMounted = false
 
 	/** EER frame count and "EER frames to average" suggestions, shown for EER movies. */
 	private var eerFramesHint: EerFramesHint? = null
@@ -107,6 +106,13 @@ class SessionGainCheck(
 
 		render()
 		if (sessionId != null) {
+			refresh()
+		}
+
+		// The tab panel only renders the selected tab, so this one leaves the page whenever another tab
+		// is picked, and polling stops then (see [startPolling]). Catch up each time it comes back: a
+		// run that finished meanwhile shows its previews, and one still running is followed again.
+		extraTab.elem.addAfterInsertHook {
 			refresh()
 		}
 	}
@@ -223,11 +229,10 @@ class SessionGainCheck(
 			while (true) {
 				delay(POLL_MS)
 
-				// stop once the form has been taken off the page (eg, the settings were rebuilt)
-				val mounted = extraTab.elem.getElement()?.isConnected == true
-				if (mounted) {
-					wasMounted = true
-				} else if (wasMounted) {
+				// Stop while this tab is off the page: another tab is selected, or the settings were
+				// rebuilt. Those look the same from here, so the insert hook in [attach] resumes polling
+				// if the tab comes back. (The log streamer reconnects on its own when re-inserted.)
+				if (extraTab.elem.getElement()?.isConnected != true) {
 					logStreamer?.close()
 					break
 				}

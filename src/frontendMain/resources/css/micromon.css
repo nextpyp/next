@@ -13122,9 +13122,11 @@ div.block-page-view > .import-data-image-content {
 
 /* GAIN REFERENCE ORIENTATION CHECK */
 
+/* side by side when both fit, otherwise the correction panel wraps below the orientation one */
 div.gain-check-panels {
 	display: flex;
-	flex-direction: column;
+	flex-direction: row;
+	flex-wrap: wrap;
 	align-items: flex-start;
 	gap: 12px;
 	min-width: 0;
