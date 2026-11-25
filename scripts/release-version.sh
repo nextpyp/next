@@ -98,6 +98,7 @@ Environment:
   NIGHTLY          the channel as one path; sets RELEASE_ROOT and CHANNEL when they are not set
   RELEASE_KEEP     builds kept per channel, the published one included
   LAUNCHER         pyp launcher binary published as cli/launcher
+  VM_WAIT          seconds to wait for the build VM to accept commands (default 300)
   RELEASE_LOG      log file path
   PYPI_UPLOAD      true uploads the wheel of a numbered version to PyPI (default: build only)
 EOF
@@ -211,6 +212,29 @@ vm_is_running() {
 	[ "$state" = "running" ]
 }
 
+# A VM accepts commands only once its guest service is up and the shared folders are mounted,
+# some time after it starts. Gradle does not wait for that: a build sent too early fails with
+# "The guest execution service is not ready (yet)", and one sent to a VM that has stopped
+# answering waits without end. So ask the VM a question first, with a limit.
+wait_for_vm() {
+	local limit=${VM_WAIT:-300} deadline
+	deadline=$((SECONDS + limit))
+	printf 'waiting for VM %s to accept commands (up to %ss)\n' "$VMID" "$limit"
+	# The password is the one the Gradle build uses inside the VM (vmDummyPassword).
+	# VBoxManage passes its input on to the command in the VM. Under a plain timeout it would
+	# be stopped the moment it touched the terminal, and every try would run out its minute:
+	# so it gets no input, and timeout leaves it in the foreground.
+	until timeout --foreground 60 VBoxManage guestcontrol "$VMID" run \
+		--password "${VM_PASSWORD:-dummypassword}" \
+		--exe /bin/sh -- -c 'test -f /media/micromon/nextPYP.def' </dev/null >/dev/null 2>&1; do
+		if [ "$SECONDS" -ge "$deadline" ]; then
+			die "VM $VMID did not accept a command within ${limit}s. Restart it (in $NEXT_DIR: ./gradlew vmStop, then ./gradlew vmStart; or VBoxManage controlvm $VMID poweroff) and run this again."
+		fi
+		sleep 5
+	done
+	printf 'VM %s is ready\n' "$VMID"
+}
+
 build_next() {
 	local java_home
 	require_clean "$NEXT_DIR"
@@ -237,6 +261,7 @@ build_next() {
 		else
 			./gradlew vmStart --console=plain
 		fi
+		wait_for_vm
 		./gradlew vmBuildNextPyp --console=plain
 		./gradlew vmBuildReverseProxy --console=plain
 		# The nextpyp binary, built with cargo inside rustc.sif (no VM needed). It reports the

@@ -1694,7 +1694,11 @@ val vmDummyPassword = "dummypassword"
 /**
  * starts the VM and waits for it to be ready
  */
-fun vboxstart(vmid: String, timeoutSeconds: Int = 60) {
+fun vboxstart(
+	vmid: String,
+	// a boot after an unclean stop replays the guest's filesystem journal and can take minutes
+	timeoutSeconds: Int = (project.findProperty("vmStartTimeout") as String?)?.toIntOrNull() ?: 300
+) {
 
 	vbox("startvm") {
 		add(vmid)
@@ -1708,8 +1712,10 @@ fun vboxstart(vmid: String, timeoutSeconds: Int = 60) {
 		val elapsedSeconds = (now - startTime)/1000
 		println("waiting for VM to be ready ... $elapsedSeconds s of $timeoutSeconds s")
 		if (elapsedSeconds > timeoutSeconds) {
-			vboxstop(vmid)
-			throw Error("Timed out waiting for VM to be ready")
+			// Leave the VM running: pressing the power button while the guest is still booting
+			// can leave it hung half-way through shutdown, holding the VM's lock.
+			throw Error("Timed out waiting for VM to be ready. It was left running; " +
+				"try again with -PvmStartTimeout=<seconds>, or stop it with ./gradlew vmStop")
 		}
 
 		// wait a bit, and then see if the VM is awake
