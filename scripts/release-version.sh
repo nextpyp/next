@@ -266,7 +266,10 @@ build_pyp() {
 	[ -s "$SCRATCH_SIF" ] || die "pyp build did not write $SCRATCH_SIF"
 }
 
+# What the build stages make. Checked when publishing starts, never before the builds run.
 require_containers() {
+	[ -s "$NEXT_DIR/build/cli/nextpyp" ] \
+		|| die "missing $NEXT_DIR/build/cli/nextpyp: the next stage builds it (or, in $NEXT_DIR: scripts/build-cli.sh build)"
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "missing $NEXT_DIR/run/nextPYP.sif"
 	[ -s "$NEXT_DIR/run/reverse-proxy.sif" ] || die "missing $NEXT_DIR/run/reverse-proxy.sif"
 	[ -s "$SCRATCH_SIF" ] || die "missing $SCRATCH_SIF"
@@ -303,8 +306,6 @@ require_next_inputs() {
 		grep -q '__CORE_SHA256__' "$NEXT_DIR/$rel" \
 			|| die "$NEXT_DIR/$rel has no __CORE_SHA256__ placeholder to replace"
 	done
-	[ -s "$NEXT_DIR/build/cli/nextpyp" ] \
-		|| die "missing $NEXT_DIR/build/cli/nextpyp: build the nextpyp binary with scripts/build-cli.sh build (the next stage does this)"
 }
 
 require_pyp_inputs() {

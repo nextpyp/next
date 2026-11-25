@@ -69,7 +69,9 @@ npt_release_world() {
 	export RELEASE_ROOT=$REL_ROOT CHANNEL=test
 	export NEXTPYP_GPG_HOME=$REL_GPG NEXTPYP_GPG_KEY=$REL_KEY
 	export RELEASE_LOG=$NPT_W/release.log
-	unset NIGHTLY RELEASE_VERSION RELEASE_KEEP RELEASE_STOP_AT LAUNCHER
+	# Nothing of a real release that is running these tests may reach them: not its channel,
+	# and never its permission to upload to PyPI.
+	unset NIGHTLY RELEASE_VERSION RELEASE_KEEP RELEASE_STOP_AT LAUNCHER PYPI_UPLOAD NEXTPYP_VERSION
 }
 
 # Run the release script. With no stage named, from publish to the end.
