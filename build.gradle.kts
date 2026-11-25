@@ -1327,7 +1327,16 @@ afterEvaluate {
 			}.joinToString(" ")
 			var buildScript = "cargo build $cargoOpts --release"
 			if (clean) {
-				buildScript = "cargo clean $cargoOpts && $buildScript"
+				var cleanScript = "cargo clean $cargoOpts"
+				if (targetDir != null) {
+					// The target folder is made (empty) before cargo ever runs, and current cargo
+					// refuses to clean a folder it did not mark as its own with a CACHEDIR.TAG.
+					// So remove the folder first when it is empty. One that holds other files
+					// stays, and cargo still refuses it, which is the point of its check.
+					val dir = "/tmp/cargoTargets/${targetDir.vmPath.name}"
+					cleanScript = "{ test -f $dir/CACHEDIR.TAG || rmdir $dir 2>/dev/null || true; } && $cleanScript"
+				}
+				buildScript = "$cleanScript && $buildScript"
 			}
 			buildScript = "cd \"${projectDir.vmPath}\" && $buildScript"
 			// environment variables the build reads, e.g. the nextPYP version for the nextpyp command
