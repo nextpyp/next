@@ -4493,28 +4493,56 @@ np_health_timeout() {
 		"Do not rerun the installer. Run nextpyp status, or read the log above."
 }
 
+# 0 when an automatic post-activate rollback can restore the previous program.
+# Without a database snapshot, np_rollback refuses unless the operator passes a flag.
+np_can_auto_rollback() {
+	local old dbprev
+	old=$(np_installed_get previousVersion 2>/dev/null || true)
+	[ -n "$old" ] || return 1
+	[ -d "$NP_HERE/previous/$old" ] || return 1
+	dbprev=$NP_LOCAL/db.previous-$old
+	[ -d "$dbprev" ]
+}
+
+# After check/smoke failure: roll back when safe, otherwise leave the new files
+# and tell the operator how to finish.
+np_fail_activate_rollback() { # why-line, hint-line
+	local why=$1 hint=$2 old dbprev
+	if np_can_auto_rollback; then
+		np_warn "Restoring the previous files."
+		np_rollback "" || true
+		np_start_service || np_warn "Could not start the previous version. Run: nextpyp start"
+		np_fail "$NP_ACTIVATE" \
+			"$why" \
+			"The previous files were restored." \
+			"$hint"
+	fi
+	old=$(np_installed_get previousVersion 2>/dev/null || true)
+	dbprev=$NP_LOCAL/db.previous-${old:-unknown}
+	np_warn "Automatic rollback was not run (no database snapshot at $dbprev)."
+	np_start_service || np_warn "Could not start the service. Run: nextpyp start"
+	np_fail "$NP_ACTIVATE" \
+		"$why" \
+		"The new files are still installed; there was no database snapshot to roll back safely." \
+		"Fix the problem, or run: nextpyp rollback --accept-migrated-db"
+}
+
 np_finish_service() {
 	[ "${NP_MANAGE_SERVICE:-}" = 1 ] || return 0
 	[ "${NP_SERVICE_STOPPED:-0}" = 1 ] || return 0
 	if [ "${NP_SKIP_CHECK:-}" != 1 ]; then
 		# NP_SCRIPT is often the upgrade private copy (mode 0600). Use np_run_script.
 		if ! np_run_script check; then
-			np_warn "The new version failed its check. Restoring the previous files."
-			np_rollback "" || true
-			np_start_service || np_warn "Could not start the previous version. Run: nextpyp start"
-			np_fail "$NP_ACTIVATE" \
-				"The new version failed nextpyp check and the previous files were restored." \
-				"The check output is above." \
-				"Run: nextpyp start"
+			np_warn "The new version failed its check."
+			np_fail_activate_rollback \
+				"The new version failed nextpyp check." \
+				"The check output is above. Run: nextpyp start"
 		fi
 		if [ "${NP_SMOKE:-}" = 1 ] && ! np_smoke; then
-			np_warn "The new containers did not run. Restoring the previous files."
-			np_rollback "" || true
-			np_start_service || np_warn "Could not start the previous version. Run: nextpyp start"
-			np_fail "$NP_ACTIVATE" \
-				"The container smoke test failed and the previous files were restored." \
-				"The smoke output is above." \
-				"Run: nextpyp doctor --smoke"
+			np_warn "The new containers did not run."
+			np_fail_activate_rollback \
+				"The container smoke test failed." \
+				"The smoke output is above. Run: nextpyp doctor --smoke"
 		fi
 	fi
 	if ! np_start_service; then
@@ -4592,9 +4620,42 @@ np_upgrade_recorded_version() { # version
 	return 0
 }
 
+# Prefer the staged installer library so activate fixes (nest guards, etc.)
+# apply on the first upgrade that ships them. Returns 0 when the caller must
+# re-enter np_activate under the newly sourced definitions.
+np_use_staged_ops() { # version
+	local stage ops
+	[ "${NP_STAGED_OPS_APPLIED:-0}" = 1 ] && return 1
+	stage=$(np_staging_dir "$1")
+	ops=$stage/lib/nextpyp-ops.sh
+	# Tiny staged placeholders used in tests are not a real library.
+	if [ ! -f "$ops" ] || ! grep -q '^np_activate()' "$ops"; then
+		NP_STAGED_OPS_APPLIED=1
+		return 1
+	fi
+	if [ -n "${NP_OPS_FILE:-}" ] && [ -f "$NP_OPS_FILE" ]; then
+		if [ "$(stat -c '%d:%i' "$ops" 2>/dev/null || true)" = "$(stat -c '%d:%i' "$NP_OPS_FILE" 2>/dev/null || true)" ] \
+			|| cmp -s "$ops" "$NP_OPS_FILE" 2>/dev/null; then
+			NP_STAGED_OPS_APPLIED=1
+			return 1
+		fi
+	fi
+	np_say "Using the staged installer library for this activate."
+	# shellcheck disable=SC1090
+	. "$ops"
+	export NP_OPS_FILE=$ops
+	NP_OPS_LOADED=1
+	NP_STAGED_OPS_APPLIED=1
+	return 0
+}
+
 np_activate() { # version
 	local ver=$1 old stage cstage owner cmp keep_note
 	np_load_paths
+	if np_use_staged_ops "$ver"; then
+		np_activate "$ver"
+		return $?
+	fi
 	np_require_owner
 	old=$(np_current_version)
 	# A repeated upgrade to the version already recorded does nothing, unless this
@@ -7483,8 +7544,11 @@ np_smoke() {
 		np_warn "The website container did not run."
 		failed=1
 	fi
+	# --pwd /tmp avoids cwd=/ where older pyp parse_logger_level hits parents[0]
+	# IndexError under apptainer --no-home. Prefer a light import/version probe so
+	# smoke does not require a host ~/.pyp/config.toml.
 	np_say "smoke: pyp --version in $pyp"
-	if ! "$runner" exec --no-home "$pyp" pyp --version; then
+	if ! "$runner" exec --no-home --pwd /tmp "$pyp" pyp --version; then
 		np_warn "The compute container did not run."
 		failed=1
 	fi

@@ -921,7 +921,7 @@ NP_APPTAINER="$SMOKE_BIN/apptainer" \
 	NP_SMOKE_GPU=1 \
 	np_smoke
 grep -q "exec --no-home $NP_HERE/nextPYP.sif java -version" "$SMOKE_LOG" || fail "website smoke was not run: $(cat "$SMOKE_LOG")"
-grep -q "exec --no-home $NP_CONTAINERS/pyp.sif pyp --version" "$SMOKE_LOG" || fail "compute smoke was not run: $(cat "$SMOKE_LOG")"
+grep -q "exec --no-home --pwd /tmp $NP_CONTAINERS/pyp.sif pyp --version" "$SMOKE_LOG" || fail "compute smoke was not run: $(cat "$SMOKE_LOG")"
 grep -q -- "--nv" "$SMOKE_LOG" || fail "GPU smoke was not run"
 : > "$SMOKE_LOG"
 set +e
@@ -3319,6 +3319,91 @@ cmp -s "$REUSE/workflows/job.toml" <(printf 'staged\n') || fail "the staged work
 cmp -s "$REUSE/previous/test/workflows/job.toml" <(printf 'live\n') || fail "the live workflow was not stashed"
 [ ! -e "$REUSE/previous/test/workflows/workflows" ] || fail "a reused version nested workflows under previous/"
 [ ! -e "$REUSE/workflows/workflows" ] || fail "a reused version nested workflows under the live tree"
+
+echo "106c. activate reloads staged nextpyp-ops.sh when the live copy differs"
+BOOT=$SCRATCH/boot-ops
+mkdir -p "$BOOT/install/lib" "$BOOT/install/.staging/test/lib" \
+	"$BOOT/install/workflows" "$BOOT/install/.staging/test/workflows" \
+	"$BOOT/install/previous/test/workflows/workflows" \
+	"$BOOT/local/db" "$BOOT/exec/containers"
+echo 'rows' > "$BOOT/local/db/mongod.lock"
+printf 'version = "test"\npreviousVersion = "test"\nsharedExecDir = "%s"\n' "$BOOT/exec" \
+	> "$BOOT/install/installed.toml"
+printf 'live\n' > "$BOOT/install/workflows/job.toml"
+printf 'staged\n' > "$BOOT/install/.staging/test/workflows/job.toml"
+printf 'stale\n' > "$BOOT/install/previous/test/workflows/job.toml"
+printf 'nested\n' > "$BOOT/install/previous/test/workflows/workflows/job.toml"
+# Live library nests on purpose (no dest clear). Staged library is the real one.
+cat > "$BOOT/install/lib/nextpyp-ops.sh" << 'EOF'
+np_activate() { :; }
+np_swap_editable_dir() {
+	local rel=$1 stage=$2 old=$3
+	mkdir -p "$NP_HERE/previous/$old"
+	[ -d "$NP_HERE/$rel" ] && np_mv "$NP_HERE/$rel" "$NP_HERE/previous/$old/$rel"
+	np_mv "$stage/$rel" "$NP_HERE/$rel"
+}
+EOF
+cp "$ROOT/lib/nextpyp-ops.sh" "$BOOT/install/.staging/test/lib/nextpyp-ops.sh"
+printf 'web\n' > "$BOOT/install/.staging/test/nextPYP.sif"
+printf 'host\n' > "$BOOT/install/.staging/test/host-processor"
+printf 'user\n' > "$BOOT/install/.staging/test/user-processor"
+printf '#!/bin/bash\necho nextpyp\n' > "$BOOT/install/.staging/test/nextpyp"
+printf 'container\n' > "$BOOT/exec/containers/pyp-test.sif"
+NP_HERE=$BOOT/install NP_LOCAL=$BOOT/local NP_CONTAINERS=$BOOT/exec/containers \
+	NP_SHARED_EXEC=$BOOT/exec NP_OPS_FILE=$BOOT/install/lib/nextpyp-ops.sh \
+	NP_STAGED_OPS_APPLIED=0 \
+	np_activate "test" >/dev/null
+cmp -s "$BOOT/install/workflows/job.toml" <(printf 'staged\n') \
+	|| fail "staged ops bootstrap did not install the staged workflow"
+cmp -s "$BOOT/install/previous/test/workflows/job.toml" <(printf 'live\n') \
+	|| fail "staged ops bootstrap did not stash the live workflow"
+[ ! -e "$BOOT/install/previous/test/workflows/workflows" ] \
+	|| fail "staged ops bootstrap still nested previous/test/workflows"
+# Restore the tree from test 2 for checks below.
+NP_HERE=$SCRATCH/install
+NP_LOCAL=$SCRATCH/local
+NP_SHARED=$SCRATCH/shared
+NP_SHARED_EXEC=$SCRATCH/exec
+NP_CONTAINERS=$NP_SHARED_EXEC/containers
+NP_OPS_FILE=
+NP_STAGED_OPS_APPLIED=
+
+echo "106d. smoke failure without a db snapshot does not claim a restore"
+SMK=$SCRATCH/smoke-rollback
+mkdir -p "$SMK/install/previous/test" "$SMK/local" "$SMK/exec/containers"
+printf 'version = "test"\npreviousVersion = "test"\nlocalDir = "%s"\nsharedExecDir = "%s"\n' \
+	"$SMK/local" "$SMK/exec" > "$SMK/install/installed.toml"
+printf 'web\n' > "$SMK/install/nextPYP.sif"
+printf 'pyp\n' > "$SMK/exec/containers/pyp.sif"
+# check must succeed so finish_service reaches smoke.
+cat > "$SMK/install/nextpyp" << 'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod 0755 "$SMK/install/nextpyp"
+cat > "$SCRATCH/smoke-always-fail" << 'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod 0755 "$SCRATCH/smoke-always-fail"
+set +e
+out=$(
+	NP_HERE=$SMK/install NP_LOCAL=$SMK/local NP_CONTAINERS=$SMK/exec/containers \
+		NP_SHARED_EXEC=$SMK/exec NP_MANAGE_SERVICE=1 NP_SERVICE_STOPPED=1 \
+		NP_SMOKE=1 NP_APPTAINER=$SCRATCH/smoke-always-fail \
+		NP_SYSTEMCTL=$SCRATCH/svc-idle NP_SCRIPT=$SMK/install/nextpyp \
+		np_finish_service 2>&1
+)
+rc=$?
+set -e
+[ "$rc" != 0 ] || fail "smoke failure exited 0"
+printf '%s\n' "$out" | grep -q 'Automatic rollback was not run' \
+	|| fail "smoke failure without a snapshot did not say rollback was skipped: $out"
+printf '%s\n' "$out" | grep -q -- '--accept-migrated-db' \
+	|| fail "smoke failure without a snapshot did not name --accept-migrated-db: $out"
+if printf '%s\n' "$out" | grep -q 'The previous files were restored'; then
+	fail "smoke failure without a snapshot claimed a restore: $out"
+fi
 
 echo "107. activation refreshes per-user processors, and one failure is not fatal"
 UP=$SCRATCH/user-procs
