@@ -159,7 +159,10 @@ object NodeConfigs {
 	 *   Relion refinement, Relion 3D classification, or Particle Extraction
 	 * - Tomography 3D Class Selection only after Relion 3D classification, and only feeds
 	 *   Relion refinement, Relion 3D classification, or Particle Stack Extraction
-	 * - SPA Particle Extraction after Particle Picking, Class Selection, Stack operations,
+	 * - SPA particle sources (Particle Picking, or particles imported from nextPYP) feed
+	 *   Particle Extraction, but not 2D Classification or Relion 3D initial reference /
+	 *   classification / refinement
+	 * - SPA Particle Extraction after a particle source, Class Selection, Stack operations,
 	 *   Relion refinement,
 	 *   Relion 3D classification, 3D Class Selection, or Relion CTF refinement.
 	 *   It feeds 2D Classification and Relion 3D initial reference / classification / refinement.
@@ -185,6 +188,11 @@ object NodeConfigs {
 	 * - Refine / MRA only connect to other new SVA modes
 	 * (Mirrored by the M-core and Relion refinement addNode services.)
 	 */
+	/** SPA blocks whose output is picked (not yet extracted) particles. */
+	private fun isSpParticleSource(nodeConfig: NodeConfig): Boolean =
+		nodeConfig.id == SingleParticlePickingNodeConfig.ID
+			|| nodeConfig.id == SingleParticleMergeParticlesNodeConfig.ID
+
 	fun isCompatibleConnection(
 		outNodeConfig: NodeConfig,
 		outData: NodeConfig.Data,
@@ -258,10 +266,10 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction after picking, 2D Class Selection, Stack operations,
-		// or a Relion 3D parent (refinement, classification, 3D class selection, CTF refinement).
+		// Particle Extraction after picking (or imported particles), 2D Class Selection, Stack
+		// operations, or a Relion 3D parent (refinement, classification, 3D class selection, CTF refinement).
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
-			if (outNodeConfig.id != SingleParticlePickingNodeConfig.ID
+			if (!isSpParticleSource(outNodeConfig)
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleStackHandlerNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
@@ -312,14 +320,15 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// 2D Classification no longer accepts picking; extract first
+		// 2D Classification no longer accepts picked or imported particles; extract first
 		if (inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
-			&& outNodeConfig.id == SingleParticlePickingNodeConfig.ID
+			&& isSpParticleSource(outNodeConfig)
 		) {
 			return false
 		}
 		// Relion 3D initial reference, classification, and refinement do not follow particle picking
-		if (outNodeConfig.id == SingleParticlePickingNodeConfig.ID
+		// (or imported particles)
+		if (isSpParticleSource(outNodeConfig)
 			|| outNodeConfig.id == TomographyPickingNodeConfig.ID
 		) {
 			if (inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
