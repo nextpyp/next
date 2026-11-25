@@ -9,6 +9,8 @@ import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.TomographyMergeDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyMergeParticlesNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
+import edu.duke.bartesaghi.micromon.sessions.TomographySession
+import edu.duke.bartesaghi.micromon.sessions.authSessionForReadOrThrow
 import io.ktor.application.*
 import org.bson.Document
 
@@ -112,6 +114,7 @@ actual class TomographyMergeParticlesService : ITomographyMergeParticlesService,
 		val includeProject = "project" in activeFilters
 		val includeMyProjects = "myProjects" in activeFilters
 		val includeSharedProjects = "sharedProjects" in activeFilters
+		val includeSessions = "sessions" in activeFilters
 
 		data class ProjectRef(val uid: String, val pid: String, val name: String)
 
@@ -155,7 +158,7 @@ actual class TomographyMergeParticlesService : ITomographyMergeParticlesService,
 								if (!fullLabel.lowercase().contains(normalizedSearch)) {
 									return@mapNotNull null
 								}
-								val value = TomographyMergeParticlesSource(job.idOrThrow).encode()
+								val value = TomographyMergeParticlesSource(job.idOrThrow, TomographyMergeParticlesSourceType.Block).encode()
 								val (numTiltSeries, numParticles) = sourceCounts(job.idOrThrow)
 								MergeSourceOption(
 									value = value,
@@ -169,7 +172,28 @@ actual class TomographyMergeParticlesService : ITomographyMergeParticlesService,
 				emptyList()
 			}
 
-		return blockOptions
+		val sessionOptions: List<MergeSourceOption> = if (includeSessions) {
+			Database.instance.sessions.getNamesAndGroupsByType(TomographySessionData.ID) { items ->
+				items
+					.filter { user.isAdmin || (it.newestGroupId?.let { gid -> user.hasGroup(gid) } == true) }
+					.filter { it.newestNumberedName?.lowercase()?.contains(normalizedSearch) == true }
+					.map { session ->
+						val value = TomographyMergeParticlesSource(session.sessionId, TomographyMergeParticlesSourceType.Session).encode()
+						val (numTiltSeries, numParticles) = sourceCounts(session.sessionId)
+						MergeSourceOption(
+							value = value,
+							text = "Session: ${session.newestNumberedName ?: "(unnamed session)"}",
+							numTiltSeries = numTiltSeries,
+							numParticles = numParticles
+						)
+					}
+					.toList()
+			}
+		} else {
+			emptyList()
+		}
+
+		return (blockOptions + sessionOptions)
 			.filter { it.value !in initialValues }
 			.sortedBy { it.text }
 			.take(MERGE_SOURCE_SEARCH_LIMIT)
@@ -184,19 +208,30 @@ actual class TomographyMergeParticlesService : ITomographyMergeParticlesService,
 			throw IllegalArgumentException("import requires at least one source")
 		}
 		for (source in sources) {
-			val job = Job.fromIdOrThrow(source.id)
-			if (job.baseConfig.id !in VALID_SOURCE_JOB_CONFIG_IDS) {
-				throw IllegalArgumentException("job ${source.id} does not produce particles")
+			when (source.type) {
+				TomographyMergeParticlesSourceType.Session -> {
+					if (user.authSessionForReadOrThrow(source.id) !is TomographySession) {
+						throw IllegalArgumentException("session ${source.id} is not a tomography session")
+					}
+				}
+				TomographyMergeParticlesSourceType.Block -> {
+					val job = Job.fromIdOrThrow(source.id)
+					if (job.baseConfig.id !in VALID_SOURCE_JOB_CONFIG_IDS) {
+						throw IllegalArgumentException("job ${source.id} does not produce particles")
+					}
+					user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
+				}
 			}
-			user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
 		}
 	}
 
 	private fun lookupSourceOption(user: User, userId: String, projectId: String, value: String): MergeSourceOption =
 		try {
 			val source = TomographyMergeParticlesSource.decode(value)
-			val job = Job.fromId(source.id)
-			if (job != null) {
+			val job = source.takeIf { it.type == TomographyMergeParticlesSourceType.Block }?.let { Job.fromId(it.id) }
+			if (source.type == TomographyMergeParticlesSourceType.Session) {
+				lookupSessionOption(user, source.id, value)
+			} else if (job != null) {
 				try {
 					user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
 					val label = job.jobNumber?.let { "B$it-${job.name}" } ?: job.name
@@ -223,5 +258,20 @@ actual class TomographyMergeParticlesService : ITomographyMergeParticlesService,
 			}
 		} catch (_: Throwable) {
 			MergeSourceOption(value, "(unknown source)")
+		}
+
+	private fun lookupSessionOption(user: User, sessionId: String, value: String): MergeSourceOption =
+		try {
+			val session = user.authSessionForReadOrThrow(sessionId)
+			val name = session.data(user).numberedName
+			val (numTiltSeries, numParticles) = sourceCounts(sessionId)
+			MergeSourceOption(
+				value = value,
+				text = "Session: $name",
+				numTiltSeries = numTiltSeries,
+				numParticles = numParticles
+			)
+		} catch (_: Throwable) {
+			MergeSourceOption(value, "Session: (unknown)")
 		}
 }

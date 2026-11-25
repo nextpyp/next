@@ -9,6 +9,9 @@ import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyMergeParticlesNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.sessions.TomographySession
+import edu.duke.bartesaghi.micromon.sessions.authSessionForReadOrThrow
+import edu.duke.bartesaghi.micromon.sessions.pypNamesOrThrow
 import org.bson.Document
 import org.bson.conversions.Bson
 
@@ -42,6 +45,7 @@ class TomographyMergeParticlesJob(
 			doc["sources"] = sources.map { source ->
 				Document().apply {
 					put("id", source.id)
+					put("type", source.type.name.lowercase())
 				}
 			}
 			doc["values"] = values
@@ -50,7 +54,12 @@ class TomographyMergeParticlesJob(
 		private fun mergeParticlesArgsFromDoc(doc: Document) =
 			TomographyMergeParticlesArgs(
 				doc.getList("sources", Document::class.java)?.map { sourceDoc ->
-					TomographyMergeParticlesSource(sourceDoc.getString("id"))
+					val type = when (sourceDoc.getString("type")) {
+						null, "block" -> TomographyMergeParticlesSourceType.Block
+						"session" -> TomographyMergeParticlesSourceType.Session
+						else -> throw IllegalArgumentException("unknown particles source type in database")
+					}
+					TomographyMergeParticlesSource(sourceDoc.getString("id"), type)
 				} ?: emptyList(),
 				doc.getString("values") ?: ""
 			)
@@ -117,15 +126,23 @@ class TomographyMergeParticlesJob(
 		update()
 	}
 
-	private fun resolveSourcePath(user: User, source: TomographyMergeParticlesSource): String {
-		val job = Job.fromIdOrThrow(source.id)
-		if (job.baseConfig.id !in config.validSourceNodeIds) {
-			throw IllegalArgumentException("job ${source.id} does not produce particles")
+	private fun resolveSourcePath(user: User, source: TomographyMergeParticlesSource): String =
+		when (source.type) {
+			TomographyMergeParticlesSourceType.Session -> {
+				val session = user.authSessionForReadOrThrow(source.id) as? TomographySession
+					?: throw IllegalArgumentException("session ${source.id} is not a tomography session")
+				session.pypDir(session.newestArgs().pypNamesOrThrow()).toString()
+			}
+			TomographyMergeParticlesSourceType.Block -> {
+				val job = Job.fromIdOrThrow(source.id)
+				if (job.baseConfig.id !in config.validSourceNodeIds) {
+					throw IllegalArgumentException("job ${source.id} does not produce particles")
+				}
+				user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
+				user.authJobOrThrow(ProjectPermission.Read, source.id) // read access to source block
+				job.dir.toString()
+			}
 		}
-		user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
-		user.authJobOrThrow(ProjectPermission.Read, source.id) // read access to source block
-		return job.dir.toString()
-	}
 
 	fun diagramImageURL(): String {
 

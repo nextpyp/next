@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.nodes.TomographyMergeParticlesNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import io.kvision.annotations.KVBindingRoute
 import io.kvision.annotations.KVService
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 
@@ -24,31 +25,44 @@ interface ITomographyMergeParticlesService {
 
 	/**
 	 * state = "$userId,$projectId"
-	 * filters: pass exactly one scope — one of `"project"`, `"myProjects"`, `"sharedProjects"`.
+	 * filters: pass exactly one scope — `"sessions"`, or one of `"project"`, `"myProjects"`, `"sharedProjects"` for block search.
 	 */
 	@KVBindingRoute("node/${TomographyMergeParticlesNodeConfig.ID}/mergeSourceOptions")
 	suspend fun mergeSourceOptions(search: String?, initial: String?, state: String?, filters: String?): List<MergeSourceOption>
 }
 
 
-/** Sources are always blocks here, unlike the pre-processing import which also accepts sessions. */
+@Serializable
+enum class TomographyMergeParticlesSourceType {
+	@SerialName("block")
+	Block,
+	@SerialName("session")
+	Session
+}
+
+
+/** A particle-producing block, or a session (which picks particles during pre-processing). */
 @Serializable
 data class TomographyMergeParticlesSource(
-	val id: String
+	val id: String,
+	val type: TomographyMergeParticlesSourceType = TomographyMergeParticlesSourceType.Block
 ) {
 
-	fun encode(): String = "$PREFIX:$id"
+	fun encode(): String = "${type.name.lowercase()}:$id"
 
 	companion object {
 
-		private const val PREFIX = "block"
-
 		fun decode(value: String): TomographyMergeParticlesSource {
 			val parts = value.split(":", limit = 2)
-			if (parts.size != 2 || parts[0] != PREFIX) {
+			if (parts.size != 2) {
 				throw IllegalArgumentException("invalid particles source value: $value")
 			}
-			return TomographyMergeParticlesSource(parts[1])
+			val type = when (parts[0]) {
+				"block" -> TomographyMergeParticlesSourceType.Block
+				"session" -> TomographyMergeParticlesSourceType.Session
+				else -> throw IllegalArgumentException("unknown particles source type: ${parts[0]}")
+			}
+			return TomographyMergeParticlesSource(parts[1], type)
 		}
 	}
 }

@@ -9,6 +9,8 @@ import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMergeDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMergeParticlesNodeConfig
 import edu.duke.bartesaghi.micromon.projects.Project
+import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession
+import edu.duke.bartesaghi.micromon.sessions.authSessionForReadOrThrow
 import io.ktor.application.*
 import org.bson.Document
 
@@ -110,6 +112,7 @@ actual class SingleParticleMergeParticlesService : ISingleParticleMergeParticles
 		val includeProject = "project" in activeFilters
 		val includeMyProjects = "myProjects" in activeFilters
 		val includeSharedProjects = "sharedProjects" in activeFilters
+		val includeSessions = "sessions" in activeFilters
 
 		data class ProjectRef(val uid: String, val pid: String, val name: String)
 
@@ -153,7 +156,7 @@ actual class SingleParticleMergeParticlesService : ISingleParticleMergeParticles
 								if (!fullLabel.lowercase().contains(normalizedSearch)) {
 									return@mapNotNull null
 								}
-								val value = SingleParticleMergeParticlesSource(job.idOrThrow).encode()
+								val value = SingleParticleMergeParticlesSource(job.idOrThrow, SingleParticleMergeParticlesSourceType.Block).encode()
 								val (numMicrographs, numParticles) = sourceCounts(job.idOrThrow)
 								MergeSourceOption(
 									value = value,
@@ -167,7 +170,28 @@ actual class SingleParticleMergeParticlesService : ISingleParticleMergeParticles
 				emptyList()
 			}
 
-		return blockOptions
+		val sessionOptions: List<MergeSourceOption> = if (includeSessions) {
+			Database.instance.sessions.getNamesAndGroupsByType(SingleParticleSessionData.ID) { items ->
+				items
+					.filter { user.isAdmin || (it.newestGroupId?.let { gid -> user.hasGroup(gid) } == true) }
+					.filter { it.newestNumberedName?.lowercase()?.contains(normalizedSearch) == true }
+					.map { session ->
+						val value = SingleParticleMergeParticlesSource(session.sessionId, SingleParticleMergeParticlesSourceType.Session).encode()
+						val (numMicrographs, numParticles) = sourceCounts(session.sessionId)
+						MergeSourceOption(
+							value = value,
+							text = "Session: ${session.newestNumberedName ?: "(unnamed session)"}",
+							numMicrographs = numMicrographs,
+							numParticles = numParticles
+						)
+					}
+					.toList()
+			}
+		} else {
+			emptyList()
+		}
+
+		return (blockOptions + sessionOptions)
 			.filter { it.value !in initialValues }
 			.sortedBy { it.text }
 			.take(MERGE_SOURCE_SEARCH_LIMIT)
@@ -182,19 +206,30 @@ actual class SingleParticleMergeParticlesService : ISingleParticleMergeParticles
 			throw IllegalArgumentException("import requires at least one source")
 		}
 		for (source in sources) {
-			val job = Job.fromIdOrThrow(source.id)
-			if (job.baseConfig.id !in VALID_SOURCE_JOB_CONFIG_IDS) {
-				throw IllegalArgumentException("job ${source.id} does not produce particles")
+			when (source.type) {
+				SingleParticleMergeParticlesSourceType.Session -> {
+					if (user.authSessionForReadOrThrow(source.id) !is SingleParticleSession) {
+						throw IllegalArgumentException("session ${source.id} is not a single-particle session")
+					}
+				}
+				SingleParticleMergeParticlesSourceType.Block -> {
+					val job = Job.fromIdOrThrow(source.id)
+					if (job.baseConfig.id !in VALID_SOURCE_JOB_CONFIG_IDS) {
+						throw IllegalArgumentException("job ${source.id} does not produce particles")
+					}
+					user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
+				}
 			}
-			user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
 		}
 	}
 
 	private fun lookupSourceOption(user: User, userId: String, projectId: String, value: String): MergeSourceOption =
 		try {
 			val source = SingleParticleMergeParticlesSource.decode(value)
-			val job = Job.fromId(source.id)
-			if (job != null) {
+			val job = source.takeIf { it.type == SingleParticleMergeParticlesSourceType.Block }?.let { Job.fromId(it.id) }
+			if (source.type == SingleParticleMergeParticlesSourceType.Session) {
+				lookupSessionOption(user, source.id, value)
+			} else if (job != null) {
 				try {
 					user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
 					val label = job.jobNumber?.let { "B$it-${job.name}" } ?: job.name
@@ -221,5 +256,20 @@ actual class SingleParticleMergeParticlesService : ISingleParticleMergeParticles
 			}
 		} catch (_: Throwable) {
 			MergeSourceOption(value, "(unknown source)")
+		}
+
+	private fun lookupSessionOption(user: User, sessionId: String, value: String): MergeSourceOption =
+		try {
+			val session = user.authSessionForReadOrThrow(sessionId)
+			val name = session.data(user).numberedName
+			val (numMicrographs, numParticles) = sourceCounts(sessionId)
+			MergeSourceOption(
+				value = value,
+				text = "Session: $name",
+				numMicrographs = numMicrographs,
+				numParticles = numParticles
+			)
+		} catch (_: Throwable) {
+			MergeSourceOption(value, "Session: (unknown)")
 		}
 }

@@ -97,8 +97,7 @@ class TomographyMergeParticlesNode(
 				encode = { it.encode() },
 				decode = { TomographyMergeParticlesSource.decode(it) },
 				primaryCountNoun = "tilt-series",
-				blockSearchNoun = "particle blocks",
-				includeSessionsScope = false
+				blockSearchNoun = "particle blocks"
 			).apply {
 				this.enabled = enabled
 			}

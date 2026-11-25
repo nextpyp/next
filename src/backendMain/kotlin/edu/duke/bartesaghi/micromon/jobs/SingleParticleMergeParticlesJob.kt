@@ -8,6 +8,9 @@ import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMergeParticlesNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
+import edu.duke.bartesaghi.micromon.sessions.SingleParticleSession
+import edu.duke.bartesaghi.micromon.sessions.authSessionForReadOrThrow
+import edu.duke.bartesaghi.micromon.sessions.pypNamesOrThrow
 import edu.duke.bartesaghi.micromon.User
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -42,6 +45,7 @@ class SingleParticleMergeParticlesJob(
 			doc["sources"] = sources.map { source ->
 				Document().apply {
 					put("id", source.id)
+					put("type", source.type.name.lowercase())
 				}
 			}
 			doc["values"] = values
@@ -50,7 +54,12 @@ class SingleParticleMergeParticlesJob(
 		private fun mergeParticlesArgsFromDoc(doc: Document) =
 			SingleParticleMergeParticlesArgs(
 				doc.getList("sources", Document::class.java)?.map { sourceDoc ->
-					SingleParticleMergeParticlesSource(sourceDoc.getString("id"))
+					val type = when (sourceDoc.getString("type")) {
+						null, "block" -> SingleParticleMergeParticlesSourceType.Block
+						"session" -> SingleParticleMergeParticlesSourceType.Session
+						else -> throw IllegalArgumentException("unknown particles source type in database")
+					}
+					SingleParticleMergeParticlesSource(sourceDoc.getString("id"), type)
 				} ?: emptyList(),
 				doc.getString("values") ?: ""
 			)
@@ -121,15 +130,23 @@ class SingleParticleMergeParticlesJob(
 		update()
 	}
 
-	private fun resolveSourcePath(user: User, source: SingleParticleMergeParticlesSource): String {
-		val job = Job.fromIdOrThrow(source.id)
-		if (job.baseConfig.id !in config.validSourceNodeIds) {
-			throw IllegalArgumentException("job ${source.id} does not produce particles")
+	private fun resolveSourcePath(user: User, source: SingleParticleMergeParticlesSource): String =
+		when (source.type) {
+			SingleParticleMergeParticlesSourceType.Session -> {
+				val session = user.authSessionForReadOrThrow(source.id) as? SingleParticleSession
+					?: throw IllegalArgumentException("session ${source.id} is not a single-particle session")
+				session.pypDir(session.newestArgs().pypNamesOrThrow()).toString()
+			}
+			SingleParticleMergeParticlesSourceType.Block -> {
+				val job = Job.fromIdOrThrow(source.id)
+				if (job.baseConfig.id !in config.validSourceNodeIds) {
+					throw IllegalArgumentException("job ${source.id} does not produce particles")
+				}
+				user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
+				user.authJobOrThrow(ProjectPermission.Read, source.id) // read access to source block
+				job.dir.toString()
+			}
 		}
-		user.authProjectOrThrow(ProjectPermission.Read, job.userId, job.projectId)
-		user.authJobOrThrow(ProjectPermission.Read, source.id) // read access to source block
-		return job.dir.toString()
-	}
 
 	fun diagramImageURL(): String {
 

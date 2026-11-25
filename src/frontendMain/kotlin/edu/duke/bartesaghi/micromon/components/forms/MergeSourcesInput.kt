@@ -23,9 +23,7 @@ class MergeSourcesInput<S>(
 	private val decode: (String) -> S,
 	private val primaryCountNoun: String = "micrographs",
 	/** Names the kind of block being searched for, in the search box placeholder. */
-	private val blockSearchNoun: String = "pre-processing blocks",
-	/** Sessions are only importable by blocks that read pre-processing results. */
-	private val includeSessionsScope: Boolean = true
+	private val blockSearchNoun: String = "pre-processing blocks"
 ) : SimplePanel(setOf("merge-sources-input")) {
 
 	private val selectedElem = div(classes = setOf("merge-sources-selected"))
@@ -41,9 +39,7 @@ class MergeSourcesInput<S>(
 			add("project" to "This project")
 			add("myProjects" to "My projects")
 			add("sharedProjects" to "Projects shared with me")
-			if (includeSessionsScope) {
-				add("sessions" to "Sessions")
-			}
+			add("sessions" to "Sessions")
 		},
 		inline = true
 	).apply {

@@ -96,8 +96,7 @@ class SingleParticleMergeParticlesNode(
 				},
 				encode = { it.encode() },
 				decode = { SingleParticleMergeParticlesSource.decode(it) },
-				blockSearchNoun = "particle blocks",
-				includeSessionsScope = false
+				blockSearchNoun = "particle blocks"
 			).apply {
 				this.enabled = enabled
 			}
