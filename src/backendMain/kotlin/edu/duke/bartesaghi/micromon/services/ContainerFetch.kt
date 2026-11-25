@@ -42,24 +42,24 @@ object ContainerFetch {
 		return parse(text)
 	}
 
-	/** Banner and job-launch text. Null when jobs are allowed to start. */
+	/**
+	 * Job-launch text. Null when jobs are allowed to start.
+	 *
+	 * Jobs run the container at pyp.sif. While that file exists, jobs can start, whatever the
+	 * fetch status says: the status also describes the download of the next version's
+	 * container, a checksum of a staged file, or a stale record left by a crash, and none of
+	 * those takes the live container away. Only a missing container blocks jobs.
+	 */
 	fun blockMessage(status: Status?, containerExists: Boolean): String? {
-		when (status?.state) {
-			"downloading" -> return explain(status)
-			"verifying" -> return explain(status)
-			"failed" -> return explain(status)
-			"verified" -> {
-				if (!containerExists) {
-					return "The compute container was marked verified, but the container file is missing."
-				}
-				return null
-			}
-			else -> {
-				if (!containerExists) {
-					return "The compute container is not installed yet. Jobs cannot start until it is downloaded and verified."
-				}
-				return null
-			}
+		if (containerExists) {
+			return null
+		}
+		return when (status?.state) {
+			"downloading" -> explain(status)
+			"verifying" -> explain(status)
+			"failed" -> explain(status)
+			"verified" -> "The compute container was marked verified, but the container file is missing."
+			else -> "The compute container is not installed yet. Jobs cannot start until it is downloaded and verified."
 		}
 	}
 
@@ -88,10 +88,18 @@ object ContainerFetch {
 				state = "missing"
 			)
 		}
+		// With a container installed, the banner describes the download of the next one; jobs
+		// keep running (see blockMessage). Without one, it says why jobs cannot start.
 		val message = when (status.state) {
-			"downloading" -> "The compute container is still downloading. Jobs cannot start until it is verified."
-			"verifying" -> "The compute container is being checked. Jobs cannot start until that check passes."
-			"failed" -> explain(status)
+			"downloading" ->
+				if (containerExists) "The next compute container is still downloading. Jobs keep using the installed one."
+				else "The compute container is still downloading. Jobs cannot start until it is verified."
+			"verifying" ->
+				if (containerExists) "The next compute container is being checked. Jobs keep using the installed one."
+				else "The compute container is being checked. Jobs cannot start until that check passes."
+			"failed" ->
+				if (containerExists) "The download of the next compute container failed. Jobs keep using the installed one. Resume it with: $resumeCommand"
+				else explain(status)
 			"verified" -> {
 				if (containerExists) {
 					return null

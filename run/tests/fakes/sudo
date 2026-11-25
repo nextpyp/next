@@ -1,0 +1,151 @@
+#!/bin/bash
+# Fake sudo. See lib.sh for the rules all fakes follow.
+#
+# Modelled: -n, -u ACCOUNT, -v, -k, -K, -H, "--", and a command. The command starts from an empty
+# environment with sudo's secure path: PYP_* and NP_* settings of the caller do not cross.
+#
+# Who may use it is the test's choice, one file per calling account:
+#   sudo/policy.<account>   "nopasswd", or "password <word>". No file: not in the sudoers file.
+#   sudo/ticket.<account>   a cached authentication. Remove it to model one that expired.
+#   sudo/setenv             when present, "sudo NAME=value command" is allowed.
+#   sudo/lenient            when present, a drop-in that does not parse is skipped (sudo 1.9.5
+#                           and later). Without it, it stops sudo for everyone (sudo 1.8, as
+#                           on Ubuntu 20.04): the worst case is the default.
+# root needs no policy. Drop-ins under root/etc/sudoers.d are checked with the real visudo.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+noninteractive=0
+target=root
+validate=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-n | --non-interactive) noninteractive=1 ;;
+		-u | --user)
+			[ $# -ge 2 ] || { echo "sudo: option requires an argument -- 'u'" >&2; exit 1; }
+			target=$2
+			shift
+			;;
+		--user=*) target=${1#--user=} ;;
+		-v | --validate) validate=1 ;;
+		-k | -K | --reset-timestamp | --remove-timestamp)
+			rm -f "$NPT_MACHINE/sudo/ticket.$fake_persona"
+			[ $# -eq 1 ] && exit 0
+			;;
+		-H | --set-home) ;;
+		--) shift; break ;;
+		-*) fake_unmodelled "option $1" ;;
+		*) break ;;
+	esac
+	shift
+done
+
+# A drop-in that does not parse. Names with a dot or a trailing ~ are not read, as in sudo.
+for file in "$fake_root"/etc/sudoers.d/*; do
+	[ -f "$file" ] || continue
+	case "${file##*/}" in
+		*.* | *~) continue ;;
+	esac
+	if [ -n "$(find "$file" -perm -002)" ]; then
+		echo "sudo: /etc/sudoers.d/${file##*/} is world writable" >&2
+		echo "sudo: no valid sudoers sources found, quitting" >&2
+		exit 1
+	fi
+	if ! /usr/sbin/visudo -cf "$file" > /dev/null 2>&1; then
+		if [ -e "$NPT_MACHINE/sudo/lenient" ]; then
+			echo "sudo: /etc/sudoers.d/${file##*/}:1:1: syntax error" >&2
+			continue
+		fi
+		echo "sudo: parse error in /etc/sudoers.d/${file##*/} near line 1" >&2
+		echo "sudo: no valid sudoers sources found, quitting" >&2
+		echo "sudo: unable to initialize policy plugin" >&2
+		exit 1
+	fi
+done
+
+authenticate() {
+	local policy word answer tries=0
+	[ "$fake_persona" = root ] && return 0
+	policy=$(fake_setting "sudo/policy.$fake_persona" none)
+	case "$policy" in
+		nopasswd) return 0 ;;
+		"password "*)
+			[ -e "$NPT_MACHINE/sudo/ticket.$fake_persona" ] && return 0
+			if [ "$noninteractive" = 1 ]; then
+				echo "sudo: a password is required" >&2
+				return 1
+			fi
+			if ! { : < /dev/tty; } 2> /dev/null; then
+				echo "sudo: a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper" >&2
+				echo "sudo: a password is required" >&2
+				return 1
+			fi
+			word=${policy#password }
+			while [ "$tries" -lt 3 ]; do
+				printf '[sudo] password for %s: ' "$fake_persona" > /dev/tty
+				IFS= read -r -s answer < /dev/tty || answer=""
+				printf '\n' > /dev/tty
+				if [ "$answer" = "$word" ]; then
+					: > "$NPT_MACHINE/sudo/ticket.$fake_persona"
+					return 0
+				fi
+				tries=$((tries + 1))
+				[ "$tries" -lt 3 ] && echo "Sorry, try again." > /dev/tty
+			done
+			echo "sudo: 3 incorrect password attempts" >&2
+			return 1
+			;;
+		none)
+			if [ "$noninteractive" = 1 ]; then
+				echo "sudo: a password is required" >&2
+			else
+				echo "$fake_persona is not in the sudoers file.  This incident will be reported." >&2
+			fi
+			return 1
+			;;
+		*) fake_unmodelled "policy '$policy' for $fake_persona" ;;
+	esac
+}
+
+authenticate || exit 1
+if [ "$validate" = 1 ]; then
+	[ $# -eq 0 ] || fake_unmodelled "-v with a command"
+	exit 0
+fi
+
+if ! fake_account "$target" 1 > /dev/null; then
+	echo "sudo: unknown user $target" >&2
+	echo "sudo: error initializing audit plugin sudoers_audit" >&2
+	exit 1
+fi
+
+assignments=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		[A-Za-z_]*=*)
+			name=${1%%=*}
+			case "$name" in
+				*[!A-Za-z0-9_]*) break ;;
+			esac
+			if [ ! -e "$NPT_MACHINE/sudo/setenv" ]; then
+				echo "sudo: sorry, you are not allowed to set the following environment variables: $name" >&2
+				exit 1
+			fi
+			assignments+=("$1")
+			shift
+			;;
+		*) break ;;
+	esac
+done
+
+if [ $# -eq 0 ]; then
+	fake_unmodelled "no command (an interactive shell)"
+fi
+if ! PATH=$NPT_FAKE_PATH command -v "$1" > /dev/null 2>&1; then
+	echo "sudo: $1: command not found" >&2
+	exit 1
+fi
+caller_uid=$(fake_account "$fake_persona" 2 || echo 0)
+caller_gid=$(fake_account "$fake_persona" 3 || echo 0)
+fake_run_clean "$target" SUDO_USER="$fake_persona" SUDO_UID="$caller_uid" SUDO_GID="$caller_gid" \
+	SUDO_COMMAND="$*" ${assignments[@]+"${assignments[@]}"} -- "$@"

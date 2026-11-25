@@ -1,8 +1,14 @@
 #!/bin/bash
-# Build the nightly nextPYP, reverse proxy, and pyp containers, publish the installer bundle,
-# sign it, and check the published tree.
+# Build the nightly nextPYP, reverse proxy, and pyp containers, stage the installer bundle,
+# sign it, check it, and only then switch the published channel to it.
 #
-# Usage: release-version.sh [--from <stage>] [--version <name>] [--help]
+# Usage: release-version.sh [--from <stage>] [--version <name>] [--republish] [--help]
+#        release-version.sh --convert | --rollback
+#
+# A published channel (nightly, test) is a link to one complete build under .builds/ beside
+# it. A release stages a new build there, signs and checks it, and then moves the link in one
+# rename. Until that rename, and if anything fails before it, the channel serves the previous
+# build untouched.
 #
 # Run this on the build host, inside tmux. Signing SSHes to the signing host,
 # where the release key lives (~/.gnupg-nextpyp-release).
@@ -20,32 +26,57 @@ NEXT_DIR=${NEXT_DIR:-/nfs/bartesaghilab/ab690/nextpyp/apptainer/next}
 PYP_DIR=${PYP_DIR:-/nfs/bartesaghilab/ab690/nextpyp/apptainer/pyp}
 PYP_BUILD=${PYP_BUILD:-/nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh}
 SCRATCH_SIF=${SCRATCH_SIF:-/scratch/pyp.sif}
+# The published channel is $RELEASE_ROOT/$CHANNEL. NIGHTLY, the older way to name it, still works.
 NIGHTLY=${NIGHTLY:-/nfs/bartesaghilab/www/files/pyp/nightly}
+RELEASE_ROOT=${RELEASE_ROOT:-$(dirname "$NIGHTLY")}
+CHANNEL=${CHANNEL:-$(basename "$NIGHTLY")}
+NIGHTLY=$RELEASE_ROOT/$CHANNEL
+BUILDS=$RELEASE_ROOT/.builds
+# Builds kept per channel: the published one and the ones before it.
+RELEASE_KEEP=${RELEASE_KEEP:-3}
+# The pyp launcher that install-cli downloads as cli/launcher (Gradle task vmBuildPypLauncher).
+LAUNCHER=${LAUNCHER:-$NEXT_DIR/build/pypLauncher/release/launcher}
 INTEL_ROOT=${INTEL_ROOT:-/nfs/bartesaghilab/ab690/intel-2020}
 VMID=${VMID:-nextPYP}
 
 VERSION=${RELEASE_VERSION:-nightly}
 FROM=next
 HELP=0
+ACTION=release
+REPUBLISH=0
 
 usage() {
 	cat <<'EOF'
-Usage: release-version.sh [--from <stage>] [--version <name>] [--help]
+Usage: release-version.sh [--from <stage>] [--version <name>] [--republish] [--help]
+       release-version.sh --convert
+       release-version.sh --rollback
 
-Build the nightly nextPYP, reverse proxy, and pyp containers, publish
-the installer bundle, sign it, and check the published tree.
+Build the nightly nextPYP, reverse proxy, and pyp containers, stage the
+installer bundle, sign it, check it, and switch the published channel to it.
 
-Stages, in order: next, pyp, publish, sign, check.
+Stages, in order: next, pyp, publish, sign, check, expose.
 A bare run starts at next and runs every stage.
 --from <stage> starts at that stage and runs the rest.
 
   next      pull the next checkout, start the VM, run vmBuildNextPyp and vmBuildReverseProxy
   pyp       pull the pyp checkout and run apptainer/build.sh
-  publish   run the installer tests, then copy containers and scripts
-  sign      write SHA256SUMS and sign it on the signing host
-  check     checksums, version stamp, manifest, apptainer inspect, bash -n
+  publish   run the installer tests, then copy containers and scripts into a new build
+            under .builds/. The published channel does not change.
+  sign      write SHA256SUMS for exactly the staged files and sign it on the signing host
+  check     checksums, signature, version stamp, manifest, apptainer inspect, bash -n,
+            all on the staged build
+  expose    switch the channel to the staged build: one rename. Older builds are removed,
+            keeping RELEASE_KEEP.
+  pypi      for a numbered version (1.2.3) only: build the wheel of the command-line tools
+            from what the channel now serves, into .wheels/. It is uploaded to PyPI only
+            with PYPI_UPLOAD=true (needs twine, and a token in TWINE_PASSWORD or ~/.pypirc).
 
 --version <name>  text written into install, install-cli, and install-rprox
+--republish       allow a numbered version (1.2.3) that this channel already published
+                  to be published again with different files
+--convert         one time per channel: turn the channel directory into a link to a
+                  build. The channel is missing for an instant; run it at a quiet time.
+--rollback        switch the channel back to the build published before the current one
 --help            show this text
 
 Run on the build host, inside tmux. A dropped session stops a build.
@@ -62,8 +93,13 @@ Environment:
   PYP_DIR          pyp checkout; build.sh uses this as its working directory
   PYP_BUILD        pyp build.sh (definition file lives next to this script)
   SCRATCH_SIF      pyp.sif written by build.sh
-  NIGHTLY          published directory
+  RELEASE_ROOT     directory that holds the channels and .builds/
+  CHANNEL          channel name: nightly, test
+  NIGHTLY          the channel as one path; sets RELEASE_ROOT and CHANNEL when they are not set
+  RELEASE_KEEP     builds kept per channel, the published one included
+  LAUNCHER         pyp launcher binary published as cli/launcher
   RELEASE_LOG      log file path
+  PYPI_UPLOAD      true uploads the wheel of a numbered version to PyPI (default: build only)
 EOF
 	printf '\n'
 	printf 'BUILD_HOST=%s\n' "$BUILD_HOST"
@@ -73,7 +109,10 @@ EOF
 	printf 'PYP_DIR=%s\n' "$PYP_DIR"
 	printf 'PYP_BUILD=%s\n' "$PYP_BUILD"
 	printf 'SCRATCH_SIF=%s\n' "$SCRATCH_SIF"
-	printf 'NIGHTLY=%s\n' "$NIGHTLY"
+	printf 'RELEASE_ROOT=%s\n' "$RELEASE_ROOT"
+	printf 'CHANNEL=%s\n' "$CHANNEL"
+	printf 'RELEASE_KEEP=%s\n' "$RELEASE_KEEP"
+	printf 'LAUNCHER=%s\n' "$LAUNCHER"
 	printf 'INTEL_ROOT=%s\n' "$INTEL_ROOT"
 	printf 'RELEASE_VERSION=%s\n' "$VERSION"
 }
@@ -90,6 +129,8 @@ stage_rank() {
 		publish) echo 3 ;;
 		sign) echo 4 ;;
 		check) echo 5 ;;
+		expose) echo 6 ;;
+		pypi) echo 7 ;;
 		*) return 1 ;;
 	esac
 }
@@ -198,7 +239,11 @@ build_next() {
 		fi
 		./gradlew vmBuildNextPyp --console=plain
 		./gradlew vmBuildReverseProxy --console=plain
+		# The nextpyp binary, built with cargo inside rustc.sif (no VM needed). It reports the
+		# version in nextpyp.toml of the pyp repository this release is made from.
+		PYP_DIR=$PYP_DIR scripts/build-cli.sh build
 	)
+	[ -s "$NEXT_DIR/build/cli/nextpyp" ] || die "the nextpyp binary build did not write $NEXT_DIR/build/cli/nextpyp"
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "next build did not write $NEXT_DIR/run/nextPYP.sif"
 	[ -s "$NEXT_DIR/run/reverse-proxy.sif" ] || die "reverse proxy build did not write $NEXT_DIR/run/reverse-proxy.sif"
 }
@@ -230,7 +275,6 @@ require_containers() {
 require_next_inputs() {
 	local rel
 	for rel in \
-		run/test-upgrade-swap.sh \
 		run/install \
 		run/install-cli \
 		run/host-processor \
@@ -255,6 +299,12 @@ require_next_inputs() {
 		grep -q '__TARGET_VERSION__' "$NEXT_DIR/$rel" \
 			|| die "$NEXT_DIR/$rel has no __TARGET_VERSION__ placeholder to replace"
 	done
+	for rel in run/install run/install-cli; do
+		grep -q '__CORE_SHA256__' "$NEXT_DIR/$rel" \
+			|| die "$NEXT_DIR/$rel has no __CORE_SHA256__ placeholder to replace"
+	done
+	[ -s "$NEXT_DIR/build/cli/nextpyp" ] \
+		|| die "missing $NEXT_DIR/build/cli/nextpyp: build the nextpyp binary with scripts/build-cli.sh build (the next stage does this)"
 }
 
 require_pyp_inputs() {
@@ -265,15 +315,22 @@ require_pyp_inputs() {
 }
 
 run_installer_tests() {
-	local test=$NEXT_DIR/run/test-upgrade-swap.sh
-	[ -f "$test" ] || die "installer test not found: $test"
-	printf 'running %s\n' "$test"
+	local check=$NEXT_DIR/scripts/check-installer.sh
+	local scripts
+	# NP_RELEASE_SCRIPTS is this repo's scripts directory: the release scripts
+	# under test are the ones that are running this release.
+	scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 	# The suite's non-interactive cases decide that from stdin, not from the
 	# session that launched the release. A tmux terminal would answer the prompts.
-	# NP_RELEASE_SCRIPTS is this repo's scripts directory. The build checkout
-	# does not carry those files.
-	NP_RELEASE_SCRIPTS=$(CDPATH= cd -- "$(dirname "$0")" && pwd) \
-		bash "$test" </dev/null
+	if [ -x "$check" ]; then
+		# Every installer check in one command: syntax, the nextpyp program's lints and
+		# unit tests, and the scenarios under run/tests. It tests the checkout that is
+		# being released.
+		printf 'running %s\n' "$check"
+		NP_RELEASE_SCRIPTS=$scripts "$check" </dev/null
+		return
+	fi
+	die "installer check not found: $check"
 }
 
 human_bytes() { # integer byte count
@@ -323,8 +380,12 @@ progress_done() { # text
 stage_file() {
 	local src=$1 rel=$2 dest bytes pid copied
 	[ -f "$src" ] || die "missing $src"
+	[ -r "$src" ] || die "cannot read $src"
 	mkdir -p "$incoming/$(dirname "$rel")"
 	dest=$incoming/$rel
+	# Every staged file is written to the file table. The manifest is made from that
+	# table and from nothing else.
+	printf '%s\n' "$rel" >> "$incoming_files"
 	bytes=$(stat -c '%s' "$src")
 	if [ "$bytes" -lt 104857600 ]; then
 		cp -p "$src" "$dest"
@@ -352,6 +413,7 @@ stage_versioned() {
 	local src=$1 rel=$2
 	[ -f "$src" ] || die "missing $src"
 	mkdir -p "$incoming/$(dirname "$rel")"
+	printf '%s\n' "$rel" >> "$incoming_files"
 	sed "s/__TARGET_VERSION__/${VERSION}/g" "$src" > "$incoming/$rel"
 	if grep -q '__TARGET_VERSION__' "$incoming/$rel"; then
 		die "$rel still contains __TARGET_VERSION__"
@@ -362,16 +424,188 @@ stage_versioned() {
 	chmod a+r "$incoming/$rel"
 }
 
+# ./install and ./install-cli: the version, and the SHA-256 of the nextpyp program of this
+# build. The script checks the program against that hash before it runs it, which is what
+# ties a downloaded ./install to the release it was published with.
+stage_bootstrap() {
+	local src=$1 rel=$2 core_hash
+	stage_versioned "$src" "$rel"
+	core_hash=$(sha256sum "$NEXT_DIR/build/cli/nextpyp" | cut -d' ' -f1)
+	[ "${#core_hash}" -eq 64 ] || die "could not hash $NEXT_DIR/build/cli/nextpyp"
+	sed -i "s/__CORE_SHA256__/${core_hash}/g" "$incoming/$rel"
+	if grep -q '__CORE_SHA256__' "$incoming/$rel"; then
+		die "$rel still contains __CORE_SHA256__"
+	fi
+	grep -q "core_sha256=\"${core_hash}\"" "$incoming/$rel" \
+		|| die "$rel does not carry the hash of the nextpyp program"
+}
+
+# ---- builds and channels ------------------------------------------------------------------
+#
+#   $RELEASE_ROOT/$CHANNEL                   link to .builds/<build>: what people download
+#   $BUILDS/<channel>@<utc>-<rev>-<rand>/    one complete build, never changed once exposed
+#   $BUILDS/<build>.files                    its file table
+#   $BUILDS/<build>.checked                  written by the check stage: hash of the manifest it checked
+#   $BUILDS/<channel>.pending                name of the build that is staged and not yet exposed
+#   $BUILDS/<channel>.history                one line per switch of the channel
+#   $BUILDS/<channel>.lock                   one release of a channel at a time
+#   $RELEASE_ROOT/.docs/<channel>/           the documentation tree; every build links to it as docs
+#
+# Every removal below names its target with ${VAR:?}: an empty variable stops the script
+# instead of widening what is removed.
+
+# For the tests: stop dead, as kill -9 would, when the run reaches the named step.
+stop_at() { # step name
+	if [ "${RELEASE_STOP_AT:-}" = "$1" ]; then
+		printf 'release-nightly: RELEASE_STOP_AT=%s\n' "$1"
+		kill -9 $$
+	fi
+}
+
+# Write a small file so a reader sees the old text or the new, never half.
+write_file() { # path, text
+	printf '%s\n' "$2" > "$1.new.$$"
+	mv -f "$1.new.$$" "$1"
+}
+
+# The build the channel serves now. Empty when the channel is not a link to a build.
+current_build() {
+	local target
+	[ -L "$NIGHTLY" ] || return 0
+	target=$(readlink "$NIGHTLY")
+	target=${target%/}
+	case $target in
+		.builds/*) printf '%s\n' "${target#.builds/}" ;;
+	esac
+}
+
+# The staged build that waits for sign, check or expose. Status 1 when there is none.
+pending_build() {
+	local name
+	[ -f "$BUILDS/$CHANNEL.pending" ] || return 1
+	IFS= read -r name < "$BUILDS/$CHANNEL.pending" || return 1
+	case $name in
+		"$CHANNEL"@*) ;;
+		*) return 1 ;;
+	esac
+	[ -d "$BUILDS/$name" ] || return 1
+	printf '%s\n' "$name"
+}
+
+# Remove one build of this channel and the records beside it.
+remove_build() { # build name
+	case $1 in
+		"$CHANNEL"@*) ;;
+		*) die "not a build of $CHANNEL: $1" ;;
+	esac
+	rm -rf "${BUILDS:?}/${1:?}" "${BUILDS:?}/${1:?}.files" "${BUILDS:?}/${1:?}.checked"
+}
+
+history_add() { # build, version, action
+	printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" >> "$BUILDS/$CHANNEL.history"
+}
+
+require_converted() {
+	local converting=""
+	if [ -f "$BUILDS/$CHANNEL.converting" ]; then
+		IFS= read -r converting < "$BUILDS/$CHANNEL.converting" || converting=""
+	fi
+	[ -z "$converting" ] \
+		|| die "a conversion of $CHANNEL was interrupted and the channel may be missing. Finish it first: $0 --convert"
+	[ -L "$NIGHTLY" ] && [ -n "$(current_build)" ] && return 0
+	if [ -d "$NIGHTLY" ] && [ ! -L "$NIGHTLY" ]; then
+		die "$NIGHTLY is still a plain directory. Convert it once, at a quiet time: $0 --convert (with the same NIGHTLY or RELEASE_ROOT and CHANNEL)"
+	fi
+	if [ ! -e "$NIGHTLY" ] && [ ! -L "$NIGHTLY" ]; then
+		# A channel that never existed: the first expose creates it.
+		return 0
+	fi
+	die "$NIGHTLY is a link that does not point into .builds/: $(readlink "$NIGHTLY" 2>/dev/null || true)"
+}
+
+# Point the channel at a build. rename(2) replaces the old link in one step: a reader gets
+# the old build or the new one, and the channel is never missing.
+flip_channel() { # build
+	local link=$RELEASE_ROOT/.$CHANNEL.link.$$
+	[ -d "$BUILDS/$1" ] || die "no such build: $BUILDS/$1"
+	ln -sfn ".builds/$1" "$link"
+	if ! mv -T "$link" "$NIGHTLY"; then
+		die "could not switch $NIGHTLY to $1"
+	fi
+}
+
+# Remove this channel's builds that are neither published, pending, nor among the last
+# RELEASE_KEEP published. A build made by --convert holds whatever was in the old channel
+# directory and is never removed here.
+prune_builds() {
+	local keep="" name dir current pending n=0
+	current=$(current_build)
+	pending=$(pending_build || true)
+	keep=" $current $pending "
+	if [ -f "$BUILDS/$CHANNEL.history" ]; then
+		while IFS= read -r name; do
+			[ -n "$name" ] || continue
+			case $keep in
+				*" $name "*) continue ;;
+			esac
+			[ -d "$BUILDS/$name" ] || continue
+			n=$((n + 1))
+			[ "$n" -lt "$RELEASE_KEEP" ] || break
+			keep="$keep$name "
+		done < <(awk -F '\t' '{ print $2 }' "$BUILDS/$CHANNEL.history" | tac | awk '!seen[$0]++')
+	fi
+	for dir in "$BUILDS/$CHANNEL"@*; do
+		[ -d "$dir" ] || continue
+		name=${dir##*/}
+		case $name in
+			"$CHANNEL"@converted-*) continue ;;
+		esac
+		case $keep in
+			*" $name "*) continue ;;
+		esac
+		printf 'removing old build %s\n' "$name"
+		remove_build "$name"
+	done
+}
+
+# A numbered version does not change once people have installed it.
+refuse_silent_republish() {
+	local when
+	case $VERSION in
+		[0-9]*.[0-9]*) ;;
+		*) return 0 ;;
+	esac
+	[ -f "$BUILDS/$CHANNEL.history" ] || return 0
+	when=$(awk -F '\t' -v v="$VERSION" '$3 == v && $4 == "publish" { when = $1 } END { print when }' "$BUILDS/$CHANNEL.history")
+	[ -n "$when" ] || return 0
+	[ "$REPUBLISH" = 1 ] && {
+		printf 'WARN: version %s was already published on %s at %s and is being replaced (--republish)\n' "$VERSION" "$CHANNEL" "$when"
+		return 0
+	}
+	die "version $VERSION was already published on $CHANNEL at $when. Installed copies would no longer match. Use a new version number, or --republish to replace it knowingly."
+}
+
 publish_tree() {
-	local rel count=0
-	incoming=$NIGHTLY/.staging/incoming
-	rm -rf "$incoming"
-	mkdir -p "$incoming"
+	local name build old launcher count
+	require_converted
+	refuse_silent_republish
+	# A build staged by an earlier run and never exposed is replaced by this one.
+	if old=$(pending_build); then
+		printf 'discarding the staged build %s\n' "$old"
+		write_file "$BUILDS/$CHANNEL.pending" ""
+		remove_build "$old"
+	fi
+	incoming=$(mktemp -d "$BUILDS/$CHANNEL@$(date -u +%Y%m%dT%H%M%SZ)-$(git -C "$NEXT_DIR" rev-parse --short=10 HEAD 2>/dev/null || echo norev)-XXXXXX")
+	chmod 755 "$incoming"
+	incoming_files=$incoming.files
+	: > "$incoming_files"
+	build=${incoming##*/}
+	printf 'staging build %s\n' "$build"
 	log_rev "next" "$NEXT_DIR"
 	log_rev "pyp" "$PYP_DIR"
 
-	stage_versioned "$NEXT_DIR/run/install" install
-	stage_versioned "$NEXT_DIR/run/install-cli" install-cli
+	stage_bootstrap "$NEXT_DIR/run/install" install
+	stage_bootstrap "$NEXT_DIR/run/install-cli" install-cli
 	stage_file "$NEXT_DIR/run/host-processor" host-processor
 	stage_file "$NEXT_DIR/run/user-processor" user-processor
 	stage_file "$NEXT_DIR/run/nextpyp" nextpyp
@@ -381,6 +615,10 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/startrprox" startrprox
 	stage_file "$NEXT_DIR/run/stoprprox" stoprprox
 	stage_file "$NEXT_DIR/run/uninstall-rprox" uninstall-rprox
+	stage_file "$NEXT_DIR/build/cli/nextpyp" lib/nextpyp-core
+	# Three small files for the nextpyp command of a test build from before the installer
+	# was rebuilt: it lists them among the files of a release, loads lib/nextpyp-ops.sh, and
+	# is told there to run ./install --replace. Drop them when no such install is left.
 	stage_file "$NEXT_DIR/run/lib/nextpyp-ops.sh" lib/nextpyp-ops.sh
 	stage_file "$NEXT_DIR/run/lib/nextpyp-phase2.sh" lib/nextpyp-phase2.sh
 	stage_file "$NEXT_DIR/run/nextpyp-config" nextpyp-config
@@ -391,67 +629,116 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/nextPYP.sif" nextPYP.sif
 	stage_file "$SCRATCH_SIF" pyp.sif
 
-	local name
 	for name in pyp_clean.sh pyp_csp.sh pyp_export.sh pyp_gain.sh pyp_mask.sh pyp_prl.sh pyp_rlp.sh; do
 		stage_file "$PYP_DIR/src/$name" "cli/$name"
 	done
 
-	while IFS= read -r rel; do
-		[ -n "$rel" ] || continue
-		mkdir -p "$NIGHTLY/$(dirname "$rel")"
-		mv -f "$incoming/$rel" "$NIGHTLY/$rel"
-		# cp -p keeps the build tree's group-write (770 -> 774 after a+r).
-		# Published release files only need read, plus execute when the file is a binary.
-		chmod a+rX,go-w "$NIGHTLY/$rel"
-		count=$((count + 1))
-		printf 'published %s\n' "$NIGHTLY/$rel"
-	done < <(cd "$incoming" && find . \( -type f -o -type l \) -print | sed 's|^\./||' | LC_ALL=C sort)
-	[ "$count" -gt 0 ] || die "nothing was staged for publish"
+	# install-cli downloads cli/launcher. Nothing built it until now: the copy on the server
+	# is from 2024. Take a fresh one when it was built; otherwise carry the published one
+	# over, and say so, because a build no longer inherits files by being written in place.
+	launcher=$LAUNCHER
+	if [ ! -f "$launcher" ]; then
+		[ -f "$NIGHTLY/cli/launcher" ] \
+			|| die "no pyp launcher at $LAUNCHER and none published in $NIGHTLY/cli to carry over. Build it with the Gradle task vmBuildPypLauncher, or set LAUNCHER."
+		launcher=$NIGHTLY/cli/launcher
+		printf 'WARN: no pyp launcher at %s; carrying over the published cli/launcher (%s)\n' \
+			"$LAUNCHER" "$(date -u -r "$launcher" +%Y-%m-%d)"
+	fi
+	stage_file "$launcher" cli/launcher
+	stop_at staged
 
-	chmod a+rx,go-w "$NIGHTLY/nextPYP.sif"
-	chmod a+r,go-w "$NIGHTLY/pyp.sif"
-	rm -rf "$incoming"
+	# cp -p keeps the build tree's group-write (770 -> 774 after a+r).
+	# Published release files only need read, plus execute when the file is a binary.
+	count=0
+	while IFS= read -r name; do
+		[ -n "$name" ] || continue
+		chmod a+rX,go-w "$incoming/$name"
+		count=$((count + 1))
+	done < "$incoming_files"
+	[ "$count" -gt 0 ] || die "nothing was staged for publish"
+	find "$incoming" -type d -exec chmod a+rx,go-w {} +
+	chmod a+rx,go-w "$incoming/nextPYP.sif"
+	chmod a+r,go-w "$incoming/pyp.sif"
+	# The documentation is published separately and outlives a build.
+	if [ -d "$RELEASE_ROOT/.docs/$CHANNEL" ]; then
+		ln -s "../../.docs/$CHANNEL" "$incoming/docs"
+	fi
+
+	write_file "$BUILDS/$CHANNEL.pending" "$build"
+	printf 'staged %s files in %s\n' "$count" "$incoming"
+	printf '%s still serves %s\n' "$NIGHTLY" "$(current_build)"
 	incoming=""
+	incoming_files=""
 }
 
 sign_release() {
-	local sign_script host
+	local sign_script host build tree
+	build=$(pending_build) || die "no staged build to sign. Run: $0 --from publish"
+	tree=$BUILDS/$build
 	sign_script=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/release-sign.sh
 	[ -f "$sign_script" ] || die "release-sign.sh not found next to this script"
 	host=$(hostname -s)
-	printf 'signing %s\n' "$NIGHTLY"
+	printf 'signing %s\n' "$tree"
+	# Signing writes a new manifest: an earlier check no longer stands.
+	write_file "$tree.checked" "unchecked"
 	if [ "$host" = "$SIGN_HOST" ]; then
-		sh "$sign_script" "$NIGHTLY"
+		sh "$sign_script" "$tree" --expect "$tree.files" --keyring "$RELEASE_ROOT/nextpyp-archive-keyring.gpg"
 	else
 		ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 \
 			"${SIGN_USER}@${SIGN_HOST}" \
-			"sh '$sign_script' '$NIGHTLY'"
+			"sh '$sign_script' '$tree' --expect '$tree.files' --keyring '$RELEASE_ROOT/nextpyp-archive-keyring.gpg'"
 	fi
+	stop_at signed
 }
 
-# Release paths named by the published install scripts.
-download_names() {
-	local dest name
-	sed -n 's/^[[:space:]]*download "[^"]*" "\([^"]*\)".*/\1/p' "$NIGHTLY/install"
-	printf '%s\n' pyp.sif
-	printf '%s\n' reverse-proxy.sif
-	while read -r dest name; do
-		[ -n "${dest:-}" ] || continue
-		case $dest in
-			'$cli') printf '%s\n' "cli/$name" ;;
-			'$stage')
-				[ "$name" = "pyp.sif" ] || die "install-cli stages an unexpected file: $name"
-				printf '%s\n' "$name"
-				;;
-			*) die "install-cli downloads to an unexpected place: $dest" ;;
-		esac
-	done < <(sed -n 's/^[[:space:]]*download "\([^"]*\)" "\([^"]*\)".*/\1 \2/p' "$NIGHTLY/install-cli")
-	return 0
+# True for a numbered version (1.2.3), false for a channel name such as test or nightly.
+numbered_version() {
+	case $VERSION in
+		*[!0-9.]* | "" | *..* | .* | *.) return 1 ;;
+	esac
+	case $VERSION in
+		[0-9]*.[0-9]*.[0-9]*) return 0 ;;
+	esac
+	return 1
+}
+
+# The wheel of the command-line tools. A wheel is published once and can never be replaced,
+# so only a numbered version gets one, and uploading is a decision of its own.
+pypi_release() {
+	local wheels wheel script_dir
+	if ! numbered_version; then
+		printf 'pypi: %s is not a numbered version; no wheel is built\n' "$VERSION"
+		return 0
+	fi
+	script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+	wheels=$RELEASE_ROOT/.wheels
+	mkdir -p "$wheels"
+	wheel=$(sh "$script_dir/build-wheel.sh" "$NIGHTLY" "$VERSION" "$wheels") \
+		|| die "could not build the wheel of the command-line tools"
+	printf 'built %s\n' "$wheel"
+	if [ "${PYPI_UPLOAD:-}" != true ]; then
+		printf 'pypi: not uploaded. To publish it: PYPI_UPLOAD=true %s --from pypi --version %s\n' "$0" "$VERSION"
+		return 0
+	fi
+	command -v twine >/dev/null 2>&1 || die "PYPI_UPLOAD=true, but twine is not installed (pip install twine)"
+	twine upload --non-interactive "$wheel" || die "the upload to PyPI failed; the wheel is at $wheel"
+	printf 'uploaded %s to PyPI\n' "${wheel##*/}"
+}
+
+# What every release must hold for ./install and ./install-cli to work. The installers take
+# their file list from the signed manifest; this is the floor below which a build is refused.
+required_names() {
+	printf '%s\n' install install-cli uninstall nextpyp lib/nextpyp-core \
+		nextPYP.sif pyp.sif reverse-proxy.sif host-processor user-processor \
+		workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml \
+		templates/default.peb cli/launcher \
+		cli/pyp_clean.sh cli/pyp_csp.sh cli/pyp_export.sh cli/pyp_gain.sh cli/pyp_mask.sh \
+		cli/pyp_prl.sh cli/pyp_rlp.sh
 }
 
 sums_have() {
 	local name=$1
-	awk -v n="$name" '$2 == n { found=1 } END { exit found ? 0 : 1 }' "$NIGHTLY/SHA256SUMS"
+	awk -v n="$name" '$2 == n { found=1 } END { exit found ? 0 : 1 }' "$tree/SHA256SUMS"
 }
 
 is_shell_script() {
@@ -466,50 +753,181 @@ is_shell_script() {
 	esac
 }
 
+# Check a build: the staged one when there is one, otherwise the published channel.
 check_release() {
-	local name f script_dir
-	printf 'checking %s\n' "$NIGHTLY"
-	[ -f "$NIGHTLY/SHA256SUMS" ] || die "missing $NIGHTLY/SHA256SUMS"
+	local name f script_dir reported build=""
+	if build=$(pending_build); then
+		tree=$BUILDS/$build
+	else
+		build=""
+		tree=$NIGHTLY
+		printf 'no staged build; checking what %s serves\n' "$NIGHTLY"
+	fi
+	printf 'checking %s\n' "$tree"
+	[ -f "$tree/SHA256SUMS" ] || die "missing $tree/SHA256SUMS"
+	[ -f "$tree/SHA256SUMS.asc" ] || die "missing $tree/SHA256SUMS.asc: the build is not signed. Run: $0 --from sign"
 	script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-	sh "$script_dir/release-checksums.sh" --check "$NIGHTLY"
+	if [ -n "$build" ]; then
+		# Exactly the files of the table: nothing missing, nothing extra.
+		sh "$script_dir/release-checksums.sh" --check --expect "$tree.files" "$tree"
+	else
+		sh "$script_dir/release-checksums.sh" --check "$tree"
+	fi
+	# The signature, with the published keyring and nothing else. The signing host proved it
+	# when it signed; this proves the files were not changed since.
+	if command -v gpg >/dev/null 2>&1; then
+		[ -f "$RELEASE_ROOT/nextpyp-archive-keyring.gpg" ] \
+			|| die "no published keyring at $RELEASE_ROOT/nextpyp-archive-keyring.gpg"
+		verify_home=$(mktemp -d)
+		chmod 700 "$verify_home"
+		if ! gpg --homedir "$verify_home" --batch --no-default-keyring \
+			--keyring "$RELEASE_ROOT/nextpyp-archive-keyring.gpg" \
+			--verify "$tree/SHA256SUMS.asc" "$tree/SHA256SUMS" >/dev/null 2>&1; then
+			die "the signature of $tree/SHA256SUMS does not verify with the published keyring"
+		fi
+		printf 'signature verified with the published keyring\n'
+	else
+		printf 'WARN: gpg is not installed here; the signature was verified on the signing host only\n'
+	fi
+	# A numbered release is one version everywhere: the website and pyp take theirs from
+	# nextpyp.toml in the pyp repository, and so does the nextpyp program when it is built.
+	# A channel name (test, nightly) is not a version, so there is nothing to compare.
+	if numbered_version; then
+		reported=$("$tree/lib/nextpyp-core" --version 2>/dev/null) \
+			|| die "could not run $tree/lib/nextpyp-core --version"
+		if [ "$reported" != "nextpyp $VERSION" ]; then
+			die "this release is $VERSION, but its nextpyp program reports \"$reported\". Set version = \"$VERSION\" in nextpyp.toml of the pyp repository and build again (--from pyp), or release the version that file names."
+		fi
+		printf 'the nextpyp program reports version %s\n' "$VERSION"
+	fi
 	for f in install install-cli install-rprox; do
-		if grep -q '__TARGET_VERSION__' "$NIGHTLY/$f"; then
+		if grep -q '__TARGET_VERSION__' "$tree/$f"; then
 			die "$f still contains __TARGET_VERSION__"
 		fi
-		if ! grep -q "version=\"${VERSION}\"" "$NIGHTLY/$f"; then
+		if ! grep -q "version=\"${VERSION}\"" "$tree/$f"; then
 			die "$f does not set version=\"${VERSION}\""
 		fi
 	done
 	while IFS= read -r name; do
 		[ -n "$name" ] || continue
 		sums_have "$name" || die "SHA256SUMS has no entry for $name"
-		[ -f "$NIGHTLY/$name" ] || die "missing $NIGHTLY/$name"
-	done < <(download_names | LC_ALL=C sort -u)
-	apptainer inspect "$NIGHTLY/nextPYP.sif" >/dev/null
-	apptainer inspect "$NIGHTLY/pyp.sif" >/dev/null
-	apptainer inspect "$NIGHTLY/reverse-proxy.sif" >/dev/null
+		[ -f "$tree/$name" ] || die "missing $tree/$name"
+	done < <(required_names | LC_ALL=C sort -u)
+	# The hash ./install carries is that of the program in this very build.
+	for f in install install-cli; do
+		grep -q "core_sha256=\"$(sha256sum "$tree/lib/nextpyp-core" | cut -d' ' -f1)\"" "$tree/$f" \
+			|| die "$f does not carry the hash of this build's lib/nextpyp-core"
+	done
+	apptainer inspect "$tree/nextPYP.sif" >/dev/null
+	apptainer inspect "$tree/pyp.sif" >/dev/null
+	apptainer inspect "$tree/reverse-proxy.sif" >/dev/null
 	for f in \
-		"$NIGHTLY/install" \
-		"$NIGHTLY/install-cli" \
-		"$NIGHTLY/host-processor" \
-		"$NIGHTLY/user-processor" \
-		"$NIGHTLY/nextpyp" \
-		"$NIGHTLY/uninstall" \
-		"$NIGHTLY/install-rprox" \
-		"$NIGHTLY/startrprox" \
-		"$NIGHTLY/stoprprox" \
-		"$NIGHTLY/uninstall-rprox" \
-		"$NIGHTLY/lib/nextpyp-ops.sh" \
-		"$NIGHTLY/lib/nextpyp-phase2.sh" \
-		"$NIGHTLY"/cli/*.sh
+		"$tree/install" \
+		"$tree/install-cli" \
+		"$tree/host-processor" \
+		"$tree/user-processor" \
+		"$tree/nextpyp" \
+		"$tree/uninstall" \
+		"$tree/install-rprox" \
+		"$tree/startrprox" \
+		"$tree/stoprprox" \
+		"$tree/uninstall-rprox" \
+		"$tree"/cli/*.sh
 	do
 		[ -f "$f" ] || continue
 		if is_shell_script "$f"; then
 			bash -n "$f"
 		fi
 	done
+	if [ -n "$build" ]; then
+		# expose only takes a build whose manifest is the one checked here.
+		write_file "$tree.checked" "$(sha256sum < "$tree/SHA256SUMS" | cut -d ' ' -f 1)"
+	fi
 	printf 'checks passed for %s\n' "$VERSION"
 }
+
+expose_release() {
+	local build tree previous
+	if ! build=$(pending_build); then
+		printf 'no staged build to expose; %s keeps serving %s\n' "$NIGHTLY" "$(current_build)"
+		return 0
+	fi
+	tree=$BUILDS/$build
+	[ -f "$tree/SHA256SUMS.asc" ] || die "the staged build is not signed. Run: $0 --from sign"
+	[ -f "$tree.checked" ] || die "the staged build was not checked. Run: $0 --from check"
+	[ "$(cat "$tree.checked")" = "$(sha256sum < "$tree/SHA256SUMS" | cut -d ' ' -f 1)" ] \
+		|| die "the staged build was signed or changed after it was checked. Run: $0 --from check"
+	require_converted
+	previous=$(current_build)
+	stop_at before-switch
+	flip_channel "$build"
+	stop_at switched
+	history_add "$build" "$VERSION" publish
+	write_file "$BUILDS/$CHANNEL.pending" ""
+	printf 'published %s -> .builds/%s\n' "$NIGHTLY" "$build"
+	[ -z "$previous" ] || printf 'previous build %s is kept; to go back: %s --rollback\n' "$previous" "$0"
+	prune_builds
+}
+
+# One time per channel: the channel directory becomes a build, and a link takes its place.
+convert_channel() {
+	local build="" marker=$BUILDS/$CHANNEL.converting
+	# The marker names the build while a conversion is under way, and is blank otherwise.
+	if [ -f "$marker" ]; then
+		IFS= read -r build < "$marker" || build=""
+	fi
+	if [ -n "$build" ]; then
+		# An earlier --convert stopped between its two renames. Finish it.
+		[ -d "$BUILDS/$build" ] || [ -d "$NIGHTLY" ] \
+			|| die "$marker names $build, which is not in $BUILDS. Look at $RELEASE_ROOT by hand."
+		printf 'finishing an interrupted conversion of %s\n' "$CHANNEL"
+	elif [ -L "$NIGHTLY" ]; then
+		[ -n "$(current_build)" ] || die "$NIGHTLY is a link that does not point into .builds/"
+		printf '%s is already a link to .builds/%s\n' "$NIGHTLY" "$(current_build)"
+		return 0
+	else
+		[ -d "$NIGHTLY" ] || die "release directory not found: $NIGHTLY"
+		build=$CHANNEL@converted-$(date -u +%Y%m%dT%H%M%SZ)
+		write_file "$marker" "$build"
+	fi
+	stop_at convert-marked
+	if [ -d "$NIGHTLY" ] && [ ! -L "$NIGHTLY" ]; then
+		# From here until the link is in place the channel does not exist.
+		mv "$NIGHTLY" "$BUILDS/$build"
+		stop_at convert-moved
+	fi
+	[ -L "$NIGHTLY" ] || flip_channel "$build"
+	# The documentation tree moves out of the build, so the next build can link to it.
+	if [ -d "$BUILDS/$build/docs" ] && [ ! -L "$BUILDS/$build/docs" ]; then
+		mkdir -p "$RELEASE_ROOT/.docs"
+		[ ! -e "$RELEASE_ROOT/.docs/$CHANNEL" ] || die "$RELEASE_ROOT/.docs/$CHANNEL already exists; the docs of $build were left in place"
+		mv "$BUILDS/$build/docs" "$RELEASE_ROOT/.docs/$CHANNEL"
+		ln -s "../../.docs/$CHANNEL" "$BUILDS/$build/docs"
+		printf 'documentation moved to %s\n' "$RELEASE_ROOT/.docs/$CHANNEL"
+	fi
+	history_add "$build" converted convert
+	write_file "$marker" ""
+	printf 'converted: %s -> .builds/%s\n' "$NIGHTLY" "$build"
+	printf 'the old directory is kept as %s and is never removed by this script\n' "$BUILDS/$build"
+}
+
+# Switch the channel back to the build that was published before the current one.
+rollback_channel() {
+	local current previous="" name
+	current=$(current_build)
+	[ -n "$current" ] || die "$NIGHTLY is not a link to a build; there is nothing to roll back to"
+	[ -f "$BUILDS/$CHANNEL.history" ] || die "no history for $CHANNEL"
+	while IFS= read -r name; do
+		[ -n "$name" ] && [ "$name" != "$current" ] && [ -d "$BUILDS/$name" ] || continue
+		previous=$name
+		break
+	done < <(awk -F '\t' '{ print $2 }' "$BUILDS/$CHANNEL.history" | tac | awk '!seen[$0]++')
+	[ -n "$previous" ] || die "no earlier build of $CHANNEL is left in $BUILDS"
+	flip_channel "$previous"
+	history_add "$previous" rollback rollback
+	printf 'rolled back: %s -> .builds/%s (was %s)\n' "$NIGHTLY" "$previous" "$current"
+}
+
 
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -535,6 +953,18 @@ while [ $# -gt 0 ]; do
 			VERSION=${1#--version=}
 			shift
 			;;
+		--republish)
+			REPUBLISH=1
+			shift
+			;;
+		--convert)
+			ACTION=convert
+			shift
+			;;
+		--rollback)
+			ACTION=rollback
+			shift
+			;;
 		*)
 			die "unknown argument: $1 (see --help)"
 			;;
@@ -546,7 +976,13 @@ if [ "$HELP" = 1 ]; then
 	exit 0
 fi
 
-stage_rank "$FROM" >/dev/null || die "unknown stage: $FROM (next, pyp, publish, sign, check)"
+stage_rank "$FROM" >/dev/null || die "unknown stage: $FROM (next, pyp, publish, sign, check, expose, pypi)"
+case $CHANNEL in
+	""|*[!0-9A-Za-z._-]*|[!0-9A-Za-z]*) die "not a channel name: $CHANNEL" ;;
+esac
+case $RELEASE_KEEP in
+	""|*[!0-9]*|0) die "RELEASE_KEEP must be a number, at least 1: $RELEASE_KEEP" ;;
+esac
 case $VERSION in
 	""|*[!0-9A-Za-z._+-]*|[!0-9A-Za-z]*)
 		die "version must start with a letter or digit and use only letters, digits, and . _ + -: $VERSION"
@@ -560,20 +996,43 @@ printf 'release-nightly: log %s\n' "$LOG" >&2
 exec > >(tee -a "$LOG") 2>&1
 
 printf 'release-nightly: start %s from %s version %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$FROM" "$VERSION"
-printf 'BUILD_HOST=%s SIGN_HOST=%s NIGHTLY=%s\n' "$BUILD_HOST" "$SIGN_HOST" "$NIGHTLY"
+printf 'BUILD_HOST=%s SIGN_HOST=%s RELEASE_ROOT=%s CHANNEL=%s\n' "$BUILD_HOST" "$SIGN_HOST" "$RELEASE_ROOT" "$CHANNEL"
 
-[ -d "$NIGHTLY" ] || die "release directory not found: $NIGHTLY"
-mkdir -p "$NIGHTLY/.staging"
-exec 8>"$NIGHTLY/.staging/release.lock"
-flock -n 8 || die "another release-nightly holds $NIGHTLY/.staging/release.lock"
+[ -d "$RELEASE_ROOT" ] || die "release root not found: $RELEASE_ROOT"
+mkdir -p "$BUILDS"
+exec 8>"$BUILDS/$CHANNEL.lock"
+flock -n 8 || die "another release-nightly holds $BUILDS/$CHANNEL.lock"
 
+# A publish that fails or is interrupted removes what it staged. The channel was never
+# touched: it still serves the previous build.
 incoming=""
+incoming_files=""
+tree=""
+verify_home=""
 cleanup() {
 	if [ -n "$incoming" ] && [ -d "$incoming" ]; then
-		rm -rf "$incoming"
+		remove_build "${incoming##*/}"
+	fi
+	if [ -n "$verify_home" ] && [ -d "$verify_home" ]; then
+		find "$verify_home" -mindepth 1 -delete 2>/dev/null || true
+		rmdir "$verify_home" 2>/dev/null || true
+	fi
+	if [ -L "$RELEASE_ROOT/.$CHANNEL.link.$$" ]; then
+		unlink "$RELEASE_ROOT/.$CHANNEL.link.$$"
 	fi
 }
 trap cleanup EXIT
+
+case $ACTION in
+	convert)
+		convert_channel
+		exit 0
+		;;
+	rollback)
+		rollback_channel
+		exit 0
+		;;
+esac
 
 if reaches publish; then
 	host=$(hostname -s)
@@ -616,6 +1075,12 @@ if reaches sign; then
 fi
 if reaches check; then
 	check_release
+fi
+if reaches expose; then
+	expose_release
+fi
+if reaches pypi; then
+	pypi_release
 fi
 
 printf 'release-nightly: done %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"

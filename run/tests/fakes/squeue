@@ -1,0 +1,90 @@
+#!/bin/bash
+# Fake squeue. See lib.sh for the rules all fakes follow.
+#
+# Modelled: -h, -t STATES, -u ACCOUNTS, -o FORMAT with %i %u %t %T %j %P, and no option.
+#
+#   slurm/jobs   one job per line: id|account|state|name|partition   (state as R, PD, CG ...)
+#   slurm/mode   ok (default)
+#                down      the controller does not answer: message on stderr, status 1
+#                hang      never answers
+#                denied    message on stderr and status 0, as the real tool does for an
+#                          account it does not know: the status alone proves nothing
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+header=1
+states=""
+users=""
+format=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-h | --noheader) header=0 ;;
+		-t | --states) states=${2:-}; shift ;;
+		--states=*) states=${1#--states=} ;;
+		-u | --user) users=${2:-}; shift ;;
+		--user=*) users=${1#--user=} ;;
+		-o | --format) format=${2:-}; shift ;;
+		--format=*) format=${1#--format=} ;;
+		*) fake_unmodelled "argument $1" ;;
+	esac
+	shift
+done
+
+case "$(fake_setting slurm/mode ok)" in
+	ok) ;;
+	down)
+		echo "squeue: error: Unable to contact slurm controller (connect failure)" >&2
+		echo "slurm_load_jobs error: Unable to contact slurm controller (connect failure)" >&2
+		exit 1
+		;;
+	hang) exec sleep 86400 ;;
+	denied)
+		echo "squeue: error: Invalid user: ${users:-unknown}" >&2
+		echo
+		exit 0
+		;;
+	*) fake_unmodelled "slurm/mode $(fake_setting slurm/mode)" ;;
+esac
+
+long_state() {
+	case "$1" in
+		R) echo RUNNING ;;
+		PD) echo PENDING ;;
+		CG) echo COMPLETING ;;
+		*) fake_unmodelled "job state $1" ;;
+	esac
+}
+
+if [ "$header" = 1 ]; then
+	if [ -n "$format" ]; then
+		fake_unmodelled "a header with -o"
+	fi
+	echo "             JOBID PARTITION     NAME     USER ST       TIME  NODES NODELIST(REASON)"
+fi
+[ -f "$NPT_MACHINE/slurm/jobs" ] || exit 0
+while IFS='|' read -r id user state name partition; do
+	[ -n "$id" ] || continue
+	case ",$states," in
+		",," | *",$state,"*) ;;
+		*) continue ;;
+	esac
+	case ",$users," in
+		",," | *",$user,"*) ;;
+		*) continue ;;
+	esac
+	if [ -z "$format" ]; then
+		printf '%18s %9s %8s %8s %2s %10s %6s %s\n' "$id" "$partition" "$name" "$user" "$state" 0:10 1 node01
+		continue
+	fi
+	line=$format
+	case "$(printf '%s' "$line" | sed 's/%[iutTjP]//g')" in
+		*%*) fake_unmodelled "format $format" ;;
+	esac
+	line=${line//%i/$id}
+	line=${line//%u/$user}
+	line=${line//%t/$state}
+	line=${line//%T/$(long_state "$state")}
+	line=${line//%j/$name}
+	line=${line//%P/$partition}
+	printf '%s\n' "$line"
+done < "$NPT_MACHINE/slurm/jobs"

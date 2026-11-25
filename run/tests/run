@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Runner for the installer tests.
+#
+#   run/tests/run [--tier N] [--tag TAG] [--list] [--keep] [--verbose] [FILE...]
+#
+#   --tier N    run tests of tier N and below (default 2)
+#                 1  seconds, no root: unit tests
+#                 2  minutes, no root: scenarios through the real entry points
+#                 3  real root on a disposable machine
+#   --tag TAG   run only tests that carry this tag
+#   --list      show what would run and stop
+#   --keep      keep the scratch directory of a test that fails
+#   --verbose   show each test's own output, not only on failure
+#
+# Results: ok, FAIL, xfail (reproduces a known defect), XPASS (a defect marked as known no longer
+# reproduces: remove its marker), skip. FAIL and XPASS make the run fail. Skips are counted and
+# named, so a test that silently stopped running is visible.
+set -uo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+tier=2
+tag=""
+list=0
+verbose=0
+keep=""
+files=()
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--tier) tier=${2:?--tier needs a number}; shift ;;
+		--tag) tag=${2:?--tag needs a name}; shift ;;
+		--list) list=1 ;;
+		--keep) keep=fail ;;
+		--verbose) verbose=1 ;;
+		-h | --help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-*) echo "run: unknown option $1" >&2; exit 2 ;;
+		*) files+=("$1") ;;
+	esac
+	shift
+done
+
+header() { # file, key
+	local line
+	line=$(grep -m 1 -E '^# npt:' "$1" 2>/dev/null) || return 0
+	line=" ${line#\# npt:} "
+	case "$line" in
+		*" $2="*)
+			line=${line#*" $2="}
+			printf '%s\n' "${line%% *}"
+			;;
+	esac
+}
+
+if [ "${#files[@]}" -eq 0 ]; then
+	while IFS= read -r file; do
+		files+=("$file")
+	done < <(find "$root/unit" "$root/scenarios" -name '*.sh' -type f 2>/dev/null | LC_ALL=C sort)
+fi
+
+selected=()
+for file in "${files[@]}"; do
+	[ -f "$file" ] || { echo "run: no such test: $file" >&2; exit 2; }
+	# A name given relative to the caller's directory is shown like one the runner found itself.
+	file=$(cd "$(dirname "$file")" && pwd -P)/$(basename "$file")
+	t=$(header "$file" tier)
+	if [ -z "$t" ]; then
+		echo "run: $file has no '# npt: tier=N' header" >&2
+		exit 2
+	fi
+	[ "$t" -le "$tier" ] || continue
+	if [ -n "$tag" ]; then
+		case ",$(header "$file" tags)," in
+			*",$tag,"*) ;;
+			*) continue ;;
+		esac
+	fi
+	selected+=("$file")
+done
+
+if [ "$list" = 1 ]; then
+	for file in "${selected[@]}"; do
+		printf 'tier %s  %-56s %s\n' "$(header "$file" tier)" "${file#"$root"/}" "$(header "$file" tags)"
+	done
+	exit 0
+fi
+
+logs=$(mktemp -d "${TMPDIR:-/tmp}/npt-logs.XXXXXXXX")
+trap 'rm -rf "$logs"' EXIT
+
+pass=0 fail=0 xfail=0 xpass=0 skip=0
+failed=() xfails=() xpasses=() skips=()
+started=$SECONDS
+
+for file in "${selected[@]}"; do
+	name=${file#"$root"/}
+	name=${name%.sh}
+	limit=$(header "$file" timeout)
+	limit=${limit:-120}
+	log=$logs/$(printf '%s' "$name" | tr '/' '_').log
+	t0=$(date +%s%N)
+	NPT_KEEP=$keep timeout --kill-after=5 "$limit" bash "$file" > "$log" 2>&1
+	rc=$?
+	ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+	result=$(grep -E '^NPT-RESULT ' "$log" | tail -n 1)
+	status=${result#NPT-RESULT }
+	status=${status%% *}
+	detail=${result#NPT-RESULT * * }
+	[ "$detail" = "$result" ] && detail=""
+	if [ -z "$result" ]; then
+		status=fail
+		if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+			detail="no result after ${limit}s: the test hung and was killed"
+		else
+			detail="the test ended with status $rc and reported no result"
+		fi
+	fi
+	case "$status" in
+		pass)
+			pass=$((pass + 1))
+			printf 'ok     %-58s %5d ms\n' "$name" "$ms"
+			;;
+		xfail)
+			xfail=$((xfail + 1))
+			xfails+=("${detail%%:*}")
+			printf 'xfail  %-58s %5d ms  %s\n' "$name" "$ms" "$detail"
+			;;
+		skip)
+			skip=$((skip + 1))
+			skips+=("$name: $detail")
+			printf 'skip   %-58s           %s\n' "$name" "$detail"
+			;;
+		xpass)
+			xpass=$((xpass + 1))
+			xpasses+=("$name")
+			printf 'XPASS  %-58s %5d ms  %s\n' "$name" "$ms" "$detail"
+			;;
+		*)
+			fail=$((fail + 1))
+			failed+=("$name")
+			printf 'FAIL   %-58s %5d ms  %s\n' "$name" "$ms" "$detail"
+			;;
+	esac
+	if [ "$verbose" = 1 ] || [ "$status" = fail ] || [ "$status" = xpass ]; then
+		grep -vE '^NPT-RESULT ' "$log" | tail -n 40 | sed 's/^/       | /'
+	fi
+done
+
+echo
+printf '%d passed, %d failed, %d known defects reproduced, %d unexpected passes, %d skipped (%ds)\n' \
+	"$pass" "$fail" "$xfail" "$xpass" "$skip" "$((SECONDS - started))"
+if [ "$xfail" -gt 0 ]; then
+	printf 'known defects reproduced: %s\n' "$(printf '%s\n' "${xfails[@]}" | LC_ALL=C sort -u | tr '\n' ' ')"
+fi
+if [ "$skip" -gt 0 ]; then
+	printf 'skipped:\n'
+	printf '  %s\n' "${skips[@]}"
+fi
+if [ "$fail" -gt 0 ]; then
+	printf 'failed: %s\n' "${failed[*]}"
+fi
+if [ "$xpass" -gt 0 ]; then
+	printf 'no longer failing (remove the npt_xfail line): %s\n' "${xpasses[*]}"
+fi
+[ "$fail" -eq 0 ] && [ "$xpass" -eq 0 ]

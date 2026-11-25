@@ -1,0 +1,62 @@
+#!/bin/bash
+# Fake getent. See lib.sh for the rules all fakes follow.
+#
+# passwd and group are answered from the machine's accounts file; an account that is not in it
+# does not exist (status 2, as the real tool). Every other database goes to the real getent.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+
+database=${1:-}
+case "$database" in
+	passwd)
+		shift
+		if [ $# -eq 0 ]; then
+			awk -F: '{ printf "%s:x:%s:%s::%s:%s\n", $1, $2, $3, $5, ($6 == "" ? "/bin/bash" : $6) }' "$NPT_MACHINE/accounts"
+			exit 0
+		fi
+		rc=0
+		for key in "$@"; do
+			if name=$(fake_account "$key" 1); then
+				shell=$(fake_account "$name" 6)
+				printf '%s:x:%s:%s::%s:%s\n' "$name" "$(fake_account "$name" 2)" \
+					"$(fake_account "$name" 3)" "$(fake_account "$name" 5)" "${shell:-/bin/bash}"
+			else
+				rc=2
+			fi
+		done
+		exit "$rc"
+		;;
+	group)
+		shift
+		if [ $# -eq 0 ]; then
+			awk -F: '!seen[$4]++ { printf "%s:x:%s:\n", $4, $3 }' "$NPT_MACHINE/accounts"
+			[ -f "$NPT_MACHINE/groups" ] && awk -F: '{ printf "%s:x:%s:\n", $1, $2 }' "$NPT_MACHINE/groups"
+			exit 0
+		fi
+		rc=0
+		for key in "$@"; do
+			line=$(awk -F: -v key="$key" '$4 == key || $3 == key { printf "%s:x:%s:\n", $4, $3; exit }' \
+				"$NPT_MACHINE/accounts")
+			if [ -z "$line" ] && [ -f "$NPT_MACHINE/groups" ]; then
+				line=$(awk -F: -v key="$key" '$1 == key || $2 == key { printf "%s:x:%s:\n", $1, $2; exit }' \
+					"$NPT_MACHINE/groups")
+			fi
+			if [ -n "$line" ]; then
+				printf '%s\n' "$line"
+			else
+				rc=2
+			fi
+		done
+		exit "$rc"
+		;;
+	hosts)
+		# Names resolve from the machine's own "hosts" file (address name, one per line). A
+		# test never asks a real name server.
+		shift
+		[ $# -eq 1 ] || fake_unmodelled "hosts with $# names"
+		line=$(awk -v name="$1" '$2 == name { print $1 "    " $2; exit }' "$NPT_MACHINE/hosts" 2> /dev/null)
+		[ -n "$line" ] || exit 2
+		printf '%s\n' "$line"
+		;;
+	"") fake_unmodelled "no database" ;;
+	*) exec /usr/bin/getent "$@" ;;
+esac

@@ -1292,7 +1292,7 @@ afterEvaluate {
 			}
 		}
 
-		fun vmRustc(projectDir: VmPath, targetDir: VmPath? = null, clean: Boolean = true): Path {
+		fun vmRustc(projectDir: VmPath, targetDir: VmPath? = null, clean: Boolean = true, env: Map<String,String> = emptyMap()): Path {
 
 			checkContainer("rustc.sif")
 
@@ -1330,6 +1330,10 @@ afterEvaluate {
 				buildScript = "cargo clean $cargoOpts && $buildScript"
 			}
 			buildScript = "cd \"${projectDir.vmPath}\" && $buildScript"
+			// environment variables the build reads, e.g. the nextPYP version for the nextpyp command
+			for ((name, value) in env) {
+				buildScript = "export $name=\"$value\" && $buildScript"
+			}
 
 			// NOTE: apptainer (annoyingly) automatically binds the cwd into the container,
 			//       which can block other --bind points we explicitly specify if the cwd happens to contain that bind path,
@@ -1377,6 +1381,41 @@ afterEvaluate {
 				copy {
 					from(outDir.resolve("user-processor"))
 					into(runDir)
+				}
+			}
+		}
+
+		create("vmBuildCli") {
+			group = "build"
+			description = "Build the nextpyp command (src/cli) in the rustc container"
+			doLast {
+
+				// the command reports the nextPYP version (from nextpyp.toml in the pyp repo),
+				// as scripts/build-cli.sh makes it do
+				val outDir = vmRustc(
+					VmPath.fromRelative(
+						Paths.get("src/cli"),
+						vmMicromonDir
+					),
+					// Gradle calls a version nobody set "unspecified"
+					env = project.version.toString()
+						.takeIf { it != "unspecified" }
+						?.let { mapOf("NEXTPYP_VERSION" to it) }
+						?: emptyMap()
+				)
+
+				// build/cli/nextpyp is where scripts/build-cli.sh puts it, where the installer
+				// tests look for it, and what a release publishes as lib/nextpyp-core.
+				copy {
+					from(outDir.resolve("nextpyp"))
+					into(project.projectDir.toPath().resolve("build/cli"))
+				}
+				// run/nextpyp is a short script that runs lib/nextpyp-core beside it, so a
+				// developer run from run/ (vmStart, vmTest) needs the program there too.
+				copy {
+					from(outDir.resolve("nextpyp"))
+					into(project.projectDir.toPath().resolve("run/lib"))
+					rename { "nextpyp-core" }
 				}
 			}
 		}

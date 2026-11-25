@@ -1,0 +1,14 @@
+#!/bin/bash
+# Fake dpkg. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "dpkg -s NAME", the question "is this package installed". The machine's packages
+# are the lines of packages/installed; with no such file, nothing is installed.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+{ [ "${1:-}" = "-s" ] && [ $# -eq 2 ]; } || fake_unmodelled "$*"
+if [ -f "$NPT_MACHINE/packages/installed" ] && grep -qxF -- "$2" "$NPT_MACHINE/packages/installed"; then
+	printf 'Package: %s\nStatus: install ok installed\n' "$2"
+	exit 0
+fi
+echo "dpkg-query: package '$2' is not installed and no information is available" >&2
+exit 1

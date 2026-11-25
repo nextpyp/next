@@ -55,8 +55,20 @@ class TestContainerFetch : DescribeSpec({
 			ContainerFetch.blockMessage(null, containerExists = true).shouldBe(null)
 		}
 
-		it("still blocks while a partial file is on disk") {
-			val text = ContainerFetch.blockMessage(ContainerFetch.Status("downloading"), containerExists = true)
+		it("lets jobs start while the next container downloads beside a working one") {
+			ContainerFetch.blockMessage(ContainerFetch.Status("downloading"), containerExists = true).shouldBe(null)
+			ContainerFetch.blockMessage(ContainerFetch.Status("verifying"), containerExists = true).shouldBe(null)
+			ContainerFetch.blockMessage(ContainerFetch.Status("failed", error = "stale"), containerExists = true).shouldBe(null)
+		}
+
+		it("tells the banner that jobs keep running while the next container arrives") {
+			val banner = ContainerFetch.banner(ContainerFetch.Status("downloading"), containerExists = true)
+			banner!!.message.shouldContain("keep using the installed one")
+			banner.message.shouldNotContain("cannot start")
+		}
+
+		it("blocks jobs only while no container is installed") {
+			val text = ContainerFetch.blockMessage(ContainerFetch.Status("downloading"), containerExists = false)
 			text!!.shouldContain("still downloading")
 		}
 	}

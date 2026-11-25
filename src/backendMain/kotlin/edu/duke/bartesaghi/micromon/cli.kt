@@ -26,6 +26,7 @@ fun main(argsArray: Array<String>) {
 		"oomdump" -> printOomdump()
 		"activejobs" -> printActiveJobs()
 		"summary" -> printSummary()
+		"start-settings" -> printStartSettings()
 		null -> failCmd("no comamnd")
 		else -> failCmd("unrecognized command: $cmd")
 	}
@@ -37,7 +38,7 @@ private fun fail(msg: String): Nothing {
 }
 
 private fun failCmd(msg: String): Nothing =
-	fail("$msg\nTry one of these commands: [localdir, shareddatadir, sharedexecdir, container, binds, heapmib, database_memgb, jmx, activejobs, summary]")
+	fail("$msg\nTry one of these commands: [localdir, shareddatadir, sharedexecdir, container, binds, heapmib, database_memgb, jmx, activejobs, summary, start-settings]")
 
 
 private fun printLocalDir() {
@@ -69,6 +70,33 @@ private fun printBinds() {
 		Config.instance.slurm?.templatesDir?.let { add(it) }
 	}
 	println(paths.joinToString(" ") { "--bind \"$it\"" })
+}
+
+/**
+ * Everything `nextpyp start` needs from config.toml, in one run of the JVM: key=value lines,
+ * one bind per line. The shell asked eight times, starting the JVM for each answer.
+ */
+private fun printStartSettings() {
+	val web = Config.instance.web
+	println("localDir=${web.localDir}")
+	println("sharedDir=${web.sharedDir}")
+	println("sharedExecDir=${web.sharedExecDir}")
+	println("container=${Config.instance.pyp.container}")
+	println("heapMiB=${web.heapMiB}")
+	println("jmx=${if (web.jmx) "on" else ""}")
+	println("databaseGB=${web.databaseGB}")
+	println("oomdump=${if (web.oomdump) "on" else ""}")
+	println("host=${web.host}")
+	println("port=${web.port}")
+	val binds = ArrayList<Path>().apply {
+		addAll(Config.instance.pyp.binds)
+		Config.instance.slurm?.logins?.map { it.key }?.distinct()?.forEach { add(it) }
+		addAll(Config.instance.web.workflowDirs)
+		Config.instance.slurm?.templatesDir?.let { add(it) }
+	}
+	for (bind in binds) {
+		println("bind=$bind")
+	}
 }
 
 private fun printHeapMiB() {

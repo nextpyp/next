@@ -1,0 +1,45 @@
+#!/bin/bash
+# Fake id. See lib.sh for the rules all fakes follow.
+#
+# Answers from the machine's accounts file, for the persona the calling process runs as or for
+# the account named. An account that is not in the file does not exist, whatever the real
+# machine has. Modelled: no option, -u, -g, -G, each with -n, and one account name.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+
+mode=""
+names=0
+who=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-u | -g | -G) mode=$1 ;;
+		-n) names=1 ;;
+		-un | -nu) mode=-u; names=1 ;;
+		-gn | -ng) mode=-g; names=1 ;;
+		-Gn | -nG) mode=-G; names=1 ;;
+		--) ;;
+		-*) fake_unmodelled "option $1" ;;
+		*)
+			[ -z "$who" ] || fake_unmodelled "more than one account"
+			who=$1
+			;;
+	esac
+	shift
+done
+
+who=${who:-$fake_persona}
+if ! name=$(fake_account "$who" 1); then
+	echo "id: '$who': no such user" >&2
+	exit 1
+fi
+uid=$(fake_account "$name" 2)
+gid=$(fake_account "$name" 3)
+group=$(fake_account "$name" 4)
+
+case "$mode$names" in
+	0) printf 'uid=%s(%s) gid=%s(%s) groups=%s(%s)\n' "$uid" "$name" "$gid" "$group" "$gid" "$group" ;;
+	-u0) printf '%s\n' "$uid" ;;
+	-u1) printf '%s\n' "$name" ;;
+	-g0 | -G0) printf '%s\n' "$gid" ;;
+	-g1 | -G1) printf '%s\n' "$group" ;;
+	*) echo "id: cannot print only names or real IDs in default format" >&2; exit 1 ;;
+esac

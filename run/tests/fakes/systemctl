@@ -1,0 +1,699 @@
+#!/bin/bash
+# Fake systemctl with a small model of systemd behind it. See lib.sh for the rules all fakes follow.
+#
+# Verbs: daemon-reload, start, stop, restart, enable, disable (both with --now), reset-failed,
+# is-active, is-enabled, is-failed, cat, show -p, status. Options: --user, --system, --quiet,
+# --value, --no-pager, --no-ask-password, --version.
+#
+# What the model keeps true:
+#   - Unit files are read from root/etc/systemd/system, root/usr/lib/systemd/system and
+#     root/lib/systemd/system (--user: ~/.config/systemd/user of the persona).
+#   - A unit is loaded when first used and then remembered. A file changed on disk is not seen
+#     until daemon-reload; the old definition keeps running, as with the real systemd.
+#   - A unit file is checked when loaded. A directive this model does not know ends the call
+#     with status 97. "Type=oneshot" with "Restart=" is refused by systemd before 244.
+#   - ExecStart and ExecStop run as real processes, as the account in User=, from an empty
+#     environment plus Environment= and EnvironmentFile=. Everything a unit started carries
+#     NPT_UNIT in its environment: that is the unit's control group. "active" means such a
+#     process is alive (or the unit is a finished oneshot with RemainAfterExit=yes).
+#   - "Restart=always" is applied when the unit is next looked at: if its processes are gone
+#     without a "systemctl stop", ExecStart runs again, as systemd would have done meanwhile.
+#   - ConditionPathExists is checked at start. A failed condition is not an error: the start
+#     returns 0 and the unit stays inactive.
+#   - Changing the system manager needs root. The --user manager belongs to the persona.
+#   - Start limits (StartLimitBurst and the like) are read and not enforced.
+#
+# Settings a test may write:
+#   systemd/version              the systemd version to behave as (default 252)
+#   systemd/no-user-bus.<acct>   when present, --user fails for that account (no session bus)
+#   systemd/stop-grace           seconds between SIGTERM and SIGKILL at stop (default 5)
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+scope=system
+quiet=0
+now=0
+value_only=0
+verb=""
+units=()
+props=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--user) scope=user ;;
+		--system) scope=system ;;
+		-q | --quiet) quiet=1 ;;
+		--now) now=1 ;;
+		--value) value_only=1 ;;
+		--no-pager | --no-ask-password) ;;
+		-p | --property)
+			[ $# -ge 2 ] || fake_unmodelled "-p without a property"
+			IFS=, read -r -a more <<< "$2"
+			props+=("${more[@]}")
+			shift
+			;;
+		--property=*)
+			IFS=, read -r -a more <<< "${1#--property=}"
+			props+=("${more[@]}")
+			;;
+		--version)
+			echo "systemd $(fake_setting systemd/version 252) (npt fake)"
+			exit 0
+			;;
+		-*) fake_unmodelled "option $1" ;;
+		*)
+			if [ -z "$verb" ]; then
+				verb=$1
+			else
+				case "$1" in
+					*.service | *.target | *.timer | *.socket) units+=("$1") ;;
+					*) units+=("$1.service") ;;
+				esac
+			fi
+			;;
+	esac
+	shift
+done
+[ -n "$verb" ] || fake_unmodelled "no verb (a listing of all units)"
+
+version=$(fake_setting systemd/version 252)
+if [ "$scope" = user ]; then
+	if [ -e "$NPT_MACHINE/systemd/no-user-bus.$fake_persona" ]; then
+		echo "Failed to connect to bus: No medium found" >&2
+		exit 1
+	fi
+	home=$(fake_account "$fake_persona" 5) || fake_unmodelled "--user for an account with no home"
+	state=$NPT_MACHINE/systemd/user.$fake_persona
+	unit_dirs=("$home/.config/systemd/user")
+	manager_account=$fake_persona
+else
+	state=$NPT_MACHINE/systemd/system
+	unit_dirs=("$fake_root/etc/systemd/system" "$fake_root/usr/lib/systemd/system" "$fake_root/lib/systemd/system")
+	manager_account=root
+fi
+mkdir -p "$state/loaded" "$state/unit" "$state/log"
+
+# ---- unit files -------------------------------------------------------------------------
+
+unit_file() { # unit: the file on disk, status 1 when there is none
+	local dir
+	for dir in "${unit_dirs[@]}"; do
+		if [ -f "$dir/$1" ]; then
+			printf '%s\n' "$dir/$1"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Every "Section Key=Value" of a unit file, one per line, comments and blanks removed.
+unit_lines() { # file
+	awk '
+		/^[[:space:]]*[#;]/ || /^[[:space:]]*$/ { next }
+		/^\[/ { section = $0; gsub(/[][[:space:]]/, "", section); next }
+		{
+			at = index($0, "=")
+			if (!at) { print section " ?" $0; next }
+			key = substr($0, 1, at - 1); value = substr($0, at + 1)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+			gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+			print section " " key "=" value
+		}
+	' "$1"
+}
+
+# Values of one directive in the loaded definition, one per line.
+directive_all() { # unit, Section, Key
+	[ -f "$state/loaded/$1" ] || return 0
+	unit_lines "$state/loaded/$1" | sed -n "s/^$2 $3=//p"
+}
+
+directive() { # unit, Section, Key, default: the last value given
+	local value
+	value=$(directive_all "$1" "$2" "$3" | tail -n 1)
+	printf '%s\n' "${value:-${4:-}}"
+}
+
+# Check a unit file. Prints "loaded" or "bad-setting" (with the reason in the unit's log).
+check_unit_file() { # unit, file
+	local line key type restart count
+	while IFS= read -r line; do
+		key=${line%%=*}
+		case "$key" in
+			"Unit Description" | "Unit Documentation" | "Unit After" | "Unit Before" | "Unit Wants" | "Unit Requires") ;;
+			"Unit ConditionPathExists") ;;
+			"Unit StartLimitIntervalSec" | "Unit StartLimitBurst") ;;
+			"Service Type" | "Service ExecStart" | "Service ExecStop" | "Service User" | "Service Group") ;;
+			"Service Environment" | "Service EnvironmentFile" | "Service WorkingDirectory") ;;
+			"Service RemainAfterExit" | "Service Restart" | "Service RestartSec") ;;
+			"Service TimeoutStartSec" | "Service TimeoutStopSec" | "Service LimitNOFILE" | "Service LimitNPROC") ;;
+			"Service StartLimitBurst" | "Service StartLimitIntervalSec") ;;
+			"Install WantedBy") ;;
+			"Service SuccessExitStatus")
+				# Only the one value the proxy unit uses. A stop here always ends as
+				# "inactive", never "failed", which is what that value asks of systemd
+				# when the last process had to be killed.
+				[ "$line" = "Service SuccessExitStatus=SIGKILL" ] || fake_unmodelled "$line in $2"
+				;;
+			*) fake_unmodelled "directive [$key] in $2" ;;
+		esac
+	done < <(unit_lines "$2")
+	type=$(unit_lines "$2" | sed -n 's/^Service Type=//p' | tail -n 1)
+	type=${type:-simple}
+	restart=$(unit_lines "$2" | sed -n 's/^Service Restart=//p' | tail -n 1)
+	restart=${restart:-no}
+	count=$(unit_lines "$2" | grep -c '^Service ExecStart=' || true)
+	case "$type" in
+		simple | exec | forking | oneshot) ;;
+		*) fake_unmodelled "Type=$type in $2" ;;
+	esac
+	case "$restart" in
+		no | always | on-failure) ;;
+		*) fake_unmodelled "Restart=$restart in $2" ;;
+	esac
+	if [ "$count" = 0 ]; then
+		echo "$1: Service has no ExecStart= setting. Refusing." >> "$state/log/$1.log"
+		echo bad-setting
+		return 0
+	fi
+	[ "$count" = 1 ] || fake_unmodelled "more than one ExecStart= in $2"
+	if [ "$type" = oneshot ] && [ "$restart" != no ]; then
+		if [ "$version" -lt 244 ] || [ "$restart" = always ]; then
+			echo "$1: Service has Restart= setting other than no, which isn't allowed for Type=oneshot services. Refusing." >> "$state/log/$1.log"
+			echo bad-setting
+			return 0
+		fi
+	fi
+	echo loaded
+}
+
+get() { # unit, key, default: one remembered fact about a unit
+	if [ -f "$state/unit/$1/$2" ]; then
+		cat "$state/unit/$1/$2"
+	else
+		printf '%s\n' "${3:-}"
+	fi
+}
+
+put() { # unit, key, value
+	mkdir -p "$state/unit/$1"
+	printf '%s\n' "$3" > "$state/unit/$1/$2"
+}
+
+# Bring the loaded definition in line with what systemd would hold. Prints the load state.
+load_state() { # unit
+	local file
+	if [ -f "$state/loaded/$1" ]; then
+		if ! unit_file "$1" > /dev/null && [ "$(get "$1" active inactive)" != active ]; then
+			# The file went away and nothing runs: systemd forgets the unit.
+			rm -rf "$state/loaded/$1" "$state/unit/$1"
+			echo not-found
+			return 0
+		fi
+		get "$1" load loaded
+		return 0
+	fi
+	if file=$(unit_file "$1"); then
+		cp "$file" "$state/loaded/$1"
+		put "$1" load "$(check_unit_file "$1" "$file")"
+		get "$1" load
+		return 0
+	fi
+	echo not-found
+}
+
+needs_reload() { # unit
+	local file
+	file=$(unit_file "$1") || return 1
+	[ -f "$state/loaded/$1" ] && ! cmp -s "$file" "$state/loaded/$1"
+}
+
+# ---- processes --------------------------------------------------------------------------
+
+unit_mark() { # unit
+	printf 'NPT_UNIT=%s:%s\n' "${state##*/}" "$1"
+}
+
+unit_pids() { # unit: its live processes, this call excluded
+	fake_pids_with "$(unit_mark "$1")" | grep -vx "$$" || true
+}
+
+# Run one Exec line of a unit. Mode "wait" runs it to its end; "detach" leaves it running.
+run_exec() { # unit, command line, wait|detach
+	local unit=$1 line=$2 mode=$3 account home file item rc=0 ignore=0
+	local -a argv extra=()
+	case "$line" in
+		-*) ignore=1; line=${line#-} ;;
+	esac
+	case "$line" in
+		[@+!:]* | *[\"\'\$%\\]*) fake_unmodelled "Exec line with a prefix, quoting or a specifier: $line" ;;
+	esac
+	read -r -a argv <<< "$line"
+	argv[0]=$(fake_program "${argv[0]}")
+	account=$(directive "$unit" Service User "$manager_account")
+	if ! fake_account "$account" 1 > /dev/null; then
+		echo "$unit: Failed to determine user credentials: No such process" >> "$state/log/$unit.log"
+		echo "$unit: Failed at step USER spawning ${argv[0]}: No such process" >> "$state/log/$unit.log"
+		return 217
+	fi
+	if [ ! -x "${argv[0]}" ]; then
+		echo "$unit: Failed at step EXEC spawning ${argv[0]}: No such file or directory" >> "$state/log/$unit.log"
+		[ "$ignore" = 1 ] && return 0
+		return 203
+	fi
+	while IFS= read -r file; do
+		[ -n "$file" ] || continue
+		item=$file
+		file=$(fake_path "${file#-}")
+		if [ ! -f "$file" ]; then
+			case "$item" in
+				-*) continue ;;
+			esac
+			echo "$unit: Failed to load environment files: No such file or directory" >> "$state/log/$unit.log"
+			return 1
+		fi
+		while IFS= read -r item; do
+			case "$item" in
+				"" | \#* | \;*) continue ;;
+				[A-Za-z_]*=*) extra+=("$item") ;;
+			esac
+		done < "$file"
+	done < <(directive_all "$unit" Service EnvironmentFile)
+	while IFS= read -r item; do
+		[ -n "$item" ] || continue
+		case "$item" in
+			*[\"\'\ ]*) fake_unmodelled "Environment= with quotes or several assignments: $item" ;;
+		esac
+		extra+=("$item")
+	done < <(directive_all "$unit" Service Environment)
+	home=$(directive "$unit" Service WorkingDirectory /)
+	extra+=("$(unit_mark "$unit")")
+	# systemd gives every process it starts an invocation id.
+	extra+=("INVOCATION_ID=$(printf '%s' "$unit$RANDOM" | sha256sum | cut -c 1-32)")
+	if [ "$mode" = detach ]; then
+		(
+			cd "$(fake_path "$home")" 2> /dev/null || cd /
+			fake_run_clean "$account" "${extra[@]}" -- setsid "${argv[@]}" >> "$state/log/$unit.log" 2>&1 < /dev/null &
+		)
+		return 0
+	fi
+	(
+		cd "$(fake_path "$home")" 2> /dev/null || cd /
+		fake_run_clean "$account" "${extra[@]}" -- "${argv[@]}" >> "$state/log/$unit.log" 2>&1 < /dev/null
+	) || rc=$?
+	[ "$ignore" = 1 ] && return 0
+	return "$rc"
+}
+
+# Start a loaded unit. 0 started (or skipped by a condition), 1 the start failed.
+launch() { # unit
+	local unit=$1 type line condition path rc=0
+	while IFS= read -r condition; do
+		[ -n "$condition" ] || continue
+		case "$condition" in
+			'!'*)
+				path=$(fake_path "${condition#!}")
+				if [ -e "$path" ]; then
+					put "$unit" condition no
+					return 0
+				fi
+				;;
+			'|'*) fake_unmodelled "ConditionPathExists=$condition (a triggering condition)" ;;
+			*)
+				path=$(fake_path "$condition")
+				if [ ! -e "$path" ]; then
+					put "$unit" condition no
+					return 0
+				fi
+				;;
+		esac
+	done < <(directive_all "$unit" Unit ConditionPathExists)
+	put "$unit" condition yes
+	type=$(directive "$unit" Service Type simple)
+	line=$(directive "$unit" Service ExecStart)
+	put "$unit" wanted yes
+	case "$type" in
+		simple | exec)
+			run_exec "$unit" "$line" detach || rc=$?
+			;;
+		forking | oneshot)
+			run_exec "$unit" "$line" wait || rc=$?
+			;;
+	esac
+	put "$unit" exec_status "$rc"
+	if [ "$rc" != 0 ]; then
+		put "$unit" active failed
+		put "$unit" result exit-code
+		return 1
+	fi
+	put "$unit" result success
+	if [ "$type" = oneshot ] && [ "$(directive "$unit" Service RemainAfterExit no)" != yes ]; then
+		put "$unit" active inactive
+		put "$unit" wanted no
+	else
+		put "$unit" active active
+	fi
+	return 0
+}
+
+# What the unit's state is now, after applying what systemd would have done by itself.
+refresh() { # unit
+	local unit=$1 type
+	[ "$(get "$unit" active inactive)" = active ] || return 0
+	type=$(directive "$unit" Service Type simple)
+	[ "$type" = oneshot ] && return 0
+	[ -n "$(unit_pids "$unit")" ] && return 0
+	if [ "$(get "$unit" wanted no)" = yes ] && [ "$(directive "$unit" Service Restart no)" = always ]; then
+		put "$unit" restarts $(($(get "$unit" restarts 0) + 1))
+		launch "$unit" || true
+		return 0
+	fi
+	put "$unit" active inactive
+	put "$unit" wanted no
+}
+
+active_state() { # unit
+	if [ "$(load_state "$1")" = not-found ]; then
+		echo inactive
+		return 0
+	fi
+	refresh "$1"
+	get "$1" active inactive
+}
+
+# ---- verbs ------------------------------------------------------------------------------
+
+require_manager() { # what is being done, for the message
+	[ "$scope" = user ] && return 0
+	[ "$fake_persona" = root ] && return 0
+	echo "Failed to $1: Interactive authentication required." >&2
+	return 1
+}
+
+do_start() { # unit
+	local unit=$1 load
+	require_manager "start $unit" || {
+		echo "See system logs and 'systemctl status $unit' for details." >&2
+		return 1
+	}
+	load=$(load_state "$unit")
+	case "$load" in
+		not-found)
+			echo "Failed to start $unit: Unit $unit not found." >&2
+			return 5
+			;;
+		bad-setting)
+			echo "Failed to start $unit: Unit $unit has a bad unit file setting." >&2
+			echo "See system logs and 'systemctl status $unit' for details." >&2
+			return 1
+			;;
+	esac
+	if needs_reload "$unit"; then
+		echo "Warning: The unit file, source configuration file or drop-ins of $unit changed on disk. Run 'systemctl daemon-reload' to reload units." >&2
+	fi
+	[ "$(active_state "$unit")" = active ] && return 0
+	if ! launch "$unit"; then
+		echo "Job for $unit failed because the control process exited with error code." >&2
+		echo "See \"systemctl status $unit\" and \"journalctl -xeu $unit\" for details." >&2
+		return 1
+	fi
+	return 0
+}
+
+do_stop() { # unit
+	local unit=$1 line grace
+	require_manager "stop $unit" || {
+		echo "See system logs and 'systemctl status $unit' for details." >&2
+		return 1
+	}
+	if [ "$(load_state "$unit")" = not-found ]; then
+		echo "Failed to stop $unit: Unit $unit not loaded." >&2
+		return 5
+	fi
+	put "$unit" wanted no
+	if [ "$(get "$unit" active inactive)" = active ]; then
+		line=$(directive "$unit" Service ExecStop)
+		if [ -n "$line" ] && ! run_exec "$unit" "$line" wait; then
+			put "$unit" result exit-code
+			put "$unit" active failed
+		fi
+	fi
+	grace=$(fake_setting systemd/stop-grace 5)
+	fake_end_pids "$(unit_mark "$unit")" "$grace" || fake_unmodelled "a process of $unit survived SIGKILL"
+	[ "$(get "$unit" active inactive)" = failed ] || put "$unit" active inactive
+	return 0
+}
+
+wants_link() { # unit: the links that make it enabled, one per line
+	local dir target
+	for target in $(directive_all "$1" Install WantedBy); do
+		if [ "$scope" = user ]; then
+			dir=${unit_dirs[0]}/$target.wants
+		else
+			dir=$fake_root/etc/systemd/system/$target.wants
+		fi
+		printf '%s\n' "$dir/$1"
+	done
+}
+
+is_enabled() { # unit
+	local link
+	while IFS= read -r link; do
+		[ -n "$link" ] && [ -L "$link" ] && return 0
+	done < <(wants_link "$1")
+	return 1
+}
+
+do_enable() { # unit, enable|disable
+	local unit=$1 action=$2 link file found=0
+	require_manager "$action unit" || return 1
+	if ! file=$(unit_file "$unit"); then
+		echo "Failed to $action unit: Unit file $unit does not exist." >&2
+		return 1
+	fi
+	load_state "$unit" > /dev/null
+	while IFS= read -r link; do
+		[ -n "$link" ] || continue
+		found=1
+		if [ "$action" = enable ]; then
+			mkdir -p "$(dirname "$link")"
+			if [ ! -L "$link" ]; then
+				ln -s "$file" "$link"
+				echo "Created symlink ${link#"$fake_root"} -> ${file#"$fake_root"}." >&2
+			fi
+		elif [ -L "$link" ]; then
+			rm -f "$link"
+			echo "Removed \"${link#"$fake_root"}\"." >&2
+		fi
+	done < <(wants_link "$unit")
+	if [ "$found" = 0 ] && [ "$action" = enable ]; then
+		echo "The unit files have no installation config (WantedBy=, RequiredBy=, Also=," >&2
+		echo "Alias= settings in the [Install] section, and DefaultInstance= for template" >&2
+		echo "units). This means they are not meant to be enabled or disabled using systemctl." >&2
+	fi
+	return 0
+}
+
+property() { # unit, name
+	local unit=$1 load file
+	load=$(load_state "$unit")
+	case "$2" in
+		LoadState) echo "$load" ;;
+		ActiveState) active_state "$unit" ;;
+		SubState)
+			case "$(active_state "$unit")" in
+				active)
+					if [ -n "$(unit_pids "$unit")" ]; then echo running; else echo exited; fi
+					;;
+				failed) echo failed ;;
+				*) echo dead ;;
+			esac
+			;;
+		Type) [ "$load" = not-found ] || directive "$unit" Service Type simple ;;
+		MainPID)
+			if [ "$(active_state "$unit")" = active ]; then
+				unit_pids "$unit" | sort -n | head -n 1 | grep . || echo 0
+			else
+				echo 0
+			fi
+			;;
+		NRestarts) get "$unit" restarts 0 ;;
+		ExecMainStatus) get "$unit" exec_status 0 ;;
+		Result) get "$unit" result success ;;
+		ConditionResult) get "$unit" condition no ;;
+		NeedDaemonReload) if needs_reload "$unit"; then echo yes; else echo no; fi ;;
+		User) directive "$unit" Service User ;;
+		FragmentPath)
+			file=$(unit_file "$unit") || file=""
+			echo "${file#"$fake_root"}"
+			;;
+		UnitFileState)
+			if ! unit_file "$unit" > /dev/null; then
+				echo
+			elif is_enabled "$unit"; then
+				echo enabled
+			else
+				echo disabled
+			fi
+			;;
+		*) fake_unmodelled "property $2" ;;
+	esac
+}
+
+known_properties="Type MainPID Result NRestarts ExecMainStatus User LoadState ActiveState SubState FragmentPath UnitFileState NeedDaemonReload ConditionResult"
+
+need_units() {
+	[ "${#units[@]}" -gt 0 ] || fake_unmodelled "$verb without a unit"
+}
+
+rc=0
+case "$verb" in
+	daemon-reload)
+		require_manager "reload daemon" || exit 1
+		for file in "$state"/loaded/*; do
+			[ -f "$file" ] || continue
+			unit=${file##*/}
+			if disk=$(unit_file "$unit"); then
+				cp "$disk" "$file"
+				put "$unit" load "$(check_unit_file "$unit" "$disk")"
+			elif [ "$(get "$unit" active inactive)" != active ]; then
+				rm -rf "$file" "$state/unit/$unit"
+			fi
+		done
+		;;
+	start)
+		need_units
+		for unit in "${units[@]}"; do
+			do_start "$unit" || rc=$?
+		done
+		;;
+	stop)
+		need_units
+		for unit in "${units[@]}"; do
+			do_stop "$unit" || rc=$?
+		done
+		;;
+	restart)
+		need_units
+		for unit in "${units[@]}"; do
+			if ! require_manager "restart $unit"; then
+				echo "See system logs and 'systemctl status $unit' for details." >&2
+				rc=1
+				continue
+			fi
+			if [ "$(load_state "$unit")" != not-found ] && [ "$(active_state "$unit")" = active ]; then
+				do_stop "$unit" || rc=$?
+			fi
+			do_start "$unit" || rc=$?
+		done
+		;;
+	enable | disable)
+		need_units
+		for unit in "${units[@]}"; do
+			do_enable "$unit" "$verb" || { rc=$?; continue; }
+			if [ "$now" = 1 ]; then
+				if [ "$verb" = enable ]; then
+					do_start "$unit" || rc=$?
+				else
+					do_stop "$unit" || rc=$?
+				fi
+			fi
+		done
+		;;
+	reset-failed)
+		for unit in ${units[@]+"${units[@]}"}; do
+			if [ ! -f "$state/loaded/$unit" ]; then
+				echo "Failed to reset failed state of unit $unit: Unit $unit not loaded." >&2
+				rc=1
+				continue
+			fi
+			require_manager "reset failed state of unit $unit" || { rc=1; continue; }
+			[ "$(get "$unit" active inactive)" = failed ] && put "$unit" active inactive
+		done
+		;;
+	is-active)
+		need_units
+		rc=3
+		for unit in "${units[@]}"; do
+			current=$(active_state "$unit")
+			[ "$quiet" = 1 ] || echo "$current"
+			[ "$current" = active ] && rc=0
+		done
+		;;
+	is-failed)
+		need_units
+		rc=1
+		for unit in "${units[@]}"; do
+			current=$(active_state "$unit")
+			[ "$quiet" = 1 ] || echo "$current"
+			[ "$current" = failed ] && rc=0
+		done
+		;;
+	is-enabled)
+		need_units
+		rc=1
+		for unit in "${units[@]}"; do
+			if ! unit_file "$unit" > /dev/null; then
+				echo "Failed to get unit file state for $unit: No such file or directory" >&2
+			elif is_enabled "$unit"; then
+				[ "$quiet" = 1 ] || echo enabled
+				rc=0
+			else
+				[ "$quiet" = 1 ] || echo disabled
+			fi
+		done
+		;;
+	cat)
+		need_units
+		for unit in "${units[@]}"; do
+			if file=$(unit_file "$unit"); then
+				echo "# ${file#"$fake_root"}"
+				cat "$file"
+			else
+				echo "No files found for $unit." >&2
+				rc=1
+			fi
+		done
+		;;
+	show)
+		need_units
+		[ "${#props[@]}" -gt 0 ] || fake_unmodelled "show without -p (every property)"
+		for unit in "${units[@]}"; do
+			# The real tool prints properties in its own order, not the order asked for.
+			for asked in "${props[@]}"; do
+				case " $known_properties " in
+					*" $asked "*) ;;
+					*) fake_unmodelled "property $asked" ;;
+				esac
+			done
+			for name in $known_properties; do
+				for asked in "${props[@]}"; do
+					[ "$asked" = "$name" ] || continue
+					if [ "$value_only" = 1 ]; then
+						property "$unit" "$name"
+					else
+						printf '%s=%s\n' "$name" "$(property "$unit" "$name")"
+					fi
+				done
+			done
+		done
+		;;
+	status)
+		need_units
+		for unit in "${units[@]}"; do
+			load=$(load_state "$unit")
+			if [ "$load" = not-found ]; then
+				echo "Unit $unit could not be found." >&2
+				rc=4
+				continue
+			fi
+			current=$(active_state "$unit")
+			echo "* $unit - $(directive "$unit" Unit Description "$unit")"
+			echo "     Loaded: $load ($(property "$unit" FragmentPath); $(property "$unit" UnitFileState))"
+			echo "     Active: $current ($(property "$unit" SubState))"
+			tail -n 10 "$state/log/$unit.log" 2> /dev/null || true
+			[ "$current" = active ] || rc=3
+		done
+		;;
+	*) fake_unmodelled "verb $verb" ;;
+esac
+exit "$rc"

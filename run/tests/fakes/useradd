@@ -1,0 +1,59 @@
+#!/bin/bash
+# Fake useradd. See lib.sh for the rules all fakes follow.
+#
+# Modelled: the two forms the installer uses for a service account,
+#   useradd --system --user-group --shell SHELL NAME
+#   useradd --system --gid GROUP --shell SHELL NAME
+# Only root may add an account. The account gets the next free system uid below 1000 and a
+# home under /home that is not created, as --system leaves it.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+system=0
+own_group=0
+group=""
+shell=/bin/sh
+name=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--system | -r) system=1 ;;
+		--user-group | -U) own_group=1 ;;
+		--gid | -g) group=${2:-}; shift ;;
+		--shell | -s) shell=${2:-}; shift ;;
+		-*) fake_unmodelled "option $1" ;;
+		*)
+			[ -z "$name" ] || fake_unmodelled "more than one name"
+			name=$1
+			;;
+	esac
+	shift
+done
+[ "$system" = 1 ] || fake_unmodelled "an account that is not --system"
+[ -n "$name" ] || fake_unmodelled "no name"
+if [ "$fake_persona" != root ]; then
+	echo "useradd: Permission denied." >&2
+	echo "useradd: cannot lock /etc/passwd; try again later." >&2
+	exit 1
+fi
+if fake_account "$name" 1 > /dev/null; then
+	echo "useradd: user '$name' already exists" >&2
+	exit 9
+fi
+uid=999
+while awk -F: -v uid="$uid" '$2 == uid || $3 == uid { found = 1 } END { exit !found }' "$NPT_MACHINE/accounts" \
+	|| grep -q ":$uid\$" "$NPT_MACHINE/groups" 2> /dev/null; do
+	uid=$((uid - 1))
+done
+if [ "$own_group" = 1 ]; then
+	gid=$uid
+	group=$name
+else
+	[ -n "$group" ] || fake_unmodelled "neither --user-group nor --gid"
+	gid=$(awk -F: -v g="$group" '$4 == g { print $3; exit }' "$NPT_MACHINE/accounts")
+	[ -n "$gid" ] || gid=$(awk -F: -v g="$group" '$1 == g { print $2; exit }' "$NPT_MACHINE/groups" 2> /dev/null)
+	if [ -z "$gid" ]; then
+		echo "useradd: group '$group' does not exist" >&2
+		exit 6
+	fi
+fi
+printf '%s:%s:%s:%s:%s:%s\n' "$name" "$uid" "$gid" "$group" "$NPT_MACHINE/root/home/$name" "$shell" >> "$NPT_MACHINE/accounts"

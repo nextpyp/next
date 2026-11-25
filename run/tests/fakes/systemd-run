@@ -1,0 +1,25 @@
+#!/bin/bash
+# Fake systemd-run. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "systemd-run --user --unit NAME PROGRAM ARGS...": the program is started as a
+# transient unit of the caller's user manager, detached, from a clean environment, with its
+# output in systemd/run.NAME.log. The command returns at once, as the real one does.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+{ [ "${1:-}" = "--user" ] && [ "${2:-}" = "--unit" ] && [ $# -ge 4 ]; } || fake_unmodelled "$*"
+unit=$3
+shift 3
+if [ -e "$NPT_MACHINE/systemd/no-user-bus.$fake_persona" ]; then
+	echo "Failed to connect to bus: No medium found" >&2
+	exit 1
+fi
+if [ -e "$NPT_MACHINE/systemd/run.$unit.pid" ] && kill -0 "$(cat "$NPT_MACHINE/systemd/run.$unit.pid")" 2> /dev/null; then
+	echo "Failed to start transient service unit: Unit $unit.service already exists." >&2
+	exit 1
+fi
+program=$(fake_program "$1")
+shift
+NPT_UNIT=$unit fake_run_clean "$fake_persona" "NPT_UNIT=$unit" -- setsid "$program" "$@" \
+	> "$NPT_MACHINE/systemd/run.$unit.log" 2>&1 < /dev/null &
+echo $! > "$NPT_MACHINE/systemd/run.$unit.pid"
+echo "Running as unit: $unit.service"

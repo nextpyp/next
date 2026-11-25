@@ -1,142 +1,21 @@
 #!/bin/sh
-
-# exit the installer if any command fails
-set -e
-
-
-# the installer should be run as root
-if [ "$(whoami)" != "root" ]; then
-  echo "This installer should be run as root"
-  exit 1
-fi
-
-
-# build-time settings (to be filled in by a build script)
-version="__TARGET_VERSION__"
-
-
-# check that the build process actually ran
-tva=__TARGET
-tvb=_VERSION__
-if [ "$version" = "$tva$tvb" ]; then
-  echo "No version set by the build process."
-  exit
-fi
-
-
-# Install next to this script. The service starts reverse-proxy.sif from this directory.
-here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-
-
-# get the domain name
-domain=$PYP_DOMAIN
-if [ -z "$domain" ]; then
-  echo "No PYP_DOMAIN set."
-  exit
-fi
-
-echo "Installing nextPYP $version reverse proxy HTTP server for domain $domain ..."
-
-
-# download the distribution files
-echo "Downloading installation files ..."
-www="https://nextpyp.app/files/pyp/$version"
-wgetopts="-nv"
-# for interactive use, it's helpful to turn on the progress bar to track long downloads
-#wgetopts="$wgetopts --progress=bar"
-if ! wget $wgetopts -O "$here/reverse-proxy.sif" "$www/reverse-proxy.sif"; then
-  echo "ERROR: $www/reverse-proxy.sif was not found." >&2
-  echo "       Release $version does not include the reverse proxy container." >&2
-  echo "       Build it with vmBuildReverseProxy and publish run/reverse-proxy.sif next to install-rprox." >&2
-  exit 1
-fi
-wget $wgetopts -O "$here/startrprox" "$www/startrprox"
-wget $wgetopts -O "$here/stoprprox" "$www/stoprprox"
-wget $wgetopts -O "$here/uninstall-rprox" "$www/uninstall-rprox"
-
-# NOTE: we don't make the local scripts in $here executable
-#       instead, the installation instructions ask the user to inspect them first
-#       and then chmod +x later if satisfied
-
-# move the executables into /usr/bin (otherwise SELinux will deny access)
-mv "$here/startrprox" "/usr/bin/nextpyp-startrprox"
-chmod ug+rx "/usr/bin/nextpyp-startrprox"
-mv "$here/stoprprox" "/usr/bin/nextpyp-stoprprox"
-chmod ug+rx "/usr/bin/nextpyp-stoprprox"
-
-
-# make the unit file for the reverse proxy server
-rproxDaemon="nextPYP-rprox"
-rproxFile="/lib/systemd/system/$rproxDaemon.service"
-cat << EOF > "$rproxFile"
-[Unit]
-Description=$rproxDaemon
-
-[Service]
-Type=forking
-Restart=always
-RestartSec=1
-# instance stop kills the Apptainer process with SIGKILL. That is a successful stop.
-SuccessExitStatus=SIGKILL
-WorkingDirectory=$here
-ExecStart="/usr/bin/nextpyp-startrprox" "$domain"
-ExecStop=/usr/bin/nextpyp-stoprprox
-
-[Install]
-WantedBy = multi-user.target
-EOF
-chmod go-w "$rproxFile"
-
-
-# poke systemd to recognize the new daemons
-systemctl daemon-reload
-
-# start the demon now and at boot too
-systemctl start $rproxDaemon
-systemctl enable $rproxDaemon
-
-
-# configure firewall to allow HTTP/HTTPs traffic, if it's running
-if systemctl is-active --quiet firewalld; then
-  echo "Configuring firewall ..."
-  firewall-cmd --permanent --zone=public --add-service=http
-  firewall-cmd --permanent --zone=public --add-service=https
-  firewall-cmd --reload
-  echo "Configured firewall to allow HTTP/HTTPs traffic"
-else
-  echo "No firewalld running, skipped configuration"
-fi
-
-
-echo ""
-echo "Finished installing nextPYP $version reverse proxy HTTP server"
-
-# Same plain box as the main installer summary. This is the last thing printed.
-print_banner() {
-  max=0
-  for line in "$@"; do
-    n=${#line}
-    if [ "$n" -gt "$max" ]; then
-      max=$n
-    fi
-  done
-  if [ "$max" -lt 8 ]; then
-    max=8
-  fi
-  dashes=$(printf '%*s' $((max + 2)) '' | tr ' ' '-')
-  echo "+${dashes}+"
-  for line in "$@"; do
-    pad=$((max - ${#line}))
-    echo "| ${line}$(printf '%*s' "$pad" '') |"
-  done
-  echo "+${dashes}+"
+# Set up the HTTPS reverse proxy of an installed nextPYP for a public domain name:
+#
+#   sudo PYP_DOMAIN=nextpyp.example.org ./install-rprox
+#
+# ./install does this by itself when it is given PYP_DOMAIN. This script is for adding the
+# proxy afterwards. The work is done by the nextpyp program ("nextpyp rprox <domain>"), with
+# the proxy container the installed release already holds: nothing is downloaded.
+main() {
+	version="__TARGET_VERSION__"
+	here=${NP_HERE:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}
+	domain=${PYP_DOMAIN:-${1:-}}
+	if [ -z "$domain" ] || [ "$domain" = "--help" ] || [ "$domain" = "-h" ]; then
+		echo "Usage: sudo PYP_DOMAIN=<domain name> ./install-rprox" >&2
+		echo "       Sets up the HTTPS reverse proxy of nextPYP $version for that name." >&2
+		echo "       https://nextpyp.app/docs/start/enable-remote-access.html" >&2
+		exit 2
+	fi
+	exec "$here/nextpyp" rprox "$domain"
 }
-
-print_banner \
-  "nextPYP reverse proxy is installed." \
-  "domain: $domain" \
-  "start: sudo systemctl start nextPYP-rprox" \
-  "stop: sudo systemctl stop nextPYP-rprox" \
-  "status: sudo systemctl status nextPYP-rprox" \
-  "enable: sudo systemctl enable nextPYP-rprox" \
-  "disable: sudo systemctl disable nextPYP-rprox"
+main "$@"

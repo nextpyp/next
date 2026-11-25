@@ -1,0 +1,120 @@
+#!/usr/bin/python3 -I
+"""The stand-in for the nextPYP website: a real process that listens on a real port.
+
+The fake apptainer starts it for "instance start". It answers every HTTP request with a small
+JSON text that names the image it was started from, so a test (and the code under test) can
+tell which release is running, not only that something answers.
+
+Usage: npt-site IMAGE NAME MACHINE
+
+The test steers it with files under MACHINE/site/. A file named "<setting>.<label>" applies
+only to a site started from an image with that label (the word after NPT-IMAGE in the image):
+  port            the port to listen on (required)
+  start-delay     seconds before the port opens (default 0): a slow start, a long migration
+  never-listen    when present, the process runs and never opens the port
+  crash-after     seconds after which the process exits with status 1
+  ignore-term     when present, SIGTERM is ignored: the site refuses to stop
+  http-status     the status to answer with (default 200)
+It records what happened in MACHINE/site/events, one line per event, and the NEXTPYP_* and
+PYP_* variables it was started with in MACHINE/site/env.
+"""
+import http.server
+import json
+import os
+import signal
+import sys
+import threading
+import time
+
+
+LABEL = ""
+
+
+def setting(machine, name, default=None):
+    """A setting for this site. "<name>.<label>" applies only to images with that label."""
+    for candidate in ("%s.%s" % (name, LABEL), name):
+        try:
+            with open(os.path.join(machine, "site", candidate)) as handle:
+                return handle.readline().strip()
+        except OSError:
+            continue
+    return default
+
+
+def flag(machine, name):
+    return any(
+        os.path.exists(os.path.join(machine, "site", candidate)) for candidate in ("%s.%s" % (name, LABEL), name)
+    )
+
+
+def event(machine, text):
+    with open(os.path.join(machine, "site", "events"), "a") as handle:
+        handle.write("%s pid=%d %s\n" % (time.strftime("%H:%M:%S"), os.getpid(), text))
+
+
+def main():
+    global LABEL
+    image, name, machine = sys.argv[1:4]
+    os.makedirs(os.path.join(machine, "site"), exist_ok=True)
+    try:
+        with open(image) as handle:
+            LABEL = handle.readline().strip().replace("NPT-IMAGE", "").strip()
+    except OSError:
+        LABEL = ""
+    event(machine, "started image=%s name=%s" % (image, name))
+    # What the instance was given: a test reads this to check the start command's work.
+    with open(os.path.join(machine, "site", "env"), "w") as handle:
+        for key in sorted(os.environ):
+            if key.startswith(("NEXTPYP_", "PYP_")):
+                handle.write("%s=%s\n" % (key, os.environ[key]))
+
+    def on_term(_signum, _frame):
+        if flag(machine, "ignore-term"):
+            event(machine, "ignored SIGTERM")
+            return
+        event(machine, "stopped")
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, on_term)
+
+    crash = setting(machine, "crash-after")
+    if crash is not None:
+        def die():
+            event(machine, "crashed")
+            os._exit(1)
+        threading.Timer(float(crash), die).start()
+
+    time.sleep(float(setting(machine, "start-delay", "0")))
+    if flag(machine, "never-listen"):
+        while True:
+            time.sleep(3600)
+
+    port = setting(machine, "port")
+    if port is None:
+        event(machine, "no site/port: the test did not choose a port")
+        return 97
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({"image": image, "label": LABEL, "name": name, "pid": os.getpid()}).encode()
+            self.send_response(int(setting(machine, "http-status", "200")))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    try:
+        server = http.server.HTTPServer(("127.0.0.1", int(port)), Handler)
+    except OSError as error:
+        event(machine, "could not listen on %s: %s" % (port, error))
+        return 1
+    event(machine, "listening port=%s" % port)
+    server.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Guard for curl. See lib.sh for the rules all fakes follow.
+#
+# A test never talks to a machine other than this one. Every address in the arguments must be
+# a loopback one (the harness's own web server, the stand-in website); then the real curl runs.
+# Anything else is a request the test did not mean to make: it is recorded and fails the test.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+for arg in "$@"; do
+	case "$arg" in
+		http://127.0.0.1 | http://127.0.0.1[:/]* | https://127.0.0.1 | https://127.0.0.1[:/]* \
+			| http://localhost | http://localhost[:/]* | https://localhost | https://localhost[:/]*) ;;
+		http://* | https://* | ftp://*)
+			fake_log "$@"
+			fake_unmodelled "a request to another machine: $arg"
+			;;
+	esac
+done
+exec /usr/bin/curl "$@"

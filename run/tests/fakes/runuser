@@ -1,0 +1,67 @@
+#!/bin/bash
+# Fake runuser. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "runuser -u ACCOUNT [--] command..." (the caller's environment is kept, as the real
+# tool does) and "runuser -l ACCOUNT -c 'command'" (a login: an empty environment). Only root
+# may use it.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+target=""
+login=0
+shell_command=""
+have_command=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-u | --user)
+			[ $# -ge 2 ] || fake_unmodelled "-u without an account"
+			target=$2
+			shift
+			;;
+		-l | - | --login) login=1 ;;
+		-c | --command)
+			[ $# -ge 2 ] || fake_unmodelled "-c without a command"
+			shell_command=$2
+			have_command=1
+			shift
+			;;
+		--) shift; break ;;
+		-*) fake_unmodelled "option $1" ;;
+		*)
+			# "runuser -u account command" and "runuser -l account -c command" both put a
+			# word here: with -u it starts the command, otherwise it is the account.
+			if [ -n "$target" ]; then
+				break
+			fi
+			target=$1
+			login_form=1
+			;;
+	esac
+	shift
+done
+
+[ -n "$target" ] || fake_unmodelled "no account"
+if ! fake_account "$target" 1 > /dev/null; then
+	echo "runuser: user $target does not exist or the user entry does not contain all the required fields" >&2
+	exit 1
+fi
+# The real tool looks the account up first and checks who is calling second.
+if [ "$fake_persona" != root ]; then
+	echo "runuser: may not be used by non-root users" >&2
+	exit 1
+fi
+
+if [ "${login_form:-0}" = 1 ]; then
+	[ "$have_command" = 1 ] || fake_unmodelled "an interactive shell for $target"
+	[ "$login" = 1 ] || fake_unmodelled "'runuser ACCOUNT -c' without -l"
+	fake_run_clean "$target" -- /bin/bash -c "$shell_command"
+	exit $?
+fi
+
+[ "$have_command" = 0 ] || fake_unmodelled "-u together with -c"
+[ $# -gt 0 ] || fake_unmodelled "-u without a command"
+if ! command -v "$1" > /dev/null 2>&1; then
+	echo "runuser: failed to execute $1: No such file or directory" >&2
+	exit 127
+fi
+NPT_PERSONA=$target exec "$@"

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Fake rpm. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "rpm -q NAME", the question "is this package installed". The machine's packages
+# are the lines of packages/installed; with no such file, nothing is installed.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+{ [ "${1:-}" = "-q" ] && [ $# -eq 2 ]; } || fake_unmodelled "$*"
+if [ -f "$NPT_MACHINE/packages/installed" ] && grep -qxF -- "$2" "$NPT_MACHINE/packages/installed"; then
+	echo "$2-1.0-1.x86_64"
+	exit 0
+fi
+echo "package $2 is not installed"
+exit 1

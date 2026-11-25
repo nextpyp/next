@@ -1,0 +1,86 @@
+#!/bin/bash
+# Fake setpriv. See lib.sh for the rules all fakes follow.
+#
+# Modelled: --reuid, --regid, --init-groups, --clear-groups, --keep-groups, --groups, --reset-env
+# and a command. Changing to another account needs root. The option checks and their messages
+# are the real tool's.
+#
+#   setpriv/version   the util-linux version to behave as (default 2.37). --reset-env exists
+#                     only from 2.33: EL8 ships 2.32 and does not have it.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+reuid=""
+regid=""
+groups_choice=""
+reset_env=0
+version=$(fake_setting setpriv/version 2.37)
+
+take() { # option name, value: sets the matching variable
+	case "$1" in
+		--reuid) reuid=$2 ;;
+		--regid) regid=$2 ;;
+		--groups) groups_choice=groups ;;
+	esac
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--reuid | --regid | --groups)
+			[ $# -ge 2 ] || { echo "setpriv: option '$1' requires an argument" >&2; exit 1; }
+			take "$1" "$2"
+			shift
+			;;
+		--reuid=* | --regid=* | --groups=*) take "${1%%=*}" "${1#*=}" ;;
+		--init-groups) groups_choice=init ;;
+		--clear-groups) groups_choice=clear ;;
+		--keep-groups) groups_choice=keep ;;
+		--reset-env)
+			if [ "$(printf '%s\n' 2.33 "$version" | sort -V | head -n 1)" != 2.33 ]; then
+				echo "setpriv: unrecognized option '--reset-env'" >&2
+				exit 1
+			fi
+			reset_env=1
+			;;
+		--version) echo "setpriv from util-linux $version"; exit 0 ;;
+		--) shift; break ;;
+		-*) fake_unmodelled "option $1" ;;
+		*) break ;;
+	esac
+	shift
+done
+
+if [ "$groups_choice" = init ] && [ -z "$reuid" ]; then
+	echo "setpriv: --init-groups requires --ruid or --reuid" >&2
+	exit 1
+fi
+if [ -n "$regid" ] && [ -z "$groups_choice" ]; then
+	echo "setpriv: --[re]gid requires --keep-groups, --clear-groups, --init-groups, or --groups" >&2
+	exit 1
+fi
+if [ $# -eq 0 ]; then
+	echo "setpriv: No program specified" >&2
+	exit 1
+fi
+
+target=$fake_persona
+if [ -n "$reuid" ]; then
+	if ! target=$(fake_account "$reuid" 1); then
+		echo "setpriv: failed to parse reuid: '$reuid'" >&2
+		exit 1
+	fi
+fi
+if [ "$target" != "$fake_persona" ] && [ "$fake_persona" != root ]; then
+	echo "setpriv: setresuid failed: Operation not permitted" >&2
+	exit 127
+fi
+if ! command -v "$1" > /dev/null 2>&1; then
+	echo "setpriv: failed to execute $1: No such file or directory" >&2
+	exit 127
+fi
+
+if [ "$reset_env" = 1 ]; then
+	fake_run_clean "$target" -- "$@"
+	exit $?
+fi
+NPT_PERSONA=$target exec "$@"

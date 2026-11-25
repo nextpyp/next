@@ -18,7 +18,7 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 dest=$stage/nextpyp-$version
-mkdir -p "$dest/lib" "$dest/workflows" "$dest/templates"
+mkdir -p "$dest"
 take() {
   if [ -f "$src/$1" ]; then
     mkdir -p "$dest/$(dirname "$1")"
@@ -27,23 +27,25 @@ take() {
     echo "WARN: $1 is not in $src"
   fi
 }
-take install
-take install-cli
+# Everything the signed manifest lists, except the compute container. The installer takes its
+# file list from the manifest, so a bundle that lacks a listed file cannot be installed.
+[ -f "$src/SHA256SUMS" ] || { echo "ERROR: $src has no SHA256SUMS" >&2; exit 2; }
 take SHA256SUMS
 take SHA256SUMS.asc
-take nextPYP.sif
-take nextpyp
-take host-processor
-take user-processor
-take uninstall
-take install-rprox
-take nextpyp-config
-take lib/nextpyp-ops.sh
-take lib/nextpyp-phase2.sh
-take workflows/spr_tutorial.toml
-take workflows/tomo_tutorial.toml
-take workflows/class_tutorial.toml
-take templates/default.peb
+while read -r _hash name; do
+  [ -n "$name" ] || continue
+  [ "$name" = "pyp.sif" ] && continue
+  take "$name"
+done < "$src/SHA256SUMS"
+# The public keyring, so the signature can be checked where the bundle is unpacked:
+#   gpg --no-default-keyring --keyring ./nextpyp-archive-keyring.gpg --verify SHA256SUMS.asc SHA256SUMS
+# It sits beside the release directories, one level above a release.
+keyring=$(dirname "$(CDPATH= cd -- "$src" && pwd)")/nextpyp-archive-keyring.gpg
+if [ -f "$keyring" ]; then
+  cp -f "$keyring" "$dest/nextpyp-archive-keyring.gpg"
+else
+  echo "WARN: no nextpyp-archive-keyring.gpg beside $src; the bundle carries no keyring"
+fi
 if [ -f "$dest/pyp.sif" ]; then
   echo "ERROR: pyp.sif was copied into the bundle." >&2
   exit 1

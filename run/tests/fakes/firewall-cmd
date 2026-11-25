@@ -1,0 +1,17 @@
+#!/bin/bash
+# Fake firewall-cmd. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "--permanent --add-port=PORT/tcp" and "--reload" by root, recorded in
+# firewall/firewalld.rules. Whether firewalld runs is the unit firewalld of the fake systemctl.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+if [ "$fake_persona" != root ]; then
+	echo "Authorization failed." >&2
+	exit 1
+fi
+mkdir -p "$NPT_MACHINE/firewall"
+case "$*" in
+	"--permanent --add-port="*) printf '%s\n' "${2#--add-port=}" >> "$NPT_MACHINE/firewall/firewalld.rules"; echo success ;;
+	"--reload") echo success ;;
+	*) fake_unmodelled "$*" ;;
+esac

@@ -1,0 +1,412 @@
+#!/usr/bin/python3
+"""Run one command the way a person at a terminal would, and report what it left behind.
+
+The installer tests use this for everything a shell harness cannot do honestly:
+
+  * a real pseudo-terminal, so "is this a terminal" checks, colours, prompts and
+    /dev/tty behave as they do for a user;
+  * a real Ctrl-C (the interrupt character written to the terminal, which the
+    kernel delivers to the whole foreground process group) and a real hang-up
+    (the terminal closing), instead of a signal sent to one pid;
+  * a time limit that kills the whole session;
+  * a census of the processes the command left running.
+
+Standard library only, and written for Python 3.6, so it runs on every supported host.
+
+Exit status: the command's own (128 + signal number when a signal killed it),
+124 when the time limit expired, 125 when this launcher itself failed.
+"""
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import struct
+import sys
+import termios
+import time
+
+EXIT_TIMEOUT = 124
+EXIT_LAUNCHER = 125
+WORLD_VAR = "NPT_WORLD"
+
+
+def die(message):
+    sys.stderr.write("npt-launch: %s\n" % message)
+    sys.exit(EXIT_LAUNCHER)
+
+
+def become_subreaper():
+    """Orphans of the command are re-parented to this process, so they can be found."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    except Exception:  # pragma: no cover - best effort on exotic systems
+        pass
+
+
+def unescape(text):
+    """Turn \\n, \\r, \\t, \\e and \\xNN in a rule argument into the bytes they stand for."""
+    out = bytearray()
+    i = 0
+    raw = text.encode()
+    while i < len(raw):
+        c = raw[i : i + 1]
+        if c == b"\\" and i + 1 < len(raw):
+            n = raw[i + 1 : i + 2]
+            if n == b"n":
+                out += b"\n"
+                i += 2
+                continue
+            if n == b"r":
+                out += b"\r"
+                i += 2
+                continue
+            if n == b"t":
+                out += b"\t"
+                i += 2
+                continue
+            if n == b"e":
+                out += b"\x1b"
+                i += 2
+                continue
+            if n == b"\\":
+                out += b"\\"
+                i += 2
+                continue
+            if n == b"x" and i + 3 < len(raw):
+                try:
+                    out.append(int(raw[i + 2 : i + 4], 16))
+                    i += 4
+                    continue
+                except ValueError:
+                    pass
+        out += c
+        i += 1
+    return bytes(out)
+
+
+class Rule(object):
+    """One thing to do, either when the output matches or after a delay."""
+
+    def __init__(self, kind, trigger, action):
+        self.kind = kind  # "on" or "after"
+        self.trigger = trigger  # compiled regex, or seconds
+        self.action = action
+        self.matched_at = None  # when an "on" rule first saw its text
+        self.done = False
+
+
+def parse_action(text):
+    name, _, arg = text.partition(":")
+    if name in ("intr", "eof", "hup", "quit", "susp"):
+        if arg:
+            die("action %s takes no argument" % name)
+        return (name, None)
+    if name == "send":
+        return ("send", unescape(arg))
+    if name in ("sig", "sigpg"):
+        try:
+            return (name, getattr(signal, "SIG" + arg.upper().replace("SIG", "", 1)))
+        except AttributeError:
+            die("unknown signal in action %r" % text)
+    if name == "winsize":
+        try:
+            rows, cols = arg.lower().split("x")
+            return ("winsize", (int(rows), int(cols)))
+        except ValueError:
+            die("winsize wants ROWSxCOLS, got %r" % arg)
+    die("unknown action %r" % text)
+
+
+def set_winsize(fd, rows, cols):
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+def world_processes(world, exclude):
+    """Processes of this account that carry the world marker in their environment."""
+    marker = ("%s=%s" % (WORLD_VAR, world)).encode()
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid in exclude:
+            continue
+        try:
+            if os.stat("/proc/%d" % pid).st_uid != os.geteuid():
+                continue
+            with open("/proc/%d/environ" % pid, "rb") as handle:
+                env = handle.read().split(b"\0")
+            if marker not in env:
+                continue
+            with open("/proc/%d/stat" % pid, "rb") as handle:
+                stat = handle.read()
+            # The state letter follows the closing parenthesis of the command name.
+            state = stat[stat.rindex(b")") + 2 : stat.rindex(b")") + 3].decode()
+            with open("/proc/%d/cmdline" % pid, "rb") as handle:
+                cmdline = handle.read().replace(b"\0", b" ").strip().decode("utf-8", "replace")
+            with open("/proc/%d/comm" % pid, "rb") as handle:
+                comm = handle.read().strip().decode("utf-8", "replace")
+        except (OSError, IOError, ValueError):
+            continue  # the process ended while we looked, or is not ours to read
+        found.append((pid, state, comm, cmdline))
+    return sorted(found)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n")[0], usage="npt-launch [options] -- command [args...]"
+    )
+    parser.add_argument("--tty", action="store_true", help="give the command a pseudo-terminal")
+    parser.add_argument("--size", default="24x80", help="terminal size as ROWSxCOLS (default 24x80)")
+    parser.add_argument("--timeout", type=float, default=60.0, help="seconds before the session is killed")
+    parser.add_argument("--out", required=True, help="file that receives everything the command prints")
+    parser.add_argument("--stdin", help="file to use as standard input when there is no terminal")
+    parser.add_argument("--status", help="file that receives the exit status as a number")
+    parser.add_argument("--census", help="file that receives one line per process left running")
+    parser.add_argument("--settle", type=float, default=0.3, help="seconds to wait before the census")
+    parser.add_argument("--reap", action="store_true", help="kill the processes found by the census")
+    parser.add_argument(
+        "--on",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("REGEX", "ACTION"),
+        help="when the terminal output matches REGEX, do ACTION (needs --tty)",
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.2,
+        help="seconds between a match and its action (default 0.2). A program prints its marker "
+        "and then moves on to the next thing; an action that lands in between, for example while "
+        "bash is still starting a child, tests that gap and not the program",
+    )
+    parser.add_argument(
+        "--after",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("SECONDS", "ACTION"),
+        help="SECONDS after the start, do ACTION",
+    )
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+
+    command = args.command
+    if command and command[0] == "--":
+        command = command[1:]
+    if not command:
+        die("no command given")
+
+    rules = []
+    for regex, action in args.on:
+        if not args.tty:
+            die("--on needs --tty: without a terminal the output goes straight to the file")
+        rules.append(Rule("on", re.compile(regex.encode(), re.S), parse_action(action)))
+    for seconds, action in args.after:
+        rules.append(Rule("after", float(seconds), parse_action(action)))
+    for rule in rules:
+        if not args.tty and rule.action[0] in ("intr", "eof", "hup", "quit", "susp", "send", "winsize"):
+            die("action %s needs --tty" % rule.action[0])
+
+    try:
+        rows, cols = [int(part) for part in args.size.lower().split("x")]
+    except ValueError:
+        die("--size wants ROWSxCOLS, got %r" % args.size)
+
+    world = os.environ.get(WORLD_VAR, "")
+    become_subreaper()
+    before = {e[0] for e in world_processes(world, exclude={os.getpid()})} if world else set()
+    out_fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+
+    master = None
+    if args.tty:
+        pid, master = pty.fork()  # the child gets a new session with the terminal as its own
+        if pid == 0:
+            try:
+                os.execvp(command[0], command)
+            except OSError as err:
+                os.write(2, ("npt-launch: cannot run %s: %s\n" % (command[0], err)).encode())
+                os._exit(127)
+        set_winsize(master, rows, cols)
+    else:
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.setsid()
+                stdin_fd = os.open(args.stdin or os.devnull, os.O_RDONLY)
+                os.dup2(stdin_fd, 0)
+                # Straight to the file, never through a pipe: a process the command
+                # leaves behind must not be able to keep a reader waiting.
+                os.dup2(out_fd, 1)
+                os.dup2(out_fd, 2)
+                os.execvp(command[0], command)
+            except OSError as err:
+                os.write(2, ("npt-launch: cannot run %s: %s\n" % (command[0], err)).encode())
+                os._exit(127)
+
+    started = time.time()
+    seen = b""
+    status = None
+    timed_out = False
+
+    def act(rule):
+        kind, arg = rule.action
+        try:
+            if kind == "send":
+                os.write(master, arg)
+            elif kind == "intr":
+                os.write(master, b"\x03")
+            elif kind == "quit":
+                os.write(master, b"\x1c")
+            elif kind == "susp":
+                os.write(master, b"\x1a")
+            elif kind == "eof":
+                os.write(master, b"\x04")
+            elif kind == "hup":
+                return "hup"
+            elif kind == "sig":
+                os.kill(pid, arg)
+            elif kind == "sigpg":
+                os.killpg(os.getpgid(pid), arg)
+            elif kind == "winsize":
+                set_winsize(master, arg[0], arg[1])
+        except (OSError, ProcessLookupError):
+            pass  # the command is already gone; the test will see that from the status
+        return None
+
+    while status is None:
+        now = time.time()
+        if now - started > args.timeout:
+            timed_out = True
+            break
+        hang_up = False
+        for rule in rules:
+            if rule.done:
+                continue
+            if rule.kind == "after" and now - started >= rule.trigger:
+                rule.done = True
+                hang_up = act(rule) == "hup" or hang_up
+            elif rule.kind == "on":
+                if rule.matched_at is None and rule.trigger.search(seen):
+                    rule.matched_at = now
+                if rule.matched_at is not None and now - rule.matched_at >= args.delay:
+                    rule.done = True
+                    hang_up = act(rule) == "hup" or hang_up
+        if hang_up and master is not None:
+            # A dropped connection: the terminal goes away, and the kernel signals the session
+            # leader. For a person that leader is their login shell, which passes the hang-up
+            # on to its jobs before it exits. Here the command is the leader, so do the same.
+            os.close(master)
+            master = None
+            try:
+                group = os.getpgid(pid)
+                os.killpg(group, signal.SIGHUP)
+                os.killpg(group, signal.SIGCONT)
+            except (OSError, ProcessLookupError):
+                pass
+        if master is not None:
+            ready, _, _ = select.select([master], [], [], 0.01)
+            if ready:
+                try:
+                    data = os.read(master, 65536)
+                except OSError as err:
+                    if err.errno != errno.EIO:
+                        raise
+                    data = b""  # every process closed the terminal
+                if data:
+                    os.write(out_fd, data)
+                    seen = (seen + data)[-262144:]
+        else:
+            time.sleep(0.01)
+        try:
+            done, raw = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            done, raw = pid, 0
+        if done == pid:
+            status = raw
+
+    if timed_out:
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        code = EXIT_TIMEOUT
+    elif os.WIFSIGNALED(status):
+        code = 128 + os.WTERMSIG(status)
+    else:
+        code = os.WEXITSTATUS(status)
+
+    # Collect what is still in the terminal, and give stragglers a moment to exit before the
+    # census. Stop as soon as the terminal is quiet and nothing of this world is alive.
+    deadline = time.time() + args.settle
+    while time.time() < deadline:
+        ready = False
+        if master is not None:
+            ready, _, _ = select.select([master], [], [], 0.02)
+            if ready:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    data = b""
+                if data:
+                    os.write(out_fd, data)
+                else:
+                    os.close(master)
+                    master = None
+                continue
+        # Processes that were already there (a server the test keeps running) are not waited for.
+        if world and not [
+            e for e in world_processes(world, exclude={os.getpid()}) if e[1] != "Z" and e[0] not in before
+        ]:
+            break
+        if master is None:
+            time.sleep(0.02)
+
+    leftovers = []
+    if world:
+        leftovers = world_processes(world, exclude={os.getpid()})
+        # Zombies are ours to collect now that we are the reaper; they are not survivors.
+        for entry in list(leftovers):
+            if entry[1] == "Z":
+                try:
+                    os.waitpid(entry[0], os.WNOHANG)
+                except (OSError, ChildProcessError):
+                    pass
+                leftovers.remove(entry)
+    if args.census:
+        with open(args.census, "w") as handle:
+            for entry in leftovers:
+                handle.write("%d %s %s %s\n" % entry)
+    if args.reap:
+        for entry in leftovers:
+            try:
+                os.kill(entry[0], signal.SIGKILL)
+            except (OSError, ProcessLookupError):
+                pass
+
+    if master is not None:
+        os.close(master)
+    os.close(out_fd)
+    if args.status:
+        with open(args.status, "w") as handle:
+            handle.write("%d\n" % code)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

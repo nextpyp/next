@@ -1,0 +1,341 @@
+//! Everyday operations on an install: the maintenance flag, a manual database copy, and
+//! removing what an upgrade left behind once nothing uses it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::Result;
+
+use crate::container;
+use crate::failure::{exit, Failure};
+use crate::hooks;
+use crate::jobs;
+use crate::layout;
+use crate::proc;
+use crate::site;
+use crate::svc::{self, Service};
+use crate::tree::{self, Tree};
+use crate::ui;
+use crate::upgrade::InstallLock;
+
+/// The install owner, root, or a member of the admin group. `also_service` lets the website's
+/// own account in (it asks for a prune when the last job on an old container ends).
+fn require_admin(tree: &Tree, also_service: bool) -> Result<()> {
+	let owner = tree.owner();
+	if owner.is_empty() || hooks::euid() == 0 {
+		return Ok(());
+	}
+	let me = tree::current_user();
+	if me == owner {
+		return Ok(());
+	}
+	let group = tree.installed.get("adminGroup");
+	if !group.is_empty() {
+		if let Ok(out) = proc::run("id", &["-Gn"], Duration::from_secs(10)) {
+			if out.stdout_text().split_whitespace().any(|g| g == group) {
+				return Ok(());
+			}
+		}
+	}
+	if also_service && site::service_account(tree).as_deref() == Some(me.as_str()) {
+		return Ok(());
+	}
+	Err(Failure::new(
+		exit::REFUSED,
+		format!("This install is owned by {owner}."),
+		format!("It is being run as {me}."),
+		format!("Run it as {owner}, or with sudo."),
+	)
+	.into())
+}
+
+// ---- maintenance ------------------------------------------------------------------------------
+
+pub enum Maintenance {
+	On(String),
+	Off,
+	Status,
+}
+
+pub fn maintenance(here: &Path, action: Maintenance) -> Result<u8> {
+	let tree = Tree::open(here)?;
+	match action {
+		Maintenance::Status => {
+			match fs::read_to_string(tree.here.join("maintenance")) {
+				Ok(text) => {
+					ui::say("Maintenance is on. New jobs are refused.");
+					for line in text.lines() {
+						ui::say(&format!("  {line}"));
+					}
+					ui::say("Clear it with: nextpyp maintenance off");
+				}
+				Err(_) => ui::say("Maintenance is off."),
+			}
+			Ok(exit::OK)
+		}
+		Maintenance::On(why) => {
+			require_admin(&tree, false)?;
+			svc::maintenance_on(&tree, &why)?;
+			ui::say("Maintenance is on. New jobs will be refused.");
+			ui::say("Clear it with: nextpyp maintenance off");
+			Ok(exit::OK)
+		}
+		Maintenance::Off => {
+			require_admin(&tree, false)?;
+			svc::maintenance_off(&tree);
+			ui::say("Maintenance is off.");
+			Ok(exit::OK)
+		}
+	}
+}
+
+// ---- backup-db --------------------------------------------------------------------------------
+
+pub fn backup_db(here: &Path, dest: Option<PathBuf>) -> Result<u8> {
+	let tree = Tree::open(here)?;
+	require_admin(&tree, false)?;
+	let db = tree.local.join("db");
+	if !db.is_dir() {
+		return Err(Failure::new(
+			exit::PREFLIGHT,
+			"No database directory.",
+			format!("Expected {}.", db.display()),
+			"Check localDir in the configuration.",
+		)
+		.into());
+	}
+	let stamp = svc::utc_now().replace([':', '-'], "");
+	let dest = dest.unwrap_or_else(|| tree.local.join(format!("db.manual-{stamp}")));
+	if dest.exists() {
+		return Err(Failure::new(
+			exit::REFUSED,
+			format!("{} already exists.", dest.display()),
+			"A database copy is never written over something else.",
+			"Name a directory that does not exist yet.",
+		)
+		.into());
+	}
+	if Service::detect(&tree).is_running() {
+		ui::warn("The website is running. MongoDB rewrites its files in place, so a copy taken now may not be restorable. Stop the website first for a copy you can rely on.");
+	}
+	ui::say(&format!("Copying the database to {}", dest.display()));
+	let (s, d) = (
+		db.to_string_lossy().into_owned(),
+		dest.to_string_lossy().into_owned(),
+	);
+	let partial = format!("{d}.partial");
+	let limit = Duration::from_secs(24 * 3600);
+	let owner = tree::owner_name(&db).filter(|o| hooks::euid() == 0 && o != "root");
+	let out = match &owner {
+		Some(o) => proc::run(
+			"runuser",
+			&["-u", o, "--", "cp", "-a", "--reflink=auto", &s, &partial],
+			limit,
+		)?,
+		None => proc::run("cp", &["-a", "--reflink=auto", &s, &partial], limit)?,
+	};
+	if !out.success() {
+		let _ = fs::remove_dir_all(&partial);
+		return Err(Failure::new(
+			exit::PREFLIGHT,
+			"The database copy failed.",
+			format!(
+				"cp said: {}",
+				out.stderr_text().lines().next().unwrap_or("nothing")
+			),
+			format!(
+				"The files in {} belong to {}. Re-run with sudo so the copy can be made as that account.",
+				db.display(),
+				tree::owner_name(&db).unwrap_or_else(|| "another account".to_string())
+			),
+		)
+		.into());
+	}
+	fs::rename(&partial, &dest)?;
+	ui::ok(&format!("Database copy: {}", dest.display()));
+	Ok(exit::OK)
+}
+
+// ---- prune ------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Prune {
+	/// Say what could be removed.
+	Report,
+	/// Remove it now, even if a job might still use the old container.
+	Force,
+	/// Remove it only when no job is running.
+	WhenIdle,
+}
+
+/// What an upgrade left behind: the previous version's compute container, and releases that
+/// are neither in use nor the one a rollback would return to.
+pub fn prune(here: &Path, mode: Prune) -> Result<u8> {
+	let tree = Tree::open(here)?;
+	require_admin(&tree, mode == Prune::WhenIdle)?;
+	let _lock = InstallLock::take(&tree.here)?;
+	let mut delete = mode == Prune::Force;
+	if mode == Prune::WhenIdle {
+		match jobs::look(&tree).count() {
+			None => {
+				ui::warn("Jobs cannot be seen, so this install is treated as not idle. Nothing was deleted.");
+				ui::say("Run nextpyp prune --force to delete the previous container anyway (a job that has it open on NFS can then fail).");
+				return Ok(exit::OK);
+			}
+			Some(0) => {
+				ui::say("No active jobs. Removing what the last upgrade left behind.");
+				delete = true;
+			}
+			Some(n) => {
+				ui::say(&format!("{n} jobs are still active. Nothing was deleted."));
+				return Ok(exit::OK);
+			}
+		}
+	}
+	remove_leftovers(&tree, delete, mode == Prune::Force);
+	Ok(exit::OK)
+}
+
+/// After an upgrade with PYP_KEEP_PREVIOUS=false: the previous container goes at once, but
+/// only when no job could still be using it.
+pub fn drop_previous_if_unkept(tree: &Tree) {
+	if std::env::var("PYP_KEEP_PREVIOUS")
+		.map(|v| v != "false")
+		.unwrap_or(true)
+	{
+		return;
+	}
+	match jobs::look(tree).count() {
+		Some(0) => remove_leftovers(tree, true, false),
+		other => {
+			ui::warn(&format!(
+				"PYP_KEEP_PREVIOUS=false, but jobs could not be confirmed idle ({}).",
+				other
+					.map(|n| n.to_string())
+					.unwrap_or_else(|| "unknown".to_string())
+			));
+			ui::say("The previous version was left in place. Run nextpyp prune --when-idle when no jobs are running.");
+		}
+	}
+}
+
+fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
+	// Read again: an upgrade that just finished wrote a new record.
+	let installed = Tree::open(&tree.here)
+		.map(|t| t.installed)
+		.unwrap_or_else(|_| tree.installed.clone());
+	let current_version = installed.get("version").to_string();
+	let previous_version = installed.get("previousVersion").to_string();
+	let previous_container = installed.get("previousContainer").to_string();
+	let live_target = fs::read_link(tree.containers.join(container::FILE))
+		.map(|t| t.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	let mut names: Vec<String> = fs::read_dir(&tree.containers)
+		.map(|d| {
+			d.flatten()
+				.map(|e| e.file_name().to_string_lossy().into_owned())
+				.collect()
+		})
+		.unwrap_or_default();
+	names.sort();
+	for name in names {
+		if !(name.starts_with("pyp-") && name.ends_with(".sif")) {
+			continue;
+		}
+		if name == live_target {
+			continue;
+		}
+		let path = tree.containers.join(&name);
+		if container::same_file(&path, &tree.containers.join(container::FILE)) {
+			// Another name of the container in use, from before names carried a hash. It
+			// costs no space; it goes when no job can still be holding it by that name.
+			if delete && fs::remove_file(&path).is_ok() {
+				let _ = fs::remove_file(format!("{}.sha256", path.display()));
+				ui::say(&format!("removed {name}, an older name of the container in use"));
+			}
+			continue;
+		}
+		let is_previous = if previous_container.is_empty() {
+			!previous_version.is_empty()
+				&& previous_version != current_version
+				&& container::version_of_name(&name) == Some(previous_version.as_str())
+		} else {
+			name == previous_container
+		};
+		if !is_previous {
+			ui::say(&format!("left in place: {name} (not the previous version's container; delete it by hand once no job uses it)"));
+			continue;
+		}
+		if !delete {
+			ui::say(&format!("previous container kept: {name}"));
+			ui::say("Delete it with: nextpyp prune --force, or nextpyp prune --when-idle");
+			continue;
+		}
+		if forced {
+			ui::warn(&format!(
+				"deleting {name} while a job might still have it open. On NFS that job can fail with ESTALE."
+			));
+		}
+		match fs::remove_file(&path) {
+			Ok(()) => {
+				let _ = fs::remove_file(format!("{}.sha256", path.display()));
+				ui::say(&format!("deleted {name}"));
+			}
+			Err(err) => {
+				ui::warn(&format!("Could not delete {name}: {err}."));
+				ui::say("Run nextpyp prune --when-idle as the install owner.");
+			}
+		}
+	}
+	// Releases: the one in use and the one a rollback returns to stay.
+	let current = layout::current(&tree.here).unwrap_or_default();
+	let previous = installed.get("previousRelease").to_string();
+	for release in layout::list_releases(&tree.here) {
+		if release == current || release == previous {
+			continue;
+		}
+		let dir = layout::release_dir(&tree.here, &release);
+		if !delete {
+			ui::say(&format!("older release kept: {release}"));
+			continue;
+		}
+		match remove_release(&dir) {
+			Ok(()) => ui::say(&format!("deleted release {release}")),
+			Err(err) => ui::warn(&format!("Could not delete release {release}: {err}.")),
+		}
+	}
+}
+
+/// A sealed release is read-only; make its directories writable, then remove it.
+fn remove_release(dir: &Path) -> std::io::Result<()> {
+	fn open_up(dir: &Path) {
+		let _ = crate::fsx::set_mode(dir, 0o755);
+		if let Ok(entries) = fs::read_dir(dir) {
+			for entry in entries.flatten() {
+				if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+					open_up(&entry.path());
+				}
+			}
+		}
+	}
+	open_up(dir);
+	fs::remove_dir_all(dir)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_sealed_release_can_be_removed() {
+		let dir = std::env::temp_dir().join(format!("nextpyp-admin-{}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(dir.join("lib")).unwrap();
+		fs::write(dir.join("lib/x"), "x").unwrap();
+		crate::fsx::set_mode(&dir.join("lib/x"), 0o444).unwrap();
+		crate::fsx::set_mode(&dir.join("lib"), 0o555).unwrap();
+		remove_release(&dir).unwrap();
+		assert!(!dir.exists());
+	}
+}

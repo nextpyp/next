@@ -1,0 +1,39 @@
+#!/bin/bash
+# Fake gpasswd. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "gpasswd -a USER GROUP" and "gpasswd -d USER GROUP" by root, for a group and an
+# account the machine has. Membership is kept in group-members, one "group:user" per line.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+[ $# -eq 3 ] || fake_unmodelled "$*"
+action=$1 user=$2 group=$3
+case "$action" in
+	-a | -d) ;;
+	*) fake_unmodelled "$*" ;;
+esac
+if [ "$fake_persona" != root ]; then
+	echo "gpasswd: Permission denied." >&2
+	exit 1
+fi
+if ! fake_account "$user" 1 > /dev/null; then
+	echo "gpasswd: user '$user' does not exist" >&2
+	exit 3
+fi
+if ! grep -q "^$group:" "$NPT_MACHINE/groups" 2> /dev/null \
+	&& ! awk -F: -v g="$group" '$4 == g { found = 1 } END { exit !found }' "$NPT_MACHINE/accounts"; then
+	echo "gpasswd: group '$group' does not exist in /etc/group" >&2
+	exit 3
+fi
+touch "$NPT_MACHINE/group-members"
+if [ "$action" = -a ]; then
+	grep -qxF "$group:$user" "$NPT_MACHINE/group-members" || echo "$group:$user" >> "$NPT_MACHINE/group-members"
+	echo "Adding user $user to group $group"
+else
+	if ! grep -qxF "$group:$user" "$NPT_MACHINE/group-members"; then
+		echo "gpasswd: user '$user' is not a member of '$group'" >&2
+		exit 3
+	fi
+	grep -vxF "$group:$user" "$NPT_MACHINE/group-members" > "$NPT_MACHINE/group-members.new" || true
+	mv "$NPT_MACHINE/group-members.new" "$NPT_MACHINE/group-members"
+	echo "Removing user $user from group $group"
+fi

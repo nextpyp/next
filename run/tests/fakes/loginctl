@@ -1,0 +1,13 @@
+#!/bin/bash
+# Fake loginctl. See lib.sh for the rules all fakes follow.
+#
+# Modelled: "loginctl enable-linger NAME" for the caller's own account (or by root), recorded in
+# systemd/linger.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+{ [ "${1:-}" = "enable-linger" ] && [ $# -eq 2 ]; } || fake_unmodelled "$*"
+if [ "$fake_persona" != root ] && [ "$fake_persona" != "$2" ]; then
+	echo "Could not enable linger: Interactive authentication required." >&2
+	exit 1
+fi
+grep -qxF -- "$2" "$NPT_MACHINE/systemd/linger" 2> /dev/null || printf '%s\n' "$2" >> "$NPT_MACHINE/systemd/linger"

@@ -1,27 +1,62 @@
 #!/bin/sh
+# nextPYP installer.
+#
+# This script is small on purpose. It finds the nextpyp program of this release (beside
+# itself, in PYP_DIST, or on the release server), checks it against the SHA-256 that was
+# stamped into this script when the release was published, and runs "nextpyp install".
+# Everything else (the questions, the checks, the downloads, their verification against the
+# signed manifest) is done by that program.
+#
+# The whole script is one function that is called on the last line, so a copy that was cut
+# short by a failed download runs nothing.
 
-# Ubuntu 23.10 and later can block Apptainer until an AppArmor profile exists.
-# NP_APPARMOR_RESTRICT=1 and NP_APPARMOR_PROFILE stand in for the kernel and the profile in tests.
-apparmor_hint() {
-  restrict=0
-  if [ "${NP_APPARMOR_RESTRICT:-}" = 1 ]; then
-    restrict=1
-  elif [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-    if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
-      restrict=1
-    fi
-  fi
-  profile=${NP_APPARMOR_PROFILE:-/etc/apparmor.d/apptainer}
-  if [ "$restrict" = 1 ] && [ ! -f "$profile" ]; then
-    echo "WARN: AppArmor restricts unprivileged user namespaces, and $profile is missing."
-    echo "       Apptainer can fail with 'Permission denied' until that profile exists."
-    echo "       Create /etc/apparmor.d/apptainer, then run: systemctl reload apparmor"
-    echo "       https://nextpyp.app/docs/help/troubleshooting.html"
-  fi
-}
+main() {
+	version="__TARGET_VERSION__"
+	core_sha256="__CORE_SHA256__"
+	core_name="lib/nextpyp-core"
+	docs="https://nextpyp.app/docs/start/install-web.html"
 
-if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
-  cat <<'EOF'
+	# The same script installs the command-line tools when it is named install-cli, or is
+	# given --cli.
+	profile=""
+	case "$(basename -- "$0")" in
+		install-cli*) profile="--cli" ;;
+	esac
+	for arg in "$@"; do
+		if [ "$arg" = "--cli" ]; then
+			profile="--cli"
+		fi
+	done
+	if [ -n "$profile" ]; then
+		docs="https://nextpyp.app/docs/cli/installation.html"
+		case "${1:-}" in
+			--help | -h)
+				cat << 'USAGE'
+Usage: ./install-cli [--rollback]
+
+Installs the PYP command-line tools (pyp, psp, csp and the others) into the current
+directory. Run it from a directory of its own, not from a nextPYP web install.
+
+  --rollback   Go back to the release that was installed here before.
+  --help       Show this help.
+
+The compute container is shared with a nextPYP web install on this machine when there is
+one (PYP_WEB_INSTALL names it; /opt/nextpyp is looked at by itself). Otherwise it is
+downloaded, about 44 GiB, with progress; a stopped download continues where it was.
+PYP_CONTAINER_SOURCE=/path/to/pyp.sif uses a container you already have.
+PYP_SSH_KEY=true makes an SSH key for submitting jobs to SLURM over SSH.
+PYP_DIST installs from a local copy of a release instead of the release server.
+
+https://nextpyp.app/docs/cli/installation.html
+USAGE
+				return 0
+				;;
+		esac
+	fi
+
+	case "${1:-}" in
+		--help | -h)
+			cat << 'USAGE'
 Usage: ./install [--check] [--print-root-steps] [--dry-run] [--replace]
                [--interactive] [--non-interactive] [--yes]
 
@@ -36,1743 +71,164 @@ Usage: ./install [--check] [--print-root-steps] [--dry-run] [--replace]
   --verify-dist       Check PYP_DIST against SHA256SUMS and change nothing.
   --help              Show this help.
 
-PYP_INSTALL_DEPS=true installs Apptainer and wget as root steps, then continues.
+Run as root (sudo ./install) for a system install with a service account and a systemd
+unit. Run as yourself for a user-mode install that changes nothing outside its directory.
+
+PYP_INSTALL_DEPS=true installs Apptainer and wget from the distribution's packages.
 PYP_STORAGE, PYP_BINDS, PYP_REMOTE, PYP_AUTH, PYP_WEBHOST, PYP_DOMAIN,
 PYP_SLURM_HOST, PYP_SLURM_PATH, PYP_SLURM_LOCAL, PYP_FETCH, PYP_USER_SERVICE,
 PYP_PROFILE, PYP_MIRROR, and PYP_DOWNLOAD_LIMIT choose the install.
-A fresh interactive install downloads the compute container in the background.
+PYP_DIST installs from a local copy of a release instead of the release server.
 
-The installer downloads nextPYP, writes installed.toml, and starts it.
-After that, upgrade with: nextpyp upgrade <version>
+After the install, upgrade with: nextpyp upgrade <version>
 
 https://nextpyp.app/docs/start/install-web.html
 https://nextpyp.app/docs/start/upgrade.html
 https://nextpyp.app/docs/start/operate.html
 https://nextpyp.app/docs/start/security.html
-EOF
-  exit 0
-fi
+USAGE
+			return 0
+			;;
+	esac
 
-# A package owns /usr/bin/nextpyp. The script installer must not replace it.
-if [ -n "${NP_RPM_Q:-}" ]; then
-  if "$NP_RPM_Q" nextpyp >/dev/null 2>&1; then
-    echo "ERROR: This host installed nextPYP from a package."
-    echo "       Use: dnf upgrade nextpyp"
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 8
-  fi
-elif command -v rpm >/dev/null 2>&1 && rpm -q nextpyp >/dev/null 2>&1; then
-  echo "ERROR: This host installed nextPYP from a package."
-  echo "       Use: dnf upgrade nextpyp"
-  echo "       https://nextpyp.app/docs/start/install-web.html"
-  exit 8
-fi
-if [ -n "${NP_DPKG_S:-}" ]; then
-  if "$NP_DPKG_S" nextpyp >/dev/null 2>&1; then
-    echo "ERROR: This host installed nextPYP from a package."
-    echo "       Use: apt install nextpyp"
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 8
-  fi
-elif command -v dpkg >/dev/null 2>&1 && dpkg -s nextpyp >/dev/null 2>&1; then
-  echo "ERROR: This host installed nextPYP from a package."
-  echo "       Use: apt install nextpyp"
-  echo "       https://nextpyp.app/docs/start/install-web.html"
-  exit 8
-fi
+	stop() { # what, why, fix
+		echo "ERROR: $1" >&2
+		echo "       $2" >&2
+		echo "       $3" >&2
+		echo "       $docs" >&2
+		exit "${4:-3}"
+	}
 
-for _np_flag in "$@"; do
-  if [ "$_np_flag" = "--verify-dist" ]; then
-    _np_ops=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    bash -c 'source "$1"; np_verify_dist' _ "$_np_ops"
-    exit $?
-  fi
-done
-unset _np_flag _np_ops
+	case "$(uname -m)" in
+		x86_64) ;;
+		*) stop "This machine is $(uname -m)." "nextPYP is built for x86_64 only." "Install on an x86_64 machine." ;;
+	esac
 
-# Report whether root steps can run without a password prompt. Does not prompt.
-# NP_SUDO replaces sudo in tests. Already-root needs no ticket.
-sudo_preflight() {
-  if [ "$(id -u)" = 0 ]; then
-    echo "sudo: not required (this command is already root)."
-    return 0
-  fi
-  if [ -n "${NP_SUDO:-}" ]; then
-    sudo_bin=$NP_SUDO
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo_bin=sudo
-  else
-    echo "WARN: sudo is not installed."
-    echo "       Stopping and starting nextPYP needs root."
-    echo "       Set PYP_SUDO=doas if this machine uses doas, log in as root with su -, or install in user mode."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    return 0
-  fi
-  # Use `true`, not `-v`. On some hosts NOPASSWD allows commands while
-  # `sudo -n -v` still fails because there is no cached timestamp to validate.
-  if "$sudo_bin" -n true >/dev/null 2>&1; then
-    echo "sudo: ready"
-    return 0
-  fi
-  echo "WARN: sudo needs a password, or this account is not allowed to use it."
-  echo "       Stopping and starting nextPYP needs root, and this check cannot prompt."
-  echo "       Ask IT to allow these commands without a password: systemctl stop nextPYP, systemctl start nextPYP."
-  echo "       Or log in as root with su - and re-run this command, or install in user mode."
-  echo "       https://nextpyp.app/docs/start/install-web.html"
+	stamped=1
+	case "$version" in
+		__TARGET*) stamped=0 ;;
+	esac
+	if [ "$stamped" = 0 ] && [ -z "${PYP_DIST:-}" ]; then
+		stop "This copy of the installer was not made by a release." \
+			"It does not know which version to install." \
+			"Download it from https://nextpyp.app/files/pyp/latest/install, or set PYP_DIST to a local copy of a release." 2
+	fi
+	if [ -n "${PYP_DIST:-}" ] && [ ! -d "$PYP_DIST" ]; then
+		stop "PYP_DIST is not a directory." "Got: $PYP_DIST" "Set PYP_DIST to the folder that holds a release." 2
+	fi
+
+	sha256_of() { # file
+		if command -v sha256sum > /dev/null 2>&1; then
+			sha256sum "$1" | cut -d' ' -f1
+		elif command -v shasum > /dev/null 2>&1; then
+			shasum -a 256 "$1" | cut -d' ' -f1
+		elif command -v openssl > /dev/null 2>&1; then
+			openssl dgst -sha256 "$1" | sed 's/^.* //'
+		else
+			echo none
+		fi
+	}
+
+	here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || stop "Cannot find this script's directory." "dirname of $0 failed." "Run it as ./install."
+	work=""
+	cleanup() {
+		if [ -n "$work" ] && [ -d "$work" ]; then
+			rm -rf -- "${work:?}"
+		fi
+	}
+	trap cleanup EXIT
+	trap 'cleanup; trap - INT; kill -INT $$' INT
+	trap 'cleanup; exit 143' TERM HUP
+
+	# The program of this release: beside this script, in PYP_DIST, or downloaded.
+	if [ -f "$here/$core_name" ]; then
+		core="$here/$core_name"
+	elif [ -n "${PYP_DIST:-}" ] && [ -f "$PYP_DIST/$core_name" ]; then
+		core="$PYP_DIST/$core_name"
+	elif [ -n "${PYP_DIST:-}" ]; then
+		stop "$core_name is not in $PYP_DIST." \
+			"That folder is not a complete copy of a release." \
+			"Copy the whole release directory, then run ./install again."
+	else
+		url="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}/$core_name"
+		case "$url" in
+			https://* | http://127.0.0.1[:/]* | http://localhost[:/]*) ;;
+			*) stop "Refusing to download over a connection that is not HTTPS." "Got: $url" "Set PYP_MIRROR to an https:// address." 2 ;;
+		esac
+		work=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-install.XXXXXXXX") || stop "Cannot create a temporary directory." "mktemp failed in ${TMPDIR:-/tmp}." "Set TMPDIR to a writable directory."
+		core="$work/nextpyp"
+		echo "Downloading the nextPYP installer program ($version)"
+		rc=0
+		if command -v curl > /dev/null 2>&1; then
+			curl -fsSL --retry 3 --connect-timeout 30 -o "$core" "$url" || rc=$?
+		elif command -v wget > /dev/null 2>&1; then
+			wget -q --tries=3 --timeout=30 -O "$core" "$url" || rc=$?
+		else
+			stop "Neither curl nor wget is installed." \
+				"The installer downloads the release with one of them." \
+				"Install curl or wget, or set PYP_DIST to a local copy of a release."
+		fi
+		if [ "$rc" != 0 ] || [ ! -s "$core" ]; then
+			stop "Could not download $url." \
+				"The download tool exited with status $rc." \
+				"Check the network and any proxy settings (https_proxy), then run ./install again." 4
+		fi
+	fi
+
+	# The hash stamped into this script is what ties the program to this release.
+	case "$core_sha256" in
+		__CORE*)
+			if [ -z "${PYP_DIST:-}" ]; then
+				stop "This copy of the installer carries no hash for its program." \
+					"It was not made by a release." \
+					"Download ./install again from the release server." 5
+			fi
+			;;
+		*)
+			have=$(sha256_of "$core")
+			if [ "$have" = none ]; then
+				stop "No SHA-256 tool is installed." \
+					"The installer program cannot be checked without sha256sum, shasum or openssl." \
+					"Install coreutils, then run ./install again."
+			fi
+			if [ "$have" != "$core_sha256" ]; then
+				stop "The installer program does not match this installer." \
+					"Expected SHA-256 $core_sha256, got $have." \
+					"Download ./install and its files again; do not mix files of two releases." 5
+			fi
+			;;
+	esac
+
+	# A copy outside the release directory may sit on a filesystem mounted noexec.
+	if [ ! -x "$core" ]; then
+		if [ -z "$work" ]; then
+			work=$(mktemp -d "${TMPDIR:-/tmp}/nextpyp-install.XXXXXXXX") || stop "Cannot create a temporary directory." "mktemp failed in ${TMPDIR:-/tmp}." "Set TMPDIR to a writable directory."
+		fi
+		if [ "$core" != "$work/nextpyp" ]; then
+			cp -- "$core" "$work/nextpyp" || stop "Cannot copy the installer program." "cp to $work failed." "Set TMPDIR to a writable directory."
+			core="$work/nextpyp"
+		fi
+		chmod 0755 "$core"
+	fi
+	if ! "$core" version > /dev/null 2>&1; then
+		stop "The installer program does not run on this machine." \
+			"$core could not be started. A temporary directory mounted noexec is the usual reason." \
+			"Set TMPDIR to a directory that allows programs to run, then run ./install again."
+	fi
+
+	for arg in "$@"; do
+		if [ "$arg" = "--verify-dist" ]; then
+			[ -n "${PYP_DIST:-}" ] || stop "--verify-dist needs PYP_DIST." "No local copy of a release was named." "Set PYP_DIST to the folder to check." 2
+			"$core" verify-dist "$PYP_DIST"
+			return $?
+		fi
+	done
+
+	# Not exec: the temporary copy is removed when the program returns.
+	rc=0
+	# shellcheck disable=SC2086 # $profile is empty or one word
+	"$core" install $profile --version "$version" "$@" || rc=$?
+	return "$rc"
 }
 
-if [ "${1:-}" = "--check" ]; then
-  apparmor_hint
-  sudo_preflight
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_require_arch' _ "$ops_lib" || exit $?
-    bash -c 'source "$1"; np_require_apptainer' _ "$ops_lib" || exit $?
-  elif ! command -v apptainer >/dev/null 2>&1; then
-    echo "ERROR: Apptainer is not installed."
-    echo "       nextPYP runs inside an Apptainer container."
-    echo "       Install Apptainer, then re-run: ./install --check"
-    echo "       Or re-run ./install with PYP_INSTALL_DEPS=true to install Apptainer and wget."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  if ! command -v wget >/dev/null 2>&1 && ! command -v curl >/dev/null 2>&1; then
-    echo "ERROR: Neither wget nor curl is installed."
-    echo "       The installer downloads the release with one of them."
-    echo "       Install wget, then re-run: ./install --check"
-    echo "       Or re-run ./install with PYP_INSTALL_DEPS=true to install Apptainer and wget."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  if ! command -v systemctl >/dev/null 2>&1; then
-    echo "WARN: systemctl was not found. nextPYP can still be started by hand."
-  fi
-  if command -v sha256sum >/dev/null 2>&1; then
-    echo "Installer SHA-256: $(sha256sum "$0" | awk '{ print $1 }')"
-    echo "Compare it with the hash on the documentation site, not the file server."
-  fi
-  if [ -n "${PYP_DOMAIN:-}" ]; then
-    ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    if [ -f "$ops_lib" ]; then
-      bash -c 'source "$1"; np_warn_private_domain "$2"' _ "$ops_lib" "$PYP_DOMAIN" || true
-    fi
-  fi
-  echo "Preflight passed. Nothing was changed."
-  exit 0
-fi
-
-# build-time settings (to be filled in by a build script)
-version="__TARGET_VERSION__"
-tva=__TARGET
-tvb=_VERSION__
-
-# check for a local distribution folder instead of the public URL
-if [ -n "$PYP_DIST" ]; then
-
-  if [ ! -d "$PYP_DIST" ]; then
-    echo "Folder not found: $PYP_DIST"
-    exit 1
-  fi
-
-  # A release bundle carries a released installer, so the real version is recorded.
-  # A developer checkout has no version, and that install is "testing".
-  if [ "$version" = "$tva$tvb" ]; then
-    version="testing"
-  fi
-fi
-
-# Release mode downloads from the public URL, so the build must have set a version.
-# A plan view from a checkout that already has its library needs no version.
-check_built_version() {
-  if [ -z "$PYP_DIST" ] && [ "$version" = "$tva$tvb" ]; then
-    echo "No version set by the build process."
-    exit 1
-  fi
-}
-
-# The planner and the wizard are lib/nextpyp-ops.sh and lib/nextpyp-phase2.sh.
-# A release directory already has these files. A copy that only brought
-# ./install fetches them before any question, so the wizard can run.
-scriptdir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-fetch_installer_file() { # path relative to the installer
-  dest="$scriptdir/$1"
-  if [ -f "$dest" ]; then
-    return 0
-  fi
-  mkdir -p "$(dirname "$dest")"
-  if [ -n "${PYP_DIST:-}" ]; then
-    if [ ! -f "$PYP_DIST/$1" ]; then
-      echo "ERROR: $1 is not next to this installer."
-      echo "       It is also missing from $PYP_DIST."
-      echo "       The wizard and nextpyp config need this file."
-      echo "       https://nextpyp.app/docs/start/install-web.html"
-      exit 3
-    fi
-    cp -f "$PYP_DIST/$1" "$dest"
-    return 0
-  fi
-  url="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}/$1"
-  echo "Fetching $1"
-  dlrc=0
-  if command -v wget >/dev/null 2>&1; then
-    wget -q -O "$dest.partial" --timeout=20 --tries=2 "$url" || dlrc=$?
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fsS -o "$dest.partial" --max-time 60 "$url" || dlrc=$?
-  else
-    echo "ERROR: $1 is not next to this installer."
-    echo "       Neither wget nor curl is installed, so it could not be fetched."
-    echo "       Install wget, or set PYP_DIST to a release directory that contains $1."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  if [ "$dlrc" != 0 ] || [ ! -s "$dest.partial" ]; then
-    rm -f "$dest.partial"
-    echo "ERROR: $1 is not next to this installer, and $url was not available."
-    echo "       The wizard and nextpyp config need this file."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-  mv -f "$dest.partial" "$dest"
-}
-
-# Both plan views need only the library. A lone ./install fetches it first,
-# so these work from a fresh download as well as from a release directory.
-if [ "${1:-}" = "--print-root-steps" ] || [ "${1:-}" = "--dry-run" ]; then
-  if [ ! -f "$scriptdir/lib/nextpyp-ops.sh" ]; then
-    check_built_version
-  fi
-  fetch_installer_file "lib/nextpyp-ops.sh"
-  fetch_installer_file "lib/nextpyp-phase2.sh"
-  plan_fn=np_install_root_steps
-  if [ "$1" = "--dry-run" ]; then
-    plan_fn=np_install_dry_run
-  fi
-  NP_HERE=$(pwd) exec bash -c 'source "$1"; "$2"' _ "$scriptdir/lib/nextpyp-ops.sh" "$plan_fn"
-fi
-
-check_built_version
-
-# exit the installer if any command fails
-set -e
-
-
-# gather info about the local environment
-here=$(pwd)
-ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-if [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_require_arch' _ "$ops_lib"
-fi
-if [ -n "$PYP_DIST" ]; then
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_verify_installer "$2" "$3" "$4"' _ "$ops_lib" "$PYP_DIST/SHA256SUMS" "$0" "$version"
-  fi
-fi
-apparmor_hint
-
-# The transcript redirect below is bash syntax. Debian and Ubuntu use dash as
-# /bin/sh, and dash parses the whole if before deciding to skip it.
-if [ -z "${BASH_VERSION:-}" ] && command -v bash >/dev/null 2>&1; then
-  exec bash "$0" "$@"
-fi
-
-for _np_arg in "$@"; do
-  case "$_np_arg" in
-    --interactive) PYP_WIZARD=1; export PYP_WIZARD ;;
-    --non-interactive) PYP_NONINTERACTIVE=1; export PYP_NONINTERACTIVE ;;
-    --yes) PYP_YES=1; export PYP_YES ;;
-    --replace|--force) NP_FORCE=1; export NP_FORCE ;;
-  esac
-done
-unset _np_arg
-
-# Record the run when this shell is bash. --help and --check exit before this.
-if [ -n "$BASH_VERSION" ] && [ -z "${NP_INSTALL_LOG:-}" ]; then
-  mkdir -p "$here/logs"
-  chmod 0750 "$here/logs" 2>/dev/null || true
-  NP_INSTALL_LOG="$here/logs/install-$(date -u +%Y%m%dT%H%M%SZ).log"
-  export NP_INSTALL_LOG
-  touch "$NP_INSTALL_LOG"
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_trim_transcripts "$2"' _ "$ops_lib" "$here/logs"
-  fi
-  echo "This is the nextPYP installation."
-  echo "This is the nextPYP installation." >> "$NP_INSTALL_LOG"
-  echo "Transcript: $NP_INSTALL_LOG"
-  # stdbuf -o0: sed and tee otherwise fill a block buffer, so the next line
-  # (and every wizard prompt) stays invisible while the install waits for input.
-  if command -v stdbuf >/dev/null 2>&1; then
-    exec > >(stdbuf -o0 sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | stdbuf -o0 tee -a "$NP_INSTALL_LOG") 2>&1
-  else
-    exec > >(sed -E 's#([A-Za-z][A-Za-z0-9+.-]*://)[^/@[:space:]]+:[^/@[:space:]]+@#\1(redacted)@#g' | tee -a "$NP_INSTALL_LOG") 2>&1
-  fi
-  # The log writer is a background pipeline. Without this, exit can kill it
-  # before "Nothing to do" reaches the terminal or the log.
-  NP_TRANSCRIPT_PID=$!
-  trap 'exec >&- 2>&- || true; wait "$NP_TRANSCRIPT_PID" || true' EXIT
-fi
-
-if command -v flock >/dev/null 2>&1; then
-  exec 9>"$here/.install.lock"
-  if ! flock -n 9; then
-    echo "ERROR: Another install is running."
-    echo "       Lock: $here/.install.lock"
-    echo "       Wait for it to finish, or remove the lock if nothing is running."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 8
-  fi
-fi
-
-# An interrupted upgrade left files half-moved. Restore them before deciding
-# that this install is already finished.
-if [ -f "$here/.swap-in-progress" ]; then
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  NP_HERE="$here" bash -c 'source "$1"; np_recover_journal' _ "$ops_lib"
-fi
-
-# An install that recorded a version is upgraded with nextpyp upgrade, which
-# swaps files instead of overwriting them. Running this script again would
-# replace a live container under running jobs. --replace does that replacement.
-if [ -f "$here/installed.toml" ] && [ "${NP_FORCE:-}" != 1 ]; then
-  echo "nextPYP is already installed. Nothing to do."
-  echo "       The version record is $here/installed.toml."
-  echo "       Run nextpyp doctor for a full check, or ./install --replace to replace the program files."
-  echo "       To upgrade, run: nextpyp upgrade <version>"
-  echo "       https://nextpyp.app/docs/start/upgrade.html"
-  exit 0
-fi
-
-# An install from before installed.toml still has its program files. Continuing
-# would leave them in place. This runs before the wizard, including after a
-# re-exec into the install directory and for --non-interactive.
-if [ "${NP_FORCE:-}" != 1 ] && [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_refuse_older_install "$2"' _ "$ops_lib" "$here" || exit $?
-fi
-
-# A second tree on a machine that already has /opt/nextpyp is a different install.
-canon_link="${NP_CANON_LINK:-/opt/nextpyp}"
-if [ -L "$canon_link" ]; then
-  canon_target=$(readlink "$canon_link")
-  if [ "$here" != "$canon_target" ] && [ "${PYP_NEW_INSTALL:-}" != "true" ]; then
-    echo "ERROR: This host already has nextPYP at $canon_target."
-    echo "       This installer is running in $here."
-    echo "       Upgrade the existing install with nextpyp upgrade, or set PYP_NEW_INSTALL=true to install a second copy."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 8
-  fi
-fi
-
-# The wizard is lib/nextpyp-phase2.sh, loaded by lib/nextpyp-ops.sh.
-fetch_installer_file "lib/nextpyp-ops.sh"
-fetch_installer_file "lib/nextpyp-phase2.sh"
-fetch_installer_file "nextpyp-config"
-chmod a+r "$scriptdir/lib/nextpyp-ops.sh" "$scriptdir/lib/nextpyp-phase2.sh" "$scriptdir/nextpyp-config"
-chmod a+x "$scriptdir/nextpyp-config"
-ops_lib=$scriptdir/lib/nextpyp-ops.sh
-if [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_wizard_maybe "$2"' _ "$ops_lib" "$here" || exit $?
-  if [ -f "$here/.wizard.env" ]; then
-    set -a
-    . "$here/.wizard.env"
-    set +a
-  fi
-  # The wizard sets PYP_FETCH=background. Adopting an existing tree skips the
-  # wizard, and the command-line default would then wait for the 44 GiB file.
-  if [ -z "${PYP_FETCH:-}" ]; then
-    fetch_mode=$(bash -c 'source "$1"; np_fetch_mode "$2"' _ "$ops_lib" "$here")
-    if [ "$fetch_mode" = "background" ]; then
-      PYP_FETCH=background
-      export PYP_FETCH
-      echo "This install already has its folders. The compute container downloads in the background."
-      echo "Set PYP_FETCH=wait to download it before the installer exits."
-    fi
-  fi
-  # The same directory can show up as two strings, for example with a ".." in the path.
-  # Copying the installer onto itself then fails, and the questions would be asked again.
-  install_elsewhere=0
-  if [ -n "${PYP_INSTALL_DIR:-}" ] && [ "$PYP_INSTALL_DIR" != "$here" ]; then
-    install_elsewhere=1
-    if [ -d "$PYP_INSTALL_DIR" ] && [ "$PYP_INSTALL_DIR" -ef "$here" ]; then
-      install_elsewhere=0
-    fi
-  fi
-  if [ "$install_elsewhere" = 1 ]; then
-    mkdir -p "$PYP_INSTALL_DIR/lib"
-    cp -f "$0" "$PYP_INSTALL_DIR/install"
-    cp -f "$ops_lib" "$PYP_INSTALL_DIR/lib/nextpyp-ops.sh"
-    if [ -f "$(dirname "$ops_lib")/nextpyp-phase2.sh" ]; then
-      cp -f "$(dirname "$ops_lib")/nextpyp-phase2.sh" "$PYP_INSTALL_DIR/lib/nextpyp-phase2.sh"
-    fi
-    if [ -f "$(dirname "$0")/nextpyp-config" ]; then
-      cp -f "$(dirname "$0")/nextpyp-config" "$PYP_INSTALL_DIR/nextpyp-config"
-    fi
-    # Command-line installs skip the wizard, so there is no .wizard.env to copy.
-    if [ -f "$here/.wizard.env" ]; then
-      cp -f "$here/.wizard.env" "$PYP_INSTALL_DIR/.wizard.env"
-    fi
-    cd "$PYP_INSTALL_DIR"
-    # The questions were just answered. --interactive is still set, so starting
-    # again in the install directory would ask every question a second time.
-    NP_WIZARD_RAN=1 exec bash "$PYP_INSTALL_DIR/install" "$@"
-  fi
-fi
-
-echo "Installing nextPYP $version at: $here"
-
-# A fresh install that did not go through the wizard. Name the defaults that differ.
-if [ "${PYP_WIZARD_DONE:-}" != 1 ] && [ "${NP_PACKAGE:-}" != 1 ] && [ ! -f "$here/config.toml" ] && [ ! -d "$here/local" ] && [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_cli_defaults_note' _ "$ops_lib" || true
-fi
-
-if [ "${PYP_INSTALL_DEPS:-}" = "true" ]; then
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ -f "$ops_lib" ]; then
-    NP_HERE="$here" bash -c 'source "$1"; np_run_install_deps' _ "$ops_lib"
-  fi
-fi
-ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-if [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_require_apptainer' _ "$ops_lib" || exit $?
-fi
-
-hereLocalDir="$here/local"
-hereSharedDataDir="$here/shared"
-hereSharedExecDir="$here/sharedExec"
-
-
-folder_owner() { #(path)
-  stat -c '%U' -L "$1"
-}
-folder_group() { #(path)
-  stat -c '%G' -L "$1"
-}
-
-storage_capacity() { #(path)
-  df -Pk "$1" | tail -n 1 | awk '{print $2}'
-}
-
-storage_free_space() { #(path)
-  df -Pk "$1" | tail -n 1 | awk '{print $4}'
-}
-
-kib_to_gib() { #(kib)
-  echo "$1" | awk '{ printf "%.1f", $1 / 1024 / 1024 }'
-}
-
-check_capacity() { #(path, pathDesc, minKiB, minDesc, settingName, overrideName)
-  capacityKiB=$(storage_capacity "$1")
-  if [ "$capacityKiB" -lt "$3" ]; then
-    capacityGiB=$(kib_to_gib "$capacityKiB")
-    echo "WARNING: $1 is on a storage device with less than $4 of total capacity."
-    echo "         It has $capacityGiB GiB total capacity."
-    echo "         You can install nextPYP using this location for the '$2' folder,"
-    echo "         but you may run out of space after a while."
-    echo ""
-    echo "         To choose another location for the '$2' folder that has more capacity,"
-    echo "         use the $5 installation option."
-    echo ""
-    echo "         Or, to install here anyway, override this warning by adding the following option"
-    echo "         to your installation command:"
-    echo "           $6=true"
-    exit 1
-  fi
-}
-
-
-hereOwner=$(folder_owner "$here")
-
-# A file root creates must stay owned by root. nobody means the export squashes root.
-reject_root_squash() { #(existing directory)
-  owner=""
-  if [ -n "${NP_STAT_OWNER:-}" ]; then
-    owner=$NP_STAT_OWNER
-  elif [ "$(id -u)" = 0 ] && [ -d "$1" ]; then
-    probe="$1/.np-squash-probe.$$"
-    : > "$probe" 2>/dev/null || return 0
-    owner=$(stat -c '%U' "$probe" 2>/dev/null || true)
-    rm -f "$probe"
-  else
-    return 0
-  fi
-  case "$owner" in
-    nobody|nfsnobody)
-      echo "ERROR: Root is squashed to $owner on $1."
-      echo "       This export uses root_squash, so mkdir and chown by root cannot set ownership."
-      echo "       Ask the storage administrator to export $1 with no_root_squash, or to create the folder and give it to the administrator account."
-      echo "       https://nextpyp.app/docs/start/install-web.html"
-      exit 3
-      ;;
-  esac
-}
-
-# Create a folder that the caller named but that does not exist yet.
-# Used only when PYP_CREATE=true. Owner and group are applied as root.
-# 0: the folder exists. 1: it is missing and PYP_CREATE is not true.
-# 2: PYP_CREATE is true and mkdir or chown failed. The reason is already printed.
-create_missing_dir() { #(path, owner, group)
-  if [ -d "$1" ]; then
-    return 0
-  fi
-  if [ "$PYP_CREATE" != "true" ]; then
-    return 1
-  fi
-  echo "Creating $1"
-  ancestor=$1
-  while [ ! -d "$ancestor" ] && [ "$ancestor" != "/" ]; do
-    ancestor=$(dirname "$ancestor")
-  done
-  reject_root_squash "$ancestor"
-  create_err=$(mkdir -p "$1" 2>&1) || {
-    echo "ERROR: Could not create $1."
-    if [ -n "$create_err" ]; then
-      echo "       $create_err"
-    fi
-    echo "       PYP_CREATE=true was set, and creating the folder failed."
-    echo "       Create $1 as an account that can, give it to $(id -un), then run ./install again."
-    return 2
-  }
-  if [ "$(id -u)" = 0 ] && [ -n "$2" ]; then
-    chown "$2:$3" "$1" || {
-      echo "ERROR: Created $1, but could not give it to $2:$3."
-      return 2
-    }
-  fi
-  return 0
-}
-
-# Stop when a named folder is missing. A failed create already printed its reason.
-require_named_dir() { #(path, owner, group, label, variable name)
-  create_missing_dir "$1" "$2" "$3" && return 0
-  if [ "$?" = 1 ]; then
-    echo "ERROR: $4 given by $5 not found"
-    echo "       $5=$1"
-    echo "       Create it, or re-run with PYP_CREATE=true."
-  fi
-  exit 1
-}
-
-
-# determine what capabilities we have
-whoami=$(whoami)
-if [ "$whoami" = "root" ]; then
-
-  if [ -z "${SUDO_USER:-}" ] && [ -z "${PYP_ADMIN:-}" ] && [ "${PYP_ALLOW_ROOT_OWNER:-}" != "true" ]; then
-    ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    if [ -t 0 ] && [ -f "$ops_lib" ]; then
-      PYP_ADMIN=$(bash -c 'source "$1"; np_prompt_admin_owner' _ "$ops_lib") || true
-      export PYP_ADMIN
-    fi
-    if [ -z "${PYP_ADMIN:-}" ]; then
-      echo "ERROR: This install is running as root, and no everyday login was named."
-      echo "       Program files should belong to an administrator, not to root."
-      echo "       Re-run with PYP_ADMIN=<login>, or with PYP_ALLOW_ROOT_OWNER=true to keep root ownership."
-      echo "       https://nextpyp.app/docs/start/install-web.html"
-      exit 8
-    fi
-  fi
-  admin="${SUDO_USER:-${PYP_ADMIN:-}}"
-
-  echo "Installing in root mode (admin=$admin): Will integrate with OS"
-  oscaps="root"
-
-  if ! command -v getent >/dev/null 2>&1; then
-    echo "ERROR: getent is not installed."
-    echo "       Account lookup needs it so directory accounts are found, not only local files."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 3
-  fi
-
-  # get the username for the service account
-  if [ -n "$PYP_USER" ]; then
-    username="$PYP_USER"
-    # The wizard records the name before the account exists. Create it here,
-    # with a group of the same name, the way a fresh nextpyp account is created.
-    if ! getent passwd "$username" >/dev/null 2>&1; then
-      echo "Creating service account $username"
-      if [ -n "$PYP_GROUP" ] && [ "$PYP_GROUP" != "$username" ]; then
-        if ! getent group "$PYP_GROUP" >/dev/null 2>&1; then
-          echo "Creating service group $PYP_GROUP"
-          groupadd --system "$PYP_GROUP"
-        fi
-        useradd --system --gid "$PYP_GROUP" --shell /usr/sbin/nologin "$username"
-      else
-        useradd --system --user-group --shell /usr/sbin/nologin "$username"
-      fi
-    fi
-  # no username explicitly set: try to get it from the shared folder
-  elif [ -d "$hereSharedDataDir" ]; then
-    username=$(folder_owner "$hereSharedDataDir")
-    echo "Found existing nextPYP service account $username"
-  elif [ "$PYP_CREATE" = "true" ]; then
-    username="nextpyp"
-    if ! getent passwd "$username" >/dev/null 2>&1; then
-      echo "Creating service account $username"
-      useradd --system --user-group --shell /usr/sbin/nologin "$username"
-    fi
-    echo "Using service account $username"
-  else
-    echo "ERROR: No PYP_USER set."
-    echo "       Re-run with PYP_USER=nextpyp, or with PYP_CREATE=true to create that account."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 1
-  fi
-
-  # get the groupname for the service account
-  if [ -n "$PYP_GROUP" ]; then
-    groupname="$PYP_GROUP"
-    if ! getent group "$groupname" >/dev/null 2>&1; then
-      echo "Creating service group $groupname"
-      groupadd --system "$groupname"
-    fi
-  # no groupname explicitly set: try to get it from the shared folder
-  elif [ -d "$hereSharedDataDir" ]; then
-    groupname=$(folder_group "$hereSharedDataDir")
-    echo "Found existing nextPYP service group $groupname"
-  # see if the username is also a valid groupname
-  elif getent group "$username" >/dev/null 2>&1; then
-    groupname=$username
-  else
-    echo "ERROR: $username has no group of the same name."
-    echo "       Re-run and choose a service group, or set PYP_GROUP."
-    echo "       https://nextpyp.app/docs/start/install-web.html"
-    exit 1
-  fi
-
-  # make sure the service account doesn't own the installation folder
-  if [ "$hereOwner" != "root" ] && [ "$hereOwner" != "$admin" ]; then
-    echo "ERROR: The installation folder is owned by $hereOwner,"
-    echo "       but it should be owned by root or the administrator $admin"
-    exit 1
-  fi
-
-  echo "Installing for service account $username in group $groupname ..."
-
-  # install binaries to the OS bin dir. A read-only /usr/bin uses /usr/local/bin.
-  bindir=/usr/bin
-  if [ "${NP_BIN_READONLY:-}" = 1 ]; then
-    bindir=/usr/local/bin
-  elif command -v findmnt >/dev/null 2>&1; then
-    opts=$(findmnt -T /usr/bin -no OPTIONS 2>/dev/null || true)
-    case ",$opts," in
-      *,ro,*) bindir=/usr/local/bin ;;
-    esac
-  fi
-  if [ "$bindir" != /usr/bin ]; then
-    echo "WARN: /usr/bin is read-only. Installing commands in $bindir."
-    case ":$PATH:" in
-      *":$bindir:"*) echo "$bindir is on PATH." ;;
-      *) echo "WARN: $bindir is not on PATH. Add it, or the nextpyp command will not be found." ;;
-    esac
-  fi
-
-  # get the home folder for the serivce account
-  home=$(getent passwd "$username" | cut -d: -f6)
-
-else
-
-  echo "Installing in user mode: Will not integrate with OS"
-  oscaps="user"
-
-  username="$whoami"
-  groupname="$username"
-
-  echo "Installing as current account $username ..."
-
-  # "install" binaries here
-  bindir="$here"
-
-  home="$HOME"
-
-  # if doing a new install, use here as the storage folder
-  # assume the install is new if there's no local folder here
-  if [ ! -e "$hereLocalDir" ] && [ -z "${PYP_STORAGE:-}" ]; then
-    PYP_STORAGE="$here"
-  fi
-fi
-
-
-# NOTE: shared logic with uninstall script: keep in sync!
-folder_owner_type() { #(owner), reads: admin, username
-  if [ "$1" = "root" ]; then
-    echo "root"
-  elif [ "$1" = "$admin" ]; then
-    echo "admin"
-  elif [ "$1" = "$username" ]; then
-    echo "service"
-  else
-    echo "other"
-  fi
-}
-
-# NOTE: shared logic with uninstall script: keep in sync!
-folder_do() { #(path), reads: admin, oscaps, username
-  owner=$(folder_owner "$1")
-  if [ "$oscaps" = "root" ]; then
-    type=$(folder_owner_type "$owner")
-    if [ "$type" = "root" ]; then
-      echo
-    elif [ "$type" = "admin" ]; then
-      echo sudo -u "$admin"
-    elif [ "$type" = "service" ]; then
-      echo sudo -u "$username"
-    else
-      # some other user: this is an error
-      >&2 echo "ERROR: folder $1 owned by unrecognized user $owner"
-      exit 1
-    fi
-  else
-    if [ "$owner" = "$username" ]; then
-      echo
-    else
-      >&2 echo "ERROR: folder $1 owned by some other user $owner, instead of you: $username"
-      exit 1
-    fi
-  fi
-}
-
-
-hereDo=$(folder_do "$here")
-
-
-# Stop before creating a folder the account cannot reach. mkdir -p then names the
-# first private parent, which is not the folder this install is creating.
-refuse_unreachable() { #(path, account); reads ops_lib
-  [ -f "${ops_lib:-}" ] || return 0
-  blocked=$(NP_ENTER_AS="${NP_ENTER_AS:-}" bash -c 'source "$1"; np_blocked_ancestor "$2" "$3"' _ "$ops_lib" "$(dirname "$1")" "$2") || blocked=
-  if [ -n "$blocked" ]; then
-    bash -c 'source "$1"; np_mkdir_unreachable "$2" "$3" "$4"' _ "$ops_lib" "$1" "$2" "$blocked"
-    exit 1
-  fi
-}
-
-
-mkdir_owned() { #(path, owner, group, chmod ops); reads oscaps, admin, username
-
-  # A dangling symlink, or a symlink to itself, is not a directory. mkdir then
-  # stops with "File exists". A link to a directory is kept: that is the data.
-  if [ -L "$1" ] && [ ! -d "$1" ]; then
-    if [ -e "$1" ]; then
-      echo "ERROR: $1 is a symlink to $(readlink -- "$1"), which is not a directory."
-      echo "       Remove that symlink, then re-run ./install."
-      exit 1
-    fi
-    echo "Replacing broken symlink $1 -> $(readlink -- "$1")"
-    rm -f -- "$1"
-  elif [ -e "$1" ] && [ ! -d "$1" ]; then
-    echo "ERROR: $1 exists and is not a directory."
-    echo "       Remove it, then re-run ./install."
-    exit 1
-  fi
-
-  # look for an existing folder first
-  if [ -d "$1" ]; then
-    echo "Using existing folder $1"
-
-    # check ownership tho
-    folderOwner=$(folder_owner "$1")
-    if [ "$folderOwner" != "$2" ]; then
-      echo "ERROR: existing folder $1 is owned by $folderOwner, but it should be owned by $2"
-      echo "       Fix the ownership, or choose a different path, then re-run ./install."
-      exit 1
-    fi
-
-  else
-
-    # folder doesn't exist: we need to create it
-    # why, oh why is creating folders so difficult?!? T_T
-
-    parent=$(dirname "$1")
-    parentOwner=$(folder_owner "$parent")
-
-    if [ "$oscaps" = "root" ]; then
-      reject_root_squash "$parent"
-      parentType=$(folder_owner_type "$parentOwner")
-      if [ "$parentType" = "root" ]; then
-
-        # if a folder is owned by root, then things like chown should work normally
-        mkdir -p "$1"
-        if [ "$2" != "root" ]; then
-          chown "$2:$3" "$1"
-        fi
-        if [ -n "$4" ]; then
-          chmod "$4" "$1"
-        fi
-
-      elif [ "$parentType" = "admin" ]; then
-
-        if [ "$2" = "root" ]; then
-
-          echo "ERROR: can't create folder owned by root in a folder owned by an admin"
-          exit 1
-
-        elif [ "$2" = "$admin" ]; then
-
-          # can just create folder as admin
-          sudo -u "$admin" mkdir -p "$1"
-          if [ -n "$4" ]; then
-            sudo -u "$admin" chmod "$4" "$1"
-          fi
-
-        elif [ "$2" = "$username" ]; then
-
-          # if a folder is owned by admin and we need the folder to be owned by the service account,
-          # then chown might not work (networked filesystems, etc)
-          # so we have to resort to temporary permission tricks
-
-          # The service account has to walk every folder above this one. Say which
-          # folder stops it before opening the parent, so a failure leaves the mode alone.
-          refuse_unreachable "$1" "$username"
-
-          # first, backup the parent folder permissions and allow write access to others
-          backup=$(stat --format '%a' "$parent")
-          sudo -u "$admin" chmod go+wx "$parent"
-
-          # then, create the folder as the service account
-          create_err=$(sudo -u "$username" mkdir -p "$1" 2>&1) || {
-            sudo -u "$admin" chmod "$backup" "$parent" || true
-            echo "ERROR: Could not create $1 as $username."
-            if [ -n "$create_err" ]; then
-              echo "       $create_err"
-            fi
-            exit 1
-          }
-
-          # restore the original permissions
-          sudo -u "$admin" chmod "$backup" "$parent"
-
-          if [ -n "$4" ]; then
-            sudo -u "$username" chmod "$4" "$1"
-          fi
-
-        else
-          echo "ERROR: unrecognized target owner $2"
-          exit 1
-        fi
-
-      elif [ "$parentType" = "service" ]; then
-
-        if [ "$2" = "$username" ]; then
-
-          # easy peasy
-          refuse_unreachable "$1" "$username"
-          create_err=$(sudo -u "$username" mkdir -p "$1" 2>&1) || {
-            echo "ERROR: Could not create $1 as $username."
-            if [ -n "$create_err" ]; then
-              echo "       $create_err"
-            fi
-            exit 1
-          }
-          if [ -n "$4" ]; then
-            sudo -u "$username" chmod "$4" "$1"
-          fi
-
-        else
-          echo "ERROR: can't create folder owned by $2 in a folder owned by the service account"
-          exit 1
-        fi
-
-      else
-        # some other user: this is an error
-        echo "ERROR: folder $1 owned by unrecognized user $parentOwner"
-        exit 1
-      fi
-
-    else # oscaps = "user"
-
-      if [ "$parentOwner" = "$username" ]; then
-
-        # all we can do here is be a regular user
-        mkdir -p "$1"
-        # A setgid parent keeps its lab group. Apply $3 when we can so
-        # user-processors is not left on a shared group by accident.
-        if [ -n "${3:-}" ]; then
-          chgrp "$3" "$1" 2>/dev/null || true
-        fi
-        if [ -n "$4" ]; then
-          chmod "$4" "$1"
-        fi
-
-      else
-        echo "ERROR: folder $1 owned by some other user $parentOwner, instead of you: $username"
-        exit 1
-      fi
-
-    fi
-
-    echo "Created folder $1"
-  fi
-}
-
-
-if [ "$oscaps" = "root" ]; then
-
-  # in root mode, save the installation folder somewhere canonical, so we can find it again later
-  canondir="/opt/nextpyp"
-  if [ "$here" = "$canondir" ]; then
-    # as luck would have it, we're already installing into the canonical location
-    true
-  elif [ -L "$canondir" ]; then
-    # already a symbolic link here, overwrite it
-    rm "$canondir"
-    ln -s "$here" "$canondir"
-  elif [ -e "$canondir" ]; then
-    # something else installed here, panic!
-    echo "Failed to create installdir symlink at $canondir, something else already exists there"
-    exit 1
-  else
-    # nothing in canondir yet, create the link
-    ln -s "$here" "$canondir"
-  fi
-fi
-
-
-# look for storage folder settings, which creates the other folders as sub-folders
-if [ -n "$PYP_STORAGE" ]; then
-
-  require_named_dir "$PYP_STORAGE" "${admin:-$username}" "${admin:-$username}" "Storage folder" "PYP_STORAGE"
-
-  storageDir="$PYP_STORAGE"
-  echo "Installing storage to folder: $storageDir"
-
-  # check ownership of the storage folder
-  storageOwner=$(folder_owner "$storageDir")
-  storageGroup=$(folder_group "$storageDir")
-  echo "  user=$storageOwner   group=$storageGroup"
-  if [ "$oscaps" = "root" ]; then
-    if [ "$storageOwner" != "root" ] && [ "$storageOwner" != "$admin" ]; then
-      echo "ERROR: The storage folder is owned by $storageOwner,"
-      echo "       but it should be owned by root or the administrator $admin"
-      exit 1
-    fi
-  else # oscaps = "user"
-    if [ "$storageOwner" != "$username" ]; then
-      echo "ERROR: The storage folder is owned by $storageOwner,"
-      echo "       but it should be owned your account $username"
-      exit 1
-    fi
-  fi
-
-  # check the size of the storage device hosting this folder, if needed
-  # want at least 1 TiB total capacity (which is 1073741824 KiB-sized blocks)
-  if [ -z "$PYP_STORAGE_OK" ]; then
-    check_capacity "$storageDir" "storage" "1073741824" "one terabyte" "PYP_STORAGE" "PYP_STORAGE_OK"
-  fi
-
-  # define all the other folders as sub-folders of the storage folder
-
-  PYP_LOCAL="$storageDir/local"
-  mkdir_owned "$PYP_LOCAL" "$username" "$groupname" "u=rwx,g=rxs,o=rx"
-
-  PYP_SHARED_DATA="$storageDir/shared"
-  mkdir_owned "$PYP_SHARED_DATA" "$username" "$groupname" "u=rwx,g=rxs,o=rx"
-
-  PYP_SHARED_EXEC="$storageDir/sharedExec"
-  mkdir_owned "$PYP_SHARED_EXEC" "$storageOwner" "" "u=rwx,g=rxs,o=rx"
-
-  PYP_SCRATCH="$storageDir/scratch"
-  mkdir_owned "$PYP_SCRATCH" "$username" "$groupname" "u=rwx,g=rxs,o=rx"
-
-fi
-
-
-update_local_symlink() { #(src, target) reads: here, hereDo
-  # Storage is this install directory. The folder already has this name, and a
-  # symlink here would point at itself.
-  if [ "${1%/}" = "${2%/}" ]; then
-    return 0
-  fi
-  if [ -L "$2" ]; then
-    # existing entry is a symlink: delete it so we can overwrite it
-    $hereDo rm "$2"
-    $hereDo ln -s "$1" "$2"
-  elif [ -d "$2" ]; then
-    # existing entry is a real folder: no symlink needed
-    true
-  elif [ -e "$2" ]; then
-    echo "ERROR: Can't create symlink at $2 because something already exists there"
-    exit 1
-  else
-    # nothing there yet: can create the symlink now
-    $hereDo ln -s "$1" "$2"
-  fi
-}
-
-
-# init the local folder
-if [ -n "$PYP_LOCAL" ]; then
-
-  require_named_dir "$PYP_LOCAL" "$username" "$groupname" "Local folder" "PYP_LOCAL"
-
-  # check ownership
-  localOwner=$(folder_owner "$PYP_LOCAL")
-  if [ "$localOwner" != "$username" ]; then
-    echo "ERROR: Local folder given by PYP_LOCAL should be owned by $username"
-    echo "       Instead it's owned by $localOwner"
-    echo "       PYP_LOCAL=$PYP_LOCAL"
-    exit 1
-  fi
-
-  localDir="$PYP_LOCAL"
-  echo "Using local folder: $localDir"
-  update_local_symlink "$localDir" "$hereLocalDir"
-
-# look for a folder from a previous installation
-elif [ -L "$hereLocalDir" ]; then
-
-  localDir="$(readlink "$hereLocalDir")"
-  echo "Found previous local folder at: $localDir"
-
-elif [ -d "$hereLocalDir" ]; then
-
-  localDir="$hereLocalDir"
-  echo "Found previous local folder here: $localDir"
-
-else
-
-  # no folder given and no previous folder: create a folder inside the installation folder
-  localDir="$hereLocalDir"
-
-  # check the size of the storage device, if needed
-  # want at least 100 GiB (which is 104857600 KiB-sized blocks)
-  if [ -z "$PYP_HERE_OK" ]; then
-    check_capacity "$here" "install" "104857600" "one hundred gigabytes" "PYP_LOCAL" "PYP_HERE_OK"
-  fi
-
-  mkdir_owned "$localDir" "$username" "$groupname" "u=rwx,g=rxs,o=rx"
-fi
-
-
-# init the shared data folder
-if [ -n "$PYP_SHARED_DATA" ]; then
-
-  require_named_dir "$PYP_SHARED_DATA" "$username" "$groupname" "Shared folder" "PYP_SHARED_DATA"
-
-  # check ownership
-  sharedOwner=$(folder_owner "$PYP_SHARED_DATA")
-  if [ "$sharedOwner" != "$username" ]; then
-    echo "ERROR: Shared folder given by PYP_SHARED_DATA should be owned by $username"
-    echo "       Instead it's owned by $sharedOwner"
-    echo "       PYP_SHARED_DATA=$PYP_SHARED_DATA"
-    exit 1
-  fi
-
-  sharedDataDir="$PYP_SHARED_DATA"
-  echo "Using shared data folder: $sharedDataDir"
-  update_local_symlink "$sharedDataDir" "$hereSharedDataDir"
-
-# look for a folder from a previous installation
-elif [ -L "$hereSharedDataDir" ]; then
-
-  sharedDataDir="$(readlink "$hereSharedDataDir")"
-  echo "Found previous shared data folder at: $sharedDataDir"
-
-elif [ -d "$hereSharedDataDir" ]; then
-
-  sharedDataDir="$hereSharedDataDir"
-  echo "Found previous shared data folder here: $sharedDataDir"
-
-else
-
-  # NOTE: we should only hit this case in a cluster installation
-  echo "ERROR: either PYP_STORAGE (for desktop workstations) or PYP_SHARED_DATA (for compute clusters) are required"
-  exit 1
-fi
-
-
-# make the shared exec folder, or use the one given
-if [ -n "$PYP_SHARED_EXEC" ]; then
-
-  require_named_dir "$PYP_SHARED_EXEC" "${admin:-$username}" "${admin:-$username}" "Shared exec folder" "PYP_SHARED_EXEC"
-
-  # check ownership, if useful (can't enforce admin ownership when there's no admin, ie in unprivileged user mode)
-  if [ "$oscaps" = "root" ]; then
-    sharedExecOwner=$(folder_owner "$PYP_SHARED_EXEC")
-    if [ "$sharedExecOwner" != "root" ] && [ "$sharedExecOwner" != "$admin" ]; then
-      echo "ERROR: Shared exec folder given by PYP_SHARED_EXEC should be owned by root or $admin"
-      echo "       Instead, it is owned by $sharedExecOwner"
-      echo "       PYP_SHARED_EXEC=$PYP_SHARED_EXEC"
-      exit 1
-    fi
-  fi
-
-  sharedExecDir="$PYP_SHARED_EXEC"
-  echo "Using shared exec folder: $sharedExecDir"
-  update_local_symlink "$sharedExecDir" "$hereSharedExecDir"
-
-# look for a folder from a previous installation
-elif [ -L "$hereSharedExecDir" ]; then
-
-  sharedExecDir="$(readlink "$hereSharedExecDir")"
-  echo "Found previous shared exec folder at: $sharedExecDir"
-
-elif [ -d "$hereSharedExecDir" ]; then
-
-  sharedExecDir="$hereSharedExecDir"
-  echo "Found previous shared exec folder here: $sharedExecDir"
-
-elif [ "$oscaps" = "user" ]; then
-
-  # we only get here if we're upgrading from pre-v0.7.0 in user mode
-  # so we make a new shared exec dir under the install dir
-  sharedExecDir="$hereSharedExecDir"
-  mkdir_owned "$sharedExecDir" "$username" "" "u=rwx,g=rxs,o=rx"
-
-else
-
-  # NOTE: we should only hit this case in a cluster installation
-  echo "ERROR: PYP_SHARED_EXEC is a required option"
-  exit 1
-fi
-
-sharedExecDo=$(folder_do "$sharedExecDir")
-
-
-# NOTE: The base folders have setgid (g+s) so all files inherit the service account group.
-#       Setgid will propagate automatically to all subfolders when they're created,
-#       so we don't need to re-set it for every folder.
-
-# make the local sub-folders
-mkdir_owned "$localDir/containers" "$username" "$groupname"
-mkdir_owned "$localDir/logs" "$username" "$groupname" u=rwx,g=rx,o=
-chmod 0750 "$localDir/logs" 2>/dev/null || true
-mkdir_owned "$localDir/db" "$username" "$groupname"
-mkdir_owned "$localDir/sock" "$username" "$groupname" ugo=rwx,+t
-
-# make the shared sub-folders
-mkdir_owned "$sharedDataDir/batch" "$username" "$groupname" ugo=rwx,+t
-mkdir_owned "$sharedDataDir/log" "$username" "$groupname" ugo=rwx,+t
-mkdir_owned "$sharedDataDir/users" "$username" "$groupname"
-mkdir_owned "$sharedDataDir/os-users" "$username" "$groupname" ugo=rwx,+t
-mkdir_owned "$sharedDataDir/sessions" "$username" "$groupname"
-mkdir_owned "$sharedDataDir/groups" "$username" "$groupname"
-
-# The user-processors folder needs some special care, since it houses set-uid executables:
-# Helpers inherit this folder's group (setgid). The website must be in that group to
-# run them; regular users must not be, or they could impersonate each other.
-# Prefer the service account's private group when it exists. PYP_GROUP / the group of
-# shared/ is often a lab group that includes regular users, and is wrong here.
-# And it is *vitally* important the user-processors folder have the tmpdir bit set,
-# so the service account can't overwrite the users' executables.
-userProcessorsDir="$sharedDataDir/user-processors"
-upProcessorsGroup=$groupname
-if getent group "$username" >/dev/null 2>&1; then
-  upProcessorsGroup=$username
-fi
-mkdir_owned "$userProcessorsDir" "$username" "$upProcessorsGroup" ugo=rwx,+t
-
-updirGroup=$(folder_group "$userProcessorsDir")
-if [ "$updirGroup" != "$upProcessorsGroup" ]; then
-  echo "WARNING: User-processors folder is owned by group $updirGroup"
-  echo "         but it should be owned by $upProcessorsGroup instead. Attempting to fix ..."
-  # sharedExecDo is often the admin and cannot chown this path. Root chown may also
-  # fail on squashed network filesystems; the service account owns the folder and can
-  # chgrp to a group it belongs to.
-  if chown ":$upProcessorsGroup" "$userProcessorsDir" 2>/dev/null; then
-    :
-  elif [ "$oscaps" = "root" ] && sudo -u "$username" chown ":$upProcessorsGroup" "$userProcessorsDir" 2>/dev/null; then
-    :
-  elif [ "$oscaps" = "root" ]; then
-    # A service install that leaves helpers on a lab group lets users impersonate each other.
-    echo "ERROR: could not change group of $userProcessorsDir to $upProcessorsGroup (still $updirGroup)."
-    echo "       Setuid user-processors inherit that group; a shared lab group is unsafe."
-    echo "       Fix the group as $username, then re-run ./install."
-    exit 3
-  else
-    echo "WARNING: could not change group of $userProcessorsDir to $upProcessorsGroup; leaving $updirGroup"
-  fi
-fi
-if [ "$oscaps" = "root" ]; then
-  updirGroup=$(folder_group "$userProcessorsDir")
-  if [ "$updirGroup" != "$upProcessorsGroup" ]; then
-    echo "ERROR: User-processors folder is still owned by group $updirGroup, not $upProcessorsGroup."
-    exit 3
-  fi
-fi
-
-
-# make the shared exec sub-folders
-# nextPYP-fetch runs as the administrator and creates containers/.staging.
-# sharedExec itself often stays root, so this directory must belong to the downloader.
-fetch_owner=${admin:-$username}
-mkdir_owned "$sharedExecDir/containers" "$fetch_owner" ""
-if [ "$oscaps" = "root" ] && [ -n "$fetch_owner" ] && [ "$(folder_owner "$sharedExecDir/containers")" != "$fetch_owner" ]; then
-  if ! chown "$fetch_owner" "$sharedExecDir/containers" 2>/dev/null; then
-    echo "ERROR: could not give $sharedExecDir/containers to $fetch_owner."
-    echo "       On a root-squashed network filesystem, create that folder as $fetch_owner first."
-    exit 3
-  fi
-fi
-
-
-# configure downloads
-www="${PYP_MIRROR:-https://nextpyp.app/files/pyp/$version}"
-# The install log is a pipe, so wget would otherwise print one line per kilobyte.
-# bar:force keeps a single updating line for a container. Small files stay quiet.
-wgetopts="-nv --progress=bar:force --timeout=60 --tries=10 --waitretry=30"
-wgetquiet="-q --timeout=60 --tries=10 --waitretry=30"
-
-# Everything lands under .staging/<version> first. Live paths are filled only
-# after the whole set is present, by np_install_publish_tree.
-stage_dir="$here/.staging/$version"
-# An interrupted download exits 130 and leaves the partial file. Live files stay.
-pause_download() { #(name, partial, url, status)
-  if [ "$4" != 130 ]; then
-    return 0
-  fi
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_download_paused "$2" "$3" "$4"' _ "$ops_lib" "$1" "$2" "$3" || exit 130
-  fi
-  echo "ERROR: Download paused."
-  echo "       paused at the partial file; re-run the same command to resume."
-  echo "       Live files were not changed."
-  echo "       https://nextpyp.app/docs/start/upgrade.html"
-  exit 130
-}
-
-# A local copy uses rsync --partial when rsync is installed, so a stopped copy continues.
-copy_dist() { #(command prefix, source, destination)
-  if command -v rsync >/dev/null 2>&1; then
-    $1 rsync -a --partial "$2" "$3"
-  else
-    $1 cp "$2" "$3"
-  fi
-}
-
-# A missing local-distribution file is skipped. A network install still downloads it.
-download_optional() { #(do, filename, todir, chmod vops)
-  if [ -n "$PYP_DIST" ] && [ ! -f "$PYP_DIST/$2" ]; then
-    echo "WARN: $2 is not in the local distribution, so it was not installed."
-    return 0
-  fi
-  download "$@"
-}
-
-download() { #(do, filename, todir, chmod vops)
-  dest="$stage_dir/$2"
-  partial="$dest.partial"
-  dlrc=0
-  # Containers keep a progress bar. A script or workflow is smaller than wget's
-  # connection report, so those print the file name and nothing else.
-  quiet=1
-  case "$2" in
-    *.sif) quiet=0 ;;
-  esac
-  $1 mkdir -p "$(dirname "$dest")"
-  if [ -n "$PYP_DIST" ]; then
-    echo "Copying $dest ..."
-    copy_dist "$1" "$PYP_DIST/$2" "$partial"
-  elif command -v wget >/dev/null 2>&1; then
-    if [ -s "$partial" ]; then
-      echo "resuming $2"
-    elif [ "$quiet" = 1 ]; then
-      echo "Downloading $2"
-    fi
-    if [ "$quiet" = 1 ]; then
-      $1 wget $wgetquiet -c -O "$partial" "$www/$2" || dlrc=$?
-    else
-      $1 wget $wgetopts -c -O "$partial" "$www/$2" || dlrc=$?
-    fi
-    pause_download "$2" "$partial" "$www/$2" "$dlrc"
-    [ "$dlrc" = 0 ] || exit "$dlrc"
-  elif command -v curl >/dev/null 2>&1; then
-    if [ -s "$partial" ]; then
-      echo "resuming $2"
-    elif [ "$quiet" = 1 ]; then
-      echo "Downloading $2"
-    fi
-    if [ "$quiet" = 1 ]; then
-      $1 curl -fsSL --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$partial" "$www/$2" || dlrc=$?
-    else
-      $1 curl -fL --progress-bar --retry 10 --retry-delay 30 --connect-timeout 60 -C - -o "$partial" "$www/$2" || dlrc=$?
-    fi
-    pause_download "$2" "$partial" "$www/$2" "$dlrc"
-    [ "$dlrc" = 0 ] || exit "$dlrc"
-  else
-    echo "ERROR: Neither wget nor curl is installed."
-    echo "       Install wget, then re-run ./install."
-    exit 3
-  fi
-  $1 chmod "$4" "$partial"
-  $1 mv -f "$partial" "$dest"
-}
-
-# download the distribution files
-ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-if [ -n "$PYP_DIST" ]; then
-  echo "Copying installation files from $PYP_DIST ..."
-else
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_network_preflight "$2"' _ "$ops_lib" "$www/SHA256SUMS"
-    sums_tmp=$(mktemp)
-    if command -v curl >/dev/null 2>&1; then
-      curl -fsS -o "$sums_tmp" --max-time 20 "$www/SHA256SUMS"
-    else
-      wget -q -O "$sums_tmp" --timeout=20 "$www/SHA256SUMS"
-    fi
-    bash -c 'source "$1"; np_verify_installer "$2" "$3" "$4"' _ "$ops_lib" "$sums_tmp" "$0" "$version"
-    $hereDo mkdir -p "$stage_dir"
-    # mktemp is mode 0600. On a root_squash export a root-owned copy becomes
-    # nobody:600 and later nextpyp fetch-containers cannot read it. Write as the
-    # folder owner and make the manifest world-readable like the other release files.
-    chmod a+r "$sums_tmp"
-    $hereDo cp -f "$sums_tmp" "$stage_dir/SHA256SUMS"
-    $hereDo chmod a+r "$stage_dir/SHA256SUMS"
-    rm -f "$sums_tmp"
-  fi
-  echo "Downloading installation files from $www ..."
-fi
-
-if [ -z "$PYP_DIST" ] && [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_check_resume "$2" "$3"' _ "$ops_lib" "$www/SHA256SUMS" SHA256SUMS
-fi
-
-download "$hereDo" "nextPYP.sif" "$here" u=rw,go=r
-download "$hereDo" "host-processor" "$here" u=rw,go=r
-download "$hereDo" "user-processor" "$here" u=rw,go=r
-download "$hereDo" "nextpyp" "$here" u=rw,go=r
-download "$hereDo" "uninstall" "$here" u=rwx,go=rx
-download "$hereDo" "install-rprox" "$here" u=rwx,go=rx
-
-
-# Stage the compute container. A fresh interactive install leaves this to nextPYP-fetch.
-if [ "${PYP_FETCH:-}" = "background" ]; then
-  echo "The compute container is about 44 GiB. This installer will not wait for it."
-  echo "Watch the download with: \"$here/nextpyp\" fetch-status"
-else
-pyp_stage="$sharedExecDir/containers/.staging/$version"
-pyp_partial="$pyp_stage/pyp.sif.partial"
-$sharedExecDo mkdir -p "$pyp_stage"
-if [ -s "$pyp_stage/pyp.sif" ]; then
-  echo "Using the compute container already staged at $pyp_stage/pyp.sif"
-elif [ -n "$PYP_DIST" ]; then
-  echo "Copying $pyp_stage/pyp.sif ..."
-  copy_dist "$sharedExecDo" "$PYP_DIST/pyp.sif" "$pyp_partial"
-  $sharedExecDo mv -f "$pyp_partial" "$pyp_stage/pyp.sif"
-else
-  dlrc=0
-  $sharedExecDo wget $wgetopts -c -O "$pyp_partial" "$www/pyp.sif" || dlrc=$?
-  pause_download "pyp.sif" "$pyp_partial" "$www/pyp.sif" "$dlrc"
-  [ "$dlrc" = 0 ] || exit "$dlrc"
-  $sharedExecDo mv -f "$pyp_partial" "$pyp_stage/pyp.sif"
-fi
-fi
-
-# operations library used by nextpyp upgrade / rollback
-download "$hereDo" "lib/nextpyp-ops.sh" "$here" u=rw,go=r
-download "$hereDo" "lib/nextpyp-phase2.sh" "$here" u=rw,go=r
-download "$hereDo" "nextpyp-config" "$here" u=rwx,go=rx
-
-# download the workflow files
-workflowDir="$here/workflows"
-mkdir_owned "$workflowDir" "$hereOwner" "" u=rwx,go=rx
-download "$hereDo" "workflows/spr_tutorial.toml" "$here" u=rw,go=r
-download "$hereDo" "workflows/tomo_tutorial.toml" "$here" u=rw,go=r
-download "$hereDo" "workflows/class_tutorial.toml" "$here" u=rw,go=r
-download_optional "$hereDo" "templates/default.peb" "$here" u=rw,go=r
-
-# SHA256SUMS is the file list. Anything the built-in downloads did not stage is copied now.
-if [ -n "$PYP_DIST" ] && [ -f "$PYP_DIST/SHA256SUMS" ]; then
-  $hereDo mkdir -p "$stage_dir"
-  $hereDo cp -f "$PYP_DIST/SHA256SUMS" "$stage_dir/SHA256SUMS"
-  $hereDo chmod a+r "$stage_dir/SHA256SUMS"
-fi
-if [ -f "$ops_lib" ] && [ -f "$stage_dir/SHA256SUMS" ]; then
-  bash -c 'source "$1"; np_install_manifest_rest "$2" "$3"' _ "$ops_lib" "$stage_dir" "$www"
-fi
-
-# Move the staged tree into place. An existing live file is left unchanged.
-ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-bash -c 'source "$1"; np_install_publish_tree "$2" "$3" "$4"' _ "$ops_lib" "$here" "$version" "$sharedExecDir" || exit $?
-
-
-install() { #(filename, dest filename)
-  if [ -n "$2" ]; then
-    dstname="$2"
-  else
-    dstname="$1"
-  fi
-  # Copy into the binaries directory. The install directory keeps its own file.
-  outpath="$bindir/$dstname"
-  if [ "$here/$1" != "$outpath" ]; then
-    cp -f "$here/$1" "$outpath"
-  fi
-  chmod u=rwx,go=rx "$outpath"
-}
-
-# install executables. A package already owns /usr/bin/nextpyp and the host processor.
-if [ "${NP_PACKAGE:-}" = 1 ] && [ "$bindir" != "$here" ]; then
-  echo "The nextpyp package owns $bindir/nextpyp and $bindir/nextpyp-host-processor. Not replacing them."
-else
-  install "nextpyp"
-  install "host-processor" "nextpyp-host-processor"
-fi
-# These stay in the install directory. A later install still fixes a copy that was left non-executable.
-for script in uninstall install-rprox; do
-  if [ -f "$here/$script" ]; then
-    $hereDo chmod u=rwx,go=rx "$here/$script"
-  fi
-done
-if [ "$bindir" != "$here" ] && [ "${NP_PACKAGE:-}" != 1 ] && [ -f "$ops_lib" ]; then
-  bash -c 'source "$1"; np_restorecon_if_enforcing "$2" && np_restorecon_if_enforcing "$3"' \
-    _ "$ops_lib" "$bindir/nextpyp" "$bindir/nextpyp-host-processor" || exit 1
-fi
-
-
-# create the home configuration folder, if needed (apptainer needs it)
-if [ "$oscaps" = "root" ]; then
-  if [ ! -d "$home" ]; then
-    echo "Service account has no home folder, attempting to create automatically ..."
-    echo "If automatic home folder creation fails, create the home folder manually and try installing again."
-    mkdir_owned "$home" "$username" "$groupname" u=rwx,g=rxs,o=rx
-  else
-    echo "Home folder for service account already exists: $home"
-  fi
-  mkdir_owned "$home/.config" "$username" "$groupname" u=rwx,g=rxs,o=rx
-fi
-
-
-hereConfigPath="$here/config.toml"
-configPath="$sharedExecDir/config.toml"
-config_locked=0
-
-# Hold the same lock nextpyp uses, so an install and a config edit cannot write at once.
-lock_config() {
-  if [ "$config_locked" = 1 ]; then
-    return 0
-  fi
-  if ! command -v flock >/dev/null 2>&1; then
-    return 0
-  fi
-  : > "$sharedExecDir/.config.lock"
-  exec 7>"$sharedExecDir/.config.lock"
-  if ! flock -n 7; then
-    echo "ERROR: Another config edit is in progress."
-    echo "       It holds $sharedExecDir/.config.lock."
-    echo "       https://nextpyp.app/docs/start/upgrade.html"
-    exit 8
-  fi
-  config_locked=1
-}
-
-# if a config file exists in the old location, move it to the new one
-if [ -f "$hereConfigPath" ] && [ ! -L "$hereConfigPath" ]; then
-  lock_config
-  echo "Found config file in old location: $hereConfigPath"
-  if [ -f "$configPath" ]; then
-    ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    bash -c 'source "$1"; np_backup_config "$2"' _ "$ops_lib" "$configPath"
-  fi
-  $sharedExecDo cp -a "$hereConfigPath" "$configPath"
-  $hereDo rm "$hereConfigPath"
-  update_local_symlink "$configPath" "$hereConfigPath"
-  echo "Moved config file to new location: $configPath"
-fi
-
-# generate the initial configuration, if needed
-if [ -f "$configPath" ]; then
-  echo "Using existing configuration file: $configPath"
-  # A previous uninstall can leave this symlink behind after the config file is gone.
-  update_local_symlink "$configPath" "$hereConfigPath"
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ -f "$ops_lib" ]; then
-    bash -c 'source "$1"; np_warn_missing_trusted_proxies "$2"' _ "$ops_lib" "$configPath" || true
-  fi
-  if [ -n "${PYP_BINDS:-}${PYP_REMOTE:-}${PYP_AUTH:-}${PYP_SLURM_HOST:-}${PYP_WEBHOST:-}${PYP_DOMAIN:-}" ]; then
-    echo "These install settings are not applied to an existing configuration."
-    echo "Change them with: nextpyp config set <key> <value>"
-    echo "Then run: nextpyp restart"
-  fi
-else
-  lock_config
-
-  # prep the scratch folder
-  if [ -n "$PYP_SCRATCH" ]; then
-
-    # TODO: these checks will probably fail on the web server when using SLURM,
-    #       but these checks are still very valid and useful in standalone mode,
-    #       but the installer isn't smart enough to know if SLURM or standalone (yet),
-    #       so we'll just have to skip these checks entirely for now. =(
-    
-#    # check existence
-#    if [ ! -d "$PYP_SCRATCH" ]; then
-#      echo "ERROR: Folder given by PYP_SCRATCH not found"
-#      echo "       PYP_SCRATCH=$PYP_SCRATCH"
-#      exit 1
-#    fi
-#
-#    # check ownership
-#    scratchOwner=$(folder_owner "$PYP_SCRATCH")
-#    if [ "$scratchOwner" != "$username" ]; then
-#      echo "ERROR: Scratch folder given by PYP_SCRATCH should be owned by $username"
-#      echo "       Instead it's owned by $scratchOwner"
-#      echo "       PYP_SCRATCH=$PYP_SCRATCH"
-#      exit 1
-#    fi
-
-    scratchDir="$PYP_SCRATCH"
-
-  else
-    # NOTE: we should only hit this case in a cluster installation
-    echo "ERROR: PYP_SCRATCH is a required setting"
-    exit 1
-  fi
-
-  rendered=$(NP_SERVICE_HOME="${home:-}" bash -c 'source "$1"; np_render_config "$2" "$3" "$4" "$5" "$6" "$7"' _ \
-    "$ops_lib" "$scratchDir" "$localDir" "$sharedDataDir" "$sharedExecDir" "$workflowDir" "$here/templates") || exit $?
-  printf '%s\n' "$rendered" | $sharedExecDo tee "$configPath" > /dev/null
-  echo "Created configuration file: $configPath"
-  update_local_symlink "$configPath" "$hereConfigPath"
-fi
-
-# make sure others can't write to the config file
-$sharedExecDo chmod ug=rw,o=r "$configPath"
-
-
-# do some testing to see if we need to do any manual post-installation steps
-
-# assume if the pyp container is in the old location, then we're upgrading from v0.6.5 to v0.7.0 (or newer)
-hasOldContainer=1
-[ -f "$here/pyp.sif" ] && hasOldContainer=0
-if [ "$hasOldContainer" = 0 ]; then
-  echo "Found old container file from v0.6.5 or earlier"
-fi
-
-needsPostUpgradeSteps=$hasOldContainer
-
-
-# install.env must exist before systemd starts the service. The unit loads it
-# with EnvironmentFile, and systemd does not inherit this shell.
-write_install_env() {
-  cat > "$here/install.env" << EOF
-PYP_USER=$username
-PYP_GROUP=$groupname
-PYP_LOCAL=$localDir
-PYP_SHARED_DATA=$sharedDataDir
-PYP_SHARED_EXEC=$sharedExecDir
-EOF
-  if [ "${PYP_PRUNE_TIMER:-}" = "true" ]; then
-    echo "PYP_PRUNE_TIMER=true" >> "$here/install.env"
-  fi
-  chmod 0644 "$here/install.env"
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ -f "$ops_lib" ]; then
-    # A GPU found now is pinned as PYP_NV=true, so the service does not re-detect it at every
-    # start with whatever PATH and device nodes exist then. No GPU records nothing, so a card
-    # added later is still picked up.
-    PYP_STORAGE="${storageDir:-${PYP_STORAGE:-}}" \
-    PYP_SCRATCH="${scratchDir:-${PYP_SCRATCH:-}}" \
-    PYP_ADMIN="${admin:-${PYP_ADMIN:-}}" \
-      bash -c 'source "$1"; if [ -z "${PYP_NV:-}" ] && np_want_nv; then PYP_NV=true; echo "GPU detected: the containers will start with --nv (PYP_NV=true in install.env)"; fi; if [ -z "${PYP_ROCM:-}" ] && np_want_rocm; then PYP_ROCM=true; echo "AMD GPU detected: the containers will start with --rocm (PYP_ROCM=true in install.env)"; fi; np_record_install_choices "$2"; np_share_admin_file "$3" >/dev/null; np_install_env_add_proxies "$2"' \
-      _ "$ops_lib" "$here/install.env" "$here/installed.toml"
-  fi
-}
-
-write_install_env
-
-if [ "$oscaps" = "root" ]; then
-  echo "Installing integrations with systemd ..."
-
-  # relevant documentation on systemd:
-  # https://www.freedesktop.org/software/systemd/man/systemd.unit.html
-  # https://www.freedesktop.org/software/systemd/man/systemd.exec.html
-  # https://www.freedesktop.org/software/systemd/man/systemd.service.html
-
-
-  appDaemon="nextPYP"
-  if [ "${NP_PACKAGE:-}" = 1 ]; then
-    # The package ships both units. A drop-in in /etc adds what this install
-    # decided: the account, the install.env written here, and the download owner.
-    # A package upgrade replaces the units and leaves these drop-ins alone.
-    echo "The nextpyp package owns the systemd units. Writing drop-ins in /etc/systemd/system."
-    bash -c 'source "$1"; np_write_package_dropins "$2" "$3" "$4" "$5" "$6"' \
-      _ "$ops_lib" "$here/install.env" "$username" "${admin:-$username}" "$sharedExecDir" "$version"
-  else
-  # make the unit file for the application server
-  appFile="/lib/systemd/system/$appDaemon.service"
-  tee "$appFile" > /dev/null << EOF
-[Unit]
-Description=$appDaemon
-StartLimitIntervalSec=60
-StartLimitBurst=3
-
-[Service]
-Type=forking
-TimeoutStartSec=300
-Restart=always
-RestartSec=1
-User=$username
-EnvironmentFile=-$here/install.env
-ExecStart=$bindir/nextpyp start
-ExecStop=$bindir/nextpyp stop
-
-[Install]
-WantedBy = multi-user.target
-EOF
-  chmod go-w "$appFile"
-
-  # Same proxy environment. Not enabled and not started.
-  bash -c 'source "$1"; np_write_fetch_unit "$2" "$3" "$4" "$5" "$6"' \
-    _ "$ops_lib" /lib/systemd/system "$bindir/nextpyp" "$here/install.env" "${admin:-$username}" "$version"
-  fi
-
-  # poke systemd to recognize the new daemon
-  systemctl daemon-reload
-
-  # The unit is installed either way. PYP_USER_SERVICE=false leaves it disabled
-  # and does not start it. Unset means yes, matching a command-line root install.
-  if [ "${PYP_USER_SERVICE:-true}" != "false" ]; then
-    systemctl enable $appDaemon
-  fi
-
-  # The user-switch helper, the users group, and the sudoers rule. Without these,
-  # nextpyp user-add cannot let the website become a linked person.
-  if [ -f "$ops_lib" ]; then
-    NP_HERE="$here" PYP_LOCAL="$localDir" PYP_USER="$username" PYP_GROUP="$groupname" \
-      bash -c 'source "$1"; np_run_sudo_helper_steps "$2"' _ "$ops_lib" "$here" \
-      || echo "WARN: The user-switch helper was not installed. Run sudo nextpyp doctor, then see https://nextpyp.app/docs/start/enable-login.html"
-  fi
-
-  if [ "$needsPostUpgradeSteps" != 0 ] && [ "${PYP_USER_SERVICE:-true}" != "false" ]; then
-
-    # Check before the first start. A failed check must not start the service.
-    ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-    # Start the background container download before the website health wait.
-    # A failed wait exits this script and would otherwise skip phase2's fetch start.
-    NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED_EXEC="$sharedExecDir" \
-      NP_OSCAPS="$oscaps" PYP_FETCH="${PYP_FETCH:-}" \
-      bash -c 'source "$1"; np_enable_background_fetch' _ "$ops_lib" || true
-    NP_HERE="$here" NP_LOCAL="$localDir" NP_INSTALL_WAIT=1 \
-      bash -c 'source "$1"; np_install_start_service "$2" "$3"' _ "$ops_lib" "$appDaemon" "$bindir/nextpyp"
-
-    # seems to be running ok, show the status
-    systemctl --no-pager --full status $appDaemon
-
-  fi
-
-  if [ "${PYP_USER_SERVICE:-true}" = "false" ]; then
-    echo "NOTE: The systemd unit is installed. This run did not enable it and did not start nextPYP."
-    echo "To start nextPYP now, run: sudo systemctl start nextPYP"
-    echo "To start it now and at boot, run: sudo systemctl enable --now nextPYP"
-    echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
-    echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
-    echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
-    echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
-    if [ "${NP_FORCE:-}" = 1 ]; then
-      echo "To roll back nextPYP, run: sudo nextpyp rollback --accept-migrated-db"
-    else
-      echo "To roll back nextPYP, run: sudo nextpyp rollback"
-    fi
-  else
-    echo "To start nextPYP, run: sudo systemctl start nextPYP"
-    echo "To stop nextPYP, run: sudo systemctl stop nextPYP"
-    echo "To keep it from starting at boot, run: sudo systemctl disable nextPYP"
-    echo "To restart nextPYP, run: sudo systemctl restart nextPYP"
-    echo "To uninstall nextPYP, run: sudo \"$here/uninstall\""
-    if [ "${NP_FORCE:-}" = 1 ]; then
-      echo "To roll back nextPYP, run: sudo nextpyp rollback --accept-migrated-db"
-    else
-      echo "To roll back nextPYP, run: sudo nextpyp rollback"
-    fi
-  fi
-
-else
-  if [ "${PYP_USER_SERVICE:-}" = "true" ]; then
-    echo "NOTE: This is a regular-account install. nextPYP runs as your systemd user service"
-    echo "      and starts when you log in. Check it with: systemctl --user status nextpyp"
-  else
-    echo "NOTE: This is a regular-account install. nextPYP is not started for you."
-    echo "      To start it, run: \"$here/nextpyp\" start"
-  fi
-  echo "      To stop nextPYP, run: \"$here/nextpyp\" stop"
-  echo "      To restart nextPYP, run: \"$here/nextpyp\" restart"
-  if [ "${NP_FORCE:-}" = 1 ]; then
-    echo "      To roll back nextPYP, run: \"$here/nextpyp\" rollback --accept-migrated-db"
-  else
-    echo "      To roll back nextPYP, run: \"$here/nextpyp\" rollback"
-  fi
-fi
-
-# The hourly timer is opt-in. The website does not install it on its own.
-if [ "${PYP_PRUNE_TIMER:-}" = "true" ]; then
-  ops_lib=$(CDPATH= cd -- "$(dirname "$0")" && pwd)/lib/nextpyp-ops.sh
-  if [ "$oscaps" = "root" ]; then
-    bash -c 'source "$1"; np_write_prune_timer "$2" "$3" "$4"' _ "$ops_lib" /lib/systemd/system "$bindir/nextpyp" "$admin"
-    systemctl daemon-reload
-    systemctl enable --now nextPYP-prune.timer
-  else
-    bash -c 'source "$1"; np_write_prune_timer "$2" "$3" "$4"' _ "$ops_lib" "${HOME:-}/.config/systemd/user" "$here/nextpyp" "$(id -un)"
-    echo "Enable the hourly prune timer with: systemctl --user enable --now nextPYP-prune.timer"
-  fi
-fi
-
-# Record the version so the next run is an upgrade, not another in-place install.
-installed_owner="$(whoami)"
-if [ "$installed_owner" = "root" ] && [ -n "$SUDO_USER" ]; then
-  installed_owner="$SUDO_USER"
-fi
-installed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-cat > "$here/installed.toml" << EOF
-version = "$version"
-installedAt = "$installed_at"
-previousVersion = ""
-localDir = "$localDir"
-sharedDir = "$sharedDataDir"
-sharedExecDir = "$sharedExecDir"
-owner = "$installed_owner"
-mode = "$([ "${NP_PACKAGE:-}" = 1 ] && echo package || echo script)"
-EOF
-chmod 0644 "$here/installed.toml"
-NP_HERE="$here" bash -c 'source "$1"; np_append_tree_checksums "$2"' \
-  _ "$ops_lib" "$here/installed.toml"
-
-# Write the file again now that installed.toml exists, so the admin group can read it.
-# Readers must parse this file. They must not source it.
-write_install_env
-
-if [ -f "$ops_lib" ]; then
-  if ! NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
-    NP_OSCAPS="$oscaps" NP_SERVICE_USER="$username" NP_SERVICE_HOME="${home:-}" \
-    bash -c 'source "$1"; np_install_phase2' _ "$ops_lib"
-  then
-    echo "ERROR: post-install setup failed (fetch unit, firewall, or related steps)."
-    echo "       See the messages above, then re-run ./install --replace after fixing them."
-    exit 3
-  fi
-fi
-
-echo ""
-echo "Finished installing nextPYP $version !"
-if [ -f "$ops_lib" ]; then
-  NP_HERE="$here" NP_LOCAL="$localDir" NP_SHARED="$sharedDataDir" NP_SHARED_EXEC="$sharedExecDir" \
-    NP_OSCAPS="$oscaps" PYP_USER_SERVICE="${PYP_USER_SERVICE:-}" PYP_DOMAIN="${PYP_DOMAIN:-}" NP_TRANSCRIPT="${NP_INSTALL_LOG:-}" \
-    bash -c 'source "$1"; np_summary "$2"' _ "$ops_lib" "$version"
-fi
-
-
-# show any post-upgrade steps, if needed
-
-if [ "$hasOldContainer" = 0 ]; then
-  echo ""
-  echo "==============================================================================="
-  echo "|  BUT WAIT! There's still a bit more you need to do                          |"
-  echo "|-----------------------------------------------------------------------------|"
-  echo "|                                                                             |"
-  echo "| This install script won't delete files or change your configuration file,   |"
-  echo "| so you'll have to do a few steps manually.                                  |"
-  echo "|                                                                             |"
-  echo "| The old pyp container file is no longer used and should be deleted:         |"
-  echo "|   rm \"$here/pyp.sif\""
-  echo "|                                                                             |"
-  echo "| Make a couple changes to your configuration file, at:                       |"
-  echo "|   $configPath"
-  echo "|                                                                             |"
-  echo "| 1. Delete the 'pyp.container' option. It's no longer used.                  |"
-  echo "|                                                                             |"
-  echo "| 2. Under the [web] section,                                                 |"
-  echo "|    add the path to the new folder for shared executables and configuration: |"
-  echo "|       sharedExecDir = \"$sharedExecDir\""
-  echo "|                                                                             |"
-  echo "| When you've completed these steps, start nextPYP again.                     |"
-  echo "| nextPYP will fail to start until these steps have been completed.           |"
-  echo "==============================================================================="
-fi
+main "$@"

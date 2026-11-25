@@ -1,0 +1,27 @@
+
+[package]
+name = "nextpyp-cli"
+version = "0.1.0"
+edition = "2021"
+# The release build image (rustc.sif, built from rustc.def) carries this Rust.
+rust-version = "1.100"
+description = "nextPYP installer, upgrader and command-line front end"
+publish = false
+
+[[bin]]
+name = "nextpyp"
+path = "src/main.rs"
+
+# Pure Rust only: the build image's C compiler is gcc 4.8.5.
+[dependencies]
+anyhow = "1.0.81" # MIT (or Apache-2)
+libc = "0.2" # MIT (or Apache-2)
+sha2 = "0.10" # MIT (or Apache-2)
+# OpenPGP, to check the release signature without gpg on the host. No default features:
+# verification needs none of them.
+pgp = { version = "0.21", default-features = false } # MIT (or Apache-2)
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

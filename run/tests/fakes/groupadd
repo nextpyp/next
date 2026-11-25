@@ -1,0 +1,28 @@
+#!/bin/bash
+# Fake groupadd. See lib.sh for the rules all fakes follow.
+#
+# Modelled: groupadd --system NAME, by root. Groups that are nobody's primary group live in
+# the machine's "groups" file, one name:gid per line; getent reads both.
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+fake_log "$@"
+
+[ "${1:-}" = "--system" ] || [ "${1:-}" = "-r" ] || fake_unmodelled "a group that is not --system"
+[ $# -eq 2 ] || fake_unmodelled "$*"
+name=$2
+if [ "$fake_persona" != root ]; then
+	echo "groupadd: Permission denied." >&2
+	echo "groupadd: cannot lock /etc/group; try again later." >&2
+	exit 10
+fi
+touch "$NPT_MACHINE/groups"
+if awk -F: -v g="$name" '$4 == g { found = 1 } END { exit !found }' "$NPT_MACHINE/accounts" \
+	|| grep -q "^$name:" "$NPT_MACHINE/groups"; then
+	echo "groupadd: group '$name' already exists" >&2
+	exit 9
+fi
+gid=980
+while awk -F: -v gid="$gid" '$3 == gid { found = 1 } END { exit !found }' "$NPT_MACHINE/accounts" \
+	|| grep -q ":$gid\$" "$NPT_MACHINE/groups"; do
+	gid=$((gid - 1))
+done
+printf '%s:%s\n' "$name" "$gid" >> "$NPT_MACHINE/groups"
