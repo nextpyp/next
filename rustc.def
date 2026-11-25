@@ -37,10 +37,11 @@ IncludeCmd: no
 	export RUSTUP_HOME=/usr/local/rustup
 	export CARGO_HOME=/usr/local/cargo
 
-	# install latest version of rustc
+	# install a named version of rustc, so two builds of this image hold the same compiler.
+	# To move to a newer Rust, change the number here and rebuild the image.
 	mkdir -p "$CARGO_HOME"
 	mkdir -p "$RUSTUP_HOME"
-	curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain stable
+	curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain 1.100.0 --component clippy --component rustfmt
 
 	# make a place to download crates
 	registry_dir=$CARGO_HOME/registry

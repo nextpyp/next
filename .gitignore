@@ -4,6 +4,7 @@
 /run/*.pid
 /run/host-processor
 /run/user-processor
+/run/lib/nextpyp-core
 /run/runas
 /run/mock-pyp
 /.gettext.json
