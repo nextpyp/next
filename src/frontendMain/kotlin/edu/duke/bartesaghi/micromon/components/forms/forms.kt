@@ -29,10 +29,12 @@ import io.kvision.toast.Toast
 import js.awaitHTMLElement
 import js.getHTMLElement
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import org.w3c.dom.*
 import org.w3c.dom.events.MouseEvent
+import kotlin.js.Promise
 
 
 /** for the love of all that is holy, give me button control using positive terms instead of negative terms!! */
@@ -1470,9 +1472,12 @@ fun TextInput.copyToClipboard(): Boolean {
  * Uses a transient, off-screen textarea so it works in browsers that don't allow
  * non-user-initiated writes to the async Clipboard API.
  */
-fun copyStringToClipboard(text: String): Boolean {
+fun copyStringToClipboard(text: String, within: HTMLElement? = null): Boolean {
 
-	val body = document.body
+	// Inside [within] when given one: a modal takes the focus back from anything outside itself,
+	// and the copy is of whatever has the focus.
+	val parent = within
+		?: document.body
 		?: return false
 
 	val textarea = document.createElement("textarea") as HTMLTextAreaElement
@@ -1486,7 +1491,7 @@ fun copyStringToClipboard(text: String): Boolean {
 	textarea.style.opacity = "0"
 	textarea.setAttribute("readonly", "")
 
-	body.appendChild(textarea)
+	parent.appendChild(textarea)
 	return try {
 		textarea.focus()
 		textarea.select()
@@ -1495,8 +1500,34 @@ fun copyStringToClipboard(text: String): Boolean {
 	} catch (t: Throwable) {
 		false
 	} finally {
-		body.removeChild(textarea)
+		parent.removeChild(textarea)
 	}
+}
+
+/**
+ * Copy [text] to the clipboard, calling [onDone] with whether it worked.
+ *
+ * For text of any size, eg a whole log. Uses the async Clipboard API where the browser offers it,
+ * which is only on a page served securely, and falls back to [copyStringToClipboard] everywhere else.
+ * Must be called from a click handler either way, since both need the user's gesture.
+ */
+fun copyTextToClipboard(text: String, within: HTMLElement? = null, onDone: (Boolean) -> Unit) {
+
+	val clipboard = window.navigator.asDynamic().clipboard
+	if (clipboard != null && clipboard.writeText != null) {
+		try {
+			val promise: Promise<Unit> = clipboard.writeText(text)
+			promise.then(
+				{ onDone(true) },
+				{ onDone(copyStringToClipboard(text, within)) },
+			)
+			return
+		} catch (t: Throwable) {
+			// fall through to the textarea
+		}
+	}
+
+	onDone(copyStringToClipboard(text, within))
 }
 
 fun TextInput.onEnter(block: () -> Unit) {

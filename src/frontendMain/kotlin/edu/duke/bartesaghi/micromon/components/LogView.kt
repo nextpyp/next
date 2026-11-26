@@ -1,12 +1,14 @@
 package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.components.forms.copyTextToClipboard
 import io.kvision.core.Component
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.html.*
 import io.kvision.html.div
 import io.kvision.modal.Modal
+import io.kvision.toast.Toast
 import js.IntersectionObserver
 import js.ResizeObserver
 import js.ansicolor.addAnsiContent
@@ -99,6 +101,12 @@ class LogView(
 		/** Ties an element the observer reports back to the block that owns it. */
 		private const val restBlockAttr = "data-log-block"
 
+		/**
+		 * What an element reads as when the log is copied, for one that is drawn rather than written -
+		 * a progress bar has no characters of its own to copy.
+		 */
+		const val copyTextAttr = "data-log-copy-text"
+
 		private const val nowrapClassname = "nowrap"
 		private const val showPathClassname = "show-path-to-source"
 		private const val showDebugLinesClassname = "show-debug-lines"
@@ -173,6 +181,10 @@ class LogView(
 		var severity: LogSeverity = LogSeverity.Normal
 			private set
 
+		/** The level whose rows this one is hidden and shown with, or Other for a row no level hides. */
+		var recordLevel: LogRecordLevel = LogRecordLevel.Other
+			private set
+
 		/**
 		 * How many log lines this row stands for. Zero for a note that is not part of the log, so a tail
 		 * trim can tell the two apart without a side table.
@@ -209,6 +221,7 @@ class LogView(
 			if (severity != LogSeverity.Normal) {
 				return
 			}
+			recordLevel = level
 			when (level) {
 				LogRecordLevel.Debug -> addCssClass("log-line-debug")
 				LogRecordLevel.Trace -> addCssClass("log-line-trace")
@@ -385,6 +398,23 @@ class LogView(
 			updateLabel()
 			// the first line, since that's where the problem is explained; the rest is detail below it
 			scrollToLine(problems[index].firstLine)
+		}
+	}
+
+	/**
+	 * Puts the log on the clipboard, as text.
+	 *
+	 * What is copied is what is shown, see [shownText]. Selecting the log by hand would get there too,
+	 * but only by dragging from one end of it to the other, and with the line numbers mixed in.
+	 */
+	private val copyButton = Button(
+		"",
+		icon = "fas fa-copy",
+		classes = setOf("log-copy-btn", "btn-primary-chip"),
+	).apply {
+		title = "Copy the log to the clipboard, as shown"
+		onClick {
+			this@LogView.copyToClipboard()
 		}
 	}
 
@@ -1095,6 +1125,7 @@ class LogView(
 			add(this@LogView.wrapPill)
 			add(this@LogView.detailsControl)
 			add(this@LogView.levelControl)
+			add(this@LogView.copyButton)
 			add(this@LogView.problemsElem)
 			add(this@LogView.controlsSpacer)
 			add(this@LogView.controlsTrail)
@@ -1564,6 +1595,85 @@ class LogView(
 		elem.getAttribute(restBlockAttr)
 			?.toIntOrNull()
 			?.let { restBlocks.getOrNull(it) }
+
+	/**
+	 * The log as text, the way it is shown: without the columns the display options have turned off,
+	 * and without the DEBUG and TRACE records the level filter is hiding.
+	 *
+	 * Read back off the page rather than kept beside it, because the lines reach the page by more than
+	 * one route - a file's text, a stream's records, a block that formatted itself on being scrolled
+	 * to - and the page is the one place they all end up in the same shape. It is also all of the log
+	 * there is to copy: a lumped block is on the page as text whether or not it has been formatted.
+	 *
+	 * Walked as nodes rather than asked for as `innerText`, which would answer the same question by
+	 * laying the whole log out, and would answer it differently for a log in a hidden tab.
+	 */
+	fun shownText(): String {
+		val level = levelControl.value
+		val out = StringBuilder()
+		var first = true
+		for (child in lines.getChildren()) {
+			val row = child as? LineElem
+				?: continue
+			if (row.logLineWeight == 0) {
+				// a note of ours about the log, rather than a line of it
+				continue
+			}
+			if (!level.shows(row.recordLevel)) {
+				continue
+			}
+			val elem = row.contentElem.getHTMLElement()
+				?: continue
+			if (!first) {
+				out.append('\n')
+			}
+			first = false
+			out.appendShownText(elem)
+		}
+		return out.toString()
+	}
+
+	private fun StringBuilder.appendShownText(node: Node) {
+		when (node.nodeType) {
+			Node.TEXT_NODE -> append(node.textContent ?: "")
+			Node.ELEMENT_NODE -> {
+				val elem = node as Element
+				val drawn = elem.getAttribute(copyTextAttr)
+				if (drawn != null) {
+					append(drawn)
+					return
+				}
+				// the columns are always on the page, and the CSS decides whether they are seen
+				if (elem.classList.contains("timestamp") && !timestampsOption.value) {
+					return
+				}
+				if (elem.classList.contains("debug") && !pathOption.value) {
+					return
+				}
+				var child = elem.firstChild
+				while (child != null) {
+					appendShownText(child)
+					child = child.nextSibling
+				}
+			}
+		}
+	}
+
+	private fun copyToClipboard() {
+		val text = shownText()
+		if (text.isEmpty()) {
+			Toast.info("There is no log text to copy")
+			return
+		}
+		// from inside this view, so the copy also works in a popup, which keeps the focus to itself
+		copyTextToClipboard(text, within = getHTMLElement()) { copied ->
+			if (copied) {
+				Toast.info("Log copied to the clipboard")
+			} else {
+				Toast.warning("Failed to copy the log to the clipboard")
+			}
+		}
+	}
 
 	fun scrollToBottom() {
 		val elem = scroller.getHTMLElement() ?: return

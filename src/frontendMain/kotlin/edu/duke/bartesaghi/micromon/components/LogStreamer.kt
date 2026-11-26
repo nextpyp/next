@@ -1289,5 +1289,23 @@ class LogProgressBar(initialInfo: NativeProgressInfo) : Span(classes = setOf("tq
 			rate.content = info.rate?.toFixed(1) ?: "?"
 			unit.content = info.unit
 		}
+
+		// The same readings as text, for copying the log: the parts above are spaced apart by the CSS
+		// and so run together when read off the page, and the bar itself is not text at all.
+		setAttribute(LogView.copyTextAttr, buildString {
+			append(percentLabel.content)
+			append(' ')
+			append(timeElapsed.content)
+			if (showRemaining) {
+				append('<')
+				append(timeRemaining.content)
+			}
+			if (showRate) {
+				append(' ')
+				append(rate.content)
+				append(' ')
+				append(unit.content)
+			}
+		})
 	}
 }

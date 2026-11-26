@@ -22318,7 +22318,8 @@ div.session-view div.project-main-left div.block-view-main > .block-view-content
 	height: var(--log-control-height);
 }
 
-.log-view .controls .log-details-btn {
+.log-view .controls .log-details-btn,
+.log-view .controls .log-copy-btn {
 	width: var(--log-control-height);
 	min-width: var(--log-control-height);
 	height: var(--log-control-height);
