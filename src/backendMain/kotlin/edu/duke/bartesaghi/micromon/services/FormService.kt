@@ -88,6 +88,12 @@ actual class FormService : IFormService, Service {
 					}
 				}
 
+				get("filePreview") {
+					call.respondExceptions {
+						service.respondFilePreview()
+					}
+				}
+
 				post("fileBrowserFolderFast") {
 					call.respondExceptions {
 
@@ -279,6 +285,43 @@ actual class FormService : IFormService, Service {
 					writeFully(chunk, 0, chunk.size)
 				}
 			}
+		}
+	}
+
+	/**
+	 * Respond with a small image of an MRC, DM4, TIFF or EER file the signed-in user is allowed to read.
+	 * The image is made as the user's own account, so the file's permissions still apply.
+	 */
+	suspend fun respondFilePreview() {
+		val user = call.authOrThrow()
+		val raw = call.request.queryParameters["path"]?.trim().orEmpty()
+		if (raw.isEmpty()) throw BadRequestException("missing path")
+		val path = raw.allowedPathOrThrow(user)
+		if (!FilePreview.supports(path.fileName?.toString() ?: "")) {
+			throw BadRequestException("Previews are not available for this type of file")
+		}
+		val size = when (val stat = path.statAs(user.osUsername)) {
+			is Stat.File -> stat.size.toLong()
+			is Stat.Symlink -> when (val target = stat.response) {
+				is Stat.Symlink.File -> target.size.toLong()
+				else -> throw NotFoundException()
+			}
+			else -> throw NotFoundException()
+		}
+		when (val outcome = FilePreviews.get(user, path, size)) {
+			is FilePreviews.Outcome.Ok -> {
+				val preview = outcome.preview
+				call.response.header(FilePreview.INFO_HEADER, preview.infoJson)
+				call.disableDefaultCompression()
+				call.respondCacheControlled(preview.etag) {
+					call.respondBytes(preview.image, ContentType.Image.WebP)
+				}
+			}
+			// the reason is the response: the browser shows it in place of the image
+			is FilePreviews.Outcome.Unavailable ->
+				call.respondText(outcome.reason, ContentType.Text.Plain, HttpStatusCode.UnprocessableEntity)
+			FilePreviews.Outcome.Superseded ->
+				call.respondText("", ContentType.Text.Plain, HttpStatusCode.Conflict)
 		}
 	}
 

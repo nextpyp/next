@@ -113,6 +113,20 @@ open class FileBrowser(
 
 		var onFolder: ((Folder) -> Unit)? = null
 
+		/** Shows what the clicked image file holds. Only when picking files: there is nothing to show of a folder. */
+		val preview: FilePreviewPane? =
+			if (task is PickFile || task is PickFileGlob) {
+				FilePreviewPane()
+			} else {
+				null
+			}
+
+		/** the entry whose preview is showing */
+		var previewed: EntryElement? = null
+			private set
+
+		private var lastClicked: EntryElement? = null
+
 		init {
 
 			// The file list is appended directly to content. KVision drops that node when a
@@ -134,7 +148,10 @@ open class FileBrowser(
 					add(this@UI.location)
 					add(this@UI.goButton)
 				}
-				add(this@UI.content)
+				div(classes = setOf("file-browser-main")) {
+					add(this@UI.content)
+					this@UI.preview?.let { add(it) }
+				}
 				div(classes = setOf("file-browser-bottom")) {
 					add(this@UI.metadata)
 					div(classes = setOf("file-browser-spacer"))
@@ -172,6 +189,7 @@ open class FileBrowser(
 				currentFolder?.let {
 					loadMetadata(it, null)
 				}
+				clearPreview()
 				onEmptyClick(currentFolder)
 			}
 			location.onEnter {
@@ -308,7 +326,12 @@ open class FileBrowser(
 					if (andSelect != null) {
 						folder.entries
 							.find { it.name == andSelect }
-							?.let { it.selected = true }
+							?.let {
+								it.selected = true
+								if (it.type == FileBrowserType.File) {
+									showPreview(it)
+								}
+							}
 					}
 
 				} finally {
@@ -354,6 +377,7 @@ open class FileBrowser(
 			// clean up the old folder
 			content.removeAll()
 			currentFolder?.elem?.remove()
+			clearPreview()
 
 			currentFolder = folder
 
@@ -392,7 +416,13 @@ open class FileBrowser(
 					val file = Services.forms.fileBrowserFile(entry.path)
 
 					// update the entry with more detailed info from the server
+					val wasFile = entry.type == FileBrowserType.File
 					entry.file = file
+
+					// a link only says what it points to now: if that's a file, and still the one wanted, show it
+					if (!wasFile && entry.type == FileBrowserType.File && lastClicked === entry && currentFolder === folder) {
+						showPreview(entry)
+					}
 
 					// TODO: pretty formatting
 
@@ -411,6 +441,50 @@ open class FileBrowser(
 				}
 			}
 		}
+
+		fun showPreview(entry: EntryElement) {
+			val pane = preview
+				?: return
+			if (!FilePreview.supports(entry.name)) {
+				clearPreview()
+				return
+			}
+			if (previewed !== entry) {
+				previewed?.previewed = false
+				previewed = entry
+				entry.previewed = true
+			}
+			pane.preview(entry.path)
+		}
+
+		fun clearPreview() {
+			previewed?.previewed = false
+			previewed = null
+			preview?.dismiss()
+		}
+
+		/** Called for every click on an entry, after the click has been handled as a selection. */
+		fun previewAfterClick(entry: EntryElement) {
+			if (preview == null) {
+				return
+			}
+			lastClicked = entry
+			when (entry.type) {
+				// on the way into the folder, which clears the preview when it shows
+				FileBrowserType.Folder -> Unit
+				FileBrowserType.File ->
+					if (previewOnClick(entry)) {
+						showPreview(entry)
+					} else {
+						clearPreview()
+					}
+				// a link gets its preview once loadMetadata() knows what it points to
+				else -> clearPreview()
+			}
+		}
+
+		/** Whether a click on this file should leave its preview showing. */
+		open fun previewOnClick(entry: EntryElement): Boolean = true
 
 		abstract fun launch(initialFolder: String?)
 		open fun commitSelection() {}
@@ -514,6 +588,10 @@ open class FileBrowser(
 				else -> Unit // ignore
 			}
 		}
+
+		// the preview follows the selection: clicking the selected file again clears both
+		override fun previewOnClick(entry: EntryElement): Boolean =
+			entry.selected
 	}
 
 	private inner class FolderUI(
@@ -714,6 +792,11 @@ open class FileBrowser(
 				else -> Unit // ignore
 			}
 		}
+
+		// Files can't be selected here, only looked at: the pattern is what gets chosen.
+		// Clicking the file being previewed again puts the preview away.
+		override fun previewOnClick(entry: EntryElement): Boolean =
+			entry !== previewed
 	}
 
 	private inner class FolderGlobUI(
@@ -762,6 +845,7 @@ open class FileBrowser(
 	fun launch(initialFolder: String? = null, onDismiss: (() -> Unit)? = null, callback: () -> Unit) {
 
 		var chosen = false
+		var ui: UI? = null
 		val win = Modal(
 			caption = when (task) {
 				is PickFile -> "Choose a file"
@@ -775,6 +859,7 @@ open class FileBrowser(
 		)
 		win.onEvent {
 			hideBsModal = {
+				ui?.clearPreview()
 				if (!chosen) onDismiss?.invoke()
 			}
 		}
@@ -797,13 +882,14 @@ open class FileBrowser(
 				win.remove(loading)
 			}
 
-			val ui = when (task) {
+			ui = when (task) {
 				is PickFile -> FileUI(task, win, init, done)
 				is PickFolder -> FolderUI(task, win, init, done)
 				is PickFileGlob -> FileGlobUI(task, win, init, done)
 				is PickFolderGlob -> FolderGlobUI(task, win, init, done)
+			}.also {
+				it.launch(initialFolder)
 			}
-			ui.launch(initialFolder)
 		}
 	}
 
@@ -870,6 +956,7 @@ open class FileBrowser(
 					// handle the event here, but don't let it bubble up to the empty click handler too
 					it.stopPropagation()
 					ui.onEntryClick(entry)
+					ui.previewAfterClick(entry)
 					ui.loadMetadata(this, entry)
 				}
 				entry.elem.ondblclick = {
@@ -976,6 +1063,19 @@ open class FileBrowser(
 			set(value) {
 				field = value
 				"file-browser-entry-selected".let {
+					if (value) {
+						elem.addClass(it)
+					} else {
+						elem.removeClass(it)
+					}
+				}
+			}
+
+		/** marks the file whose preview is showing */
+		var previewed: Boolean = false
+			set(value) {
+				field = value
+				"file-browser-entry-previewed".let {
 					if (value) {
 						elem.addClass(it)
 					} else {

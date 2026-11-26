@@ -111,6 +111,66 @@ data class FileBrowserFile(
 	val size: Long? = null
 )
 
+/**
+ * Image previews of files picked in the file browser.
+ */
+object FilePreview {
+
+	/** The MRC-format extensions, then the other formats a preview can be made from. */
+	val extensions = setOf("mrc", "mrcs", "map", "ccp4", "rec", "dm4", "tif", "tiff", "eer")
+
+	/** The response header that carries a [FilePreviewInfo] as JSON alongside the image. */
+	const val INFO_HEADER = "X-File-Preview"
+
+	fun supports(filename: String): Boolean =
+		filename.substringAfterLast('.', "").lowercase() in extensions
+}
+
+/**
+ * What a file preview shows: the file's dimensions, and which part of it the image is.
+ */
+@Serializable
+data class FilePreviewInfo(
+	val format: String,
+	val nx: Int,
+	val ny: Int,
+	val nz: Int = 1,
+	/** "single" image, the middle "slice" of a volume, or the "average" of a movie's frames */
+	val mode: String = MODE_SINGLE,
+	/** the zero-based slice shown, for a slice */
+	val section: Int? = null,
+	/** how many frames were averaged, for an average */
+	val frames: Int? = null,
+	/** true when the average stopped early, before reading every frame */
+	val partial: Boolean = false,
+	val pixelA: Double? = null
+) {
+
+	companion object {
+		const val MODE_SINGLE = "single"
+		const val MODE_SLICE = "slice"
+		const val MODE_AVERAGE = "average"
+	}
+
+	/** One line describing the image, eg "4096 × 4096 × 40 · average of 40 frames" */
+	fun caption(): String {
+		val parts = ArrayList<String>()
+		parts.add(if (nz > 1) "$nx × $ny × $nz" else "$nx × $ny")
+		when (mode) {
+			MODE_SLICE -> section?.let { parts.add("slice ${it + 1}") }
+			MODE_AVERAGE -> frames?.let {
+				parts.add(if (partial) "average of the first $it frames" else "average of $it frames")
+			}
+		}
+		pixelA?.takeIf { it > 0 }?.let {
+			// two decimals, without String.format, which Kotlin/JS lacks
+			val hundredths = kotlin.math.round(it * 100).toLong()
+			parts.add("${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')} Å/px")
+		}
+		return parts.joinToString(" · ")
+	}
+}
+
 @Serializable
 data class GlobCount(
 	val matched: Int,

@@ -16341,9 +16341,76 @@ div.file-browser .file-browser-location button.go-button {
 	margin-left: 20px;
 }
 
+/* the listing, with the preview of the clicked file beside it */
+div.file-browser .file-browser-main {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: row;
+}
+
 div.file-browser .file-browser-content {
-	flex-grow: 1;
+	flex: 1 1 0;
+	min-width: 0;
 	overflow: hidden;
+}
+
+div.file-browser .file-browser-preview {
+	flex: 0 0 360px;
+	min-width: 0;
+	margin-left: 12px;
+	padding-left: 12px;
+	border-left: solid 1px #dee2e6;
+	display: flex;
+	flex-direction: column;
+}
+
+div.file-browser .file-browser-preview .file-browser-preview-name,
+div.file-browser .file-browser-preview .file-browser-preview-caption {
+	flex-shrink: 0;
+	/* fixed, so the picture doesn't jump as these fill in */
+	height: 24px;
+	line-height: 24px;
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+div.file-browser .file-browser-preview .file-browser-preview-caption {
+	font-size: 85%;
+	color: #6c757d;
+}
+
+div.file-browser .file-browser-preview .file-browser-preview-frame {
+	flex: 1 1 0;
+	min-height: 0;
+	margin: 6px 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+div.file-browser .file-browser-preview .file-browser-preview-image {
+	max-width: 100%;
+	max-height: 100%;
+	object-fit: contain;
+}
+
+div.file-browser .file-browser-preview .file-browser-preview-message {
+	color: #6c757d;
+	text-align: center;
+}
+
+/* too narrow for both: the listing matters more */
+@media (max-width: 800px) {
+	div.file-browser .file-browser-preview {
+		display: none !important;
+	}
+}
+
+div.map-source-dialog div.file-browser .file-browser-preview {
+	flex-basis: 280px;
 }
 
 div.file-browser .file-browser-folder {
@@ -16363,6 +16430,12 @@ div.file-browser .file-browser-entry {
 
 div.file-browser .file-browser-entry.file-browser-entry-selected {
 	outline: solid 2px #007bff;
+	border-radius: 6px;
+}
+
+/* the file whose preview is showing, where files can't be selected */
+div.file-browser .file-browser-entry.file-browser-entry-previewed:not(.file-browser-entry-selected) {
+	outline: dashed 1px #6c757d;
 	border-radius: 6px;
 }
 
