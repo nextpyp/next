@@ -25,6 +25,8 @@ import edu.duke.bartesaghi.micromon.services.BlocksServiceManager
 import edu.duke.bartesaghi.micromon.services.IBlocksService
 import edu.duke.bartesaghi.micromon.services.NoneFilterOption
 import edu.duke.bartesaghi.micromon.services.PreprocessingFilterType
+import edu.duke.bartesaghi.micromon.services.parseFilterChoice
+import edu.duke.bartesaghi.micromon.warningMessage
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.form.FormControl
@@ -256,7 +258,37 @@ fun idFilterSelect(upstreamNode: Node, label: String): SelectRemote<*> =
 		preload = true
 	).apply {
 		addCssClass("micrograph-filter-select")
-	}.openMenuOnBody()
+	}.openMenuOnBody().warnIfSavedFilterMissing()
+
+
+/**
+ * Show a warning under the dropdown when the saved filter is not among the upstream block's filters,
+ * e.g. after the filter was renamed or deleted there. The block would then fail to launch.
+ */
+fun SelectRemote<*>.warnIfSavedFilterMissing(): SelectRemote<*> = apply {
+	val select = input
+	val warning = Div()
+	add(warning)
+	fun check() {
+		warning.removeAll()
+		val saved = parseFilterChoice(select.value)
+			?: return
+		val found = select.getChildren()
+			.filterIsInstance<SelectOption>()
+			.any { parseFilterChoice(it.value) == saved }
+		if (!found) {
+			warning.warningMessage(
+				"The saved filter \"${saved.name}\" no longer exists in the upstream block. "
+					+ "Choose another filter or (None), or this block will fail to run."
+			)
+		}
+	}
+	select.onEvent {
+		loadedBsSelect = { check() }
+		refreshedBsSelect = { check() }
+		change = { check() }
+	}
+}
 
 
 fun micrographFilterSelect(
@@ -272,7 +304,7 @@ fun micrographFilterSelect(
 		preload = true
 	).apply {
 		addCssClass("micrograph-filter-select")
-	}.openMenuOnBody()
+	}.openMenuOnBody().warnIfSavedFilterMissing()
 
 
 fun FormPanel<*>.layoutMicrographFiltersOnOneRow() {

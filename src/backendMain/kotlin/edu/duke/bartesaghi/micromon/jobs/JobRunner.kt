@@ -331,6 +331,7 @@ class JobRunner(val project: Project) {
 		} catch (t: Throwable) {
 			val errorMessage = when (t) {
 				is ServiceException -> {
+					Backend.log.warn("Job ${job.idOrThrow} failed to launch: ${t.message}")
 					Backend.log.debug("Job failed to launch with user error", t.cleanupStackTrace())
 					t.message
 				}

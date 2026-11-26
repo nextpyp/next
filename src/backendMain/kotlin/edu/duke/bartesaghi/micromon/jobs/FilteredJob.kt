@@ -33,7 +33,7 @@ interface FilteredJob {
 
 		val filtersForType = PreprocessingFilters.ofJob(filterableJobId, filterType)
 		val filter = filtersForType[name]
-			?: throw ServiceException("unrecognized filter: $name")
+			?: throw missingFilter(name, filterType)
 
 		dir.createDirsIfNeededAs(osUsername)
 		val realClasses = filter.selectedClassesReal ?: filter.selectedClasses
@@ -87,7 +87,7 @@ interface FilteredJob {
 			dir.createDirsIfNeededAs(osUsername)
 			val lists = idChosen.map { (name, filterType) ->
 				val stored = PreprocessingFilters.ofJob(filterableJobId, filterType)[name]
-					?: throw ServiceException("unrecognized filter: $name")
+					?: throw missingFilter(name, filterType)
 				val ids = if (filterType == PreprocessingFilterType.COMBO) {
 					resolveCombination(stored)
 				} else {
@@ -206,6 +206,19 @@ private fun normalizeFilterChoice(raw: String?, type: PreprocessingFilterType): 
 	}
 	val parsed = parseFilterChoice(raw) ?: return null
 	return parsed.name to parsed.type
+}
+
+private fun missingFilter(name: String, filterType: PreprocessingFilterType): ServiceException {
+	val kind = when (filterType) {
+		PreprocessingFilterType.TABLE -> "table"
+		PreprocessingFilterType.PLOT -> "lasso"
+		PreprocessingFilterType.COMBO -> "combination"
+		PreprocessingFilterType.PRISMPYP -> "prismPYP"
+	}
+	return ServiceException(
+		"unrecognized filter: $name. No $kind filter named \"$name\" exists in the upstream block"
+			+ " (it may have been renamed or deleted). Choose another filter or (None) in this block's settings."
+	)
 }
 
 /** Write the one chosen filter from the block this job is wired to directly. */
