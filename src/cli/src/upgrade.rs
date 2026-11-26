@@ -1042,11 +1042,7 @@ fn execute(
 				// Only the unfinished copy is debris; a finished snapshot is a good backup.
 				let name = format!(
 					".db.previous-{}.partial",
-					if record.from_version.is_empty() {
-						"unknown"
-					} else {
-						&record.from_version
-					}
+					snap::version_word(&record.from_version)
 				);
 				let partial = tree.local.join(name);
 				if partial.exists() {

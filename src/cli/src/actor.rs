@@ -49,6 +49,12 @@ pub enum Verb {
 	/// The uninstaller's root work.
 	UninstallSystem,
 	UninstallData,
+	/// The database snapshot of an upgrade, done as the account that owns the local directory
+	/// (see snap.rs). Their arguments are a version or a file name, never a path.
+	SnapMeasure,
+	SnapTake,
+	SnapRestore,
+	SnapCommit,
 }
 
 impl Verb {
@@ -68,6 +74,19 @@ impl Verb {
 			Verb::InstallFetch => "install-fetch",
 			Verb::UninstallSystem => "uninstall-system",
 			Verb::UninstallData => "uninstall-data",
+			Verb::SnapMeasure => "snap-measure",
+			Verb::SnapTake => "snap-take",
+			Verb::SnapRestore => "snap-restore",
+			Verb::SnapCommit => "snap-commit",
+		}
+	}
+
+	/// How many arguments a request for this verb carries.
+	pub fn arity(self) -> usize {
+		match self {
+			Verb::SnapMeasure | Verb::SnapTake => 1,
+			Verb::SnapRestore => 2,
+			_ => 0,
 		}
 	}
 
@@ -87,6 +106,10 @@ impl Verb {
 			"install-fetch" => Verb::InstallFetch,
 			"uninstall-system" => Verb::UninstallSystem,
 			"uninstall-data" => Verb::UninstallData,
+			"snap-measure" => Verb::SnapMeasure,
+			"snap-take" => Verb::SnapTake,
+			"snap-restore" => Verb::SnapRestore,
+			"snap-commit" => Verb::SnapCommit,
 			_ => return None,
 		})
 	}
@@ -99,11 +122,49 @@ pub fn has_root_side() -> bool {
 	BROKER.get().is_some()
 }
 
+/// An argument root accepts: a version or a file name. Never empty, never a path, never
+/// something that reads as an option or a hidden file.
+pub fn safe_arg(arg: &str) -> bool {
+	!arg.is_empty()
+		&& arg.len() <= 200
+		&& !arg.starts_with(['.', '-'])
+		&& arg
+			.chars()
+			.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+'))
+}
+
+/// The verb and arguments of one request line, when root does that.
+fn parse_request(line: &str) -> Option<(Verb, Vec<String>)> {
+	let mut words = line.split(' ');
+	let verb = Verb::parse(words.next()?)?;
+	let args: Vec<String> = words.map(str::to_string).collect();
+	if args.len() != verb.arity() || !args.iter().all(|a| safe_arg(a)) {
+		return None;
+	}
+	Some((verb, args))
+}
+
 /// Ask the root side to do one thing. Ok(message) when it did; Err with what it said when not.
 pub fn ask(verb: Verb) -> Result<String> {
+	ask_with(verb, &[])
+}
+
+/// As `ask`, for a verb that takes arguments.
+pub fn ask_with(verb: Verb, args: &[&str]) -> Result<String> {
+	if args.len() != verb.arity() {
+		return Err(anyhow!("{} takes {} arguments", verb.as_str(), verb.arity()));
+	}
+	if let Some(bad) = args.iter().find(|a| !safe_arg(a)) {
+		return Err(anyhow!("{bad:?} cannot be sent to the root side of this command"));
+	}
 	let lock = BROKER.get().ok_or_else(|| anyhow!("no root side"))?;
 	let mut stream = lock.lock().unwrap_or_else(|p| p.into_inner());
-	writeln!(stream, "{}", verb.as_str()).context("the root side of this command is gone")?;
+	let mut line = verb.as_str().to_string();
+	for arg in args {
+		line.push(' ');
+		line.push_str(arg);
+	}
+	writeln!(stream, "{line}").context("the root side of this command is gone")?;
 	let mut line = String::new();
 	BufReader::new(&*stream)
 		.read_line(&mut line)
@@ -118,16 +179,16 @@ pub fn ask(verb: Verb) -> Result<String> {
 }
 
 /// Serve requests until the other side closes. `act` performs a verb and returns its message.
-pub fn serve(stream: UnixStream, mut act: impl FnMut(Verb) -> Result<String>) {
+pub fn serve(stream: UnixStream, mut act: impl FnMut(Verb, &[String]) -> Result<String>) {
 	let mut writer = match stream.try_clone() {
 		Ok(w) => w,
 		Err(_) => return,
 	};
 	for line in BufReader::new(stream).lines() {
 		let Ok(line) = line else { break };
-		let reply = match Verb::parse(line.trim()) {
+		let reply = match parse_request(line.trim()) {
 			None => "err that is not something root does for this command".to_string(),
-			Some(verb) => match act(verb) {
+			Some((verb, args)) => match act(verb, &args) {
 				Ok(message) => format!("ok {}", one_line(&message)),
 				// The whole chain: "which step" alone does not say what went wrong.
 				Err(err) => format!("err {}", one_line(&format!("{err:#}"))),
@@ -148,8 +209,11 @@ fn one_line(text: &str) -> String {
 }
 
 /// What root does for each verb, for the install at `here`.
-pub fn perform(verb: Verb, here: &Path, launcher: &Path) -> Result<String> {
+pub fn perform(verb: Verb, args: &[String], here: &Path, launcher: &Path) -> Result<String> {
 	match verb {
+		Verb::SnapMeasure | Verb::SnapTake | Verb::SnapRestore | Verb::SnapCommit => {
+			crate::snap::for_root_side(verb, args, here)
+		}
 		Verb::StopUnit => unit("stop", timings::get(Timing::StopLimit)),
 		Verb::StartUnit => unit("start", timings::get(Timing::HealthLimit)),
 		Verb::Launchers => {
@@ -325,6 +389,51 @@ pub fn run_as(name: &str, here: &Path, work: impl FnOnce() -> Result<u8>) -> Res
 	})
 }
 
+/// As `run_as`, for work whose answer the caller needs: Ok(message) when it did the work, Err
+/// with what went wrong when not. The child does not report the failure itself.
+pub fn run_as_answer(name: &str, here: &Path, work: impl FnOnce() -> Result<String>) -> Result<String> {
+	if hooks::euid() != 0 || name.is_empty() || name == "root" {
+		return work();
+	}
+	let account = lookup(name).ok_or_else(|| anyhow!("{name} is not an account on this machine"))?;
+	let (mut parent_end, mut child_end) = UnixStream::pair().context("could not create a socket")?;
+	// SAFETY: fork in a single-threaded process; the child only runs `work` and exits.
+	let pid = unsafe { libc::fork() };
+	if pid < 0 {
+		return Err(anyhow!("could not fork: {}", std::io::Error::last_os_error()));
+	}
+	if pid == 0 {
+		drop(parent_end);
+		let reply = match drop_to(name, &account, here).and_then(|()| work()) {
+			Ok(message) => format!("ok {}", one_line(&message)),
+			Err(err) => format!("err {}", one_line(&format!("{err:#}"))),
+		};
+		let code = if writeln!(child_end, "{reply}").is_ok() {
+			0
+		} else {
+			1
+		};
+		std::process::exit(code);
+	}
+	drop(child_end);
+	let mut line = String::new();
+	let _ = BufReader::new(&mut parent_end).read_line(&mut line);
+	let mut status = 0;
+	// SAFETY: waitpid on our own child with a valid status pointer.
+	unsafe {
+		libc::waitpid(pid, &mut status, 0);
+	}
+	let line = line.trim_end();
+	match line.split_once(' ') {
+		Some(("ok", rest)) => Ok(rest.to_string()),
+		_ if line == "ok" => Ok(String::new()),
+		Some(("err", rest)) => Err(anyhow!("{rest}")),
+		_ => Err(anyhow!(
+			"the work as {name} ended with no answer (status {status})"
+		)),
+	}
+}
+
 /// Root becomes `name` for the rest of this command (the website runs as its service account,
 /// never as root). Nothing is left behind as root.
 pub fn become_account(name: &str, here: &Path) -> Result<()> {
@@ -374,9 +483,9 @@ pub fn split_if_root_with(
 		}
 		let here = here.to_path_buf();
 		let launcher = launcher.to_path_buf();
-		serve(root_end, |verb| match extra(verb) {
+		serve(root_end, |verb, args| match extra(verb) {
 			Some(answer) => answer,
-			None => perform(verb, &here, &launcher),
+			None => perform(verb, args, &here, &launcher),
 		});
 		let mut status = 0;
 		// SAFETY: waitpid on our own child with a valid status pointer.
@@ -406,8 +515,8 @@ mod tests {
 		let (a, b) = UnixStream::pair().unwrap();
 		let server = std::thread::spawn(move || {
 			let mut seen = Vec::new();
-			serve(a, |verb| {
-				seen.push(verb);
+			serve(a, |verb, args| {
+				seen.push((verb, args.to_vec()));
 				match verb {
 					Verb::StopUnit => Ok(String::new()),
 					Verb::StartUnit => Err(anyhow!("Job for nextPYP.service failed\nSee the journal")),
@@ -432,11 +541,37 @@ mod tests {
 		assert_eq!(ask("launchers"), "ok done");
 		assert!(ask("rm -rf /").starts_with("err that is not something root does"));
 		assert!(ask("stop-unit other.service").starts_with("err that is not something root does"));
+		// The snapshot verbs take a version or a file name, and nothing else.
+		assert_eq!(ask("snap-take 2.0.0"), "ok done");
+		assert_eq!(ask("snap-restore db.previous-2.0.0 test-3fb83a7943be"), "ok done");
+		for bad in [
+			"snap-take",
+			"snap-take 2.0.0 extra",
+			"snap-take ../../etc",
+			"snap-take /etc",
+			"snap-take .hidden",
+			"snap-take -rf",
+			"snap-take a b",
+			"snap-restore db",
+			"snap-commit now",
+		] {
+			assert!(
+				ask(bad).starts_with("err that is not something root does"),
+				"root accepted {bad:?}"
+			);
+		}
 		drop(client);
 		drop(reader);
+		let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
 		assert_eq!(
 			server.join().unwrap(),
-			vec![Verb::StopUnit, Verb::StartUnit, Verb::Launchers]
+			vec![
+				(Verb::StopUnit, vec![]),
+				(Verb::StartUnit, vec![]),
+				(Verb::Launchers, vec![]),
+				(Verb::SnapTake, s(&["2.0.0"])),
+				(Verb::SnapRestore, s(&["db.previous-2.0.0", "test-3fb83a7943be"])),
+			]
 		);
 	}
 
@@ -447,6 +582,10 @@ mod tests {
 			Verb::StartUnit,
 			Verb::Launchers,
 			Verb::UserProcessors,
+			Verb::SnapMeasure,
+			Verb::SnapTake,
+			Verb::SnapRestore,
+			Verb::SnapCommit,
 		] {
 			assert_eq!(Verb::parse(v.as_str()), Some(v));
 		}

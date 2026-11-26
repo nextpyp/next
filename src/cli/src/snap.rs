@@ -5,14 +5,20 @@
 //! always a whole copy. Every reason not to take it is found while the website still runs
 //! (`plan`); once planned, a copy that fails stops the upgrade. `PYP_BACKUP_DB=false` is the
 //! way to upgrade without one.
+//!
+//! The local directory belongs to the service account, which need not be the install owner.
+//! A command root started runs as the install owner (actor.rs), so there the work in the local
+//! directory is asked of the root side, which does it as the owner of that directory and as
+//! nobody else (`for_root_side`).
 
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 
+use crate::actor::{self, Verb};
 use crate::failure::{exit, Failure};
 use crate::fsx;
 use crate::hooks;
@@ -31,15 +37,67 @@ pub enum Plan {
 	Take(u64),
 }
 
-pub fn dest(tree: &Tree, old_version: &str) -> PathBuf {
-	tree.local.join(format!(
-		"db.previous-{}",
-		if old_version.is_empty() {
-			"unknown"
-		} else {
-			old_version
+/// What is found in the local directory before the snapshot is planned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
+	NoDatabase,
+	Pending,
+	/// The size of the database in KiB (None when it could not be measured), and whether the
+	/// owner of the local directory can write in it.
+	Database {
+		kib: Option<u64>,
+		writable: bool,
+	},
+}
+
+impl Found {
+	fn encode(&self) -> String {
+		match self {
+			Found::NoDatabase => "none".to_string(),
+			Found::Pending => "pending".to_string(),
+			Found::Database { kib, writable } => format!(
+				"db {} {}",
+				kib.map(|k| k.to_string()).unwrap_or_else(|| "-".to_string()),
+				if *writable { "writable" } else { "unwritable" }
+			),
 		}
-	))
+	}
+
+	fn decode(text: &str) -> Option<Found> {
+		let words: Vec<&str> = text.split_whitespace().collect();
+		Some(match words.as_slice() {
+			["none"] => Found::NoDatabase,
+			["pending"] => Found::Pending,
+			["db", kib, w] => Found::Database {
+				kib: if *kib == "-" {
+					None
+				} else {
+					Some(kib.parse().ok()?)
+				},
+				writable: match *w {
+					"writable" => true,
+					"unwritable" => false,
+					_ => return None,
+				},
+			},
+			_ => return None,
+		})
+	}
+}
+
+pub fn dest(tree: &Tree, old_version: &str) -> PathBuf {
+	tree.local
+		.join(format!("db.previous-{}", version_word(old_version)))
+}
+
+/// An install with no version record is imported as release `legacy-<sha12>` (layout.rs), and
+/// rollback looks for the snapshot by that release's version: `legacy`.
+pub fn version_word(old_version: &str) -> &str {
+	if old_version.is_empty() {
+		"legacy"
+	} else {
+		old_version
+	}
 }
 
 fn state_file(snapshot: &Path) -> PathBuf {
@@ -57,8 +115,24 @@ pub fn is_pending(snapshot: &Path) -> bool {
 			.unwrap_or(false)
 }
 
+/// Whether the work in the local directory is asked of the root side: this command was split
+/// by root, so it runs as the install owner, who may not be the owner of that directory.
+fn via_root() -> bool {
+	hooks::euid() != 0 && actor::has_root_side()
+}
+
 /// The upgrade finished: its snapshot is an ordinary old backup from now on.
 pub fn commit(tree: &Tree) {
+	if via_root() {
+		if let Err(err) = actor::ask(Verb::SnapCommit) {
+			ui::warn(&format!("could not mark the database snapshot as done: {err:#}"));
+		}
+		return;
+	}
+	commit_here(tree);
+}
+
+fn commit_here(tree: &Tree) {
 	let dir = tree.local.join(".snapshot-state");
 	if let Ok(entries) = fs::read_dir(&dir) {
 		for entry in entries.flatten() {
@@ -97,6 +171,7 @@ fn free_kib(path: &Path) -> Option<u64> {
 }
 
 /// Size of a directory tree in KiB, as its owner when root cannot read it (root_squash).
+/// None when du could not read all of it: a partial size would pass the space check wrongly.
 fn du_kib(dir: &Path) -> Option<u64> {
 	let d = dir.to_string_lossy();
 	let out = match owner_switch(dir) {
@@ -108,6 +183,9 @@ fn du_kib(dir: &Path) -> Option<u64> {
 		.ok()?,
 		None => proc::run("du", &["-sk", &d], Duration::from_secs(600)).ok()?,
 	};
+	if !out.success() {
+		return None;
+	}
 	out.stdout_text().split_whitespace().next()?.parse().ok()
 }
 
@@ -125,29 +203,16 @@ fn owner_switch(dir: &Path) -> Option<String> {
 	}
 }
 
-/// Decide about the snapshot while the website is still running.
-pub fn plan(tree: &Tree, old_version: &str, assume_yes: bool) -> Result<Plan> {
+/// Look in the local directory, as its owner when we are root.
+fn find_here(tree: &Tree, old_version: &str) -> Found {
 	let src = tree.local.join("db");
 	if !src.is_dir() {
-		return Ok(Plan::None);
+		return Found::NoDatabase;
 	}
-	if std::env::var("PYP_BACKUP_DB")
-		.map(|v| v != "true")
-		.unwrap_or(false)
-	{
-		ui::warn("database snapshot skipped (PYP_BACKUP_DB=false)");
-		return Ok(Plan::None);
+	if is_pending(&dest(tree, old_version)) {
+		return Found::Pending;
 	}
-	let snapshot = dest(tree, old_version);
-	if is_pending(&snapshot) {
-		return Ok(Plan::Keep(snapshot));
-	}
-	let kib = du_kib(&src).ok_or_else(|| {
-		refuse(
-			format!("Could not measure the database in {}.", src.display()),
-			"Without its size, the space for a snapshot cannot be checked.",
-		)
-	})?;
+	let kib = du_kib(&src);
 	let probe = tree.local.join(format!(".np-write-probe.{}", std::process::id()));
 	let writable = match owner_switch(&tree.local) {
 		Some(owner) => proc::run(
@@ -160,7 +225,66 @@ pub fn plan(tree: &Tree, old_version: &str, assume_yes: bool) -> Result<Plan> {
 		None => fs::write(&probe, b"").is_ok(),
 	};
 	let _ = fs::remove_file(&probe);
+	Found::Database { kib, writable }
+}
+
+fn find(tree: &Tree, old_version: &str) -> Result<Found> {
+	if !via_root() {
+		return Ok(find_here(tree, old_version));
+	}
+	let answer = actor::ask_with(Verb::SnapMeasure, &[version_word(old_version)]).map_err(|err| {
+		refuse(
+			format!(
+				"Could not look at the database in {}.",
+				tree.local.join("db").display()
+			),
+			&format!("The root side of this command said: {err:#}"),
+		)
+	})?;
+	Found::decode(&answer).ok_or_else(|| anyhow!("the root side answered {answer:?} about the database"))
+}
+
+/// Decide about the snapshot while the website is still running.
+pub fn plan(tree: &Tree, old_version: &str, assume_yes: bool) -> Result<Plan> {
+	let src = tree.local.join("db");
+	if std::env::var("PYP_BACKUP_DB")
+		.map(|v| v != "true")
+		.unwrap_or(false)
+	{
+		if src.is_dir() {
+			ui::warn("database snapshot skipped (PYP_BACKUP_DB=false)");
+		}
+		return Ok(Plan::None);
+	}
+	let (kib, writable) = match find(tree, old_version)? {
+		Found::NoDatabase => return Ok(Plan::None),
+		Found::Pending => return Ok(Plan::Keep(dest(tree, old_version))),
+		Found::Database { kib, writable } => (kib, writable),
+	};
+	let kib = kib.ok_or_else(|| {
+		refuse(
+			format!("Could not measure the database in {}.", src.display()),
+			"Without its size, the space for a snapshot cannot be checked.",
+		)
+	})?;
 	if !writable {
+		let me = tree::current_user();
+		let owner = tree::owner_name(&tree.local);
+		if let Some(owner) = owner.filter(|o| hooks::euid() != 0 && !via_root() && *o != me) {
+			return Err(Failure::new(
+				exit::PREFLIGHT,
+				format!(
+					"Could not write in {}, so the database cannot be snapshotted.",
+					tree.local.display()
+				),
+				format!(
+					"{} belongs to {owner}, and this command runs as {me}.",
+					tree.local.display()
+				),
+				"Re-run the same command with sudo, so the snapshot is made as that account.",
+			)
+			.into());
+		}
 		return Err(refuse(
 			format!(
 				"Could not write in {}, so the database cannot be snapshotted.",
@@ -220,7 +344,6 @@ pub fn plan(tree: &Tree, old_version: &str, assume_yes: bool) -> Result<Plan> {
 
 /// Take the planned snapshot. The website must be stopped. Returns the snapshot directory.
 pub fn take(tree: &Tree, old_version: &str, plan: &Plan) -> Result<Option<PathBuf>> {
-	let snapshot = dest(tree, old_version);
 	let kib = match plan {
 		Plan::None => return Ok(None),
 		Plan::Keep(path) => {
@@ -232,6 +355,21 @@ pub fn take(tree: &Tree, old_version: &str, plan: &Plan) -> Result<Option<PathBu
 		}
 		Plan::Take(kib) => *kib,
 	};
+	ui::say(&format!(
+		"Snapshotting the database ({})",
+		ui::human_bytes(kib * 1024)
+	));
+	if via_root() {
+		actor::ask_with(Verb::SnapTake, &[version_word(old_version)])
+			.map_err(|err| refuse("The database snapshot failed.".to_string(), &format!("{err:#}")))?;
+		return Ok(Some(dest(tree, old_version)));
+	}
+	take_here(tree, old_version).map(Some)
+}
+
+/// The copy itself, as we are (or, as root, with cp run as the owner of the database).
+fn take_here(tree: &Tree, old_version: &str) -> Result<PathBuf> {
+	let snapshot = dest(tree, old_version);
 	let src = tree.local.join("db");
 	let name = snapshot
 		.file_name()
@@ -241,10 +379,6 @@ pub fn take(tree: &Tree, old_version: &str, plan: &Plan) -> Result<Option<PathBu
 	let replaced = tree.local.join(format!(".{name}.replaced"));
 	remove_tree(&partial);
 	remove_tree(&replaced);
-	ui::say(&format!(
-		"Snapshotting the database ({})",
-		ui::human_bytes(kib * 1024)
-	));
 	let (s, p) = (
 		src.to_string_lossy().into_owned(),
 		partial.to_string_lossy().into_owned(),
@@ -289,12 +423,34 @@ pub fn take(tree: &Tree, old_version: &str, plan: &Plan) -> Result<Option<PathBu
 		.as_bytes(),
 		0o644,
 	)?;
-	Ok(Some(snapshot))
+	Ok(snapshot)
 }
 
 /// Put a snapshot back as the database. The database written by the newer version is moved
 /// aside as `db.failed-<version>-<time>`, never deleted. The website must be stopped.
 pub fn restore(tree: &Tree, snapshot: &Path, failed_version: &str) -> Result<PathBuf> {
+	if !via_root() {
+		return restore_here(tree, snapshot, failed_version);
+	}
+	// The root side acts only on a directory of the local directory, named by its name.
+	let name = snapshot
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.filter(|_| fsx::parent(snapshot) == tree.local.as_path())
+		.ok_or_else(|| {
+			anyhow!(
+				"{} is not in {}: move it there first (as the account that owns {}), then run the same command again",
+				snapshot.display(),
+				tree.local.display(),
+				tree.local.display()
+			)
+		})?;
+	let aside = actor::ask_with(Verb::SnapRestore, &[&name, version_word(failed_version)])
+		.map_err(|err| anyhow!("could not restore {}: {err:#}", snapshot.display()))?;
+	Ok(PathBuf::from(aside))
+}
+
+fn restore_here(tree: &Tree, snapshot: &Path, failed_version: &str) -> Result<PathBuf> {
 	let db = tree.local.join("db");
 	let stamp = crate::svc::utc_now().replace([':', '-'], "");
 	let aside = tree.local.join(format!("db.failed-{failed_version}-{stamp}"));
@@ -309,6 +465,72 @@ pub fn restore(tree: &Tree, snapshot: &Path, failed_version: &str) -> Result<Pat
 	let _ = fs::remove_file(state_file(snapshot));
 	let _ = fsx::sync_dir(&tree.local);
 	Ok(aside)
+}
+
+/// The account the root side acts as in the local directory: its owner, never root, and the
+/// account the nextPYP unit runs as when there is one. Root reads where the local directory is
+/// from config.toml, which the install owner can write; this keeps it to the service account.
+fn local_owner(tree: &Tree) -> Result<String> {
+	let owner = tree::owner_name(&tree.local)
+		.ok_or_else(|| anyhow!("{} has no owner that is an account here", tree.local.display()))?;
+	if owner == "root" {
+		return Err(anyhow!(
+			"{} belongs to root; the root side works there only as the website's account",
+			tree.local.display()
+		));
+	}
+	if let Ok(sys) = crate::paths::SysPaths::load() {
+		if let Ok(text) =
+			fs::read_to_string(sys.get("unit-dir").join(format!("{}.service", crate::svc::UNIT)))
+		{
+			if let Some(user) = text.lines().find_map(|l| l.trim().strip_prefix("User=")) {
+				if user.trim() != owner {
+					return Err(anyhow!(
+						"{} belongs to {owner}, but the nextPYP unit runs as {}",
+						tree.local.display(),
+						user.trim()
+					));
+				}
+			}
+		}
+	}
+	Ok(owner)
+}
+
+/// The root side of a split command: the snapshot work, done as the owner of the local
+/// directory. `args` were checked by the actor (a version or a file name each).
+pub fn for_root_side(verb: Verb, args: &[String], here: &Path) -> Result<String> {
+	let tree = Tree::open(here)?;
+	let owner = local_owner(&tree)?;
+	match verb {
+		// Read-only but for the write probe, which is made as the owner.
+		Verb::SnapMeasure => Ok(find_here(&tree, &args[0]).encode()),
+		Verb::SnapTake => {
+			let version = args[0].clone();
+			actor::run_as_answer(&owner, here, || {
+				take_here(&tree, &version).map(|p| p.to_string_lossy().into_owned())
+			})
+		}
+		Verb::SnapRestore => {
+			let name = &args[0];
+			if name == "db" || name.starts_with("db.failed-") {
+				return Err(anyhow!("{name} is not a database snapshot"));
+			}
+			let snapshot = tree.local.join(name);
+			if !snapshot.is_dir() {
+				return Err(anyhow!("{} is not a directory", snapshot.display()));
+			}
+			let failed = args[1].clone();
+			actor::run_as_answer(&owner, here, || {
+				restore_here(&tree, &snapshot, &failed).map(|p| p.to_string_lossy().into_owned())
+			})
+		}
+		Verb::SnapCommit => actor::run_as_answer(&owner, here, || {
+			commit_here(&tree);
+			Ok(String::new())
+		}),
+		_ => Err(anyhow!("{} is not snapshot work", verb.as_str())),
+	}
 }
 
 fn remove_tree(path: &Path) {

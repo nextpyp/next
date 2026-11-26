@@ -5,6 +5,9 @@
 # refused, and --replace replaces them the way an upgrade does: the release is verified, the
 # database is snapshotted while the website is down, the old files are kept as a release that
 # rollback returns to, and config.toml and the data are not touched. (C1, C2)
+# The local directory belongs to the service account, which need not be the install owner the
+# command runs as after root splits it: the snapshot, and putting it back, are done by the root
+# side as the owner of the local directory.
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/npt.sh"
 . "$NPT_ROOT/lib/dist.sh"
 . "$NPT_ROOT/lib/install.sh"
@@ -47,6 +50,12 @@ npt_eq "$(npt_site_label)" web-2.0.0 "the website after the replace"
 cmp -s "$INSTALL/config.toml" "$NPT_W/config.before" || npt_fail "config.toml was changed by --replace"
 grep -q "rows of 1.0.0" "$INSTALL/local/db/rows" || npt_fail "the database was lost"
 ls -d "$INSTALL"/local/db.previous-* > /dev/null 2>&1 || npt_fail "no database snapshot was taken"
+tab=$'\t'
+npt_calls runuser | grep -qxF "root${tab}runuser${tab}-u $me -- du -sk $INSTALL/local/db" \
+	|| npt_fail "the database was not measured by root as the owner of the local directory: $(npt_calls runuser | tr '\t\n' ' ;')"
+npt_calls runuser | grep -qF "root${tab}runuser${tab}-u $me -- touch $INSTALL/local/.np-write-probe." \
+	|| npt_fail "the local directory was not probed by root as its owner: $(npt_calls runuser | tr '\t\n' ' ;')"
+grep -qx "state=done" "$INSTALL"/local/.snapshot-state/db.previous-* || npt_fail "the snapshot of a finished replace is not marked done"
 # The old files are a release of their own.
 old=
 for kept in "$INSTALL"/releases/*; do
@@ -66,10 +75,13 @@ npt_eq "$(npt_installed backend)" systemd "the recorded backend"
 npt_absent "$root/run/nextpyp/inhibit"
 npt_not_called sudo
 
-# ---- and back ----------------------------------------------------------------------------------------------
-NPT_PERSONA=root npt_core rollback --accept-migrated-db
+# ---- and back, with the database from before ----------------------------------------------------------------
+echo "rows written by 2.0.0" > "$INSTALL/local/db/rows"
+NPT_PERSONA=root npt_core rollback --with-db
 npt_rc 0 "rollback after a replace"
 npt_eq "$(npt_site_label)" web-1.0.0 "the website after the rollback"
+grep -q "rows of 1.0.0" "$INSTALL/local/db/rows" || npt_fail "the database snapshot was not put back: $(cat "$INSTALL/local/db/rows")"
+grep -q "rows written by 2.0.0" "$INSTALL"/local/db.failed-*/rows || npt_fail "the database of 2.0.0 was not kept aside"
 
 npt_kill_world
 npt_done
