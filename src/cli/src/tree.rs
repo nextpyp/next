@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 
 use crate::failure::{exit, Failure};
 use crate::fsx;
+use crate::who::ServiceDir;
 
 /// `installed.toml`: `key = "value"` lines and `sha256 <hex> <path>` lines.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -175,8 +176,9 @@ pub struct Tree {
 	pub here: PathBuf,
 	pub installed: Installed,
 	pub config: PathBuf,
-	pub local: PathBuf,
-	pub shared: PathBuf,
+	/// The service side (who.rs): for looking and naming. Changes go through who::as_service.
+	pub local: ServiceDir,
+	pub shared: ServiceDir,
 	pub shared_exec: PathBuf,
 	pub containers: PathBuf,
 }
@@ -228,8 +230,8 @@ impl Tree {
 			here,
 			installed,
 			config,
-			local,
-			shared,
+			local: ServiceDir::new(local),
+			shared: ServiceDir::new(shared),
 			shared_exec,
 			containers,
 		})
@@ -315,7 +317,7 @@ impl Tree {
 
 	/// The account the website runs as: the owner of the local directory.
 	pub fn service_account(&self) -> Option<String> {
-		owner_name(&self.local)
+		owner_name(self.local.look())
 	}
 }
 

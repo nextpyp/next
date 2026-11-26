@@ -20,7 +20,6 @@ use anyhow::{Context, Result};
 use crate::actor;
 use crate::failure::{exit, Failure};
 use crate::fsx;
-use crate::hooks;
 use crate::layout;
 use crate::paths::SysPaths;
 use crate::proc;
@@ -177,7 +176,7 @@ fn become_service(tree: &Tree) -> Result<()> {
 	let me = tree::current_user();
 	let service = service_account(tree);
 	let owner = tree.owner();
-	let allowed = hooks::euid() == 0
+	let allowed = crate::who::is_root()
 		|| owner.is_empty()
 		|| me == owner
 		|| service.as_deref() == Some(me.as_str())
@@ -195,9 +194,9 @@ fn become_service(tree: &Tree) -> Result<()> {
 		.into());
 	}
 	if let Some(service) = service {
-		if hooks::euid() == 0 && service != "root" {
+		if crate::who::is_root() && service != "root" {
 			actor::become_account(&service, &tree.here)?;
-		} else if service != me && hooks::euid() != 0 {
+		} else if service != me && !crate::who::is_root() {
 			return Err(Failure::new(
 				exit::REFUSED,
 				format!("The website runs as {service}."),
@@ -244,7 +243,7 @@ fn route_to_unit(tree: &Tree, action: &str) -> Result<Option<u8>> {
 			"your user systemd"
 		}
 	));
-	let out = if service.backend == Backend::Systemd && hooks::euid() != 0 {
+	let out = if service.backend == Backend::Systemd && !crate::who::is_root() {
 		proc::run("sudo", &["-n", "systemctl", action, unit], limit)?
 	} else {
 		let mut args: Vec<&str> = user_flag.to_vec();
@@ -919,7 +918,7 @@ pub fn stop(here: &Path) -> Result<u8> {
 }
 
 fn stop_direct(tree: &Tree) -> Result<u8> {
-	let sockdir = tree.local.join("sock");
+	let sockdir = tree.local.look().join("sock");
 	let mut anything = false;
 	if instance_pid().is_some() {
 		anything = true;
@@ -1079,7 +1078,7 @@ pub fn status(here: &Path, json: bool) -> Result<u8> {
 	if let Some((_, free)) = crate::check::space_kib(&tree.containers) {
 		rows.push(("free space", ui::human_bytes(free * 1024)));
 	}
-	if tree.local.join("pending/config.toml").is_file() {
+	if tree.local.look().join("pending/config.toml").is_file() {
 		rows.push((
 			"pending configuration",
 			"waiting; see nextpyp config diff, apply with nextpyp config apply".to_string(),

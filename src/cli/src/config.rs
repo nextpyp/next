@@ -782,7 +782,7 @@ fn commit(tree: &Tree, doc: &Doc) -> Result<()> {
 	doc.enforce_rules()?;
 	let mode = fs::metadata(&config)?.mode() & 0o7777;
 	let text = doc.render();
-	let saved = crate::actor::as_owner_of(fsx::parent(&config), &tree.here, || {
+	let saved = crate::who::as_owner(tree, || {
 		let saved = backup(&config)?;
 		fsx::write_atomic(&config, text.as_bytes(), mode)
 			.with_context(|| format!("could not write {}", config.display()))?;
@@ -896,7 +896,7 @@ pub fn run(here: &Path, command: Command) -> Result<u8> {
 		}
 		Command::Edit => edit(&tree, &config),
 		Command::Diff => {
-			let pending = tree.local.join("pending/config.toml");
+			let pending = tree.local.look().join("pending/config.toml");
 			let Ok(text) = fs::read_to_string(&pending) else {
 				println!("No pending configuration.");
 				return Ok(exit::OK);
@@ -1047,16 +1047,11 @@ fn configure(tree: &Tree) -> Result<u8> {
 		if remote { "0.0.0.0" } else { "127.0.0.1" }
 	));
 	text.push_str(&format!("web.auth = \"{auth}\"\n"));
-	let pending = tree.local.join("pending/config.toml");
-	// The website rewrites this file from its Setup tab, so it must stay the website's: root
-	// writes it as the owner of the local directory.
-	crate::actor::as_owner_of(&tree.local, &tree.here, || {
-		fsx::ensure_dir(fsx::parent(&pending)).with_context(|| {
-			format!(
-				"could not write in {}; run this as the account the website runs as, or with sudo",
-				tree.local.display()
-			)
-		})?;
+	let pending = tree.local.look().join("pending/config.toml");
+	// The website rewrites this file from its Setup tab, so it is written as the website's.
+	crate::who::as_service_here(tree, |side| {
+		let pending = side.local.join("pending/config.toml");
+		fsx::ensure_dir(fsx::parent(&pending))?;
 		fsx::write_atomic(&pending, text.as_bytes(), 0o640)?;
 		Ok(String::new())
 	})?;
@@ -1069,7 +1064,7 @@ fn configure(tree: &Tree) -> Result<u8> {
 /// Settings saved on the website's Setup tab wait in local/pending/config.toml until an
 /// administrator applies them here.
 fn apply(tree: &Tree, config: &Path) -> Result<u8> {
-	let pending = tree.local.join("pending/config.toml");
+	let pending = tree.local.look().join("pending/config.toml");
 	let Ok(text) = fs::read_to_string(&pending) else {
 		return Err(problem(
 			exit::USAGE,
@@ -1121,7 +1116,7 @@ fn apply(tree: &Tree, config: &Path) -> Result<u8> {
 	// The pending file must go once applied: left behind, the next Setup save merges its old
 	// lines back in. It is the website's file, so find out before changing anything.
 	let pending_dir = fsx::parent(&pending).to_path_buf();
-	if crate::hooks::euid() != 0 && !crate::check::writable(&pending_dir) {
+	if !crate::who::is_root() && !crate::check::writable(&pending_dir) {
 		let owner =
 			crate::tree::owner_name(&pending_dir).unwrap_or_else(|| "the website's account".to_string());
 		return Err(problem(
@@ -1146,7 +1141,8 @@ fn apply(tree: &Tree, config: &Path) -> Result<u8> {
 		}
 	}
 	commit(tree, &doc)?;
-	crate::actor::as_owner_of(&pending_dir, &tree.here, || {
+	crate::who::as_service_here(tree, |side| {
+		let pending = side.local.join("pending/config.toml");
 		fsx::remove_file_gone(&pending).with_context(|| format!("could not remove {}", pending.display()))?;
 		Ok(String::new())
 	})

@@ -254,7 +254,7 @@ fn require_downloader() -> Result<()> {
 
 fn check_machine() -> Result<u8> {
 	apparmor_hint();
-	if hooks::euid() == 0 {
+	if crate::who::is_root() {
 		ui::say("sudo: not required (this command is already root).");
 	} else if !proc::available("sudo") {
 		ui::warn("sudo is not installed. A system install needs root; log in as root with su -, or install in user mode.");
@@ -354,7 +354,7 @@ pub fn plan(
 ) -> std::result::Result<Plan, Vec<String>> {
 	let mut problems: Vec<String> = Vec::new();
 	let mut s = settings.clone();
-	let root = hooks::euid() == 0;
+	let root = crate::who::is_root();
 	let me = accounts::me();
 	let sys = match system_paths() {
 		Ok(sys) => sys,
@@ -393,8 +393,11 @@ pub fn plan(
 		);
 		"root".to_string()
 	};
-	let existing_shared =
-		previous(here, "shared").or_else(|| old.as_ref().map(|t| t.shared.clone()).filter(|p| p.is_dir()));
+	let existing_shared = previous(here, "shared").or_else(|| {
+		old.as_ref()
+			.map(|t| t.shared.look().to_path_buf())
+			.filter(|p| p.is_dir())
+	});
 	let service = if !root {
 		me.clone()
 	} else if s.has("PYP_USER") {
@@ -504,8 +507,8 @@ pub fn plan(
 	 -> PathBuf {
 		if let Some(t) = &old {
 			return match name {
-				"local" => t.local.clone(),
-				"shared" => t.shared.clone(),
+				"local" => t.local.look().to_path_buf(),
+				"shared" => t.shared.look().to_path_buf(),
 				_ => t.shared_exec.clone(),
 			};
 		}
@@ -1298,7 +1301,7 @@ fn root_work(verb: Verb, plan: &Plan) -> Result<String> {
 fn root_do(verb: Verb, plan: &Plan, what: &str) -> Result<()> {
 	let done = if actor::has_root_side() {
 		actor::ask(verb).map(|_| ())
-	} else if hooks::euid() == 0 {
+	} else if crate::who::is_root() {
 		root_work(verb, plan).map(|_| ())
 	} else {
 		Ok(())
@@ -1541,8 +1544,8 @@ fn configuration(plan: &Plan) -> Result<()> {
 fn activate(plan: &Plan, relid: &str) -> Result<()> {
 	let f = &plan.facts;
 	let mut tree = Tree::open(&f.here)?;
-	tree.local = f.local.clone();
-	tree.shared = f.shared.clone();
+	tree.local = crate::who::ServiceDir::new(f.local.clone());
+	tree.shared = crate::who::ServiceDir::new(f.shared.clone());
 	tree.shared_exec = f.shared_exec.clone();
 	tree.containers = f.shared_exec.join("containers");
 	tree.installed.set("owner", &f.owner);
@@ -1987,7 +1990,7 @@ pub fn install(opts: &Options) -> Result<u8> {
 			// Saved answers are the defaults of the questions; a setting given now is too,
 			// and wins.
 			settings.fill_missing(&answers.values);
-			if hooks::euid() == 0
+			if crate::who::is_root()
 				&& std::env::var("SUDO_USER")
 					.map(|u| u.is_empty() || u == "root")
 					.unwrap_or(true)
@@ -2327,7 +2330,7 @@ mod tests {
 
 	#[test]
 	fn a_user_mode_plan_keeps_everything_in_the_install_directory() {
-		if hooks::euid() == 0 {
+		if crate::who::is_root() {
 			return;
 		}
 		let dir = scratch("usermode");
@@ -2357,7 +2360,7 @@ mod tests {
 
 	#[test]
 	fn folders_are_made_once_and_wrong_things_are_refused() {
-		if hooks::euid() == 0 {
+		if crate::who::is_root() {
 			return;
 		}
 		let dir = scratch("dirs");

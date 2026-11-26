@@ -7,11 +7,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::actor;
 use crate::check;
 use crate::container;
 use crate::failure::{exit, Failure};
-use crate::hooks;
 use crate::jobs;
 use crate::layout;
 use crate::proc;
@@ -20,12 +18,13 @@ use crate::svc::{self, Service};
 use crate::tree::{self, Tree};
 use crate::ui;
 use crate::upgrade::InstallLock;
+use crate::who;
 
 /// The install owner, root, or a member of the admin group. `also_service` lets the website's
 /// own account in (it asks for a prune when the last job on an old container ends).
 fn require_admin(tree: &Tree, also_service: bool) -> Result<()> {
 	let owner = tree.owner();
-	if owner.is_empty() || hooks::euid() == 0 {
+	if owner.is_empty() || who::is_root() {
 		return Ok(());
 	}
 	let me = tree::current_user();
@@ -79,19 +78,14 @@ pub fn maintenance(here: &Path, action: Maintenance) -> Result<u8> {
 		Maintenance::On(why) => {
 			require_admin(&tree, false)?;
 			// The flags are the install owner's files: root writes them as that account.
-			actor::as_owner_of(&tree.here, &tree.here, || {
-				svc::maintenance_on(&tree, &why).map(|()| String::new())
-			})?;
+			who::as_owner(&tree, || svc::maintenance_on(&tree, &why).map(|()| String::new()))?;
 			ui::say("Maintenance is on. New jobs will be refused.");
 			ui::say("Clear it with: nextpyp maintenance off");
 			Ok(exit::OK)
 		}
 		Maintenance::Off => {
 			require_admin(&tree, false)?;
-			actor::as_owner_of(&tree.here, &tree.here, || {
-				svc::maintenance_off(&tree).map(|()| String::new())
-			})
-			.map_err(|err| {
+			who::as_owner(&tree, || svc::maintenance_off(&tree).map(|()| String::new())).map_err(|err| {
 				Failure::new(
 					exit::FAILED,
 					"Maintenance is still on.",
@@ -110,7 +104,7 @@ pub fn maintenance(here: &Path, action: Maintenance) -> Result<u8> {
 pub fn backup_db(here: &Path, dest: Option<PathBuf>) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	require_admin(&tree, false)?;
-	let db = tree.local.join("db");
+	let db = tree.local.look().join("db");
 	if !db.is_dir() {
 		return Err(Failure::new(
 			exit::PREFLIGHT,
@@ -121,7 +115,7 @@ pub fn backup_db(here: &Path, dest: Option<PathBuf>) -> Result<u8> {
 		.into());
 	}
 	let stamp = svc::utc_now().replace([':', '-'], "");
-	let dest = dest.unwrap_or_else(|| tree.local.join(format!("db.manual-{stamp}")));
+	let dest = dest.unwrap_or_else(|| tree.local.look().join(format!("db.manual-{stamp}")));
 	if dest.exists() {
 		return Err(Failure::new(
 			exit::REFUSED,
@@ -135,39 +129,35 @@ pub fn backup_db(here: &Path, dest: Option<PathBuf>) -> Result<u8> {
 		ui::warn("The website is running. MongoDB rewrites its files in place, so a copy taken now may not be restorable. Stop the website first for a copy you can rely on.");
 	}
 	ui::say(&format!("Copying the database to {}", dest.display()));
-	let (s, d) = (
-		db.to_string_lossy().into_owned(),
-		dest.to_string_lossy().into_owned(),
-	);
-	let partial = format!("{d}.partial");
-	let limit = Duration::from_secs(24 * 3600);
-	let owner = tree::owner_name(&db).filter(|o| hooks::euid() == 0 && o != "root");
-	let out = match &owner {
-		Some(o) => proc::run(
-			"runuser",
-			&["-u", o, "--", "cp", "-a", "--reflink=auto", &s, &partial],
-			limit,
-		)?,
-		None => proc::run("cp", &["-a", "--reflink=auto", &s, &partial], limit)?,
-	};
-	if !out.success() {
-		let _ = fs::remove_dir_all(&partial);
-		return Err(Failure::new(
-			exit::PREFLIGHT,
-			"The database copy failed.",
-			format!(
-				"cp said: {}",
-				out.stderr_text().lines().next().unwrap_or("nothing")
-			),
-			format!(
-				"The files in {} belong to {}. Re-run with sudo so the copy can be made as that account.",
-				db.display(),
-				tree::owner_name(&db).unwrap_or_else(|| "another account".to_string())
-			),
-		)
-		.into());
-	}
-	fs::rename(&partial, &dest)?;
+	// The copy is made as the website's account, which owns the database.
+	who::as_service_here(&tree, |side| {
+		let db = side.local.join("db");
+		let (s, d) = (
+			db.to_string_lossy().into_owned(),
+			dest.to_string_lossy().into_owned(),
+		);
+		let partial = format!("{d}.partial");
+		let out = proc::run(
+			"cp",
+			&["-a", "--reflink=auto", &s, &partial],
+			Duration::from_secs(24 * 3600),
+		)?;
+		if !out.success() {
+			let _ = fs::remove_dir_all(&partial);
+			return Err(Failure::new(
+				exit::PREFLIGHT,
+				"The database copy failed.",
+				format!(
+					"cp said: {}",
+					out.stderr_text().lines().next().unwrap_or("nothing")
+				),
+				"Name a destination the website's account may write in, or free space there.",
+			)
+			.into());
+		}
+		fs::rename(&partial, &dest)?;
+		Ok(String::new())
+	})?;
 	ui::ok(&format!("Database copy: {}", dest.display()));
 	Ok(exit::OK)
 }
@@ -189,7 +179,7 @@ pub enum Prune {
 pub fn prune(here: &Path, mode: Prune) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	require_admin(&tree, mode == Prune::WhenIdle)?;
-	if mode == Prune::WhenIdle && hooks::euid() != 0 && !check::writable(&tree.here) {
+	if mode == Prune::WhenIdle && !who::is_root() && !check::writable(&tree.here) {
 		// The website asks for this as its own account. Where that is not the install owner
 		// it may not touch the owner's files: say who does it instead of failing on the lock.
 		let owner = tree.owner_or_dir_owner();

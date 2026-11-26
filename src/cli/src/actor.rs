@@ -49,12 +49,9 @@ pub enum Verb {
 	/// The uninstaller's root work.
 	UninstallSystem,
 	UninstallData,
-	/// The database snapshot of an upgrade, done as the account that owns the local directory
-	/// (see snap.rs). Their arguments are a version or a file name, never a path.
-	SnapMeasure,
-	SnapTake,
-	SnapRestore,
-	SnapCommit,
+	/// Service-side work (who.rs), done as the account that owns the local directory, never as
+	/// root. The arguments name the work and give versions or file names, never paths.
+	AsService,
 	/// `apptainer instance list` as the account that owns the local directory.
 	InstanceList,
 }
@@ -76,20 +73,16 @@ impl Verb {
 			Verb::InstallFetch => "install-fetch",
 			Verb::UninstallSystem => "uninstall-system",
 			Verb::UninstallData => "uninstall-data",
-			Verb::SnapMeasure => "snap-measure",
-			Verb::SnapTake => "snap-take",
-			Verb::SnapRestore => "snap-restore",
-			Verb::SnapCommit => "snap-commit",
+			Verb::AsService => "as-service",
 			Verb::InstanceList => "instance-list",
 		}
 	}
 
-	/// How many arguments a request for this verb carries.
-	pub fn arity(self) -> usize {
+	/// How many arguments a request for this verb carries, at least and at most.
+	pub fn arity(self) -> (usize, usize) {
 		match self {
-			Verb::SnapMeasure | Verb::SnapTake => 1,
-			Verb::SnapRestore => 2,
-			_ => 0,
+			Verb::AsService => (1, 3),
+			_ => (0, 0),
 		}
 	}
 
@@ -109,10 +102,7 @@ impl Verb {
 			"install-fetch" => Verb::InstallFetch,
 			"uninstall-system" => Verb::UninstallSystem,
 			"uninstall-data" => Verb::UninstallData,
-			"snap-measure" => Verb::SnapMeasure,
-			"snap-take" => Verb::SnapTake,
-			"snap-restore" => Verb::SnapRestore,
-			"snap-commit" => Verb::SnapCommit,
+			"as-service" => Verb::AsService,
 			"instance-list" => Verb::InstanceList,
 			_ => return None,
 		})
@@ -142,7 +132,8 @@ fn parse_request(line: &str) -> Option<(Verb, Vec<String>)> {
 	let mut words = line.split(' ');
 	let verb = Verb::parse(words.next()?)?;
 	let args: Vec<String> = words.map(str::to_string).collect();
-	if args.len() != verb.arity() || !args.iter().all(|a| safe_arg(a)) {
+	let (least, most) = verb.arity();
+	if args.len() < least || args.len() > most || !args.iter().all(|a| safe_arg(a)) {
 		return None;
 	}
 	Some((verb, args))
@@ -155,8 +146,9 @@ pub fn ask(verb: Verb) -> Result<String> {
 
 /// As `ask`, for a verb that takes arguments.
 pub fn ask_with(verb: Verb, args: &[&str]) -> Result<String> {
-	if args.len() != verb.arity() {
-		return Err(anyhow!("{} takes {} arguments", verb.as_str(), verb.arity()));
+	let (least, most) = verb.arity();
+	if args.len() < least || args.len() > most {
+		return Err(anyhow!("{} takes {least} to {most} arguments", verb.as_str()));
 	}
 	if let Some(bad) = args.iter().find(|a| !safe_arg(a)) {
 		return Err(anyhow!("{bad:?} cannot be sent to the root side of this command"));
@@ -168,12 +160,21 @@ pub fn ask_with(verb: Verb, args: &[&str]) -> Result<String> {
 		line.push(' ');
 		line.push_str(arg);
 	}
+	// In the transcript: what was asked of root, and what it answered.
+	crate::ui::detail(&format!("root side: {line}"), false);
 	writeln!(stream, "{line}").context("the root side of this command is gone")?;
 	let mut line = String::new();
 	BufReader::new(&*stream)
 		.read_line(&mut line)
 		.context("the root side of this command is gone")?;
 	let line = line.trim_end();
+	crate::ui::detail(
+		&format!(
+			"root side answered: {}",
+			line.split_once(' ').map_or(line, |(w, _)| w)
+		),
+		false,
+	);
 	match line.split_once(' ') {
 		Some(("ok", rest)) => Ok(rest.to_string()),
 		_ if line == "ok" => Ok(String::new()),
@@ -215,12 +216,10 @@ fn one_line(text: &str) -> String {
 /// What root does for each verb, for the install at `here`.
 pub fn perform(verb: Verb, args: &[String], here: &Path, launcher: &Path) -> Result<String> {
 	match verb {
-		Verb::SnapMeasure | Verb::SnapTake | Verb::SnapRestore | Verb::SnapCommit => {
-			crate::snap::for_root_side(verb, args, here)
-		}
+		Verb::AsService => crate::who::for_root_side(args, here),
 		Verb::InstanceList => {
 			let tree = crate::tree::Tree::open(here)?;
-			let account = crate::snap::local_owner(&tree)?;
+			let account = crate::who::service_account(&tree)?;
 			let out = proc::run(
 				"apptainer",
 				&["instance", "list", "-u", &account],
@@ -452,19 +451,6 @@ pub fn run_as_answer(name: &str, here: &Path, work: impl FnOnce() -> Result<Stri
 	}
 }
 
-/// Do `work` as the account that owns `dir`. Root that changes a file in somebody else's
-/// folder leaves it root's (and on a root-squashed export cannot change it at all), so root
-/// does it as that folder's owner. Anyone else does it as themselves.
-pub fn as_owner_of(dir: &Path, here: &Path, work: impl FnOnce() -> Result<String>) -> Result<String> {
-	if hooks::euid() != 0 {
-		return work();
-	}
-	match crate::tree::owner_name(dir) {
-		Some(owner) if owner != "root" => run_as_answer(&owner, here, work),
-		_ => work(),
-	}
-}
-
 /// Root becomes `name` for the rest of this command (the website runs as its service account,
 /// never as root). Nothing is left behind as root.
 pub fn become_account(name: &str, here: &Path) -> Result<()> {
@@ -573,18 +559,21 @@ mod tests {
 		assert!(ask("rm -rf /").starts_with("err that is not something root does"));
 		assert!(ask("stop-unit other.service").starts_with("err that is not something root does"));
 		// The snapshot verbs take a version or a file name, and nothing else.
-		assert_eq!(ask("snap-take 2.0.0"), "ok done");
-		assert_eq!(ask("snap-restore db.previous-2.0.0 test-3fb83a7943be"), "ok done");
+		assert_eq!(ask("as-service snap-take 2.0.0"), "ok done");
+		assert_eq!(
+			ask("as-service snap-restore db.previous-2.0.0 test-3fb83a7943be"),
+			"ok done"
+		);
 		for bad in [
-			"snap-take",
-			"snap-take 2.0.0 extra",
-			"snap-take ../../etc",
-			"snap-take /etc",
-			"snap-take .hidden",
-			"snap-take -rf",
-			"snap-take a b",
-			"snap-restore db",
-			"snap-commit now",
+			"as-service",
+			"as-service snap-restore a b c d",
+			"as-service snap-take ../../etc",
+			"as-service snap-take /etc",
+			"as-service snap-take .hidden",
+			"as-service snap-take -rf",
+			"as-service snap-take a  b",
+			"snap-take 2.0.0",
+			"instance-list now",
 		] {
 			assert!(
 				ask(bad).starts_with("err that is not something root does"),
@@ -600,8 +589,11 @@ mod tests {
 				(Verb::StopUnit, vec![]),
 				(Verb::StartUnit, vec![]),
 				(Verb::Launchers, vec![]),
-				(Verb::SnapTake, s(&["2.0.0"])),
-				(Verb::SnapRestore, s(&["db.previous-2.0.0", "test-3fb83a7943be"])),
+				(Verb::AsService, s(&["snap-take", "2.0.0"])),
+				(
+					Verb::AsService,
+					s(&["snap-restore", "db.previous-2.0.0", "test-3fb83a7943be"])
+				),
 			]
 		);
 	}
@@ -613,10 +605,7 @@ mod tests {
 			Verb::StartUnit,
 			Verb::Launchers,
 			Verb::UserProcessors,
-			Verb::SnapMeasure,
-			Verb::SnapTake,
-			Verb::SnapRestore,
-			Verb::SnapCommit,
+			Verb::AsService,
 			Verb::InstanceList,
 		] {
 			assert_eq!(Verb::parse(v.as_str()), Some(v));

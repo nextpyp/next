@@ -40,6 +40,7 @@ mod uninstall;
 mod units;
 mod upgrade;
 mod verify;
+mod who;
 mod wizard;
 
 use std::env;
@@ -466,6 +467,13 @@ fn fetch_containers(rest: &[String]) -> Result<u8> {
 		)));
 	}
 	let store = store_from(&args)?;
+	// The containers are the install owner's files (who.rs: the owner side). Run by root, the
+	// whole fetch is done as the owner of their folder, so nothing in it is left root's.
+	if who::is_root() {
+		if let Some(owner) = tree::owner_name(&store.dir).filter(|o| o != "root") {
+			actor::become_account(&owner, &store.dir)?;
+		}
+	}
 	if store.version.is_empty() {
 		return Err(Failure::new(
 			exit::USAGE,
@@ -608,9 +616,6 @@ fn upgrade_command(rest: &[String]) -> Result<u8> {
 		_ => return Err(usage("choose one of --prefetch, --activate, --check, --dry-run")),
 	};
 	let here = tree::find_here(args.value("here"))?;
-	if !matches!(mode, upgrade::Mode::Check | upgrade::Mode::DryRun) {
-		transcript_for(&here, "upgrade");
-	}
 	upgrade::upgrade(&upgrade::Options {
 		here,
 		version,
@@ -885,7 +890,6 @@ fn rollback_command(rest: &[String]) -> Result<u8> {
 		(false, false) => upgrade::RollbackDb::Default,
 	};
 	let here = tree::find_here(args.value("here"))?;
-	transcript_for(&here, "rollback");
 	upgrade::rollback(&here, db)
 }
 
@@ -915,7 +919,6 @@ fn recover_command(rest: &[String]) -> Result<u8> {
 		}
 	};
 	let here = tree::find_here(args.value("here"))?;
-	transcript_for(&here, "recover");
 	upgrade::recover(&here, choice)
 }
 

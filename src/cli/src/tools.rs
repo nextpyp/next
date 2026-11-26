@@ -31,7 +31,7 @@ const QUICK: Duration = Duration::from_secs(60);
 // ---- linked users -----------------------------------------------------------------------------------
 
 fn require_root(what: &str) -> Result<()> {
-	if hooks::euid() == 0 {
+	if crate::who::is_root() {
 		return Ok(());
 	}
 	Err(fail(
@@ -136,10 +136,10 @@ pub fn user_add(here: &Path, name: &str) -> Result<u8> {
 				.collect()
 		})
 		.unwrap_or_default();
-	if let Some(blocked) = check::blocked_ancestor(&tree.shared, &user, &groups) {
+	if let Some(blocked) = check::blocked_ancestor(tree.shared.look(), &user, &groups) {
 		return Err(fail(
 			exit::PREFLIGHT,
-			format!("{name} cannot open {}.", tree.shared.display()),
+			format!("{name} cannot open {}.", tree.shared.look().display()),
 			format!("That account may not pass through {}.", blocked.display()),
 			format!(
 				"Let it through (chmod o+x {}), then run the command again.",
@@ -186,7 +186,7 @@ pub fn user_add(here: &Path, name: &str) -> Result<u8> {
 /// A copy of user-processor that belongs to the user and is setuid, in a folder whose group
 /// only the website's account is in.
 fn setuid_helper(tree: &Tree, user: &accounts::Passwd, service: &str) -> Result<()> {
-	let dir = tree.shared.join("user-processors");
+	let dir = tree.shared.look().join("user-processors");
 	let dest = dir.join(format!("user-processor-{}", user.name));
 	let source = tree.here.join("user-processor");
 	let folder = fs::metadata(&dir).with_context(|| format!("{} is missing", dir.display()))?;
@@ -319,6 +319,7 @@ pub fn user_remove(here: &Path, name: &str) -> Result<u8> {
 	} else {
 		let helper = tree
 			.shared
+			.look()
 			.join("user-processors")
 			.join(format!("user-processor-{name}"));
 		if !helper.is_file() {
@@ -357,7 +358,7 @@ pub fn upgrade_users(here: &Path) -> Result<u8> {
 		ui::say("upgrade-users does nothing when web.userSwitch is sudo. There are no per-user copies.");
 		return Ok(exit::OK);
 	}
-	let dir = tree.shared.join("user-processors");
+	let dir = tree.shared.look().join("user-processors");
 	let source = tree.here.join("user-processor");
 	let mut users: Vec<String> = fs::read_dir(&dir)
 		.map(|d| {
@@ -485,7 +486,7 @@ pub enum Migrate {
 /// old helpers stay until told otherwise, so the change can be taken back.
 pub fn migrate_user_switch(here: &Path, mode: Migrate) -> Result<u8> {
 	let tree = Tree::open(here)?;
-	let dir = tree.shared.join("user-processors");
+	let dir = tree.shared.look().join("user-processors");
 	let mut users: Vec<String> = fs::read_dir(&dir)
 		.map(|d| {
 			d.flatten()
@@ -540,7 +541,7 @@ pub fn migrate_user_switch(here: &Path, mode: Migrate) -> Result<u8> {
 					.unwrap_or_default(),
 				&users_group(&tree),
 				&tree.here.join("user-processor"),
-				Some(&tree.local.join("sock")),
+				Some(&tree.local.look().join("sock")),
 				&system_paths()?,
 			);
 			ui::say("Root steps:");
@@ -558,7 +559,7 @@ pub fn migrate_user_switch(here: &Path, mode: Migrate) -> Result<u8> {
 					.unwrap_or_default(),
 				&users_group(&tree),
 				&tree.here.join("user-processor"),
-				Some(&tree.local.join("sock")),
+				Some(&tree.local.look().join("sock")),
 				&system_paths()?,
 			);
 			crate::rootsteps::apply(&steps)?;
@@ -673,9 +674,9 @@ pub fn rprox(here: &Path, domain: Option<&str>) -> Result<u8> {
 /// The checks of `nextpyp check`, without its report: used before a restart.
 pub(crate) fn check_quietly(tree: &Tree) -> Result<()> {
 	for (what, path) in [
-		("Local folder", &tree.local),
-		("Shared data folder", &tree.shared),
-		("Config file", &tree.config),
+		("Local folder", tree.local.look()),
+		("Shared data folder", tree.shared.look()),
+		("Config file", tree.config.as_path()),
 	] {
 		if !path.exists() {
 			return Err(fail(
@@ -710,8 +711,8 @@ pub fn check_install(here: &Path) -> Result<u8> {
 	check_quietly(&tree)?;
 	println!("nextPYP seems to be fine");
 	println!("  Installation folder: {}", tree.here.display());
-	println!("  Local folder: {}", tree.local.display());
-	println!("  Shared data folder: {}", tree.shared.display());
+	println!("  Local folder: {}", tree.local.look().display());
+	println!("  Shared data folder: {}", tree.shared.look().display());
 	println!("  Shared exec folder: {}", tree.shared_exec.display());
 	println!("  Config file: {}", tree.config.display());
 	Ok(exit::OK)
@@ -732,7 +733,7 @@ pub fn active_jobs(here: &Path) -> Result<u8> {
 
 pub fn logs(here: &Path, name: &str, follow: bool) -> Result<u8> {
 	let tree = Tree::open(here)?;
-	let dir = tree.local.join("logs");
+	let dir = tree.local.look().join("logs");
 	if !dir.is_dir() {
 		return Err(fail(
 			exit::FAILED,
@@ -748,7 +749,7 @@ pub fn logs(here: &Path, name: &str, follow: bool) -> Result<u8> {
 	};
 	ui::say(&format!("Logs: {}", path.display()));
 	let journal = || {
-		if hooks::euid() == 0 && proc::available("journalctl") {
+		if crate::who::is_root() && proc::available("journalctl") {
 			ui::say("systemd:");
 			if let Ok(out) = proc::run("journalctl", &["-u", svc::UNIT, "-n", "20", "--no-pager"], QUICK) {
 				print!("{}", out.stdout_text());
@@ -895,7 +896,7 @@ pub fn support_bundle(here: &Path) -> Result<u8> {
 				.unwrap_or_else(|_| "(not installed)\n".to_string()),
 		);
 		host.push_str("\ndisk:\n");
-		for path in [&tree.here, &tree.local, &tree.containers] {
+		for path in [&tree.here, tree.local.look(), &tree.containers] {
 			if let Some((total, free)) = check::space_kib(path) {
 				host.push_str(&format!(
 					"{}  {} in total, {} free\n",
@@ -907,7 +908,7 @@ pub fn support_bundle(here: &Path) -> Result<u8> {
 		}
 		put("host.txt", host)?;
 		let mut backups = String::new();
-		for dir in [&tree.local, &tree.shared_exec] {
+		for dir in [tree.local.look(), &tree.shared_exec] {
 			if let Ok(entries) = fs::read_dir(dir) {
 				for entry in entries.flatten() {
 					let name = entry.file_name().to_string_lossy().into_owned();
@@ -935,7 +936,7 @@ pub fn support_bundle(here: &Path) -> Result<u8> {
 			);
 			put(&name, tail_of(path, 2000))?;
 		}
-		let website_logs = tree.local.join("logs");
+		let website_logs = tree.local.look().join("logs");
 		match fs::read_dir(&website_logs) {
 			Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
 				let note = format!(
@@ -967,7 +968,7 @@ pub fn support_bundle(here: &Path) -> Result<u8> {
 			}
 			put("units.txt", units)?;
 		}
-		if hooks::euid() == 0 && proc::available("journalctl") {
+		if crate::who::is_root() && proc::available("journalctl") {
 			if let Ok(out) = proc::run("journalctl", &["-u", svc::UNIT, "-n", "200", "--no-pager"], QUICK) {
 				put("journal.txt", redact(&out.stdout_text()))?;
 			}

@@ -50,11 +50,12 @@ npt_eq "$(npt_site_label)" web-2.0.0 "the website after the replace"
 cmp -s "$INSTALL/config.toml" "$NPT_W/config.before" || npt_fail "config.toml was changed by --replace"
 grep -q "rows of 1.0.0" "$INSTALL/local/db/rows" || npt_fail "the database was lost"
 ls -d "$INSTALL"/local/db.previous-* > /dev/null 2>&1 || npt_fail "no database snapshot was taken"
-tab=$'\t'
-npt_calls runuser | grep -qxF "root${tab}runuser${tab}-u $me -- du -sk $INSTALL/local/db" \
-	|| npt_fail "the database was not measured by root as the owner of the local directory: $(npt_calls runuser | tr '\t\n' ' ;')"
-npt_calls runuser | grep -qF "root${tab}runuser${tab}-u $me -- touch $INSTALL/local/.np-write-probe." \
-	|| npt_fail "the local directory was not probed by root as its owner: $(npt_calls runuser | tr '\t\n' ' ;')"
+# Every step in local/ was asked of the root side, which did it as the owner of local/: the
+# owner half of the command never works there itself, even where the two accounts are one.
+log=$(npt_last "$INSTALL"/logs/install-*.log)
+for work in "snap-measure" "snap-take" "snap-commit"; do
+	grep -q "root side: as-service $work" "$log" || npt_fail "the snapshot step $work was not done by the root side: $(grep 'root side' "$log" | tr '\n' ';')"
+done
 grep -qx "state=done" "$INSTALL"/local/.snapshot-state/db.previous-* || npt_fail "the snapshot of a finished replace is not marked done"
 # The old files are a release of their own.
 old=
@@ -82,6 +83,8 @@ npt_rc 0 "rollback after a replace"
 npt_eq "$(npt_site_label)" web-1.0.0 "the website after the rollback"
 grep -q "rows of 1.0.0" "$INSTALL/local/db/rows" || npt_fail "the database snapshot was not put back: $(cat "$INSTALL/local/db/rows")"
 grep -q "rows written by 2.0.0" "$INSTALL"/local/db.failed-*/rows || npt_fail "the database of 2.0.0 was not kept aside"
+log=$(npt_last "$INSTALL"/logs/rollback-*.log)
+grep -q "root side: as-service snap-restore db.previous-" "$log" || npt_fail "the database was not put back by the root side"
 
 npt_kill_world
 npt_done

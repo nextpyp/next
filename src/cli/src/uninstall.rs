@@ -17,7 +17,6 @@ use anyhow::Result;
 
 use crate::actor::{self, Verb};
 use crate::failure::{exit, Failure};
-use crate::hooks;
 use crate::layout;
 use crate::paths::SysPaths;
 use crate::proc;
@@ -154,7 +153,7 @@ fn remove_data(path: &Path, here: &Path) -> Result<()> {
 	if direct.is_ok() {
 		return Ok(());
 	}
-	if hooks::euid() == 0 {
+	if crate::who::is_root() {
 		if let Some(owner) = tree::owner_name(path).filter(|o| o != "root") {
 			let target = path.to_path_buf();
 			let code = actor::run_as(&owner, here, move || {
@@ -193,7 +192,7 @@ fn root_work(verb: Verb, here: &Path, data: &[PathBuf]) -> Option<Result<String>
 fn root_do(verb: Verb, here: &Path, data: &[PathBuf]) -> Result<String> {
 	if actor::has_root_side() {
 		actor::ask(verb)
-	} else if hooks::euid() == 0 {
+	} else if crate::who::is_root() {
 		root_work(verb, here, data).unwrap_or_else(|| Ok(String::new()))
 	} else {
 		Ok(String::new())
@@ -259,12 +258,12 @@ pub fn uninstall(opts: &Options) -> Result<u8> {
 			"Run the uninstall script of the install directory, or pass --here <directory>.",
 		));
 	}
-	let local = resolve(&here, "local", &tree.local);
-	let shared = resolve(&here, "shared", &tree.shared);
+	let local = resolve(&here, "local", tree.local.look());
+	let shared = resolve(&here, "shared", tree.shared.look());
 	let shared_exec = resolve(&here, "sharedExec", &tree.shared_exec);
 	let config = shared_exec.join("config.toml");
 	let service_account = tree::owner_name(&shared).unwrap_or_default();
-	let root = hooks::euid() == 0;
+	let root = crate::who::is_root();
 	let owner = {
 		let recorded = tree.owner().to_string();
 		if recorded.is_empty() {

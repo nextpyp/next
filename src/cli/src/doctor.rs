@@ -270,7 +270,7 @@ fn compute_container(tree: &Tree, r: &mut Report) {
 }
 
 fn database(tree: &Tree, r: &mut Report) {
-	let db = tree.local.join("db");
+	let db = tree.local.look().join("db");
 	match fsx::look(&db) {
 		fsx::Seen::Missing => return,
 		fsx::Seen::Denied => {
@@ -303,11 +303,11 @@ fn database(tree: &Tree, r: &mut Report) {
 		.and_then(|n| n.parse::<u64>().ok())
 	{
 		r.note(format!("database: {}", ui::human_bytes(kib * 1024)));
-		if let Some((_, free)) = check::space_kib(&tree.local) {
+		if let Some((_, free)) = check::space_kib(tree.local.look()) {
 			if free < kib {
 				r.problem(format!(
 					"{} has {} free, less than the database ({}). An upgrade cannot snapshot it; free space or set PYP_BACKUP_DB=false.",
-					tree.local.display(),
+					tree.local.look().display(),
 					ui::human_bytes(free * 1024),
 					ui::human_bytes(kib * 1024)
 				));
@@ -319,7 +319,7 @@ fn database(tree: &Tree, r: &mut Report) {
 fn switching_users(tree: &Tree, sys: &SysPaths, system_install: bool, r: &mut Report) {
 	let mode = user_switch(tree);
 	r.note(format!("user switch: {mode}"));
-	let processors = tree.shared.join("user-processors");
+	let processors = tree.shared.look().join("user-processors");
 	if mode == "sudo" && !system_install {
 		// An install without root has no helper and no sudo rule: every job runs as the
 		// account that runs the website.
@@ -500,9 +500,9 @@ fn reach(tree: &Tree, r: &mut Report) {
 		})
 		.unwrap_or_default();
 	for (what, path) in [
-		("local folder", &tree.local),
-		("shared folder", &tree.shared),
-		("configuration", &tree.config),
+		("local folder", tree.local.look()),
+		("shared folder", tree.shared.look()),
+		("configuration", tree.config.as_path()),
 	] {
 		if let Some(blocked) = check::blocked_ancestor(crate::fsx::parent(path), &account, &groups) {
 			r.problem(format!(
@@ -513,7 +513,7 @@ fn reach(tree: &Tree, r: &mut Report) {
 			));
 		}
 	}
-	for dir in [tree.here.join("logs"), tree.local.join("logs")] {
+	for dir in [tree.here.join("logs"), tree.local.look().join("logs")] {
 		if let Some(mode) = mode_of(&dir) {
 			if mode & 0o007 != 0 {
 				r.problem(format!(
@@ -620,7 +620,7 @@ fn gpu_count(tree: &Tree, r: &mut Report) {
 	if !nv && !amd {
 		return;
 	}
-	let Some(log) = read_or_skip(&tree.local.join("logs/micromon"), "the GPU count", r) else {
+	let Some(log) = read_or_skip(&tree.local.look().join("logs/micromon"), "the GPU count", r) else {
 		return;
 	};
 	let Some(count) = log
@@ -719,7 +719,7 @@ pub fn report(tree: &Tree) -> Report {
 	units(tree, &sys, &service, &mut r);
 	reach(tree, &mut r);
 	website_settings(tree, &mut r);
-	if tree.local.join("pending/config.toml").is_file() {
+	if tree.local.look().join("pending/config.toml").is_file() {
 		r.note("A configuration change is waiting. See it with nextpyp config diff; apply it with nextpyp config apply.");
 	}
 	gpu_count(tree, &mut r);

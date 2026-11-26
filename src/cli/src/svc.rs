@@ -14,7 +14,6 @@ use anyhow::{Context, Result};
 use crate::actor;
 use crate::failure::{exit, Failure};
 use crate::fsx;
-use crate::hooks;
 use crate::proc;
 use crate::timings::{self, Timing};
 use crate::tree::{self, Tree};
@@ -63,7 +62,7 @@ const SHORT: Duration = Duration::from_secs(30);
 /// Stop or start the system unit: directly as root, through the root side of a command that
 /// root started, and only as a last resort through `sudo -n`. Err holds what was said.
 fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), String>> {
-	if hooks::euid() != 0 && actor::has_root_side() {
+	if crate::who::is_split() {
 		let verb = if action == "stop" {
 			actor::Verb::StopUnit
 		} else {
@@ -71,7 +70,7 @@ fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), 
 		};
 		return Ok(actor::ask(verb).map(|_| ()).map_err(|e| e.to_string()));
 	}
-	let out = if hooks::euid() == 0 || !proc::available("sudo") {
+	let out = if crate::who::is_root() || !proc::available("sudo") {
 		proc::run("systemctl", &[action, UNIT], limit)?
 	} else {
 		// PYP_SUDO=doas for machines that use doas where others use sudo.
@@ -142,7 +141,7 @@ impl<'a> Service<'a> {
 			proc::run("apptainer", &["instance", "list"], SHORT)
 				.ok()?
 				.stdout_text()
-		} else if hooks::euid() == 0 {
+		} else if crate::who::is_root() {
 			proc::run("apptainer", &["instance", "list", "-u", &account], SHORT)
 				.ok()?
 				.stdout_text()
@@ -189,7 +188,7 @@ impl<'a> Service<'a> {
 
 	/// A processor socket whose pid is alive: host-processor-<pid>, user-processor-<pid>-<user>.
 	fn live_socket(&self) -> Option<PathBuf> {
-		let dir = self.tree.local.join("sock");
+		let dir = self.tree.local.look().join("sock");
 		for entry in fs::read_dir(&dir).ok()?.flatten() {
 			let name = entry.file_name().to_string_lossy().into_owned();
 			let pid = if let Some(rest) = name.strip_prefix("host-processor-") {
@@ -237,7 +236,7 @@ impl<'a> Service<'a> {
 		let script = script.to_string_lossy();
 		let me = tree::current_user();
 		match self.tree.service_account() {
-			Some(account) if account != me && hooks::euid() == 0 => {
+			Some(account) if account != me && crate::who::is_root() => {
 				proc::run("runuser", &["-u", &account, "--", &script, verb], limit)
 			}
 			_ => proc::run(&script, &[verb], limit),
@@ -254,7 +253,7 @@ impl<'a> Service<'a> {
 		};
 		if let Err(said) = result {
 			let why = match self.backend {
-				Backend::Systemd if hooks::euid() != 0 && !actor::has_root_side() => {
+				Backend::Systemd if !crate::who::is_root() && !actor::has_root_side() => {
 					"Stopping the system service needs root, and sudo did not succeed without a password."
 						.to_string()
 				}
@@ -345,7 +344,7 @@ pub fn inhibit(backend: Backend, on: bool) {
 			None => return,
 		},
 		Backend::Systemd => {
-			if hooks::euid() != 0 {
+			if !crate::who::is_root() {
 				if actor::has_root_side() {
 					let _ = actor::ask(if on {
 						actor::Verb::InhibitOn

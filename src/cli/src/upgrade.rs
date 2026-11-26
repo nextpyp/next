@@ -19,7 +19,6 @@ use crate::container::{self, Store};
 use crate::failure::{exit, Failure};
 use crate::faults;
 use crate::fsx;
-use crate::hooks;
 use crate::jobs;
 use crate::layout::{self, Kind, Synced};
 use crate::lock::{self, Lock};
@@ -115,7 +114,7 @@ fn split_if_root(tree: &Tree) -> Result<()> {
 
 fn require_owner(tree: &Tree) -> Result<()> {
 	let owner = tree.owner();
-	if owner.is_empty() || hooks::euid() == 0 {
+	if owner.is_empty() || crate::who::is_root() {
 		return Ok(());
 	}
 	let me = tree::current_user();
@@ -357,6 +356,8 @@ pub fn upgrade(opts: &Options) -> Result<u8> {
 		_ => {}
 	}
 	split_if_root(&tree)?;
+	// After the split: the transcript is the install owner's file, not root's.
+	crate::transcript_for(&tree.here, "upgrade");
 	require_owner(&tree)?;
 	let _lock = InstallLock::take(&tree.here)?;
 	upgrade_locked(opts)
@@ -819,8 +820,8 @@ pub(crate) fn converge(tree: &Tree, record: &Record, forward: bool) -> Result<()
 		installed.set("previousContainer", &record.ctr_from);
 		installed.set("installedAt", &svc::utc_now());
 		for (key, value) in [
-			("localDir", tree.local.display().to_string()),
-			("sharedDir", tree.shared.display().to_string()),
+			("localDir", tree.local.look().display().to_string()),
+			("sharedDir", tree.shared.look().display().to_string()),
 			("sharedExecDir", tree.shared_exec.display().to_string()),
 		] {
 			if installed.get(key).is_empty() {
@@ -880,7 +881,7 @@ fn system_launchers(tree: &Tree) {
 	if !launcher.exists() || actor::launchers_current(&tree.here, &launcher) {
 		return;
 	}
-	let done = if hooks::euid() == 0 {
+	let done = if crate::who::is_root() {
 		actor::write_launchers(&tree.here, &launcher).map_err(|e| e.to_string())
 	} else if actor::has_root_side() {
 		actor::ask(actor::Verb::Launchers)
@@ -918,7 +919,7 @@ fn commit(tree: &Tree, record: &mut Record) -> Result<()> {
 /// Per-user processors are copies of user-processor; the shell command that refreshes them
 /// needs root.
 fn refresh_user_processors(tree: &Tree) {
-	let dir = tree.shared.join("user-processors");
+	let dir = tree.shared.look().join("user-processors");
 	let any = fs::read_dir(&dir)
 		.map(|mut d| {
 			d.any(|e| {
@@ -932,7 +933,7 @@ fn refresh_user_processors(tree: &Tree) {
 	}
 	let script = tree.here.join("nextpyp");
 	let script = script.to_string_lossy();
-	let done = if hooks::euid() == 0 {
+	let done = if crate::who::is_root() {
 		proc::run(&script, &["upgrade-users"], Duration::from_secs(300))
 			.map(|o| o.success())
 			.unwrap_or(false)
@@ -1045,15 +1046,7 @@ fn execute(
 		.into()),
 		Decision::RestoreService | Decision::RestoreServiceDropSnapshot => {
 			if decision == Decision::RestoreServiceDropSnapshot {
-				// Only the unfinished copy is debris; a finished snapshot is a good backup.
-				let name = format!(
-					".db.previous-{}.partial",
-					snap::version_word(&record.from_version)
-				);
-				let partial = tree.local.join(name);
-				if partial.exists() {
-					let _ = fs::remove_dir_all(&partial);
-				}
+				snap::drop_partial(tree, &record.from_version);
 			}
 			restore_service(tree, service, record);
 			record.close(&tree.here, "aborted")?;
@@ -1197,6 +1190,7 @@ fn shown(version: &str) -> &str {
 pub fn recover(here: &Path, choice: Option<Choice>) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	split_if_root(&tree)?;
+	crate::transcript_for(&tree.here, "recover");
 	require_owner(&tree)?;
 	let _lock = InstallLock::take(&tree.here)?;
 	let Some(mut record) = txn::read_active(&tree.here)? else {
@@ -1247,6 +1241,7 @@ pub enum RollbackDb {
 pub fn rollback(here: &Path, db: RollbackDb) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	split_if_root(&tree)?;
+	crate::transcript_for(&tree.here, "rollback");
 	require_owner(&tree)?;
 	let _lock = InstallLock::take(&tree.here)?;
 	refuse_active_transaction(&tree)?;

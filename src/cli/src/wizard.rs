@@ -14,7 +14,6 @@ use anyhow::Result;
 use crate::accounts::{self, Kind, Passwd};
 use crate::check::{self, Context, Role};
 use crate::failure::{exit, Failure};
-use crate::hooks;
 use crate::proc;
 use crate::settings::Settings;
 use crate::ui;
@@ -149,7 +148,7 @@ pub fn sentence(text: &str) -> String {
 /// not exist yet is judged as "somebody else": it will have to get through on the permissions
 /// that everyone has.
 pub fn context_for(service: &str, create: bool) -> Context {
-	let root = hooks::euid() == 0;
+	let root = crate::who::is_root();
 	let account = accounts::passwd(service);
 	let stranger = Passwd {
 		name: service.to_string(),
@@ -296,7 +295,7 @@ fn ask_directory(
 /// Run the questions. On return the settings hold every answer. Err(REFUSED-style Failure)
 /// when the person cancels at the end.
 pub fn run(p: &mut Prompter, settings: &mut Settings, here: &Path) -> Result<()> {
-	let root = hooks::euid() == 0;
+	let root = crate::who::is_root();
 	ui::say("nextPYP setup. Press Enter to accept a default. --yes accepts every default.");
 
 	// ---- what is missing on this machine -----------------------------------------------------
