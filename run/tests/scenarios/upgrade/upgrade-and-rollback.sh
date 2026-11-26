@@ -30,8 +30,16 @@ npt_out_has "installed: 1.0.0"
 npt_eq "$(npt_tree_digest "$INSTALL")" "$before" "the install after --dry-run and --check"
 
 # ---- prefetch touches nothing that runs ------------------------------------------------------
+# Under the strict umask sudo keeps from a hardened account: what the website's account runs
+# must still be readable by it.
+umask 077
 npt_core upgrade 2.0.0 --prefetch
+umask 022
 npt_rc 0 "upgrade --prefetch"
+for fetched in "$INSTALL"/releases/2.0.0-*; do
+	mode=$(stat -c %a "$fetched")
+	npt_eq "${mode: -3}" 755 "the permission bits of a release fetched under umask 077"
+done
 npt_out_has "The website was not touched."
 npt_eq "$(npt_site_label)" web-1.0.0 "the website after a prefetch"
 npt_eq "$(npt_installed version)" 1.0.0 "the recorded version after a prefetch"

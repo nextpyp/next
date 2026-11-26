@@ -84,6 +84,33 @@ pub fn ensure_dir(dir: &Path) -> Result<()> {
 	fs::create_dir_all(dir).with_context(|| format!("could not create {}", dir.display()))
 }
 
+/// What a look at a path found. "Not allowed to look" is not "not there": the install's
+/// folders belong to two accounts, and a command run as one may not see into the other's.
+#[derive(Debug)]
+pub enum Seen {
+	Missing,
+	Denied,
+	Here(fs::Metadata),
+}
+
+pub fn look(path: &Path) -> Seen {
+	match fs::metadata(path) {
+		Ok(meta) => Seen::Here(meta),
+		Err(err) if err.kind() == io::ErrorKind::NotFound => Seen::Missing,
+		Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Seen::Denied,
+		// Anything else (a broken mount, a loop) is not "missing" either.
+		Err(_) => Seen::Denied,
+	}
+}
+
+/// Remove a file. Ok when it is gone, also when it never was; Err when it is still there.
+pub fn remove_file_gone(path: &Path) -> io::Result<()> {
+	match fs::remove_file(path) {
+		Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+		other => other,
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -107,6 +134,24 @@ mod tests {
 			.map(|e| e.unwrap().file_name())
 			.collect();
 		assert_eq!(names.len(), 1, "{names:?}");
+	}
+
+	#[test]
+	fn a_look_tells_missing_from_denied() {
+		let dir = scratch("look");
+		assert!(matches!(look(&dir.join("absent")), Seen::Missing));
+		assert!(matches!(look(&dir), Seen::Here(_)));
+		// Root may look anywhere; the denied case needs an ordinary account.
+		if unsafe { libc::geteuid() } != 0 {
+			let closed = dir.join("closed");
+			fs::create_dir(&closed).unwrap();
+			fs::write(closed.join("log"), "x").unwrap();
+			set_mode(&closed, 0o000).unwrap();
+			assert!(matches!(look(&closed.join("log")), Seen::Denied));
+			assert!(remove_file_gone(&closed.join("log")).is_err());
+			set_mode(&closed, 0o755).unwrap();
+		}
+		assert!(remove_file_gone(&dir.join("absent")).is_ok());
 	}
 
 	#[test]

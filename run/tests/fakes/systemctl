@@ -22,6 +22,8 @@
 #     returns 0 and the unit stays inactive.
 #   - Changing the system manager needs root. The --user manager belongs to the persona.
 #   - Start limits (StartLimitBurst and the like) are read and not enforced.
+#   - A timer (OnCalendar=, Persistent=) is loaded, enabled and started like any unit and is
+#     then "active": waiting. It never fires, as a real one does not when it is first started.
 #
 # Settings a test may write:
 #   systemd/version              the systemd version to behave as (default 252)
@@ -136,6 +138,22 @@ directive() { # unit, Section, Key, default: the last value given
 # Check a unit file. Prints "loaded" or "bad-setting" (with the reason in the unit's log).
 check_unit_file() { # unit, file
 	local line key type restart count
+	case "$1" in
+		*.timer)
+			while IFS= read -r line; do
+				key=${line%%=*}
+				case "$key" in
+					"Unit Description" | "Timer OnCalendar" | "Timer Persistent" | "Install WantedBy") ;;
+					*) fake_unmodelled "directive [$key] in $2" ;;
+				esac
+			done < <(unit_lines "$2")
+			if ! unit_lines "$2" | grep -q '^Timer OnCalendar='; then
+				fake_unmodelled "a timer without OnCalendar= in $2"
+			fi
+			echo loaded
+			return 0
+			;;
+	esac
 	while IFS= read -r line; do
 		key=${line%%=*}
 		case "$key" in
@@ -307,6 +325,14 @@ run_exec() { # unit, command line, wait|detach
 # Start a loaded unit. 0 started (or skipped by a condition), 1 the start failed.
 launch() { # unit
 	local unit=$1 type line condition path rc=0
+	case "$unit" in
+		*.timer)
+			put "$unit" wanted yes
+			put "$unit" result success
+			put "$unit" active active
+			return 0
+			;;
+	esac
 	while IFS= read -r condition; do
 		[ -n "$condition" ] || continue
 		case "$condition" in
@@ -359,6 +385,8 @@ launch() { # unit
 refresh() { # unit
 	local unit=$1 type
 	[ "$(get "$unit" active inactive)" = active ] || return 0
+	# A started timer waits; it has no process to lose.
+	case "$unit" in *.timer) return 0 ;; esac
 	type=$(directive "$unit" Service Type simple)
 	[ "$type" = oneshot ] && return 0
 	[ -n "$(unit_pids "$unit")" ] && return 0

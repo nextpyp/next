@@ -774,14 +774,21 @@ fn backup(config: &Path) -> Result<PathBuf> {
 }
 
 /// Put a changed document in place: checked, backed up, written whole.
+/// Run as root, the backup and the new file are written as the owner of the folder that holds
+/// config.toml: written by root they would become root's (and the website could no longer read
+/// a 640 config.toml), and on a root-squashed export root could not write them at all.
 fn commit(tree: &Tree, doc: &Doc) -> Result<()> {
 	let config = target(tree)?;
 	doc.enforce_rules()?;
 	let mode = fs::metadata(&config)?.mode() & 0o7777;
-	let saved = backup(&config)?;
-	ui::detail(&format!("Saved a config backup at {}", saved.display()), false);
-	fsx::write_atomic(&config, doc.render().as_bytes(), mode)
-		.with_context(|| format!("could not write {}", config.display()))?;
+	let text = doc.render();
+	let saved = crate::actor::as_owner_of(fsx::parent(&config), &tree.here, || {
+		let saved = backup(&config)?;
+		fsx::write_atomic(&config, text.as_bytes(), mode)
+			.with_context(|| format!("could not write {}", config.display()))?;
+		Ok(saved.to_string_lossy().into_owned())
+	})?;
+	ui::detail(&format!("Saved a config backup at {saved}"), false);
 	if doc.has_secret() && mode & 0o004 != 0 {
 		ui::warn(&format!(
 			"{} contains a secret and is readable by everyone. Restrict it with: chmod 640 {}",
@@ -1041,13 +1048,18 @@ fn configure(tree: &Tree) -> Result<u8> {
 	));
 	text.push_str(&format!("web.auth = \"{auth}\"\n"));
 	let pending = tree.local.join("pending/config.toml");
-	fsx::ensure_dir(fsx::parent(&pending)).with_context(|| {
-		format!(
-			"could not write in {}; run this as the account the website runs as, or with sudo",
-			tree.local.display()
-		)
+	// The website rewrites this file from its Setup tab, so it must stay the website's: root
+	// writes it as the owner of the local directory.
+	crate::actor::as_owner_of(&tree.local, &tree.here, || {
+		fsx::ensure_dir(fsx::parent(&pending)).with_context(|| {
+			format!(
+				"could not write in {}; run this as the account the website runs as, or with sudo",
+				tree.local.display()
+			)
+		})?;
+		fsx::write_atomic(&pending, text.as_bytes(), 0o640)?;
+		Ok(String::new())
 	})?;
-	fsx::write_atomic(&pending, text.as_bytes(), 0o640)?;
 	ui::say(&format!("Wrote {}.", pending.display()));
 	ui::say("Look at it with: nextpyp config diff");
 	ui::say("Apply it with: nextpyp config apply");
@@ -1106,6 +1118,23 @@ fn apply(tree: &Tree, config: &Path) -> Result<u8> {
 	for change in &changes {
 		ui::say(change);
 	}
+	// The pending file must go once applied: left behind, the next Setup save merges its old
+	// lines back in. It is the website's file, so find out before changing anything.
+	let pending_dir = fsx::parent(&pending).to_path_buf();
+	if crate::hooks::euid() != 0 && !crate::check::writable(&pending_dir) {
+		let owner =
+			crate::tree::owner_name(&pending_dir).unwrap_or_else(|| "the website's account".to_string());
+		return Err(problem(
+			exit::REFUSED,
+			"Nothing applied: the pending file could not be removed afterwards.",
+			format!(
+				"{} belongs to {owner}, and this command runs as {}.",
+				pending_dir.display(),
+				crate::tree::current_user()
+			),
+			"Run it with sudo: sudo nextpyp config apply",
+		));
+	}
 	let yes = std::env::var("PYP_YES").is_ok_and(|v| v == "1" || v == "true");
 	if std::io::stdin().is_terminal() && !yes {
 		ui::say("Apply these changes? [y/N]:");
@@ -1117,7 +1146,18 @@ fn apply(tree: &Tree, config: &Path) -> Result<u8> {
 		}
 	}
 	commit(tree, &doc)?;
-	let _ = fs::remove_file(&pending);
+	crate::actor::as_owner_of(&pending_dir, &tree.here, || {
+		fsx::remove_file_gone(&pending).with_context(|| format!("could not remove {}", pending.display()))?;
+		Ok(String::new())
+	})
+	.map_err(|err| {
+		problem(
+			exit::FAILED,
+			"The configuration was applied, but the pending file is still there.",
+			format!("{err:#}"),
+			format!("Remove it as the website's account: {}", pending.display()),
+		)
+	})?;
 	ui::say(&format!(
 		"Applied the pending configuration and removed {}.",
 		pending.display()

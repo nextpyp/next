@@ -157,6 +157,43 @@ if ls -d "$INSTALL"/.support.* > /dev/null 2>&1; then
 	npt_fail "the support bundle left its work directory behind"
 fi
 
+# ---- the website's folders closed to this account -------------------------------------------------------------
+# Where the install owner is not the website's account, local/ is not all theirs to read. Not
+# being allowed to look is said: never "there is nothing", never a silent pass.
+logs_mode=$(stat -c %a "$INSTALL/local/logs")
+chmod 000 "$INSTALL/local/logs"
+np logs
+npt_rc 1 "logs that may not be read"
+npt_out_has "Could not read $INSTALL/local/logs/micromon"
+npt_out_has "sudo nextpyp logs"
+np support-bundle
+npt_rc 0 "support-bundle without the website logs"
+npt_out_has "could not be read as $me"
+chmod "$logs_mode" "$INSTALL/local/logs"
+db_mode=$(stat -c %a "$INSTALL/local/db")
+chmod 000 "$INSTALL/local/db"
+np doctor
+npt_rc 0 "doctor with a database it may not measure"
+npt_out_has "doctor: no problems found, but not everything could be checked"
+npt_out_has "the database size: du could not read all of $INSTALL/local/db"
+npt_out_lacks "doctor: ok"
+chmod "$db_mode" "$INSTALL/local/db"
+# A setting saved on the Setup tab: applied only when the pending file can be removed after.
+mkdir -p "$INSTALL/local/pending"
+cp -p "$config" "$NPT_W/config.before-apply"
+printf '# user = %s\n# time = now\nweb.port = 8099\n' "$me" > "$INSTALL/local/pending/config.toml"
+chmod 555 "$INSTALL/local/pending"
+PYP_YES=1 np config apply
+npt_rc 8 "config apply when the pending file cannot be removed"
+npt_out_has "Nothing applied: the pending file could not be removed afterwards."
+cmp -s "$config" "$NPT_W/config.before-apply" || npt_fail "config.toml was changed by a refused apply"
+chmod 755 "$INSTALL/local/pending"
+PYP_YES=1 np config apply
+npt_rc 0 "config apply"
+npt_absent "$INSTALL/local/pending/config.toml"
+grep -q "8099" "$config" || npt_fail "the pending setting was not applied"
+cp -p "$NPT_W/config.before-apply" "$config"
+
 # ---- linked users ----------------------------------------------------------------------------------------------
 npt_account alice 5001
 echo "nextpyp-users:970" >> "$NPT_MACHINE/groups"

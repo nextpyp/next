@@ -1256,7 +1256,14 @@ fn root_work(verb: Verb, plan: &Plan) -> Result<String> {
 		Verb::InstallConfig => write_config(plan)?,
 		Verb::InstallLate => {
 			if wants_slurm_key(plan) {
-				let _ = actor::run_as(&plan.facts.service, &plan.facts.here, || slurm_key(plan))?;
+				// The child says what went wrong; here only whether it did.
+				let code = actor::run_as(&plan.facts.service, &plan.facts.here, || slurm_key(plan))?;
+				if code != exit::OK {
+					return Err(anyhow!(
+						"the SSH key for SLURM could not be set up as {} (see above); the website could not reach SLURM",
+						plan.facts.service
+					));
+				}
 			}
 			rootsteps::apply(&late(plan))?;
 		}

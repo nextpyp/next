@@ -755,6 +755,19 @@ pub fn logs(here: &Path, name: &str, follow: bool) -> Result<u8> {
 			}
 		}
 	};
+	if matches!(fsx::look(&path), fsx::Seen::Denied) {
+		return Err(fail(
+			exit::FAILED,
+			format!("Could not read {}", path.display()),
+			format!(
+				"{} belongs to {}, and this command runs as {}.",
+				dir.display(),
+				tree::owner_name(&dir).unwrap_or_else(|| "another account".to_string()),
+				tree::current_user()
+			),
+			"Run it with sudo: sudo nextpyp logs",
+		));
+	}
 	if !path.is_file() {
 		ui::warn(&format!("No log at {}", path.display()));
 		if !follow {
@@ -922,7 +935,20 @@ pub fn support_bundle(here: &Path) -> Result<u8> {
 			);
 			put(&name, tail_of(path, 2000))?;
 		}
-		if let Ok(entries) = fs::read_dir(tree.local.join("logs")) {
+		let website_logs = tree.local.join("logs");
+		match fs::read_dir(&website_logs) {
+			Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+				let note = format!(
+					"The website logs in {} could not be read as {} ({err}). Make the bundle with sudo to include them.\n",
+					website_logs.display(),
+					tree::current_user()
+				);
+				ui::warn(note.trim_end());
+				put("logs/website-NOT-INCLUDED.txt", note)?;
+			}
+			_ => {}
+		}
+		if let Ok(entries) = fs::read_dir(&website_logs) {
 			for entry in entries.flatten() {
 				if entry.path().is_file() {
 					let name = format!("logs/website-{}", entry.file_name().to_string_lossy());

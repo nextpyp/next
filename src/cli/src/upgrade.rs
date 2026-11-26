@@ -413,7 +413,7 @@ pub(crate) fn upgrade_locked(opts: &Options) -> Result<u8> {
 	let result = activate(&tree, &relid, &opts.version, opts.yes, drained);
 	if drained && svc::maintenance_is_on(&tree) && txn::read_active(&tree.here).ok().flatten().is_none() {
 		// The drain turned maintenance on and no transaction is left to turn it off.
-		svc::maintenance_off(&tree);
+		svc::maintenance_off_or_warn(&tree);
 	}
 	result
 }
@@ -716,6 +716,12 @@ fn run_phases(tree: &Tree, service: &Service, record: &mut Record, plan: &snap::
 		// Something answering on the port is not enough: it must be the new release. The
 		// start resolves `current` before it runs anything, so the instance names the image.
 		let wanted = layout::release_dir(&tree.here, &record.to).join("nextPYP.sif");
+		if !service.can_list_instances() {
+			ui::warn(&format!(
+				"Could not check that the website runs {}: only root sees the instances of the account it runs as. Run upgrades with sudo for this check.",
+				record.to_version
+			));
+		}
 		if let Some(image) = service.instance_image() {
 			let image = fs::canonicalize(&image).unwrap_or(image);
 			if image != wanted {
@@ -897,7 +903,7 @@ fn commit(tree: &Tree, record: &mut Record) -> Result<()> {
 	record.enter(&tree.here, Phase::Committed)?;
 	faults::point("txn-committed")?;
 	if record.maint_by_txn {
-		svc::maintenance_off(tree);
+		svc::maintenance_off_or_warn(tree);
 	}
 	snap::commit(tree);
 	let _ = fs::remove_file(txn::dir(&tree.here).join("installed.toml.before"));
@@ -999,7 +1005,7 @@ pub enum Choice {
 
 fn restore_service(tree: &Tree, service: &Service, record: &Record) {
 	if record.maint_by_txn {
-		svc::maintenance_off(tree);
+		svc::maintenance_off_or_warn(tree);
 	}
 	if record.service_was_running && !service.is_running() {
 		ui::say("Starting the website again.");

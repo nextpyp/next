@@ -64,6 +64,11 @@ npt_out_has "nextpyp.lab.example resolves to 10.1.2.3, a private address."
 grep -qx "ExecStart=$INSTALL/current/startrprox nextpyp.lab.example" "$root/etc/systemd/system/nextPYP-rprox.service" \
 	|| npt_fail "the proxy unit does not run the release's proxy: $(grep Exec "$root/etc/systemd/system/nextPYP-rprox.service")"
 npt_calls systemctl | grep -q "^root.*enable --now nextPYP-rprox" || npt_fail "the proxy was not enabled and started"
+# The hourly prune is on by default: where the website runs as another account than the
+# install owner, it is the only thing that removes the previous container.
+grep -qx "User=$me" "$root/etc/systemd/system/nextPYP-prune.service" || npt_fail "the prune unit does not run as the install owner"
+grep -qx "OnCalendar=hourly" "$root/etc/systemd/system/nextPYP-prune.timer" || npt_fail "the prune timer is not hourly"
+npt_calls systemctl | grep -q "^root.*enable --now nextPYP-prune.timer" || npt_fail "the prune timer was not enabled"
 npt_absent "$root/lib/systemd/system/nextPYP.service"
 grep -q "^exec '$INSTALL/nextpyp' " "$root/usr/bin/nextpyp" || npt_fail "the launcher does not name the install: $(cat "$root/usr/bin/nextpyp")"
 npt_eq "$(readlink "$root/usr/bin/nextpyp-host-processor")" "$INSTALL/host-processor" "the host processor link"

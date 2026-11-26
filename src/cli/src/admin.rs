@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 
+use crate::actor;
+use crate::check;
 use crate::container;
 use crate::failure::{exit, Failure};
 use crate::hooks;
@@ -76,14 +78,27 @@ pub fn maintenance(here: &Path, action: Maintenance) -> Result<u8> {
 		}
 		Maintenance::On(why) => {
 			require_admin(&tree, false)?;
-			svc::maintenance_on(&tree, &why)?;
+			// The flags are the install owner's files: root writes them as that account.
+			actor::as_owner_of(&tree.here, &tree.here, || {
+				svc::maintenance_on(&tree, &why).map(|()| String::new())
+			})?;
 			ui::say("Maintenance is on. New jobs will be refused.");
 			ui::say("Clear it with: nextpyp maintenance off");
 			Ok(exit::OK)
 		}
 		Maintenance::Off => {
 			require_admin(&tree, false)?;
-			svc::maintenance_off(&tree);
+			actor::as_owner_of(&tree.here, &tree.here, || {
+				svc::maintenance_off(&tree).map(|()| String::new())
+			})
+			.map_err(|err| {
+				Failure::new(
+					exit::FAILED,
+					"Maintenance is still on.",
+					format!("{err:#}"),
+					format!("Run it as {}, or with sudo.", tree.owner_or_dir_owner()),
+				)
+			})?;
 			ui::say("Maintenance is off.");
 			Ok(exit::OK)
 		}
@@ -174,6 +189,26 @@ pub enum Prune {
 pub fn prune(here: &Path, mode: Prune) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	require_admin(&tree, mode == Prune::WhenIdle)?;
+	if mode == Prune::WhenIdle && hooks::euid() != 0 && !check::writable(&tree.here) {
+		// The website asks for this as its own account. Where that is not the install owner
+		// it may not touch the owner's files: say who does it instead of failing on the lock.
+		let owner = tree.owner_or_dir_owner();
+		ui::say(&format!(
+			"{} cannot remove files of the install, which belongs to {owner}.",
+			tree::current_user()
+		));
+		let timer = crate::paths::SysPaths::load()
+			.map(|p| p.get("unit-dir").join("nextPYP-prune.timer").is_file())
+			.unwrap_or(false);
+		if timer {
+			ui::say(&format!("The hourly nextPYP-prune timer removes it as {owner}."));
+		} else {
+			ui::warn(&format!(
+				"Nothing removes the previous container on its own here (this install has no nextPYP-prune timer). Run as {owner}: nextpyp prune --when-idle"
+			));
+		}
+		return Ok(exit::OK);
+	}
 	let _lock = InstallLock::take(&tree.here)?;
 	let mut delete = mode == Prune::Force;
 	if mode == Prune::WhenIdle {

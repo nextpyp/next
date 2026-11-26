@@ -46,6 +46,8 @@ same "$ctl" is-active npt-no-such-unit
 same "$ctl" is-active --quiet npt-no-such-unit
 same "$ctl" is-failed npt-no-such-unit
 same "$ctl" is-enabled npt-no-such-unit
+same "$ctl" is-enabled npt-no-such-unit.timer
+same "$ctl" is-active npt-no-such-unit.timer
 same "$ctl" cat npt-no-such-unit.service
 same "$ctl" status npt-no-such-unit
 same "$ctl" show -p LoadState --value npt-no-such-unit.service

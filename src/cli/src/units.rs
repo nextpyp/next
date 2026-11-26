@@ -568,7 +568,9 @@ pub fn late_steps(f: &Facts, s: &Settings, p: &SystemPaths) -> Vec<Step> {
 			check: None,
 		},
 	));
-	if s.is_true("PYP_PRUNE_TIMER") {
+	// On unless turned off: where the website runs as another account than the install owner,
+	// this timer is the only thing that removes the previous container (the website may not).
+	if !s.is_false("PYP_PRUNE_TIMER") {
 		let (service, timer) = prune_units(f);
 		steps.push(Step::new(
 			"Install the hourly prune service.",
@@ -628,7 +630,7 @@ pub fn late_steps(f: &Facts, s: &Settings, p: &SystemPaths) -> Vec<Step> {
 			Unless::UnitEnabled("nextPYP".to_string()),
 		));
 	}
-	if s.is_true("PYP_PRUNE_TIMER") {
+	if !s.is_false("PYP_PRUNE_TIMER") {
 		steps.push(
 			Step::run(
 				"Enable the hourly prune timer.",
@@ -985,6 +987,14 @@ mod tests {
 		assert!(steps
 			.iter()
 			.any(|s| matches!(&s.action, Action::Write { check: Some(c), .. } if c[0] == "visudo")));
+		// The prune timer is on unless turned off.
+		let has_timer = |s: &Settings| {
+			late_steps(&facts(), s, &p)
+				.iter()
+				.any(|step| step.what.contains("prune timer"))
+		};
+		assert!(has_timer(&Settings::default()));
+		assert!(!has_timer(&Settings::from_pairs(&[("PYP_PRUNE_TIMER", "false")])));
 		let setuid = Settings::from_pairs(&[("PYP_USER_SWITCH", "setuid")]);
 		assert!(!late_steps(&facts(), &setuid, &p)
 			.iter()

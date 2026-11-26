@@ -183,10 +183,23 @@ fn nearest_command(word: &str) -> Option<&'static str> {
 }
 
 fn main() -> ExitCode {
+	limit_umask();
 	let args: Vec<String> = env::args().skip(1).collect();
 	match run(&args) {
 		Ok(code) => ExitCode::from(code),
 		Err(err) => ExitCode::from(report(&err)),
+	}
+}
+
+/// What this program makes is read by other accounts: the website's account runs the releases
+/// and reads config.toml, users read the compute container. A caller's stricter umask (sudo
+/// keeps a 077) would make those unreadable to them, so it is loosened to at most 022. A looser
+/// one, such as 002 for an admin group, is kept. Private files are given their mode explicitly.
+fn limit_umask() {
+	// SAFETY: umask has no preconditions and cannot fail; read it, then set the limited value.
+	unsafe {
+		let old = libc::umask(0o022);
+		libc::umask(old & 0o022);
 	}
 }
 

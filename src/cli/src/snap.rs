@@ -470,7 +470,7 @@ fn restore_here(tree: &Tree, snapshot: &Path, failed_version: &str) -> Result<Pa
 /// The account the root side acts as in the local directory: its owner, never root, and the
 /// account the nextPYP unit runs as when there is one. Root reads where the local directory is
 /// from config.toml, which the install owner can write; this keeps it to the service account.
-fn local_owner(tree: &Tree) -> Result<String> {
+pub(crate) fn local_owner(tree: &Tree) -> Result<String> {
 	let owner = tree::owner_name(&tree.local)
 		.ok_or_else(|| anyhow!("{} has no owner that is an account here", tree.local.display()))?;
 	if owner == "root" {

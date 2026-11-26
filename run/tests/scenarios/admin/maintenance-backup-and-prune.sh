@@ -29,6 +29,18 @@ npt_absent "$INSTALL/maintenance"
 npt_absent "$INSTALL/exec/maintenance"
 npt_core maintenance sideways
 npt_rc 2 "an unknown maintenance action"
+# A flag that cannot be removed is said: the website would keep refusing jobs.
+npt_core maintenance on
+chmod 555 "$INSTALL/exec"
+npt_core maintenance off
+npt_rc 1 "maintenance off when the website's flag cannot be removed"
+npt_out_has "Maintenance is still on."
+npt_out_has "could not remove $INSTALL/exec/maintenance"
+chmod 755 "$INSTALL/exec"
+npt_core maintenance off
+npt_rc 0 "maintenance off once it can be removed"
+npt_absent "$INSTALL/exec/maintenance"
+npt_absent "$INSTALL/maintenance"
 
 # ---- backup-db -----------------------------------------------------------------------------------
 npt_core backup-db
@@ -57,6 +69,16 @@ npt_out_has "previous container kept: pyp-1.0.0.sif"
 npt_exists "$CONTAINERS/pyp-1.0.0.sif"
 
 # A job is still running: nothing goes.
+# The website asks as its own account. Where that may not write in the install (the owner is
+# another account), it says who removes the container instead of failing on the lock.
+chmod 555 "$INSTALL"
+npt_core prune --when-idle
+chmod 755 "$INSTALL"
+npt_rc 0 "prune --when-idle by an account that may not write in the install"
+npt_out_has "cannot remove files of the install"
+npt_out_has "Nothing removes the previous container on its own here"
+npt_exists "$CONTAINERS/pyp-1.0.0.sif"
+
 npt_site_two_jobs
 npt_core prune --when-idle
 npt_rc 0 "prune --when-idle with jobs"

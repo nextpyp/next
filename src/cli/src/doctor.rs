@@ -16,6 +16,7 @@ use crate::check;
 use crate::config;
 use crate::container::{self, State, Store};
 use crate::failure::exit;
+use crate::fsx;
 use crate::install;
 use crate::layout;
 use crate::paths::SysPaths;
@@ -29,6 +30,8 @@ use crate::ui;
 #[derive(Debug, Default)]
 pub struct Report {
 	pub lines: Vec<(bool, String)>,
+	/// Checks that could not run as this account. Never a silent pass: always shown.
+	pub skipped: Vec<String>,
 }
 
 impl Report {
@@ -38,6 +41,10 @@ impl Report {
 
 	fn problem(&mut self, text: impl Into<String>) {
 		self.lines.push((true, text.into()));
+	}
+
+	fn skipped(&mut self, text: impl Into<String>) {
+		self.skipped.push(text.into());
 	}
 
 	pub fn problems(&self) -> usize {
@@ -53,6 +60,9 @@ impl Report {
 				out.push_str(&format!("{text}\n"));
 			}
 		}
+		for text in &self.skipped {
+			out.push_str(&format!("NOT CHECKED: {text}\n"));
+		}
 		out
 	}
 }
@@ -65,6 +75,23 @@ fn mode_of(path: &Path) -> Option<u32> {
 
 fn config_text(tree: &Tree) -> String {
 	fs::read_to_string(&tree.config).unwrap_or_default()
+}
+
+/// A file a check reads. Missing is None; unreadable is None and said, so the check does not
+/// pass on an empty text.
+fn read_or_skip(path: &Path, what: &str, r: &mut Report) -> Option<String> {
+	match fs::read_to_string(path) {
+		Ok(text) => Some(text),
+		Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+		Err(err) => {
+			r.skipped(format!(
+				"{what}: {} could not be read as {} ({err})",
+				path.display(),
+				tree::current_user()
+			));
+			None
+		}
+	}
 }
 
 fn web(tree: &Tree, key: &str) -> String {
@@ -244,11 +271,30 @@ fn compute_container(tree: &Tree, r: &mut Report) {
 
 fn database(tree: &Tree, r: &mut Report) {
 	let db = tree.local.join("db");
-	if !db.is_dir() {
-		return;
+	match fsx::look(&db) {
+		fsx::Seen::Missing => return,
+		fsx::Seen::Denied => {
+			r.skipped(format!(
+				"the database size: {} cannot be seen as {}",
+				db.display(),
+				tree::current_user()
+			));
+			return;
+		}
+		fsx::Seen::Here(meta) if !meta.is_dir() => return,
+		fsx::Seen::Here(_) => {}
 	}
-	let Ok(out) = proc::run("du", &["-sk", &db.to_string_lossy()], Duration::from_secs(120)) else {
-		return;
+	let out = match proc::run("du", &["-sk", &db.to_string_lossy()], Duration::from_secs(120)) {
+		Ok(out) if out.success() => out,
+		_ => {
+			// A partial size would pass the space check wrongly.
+			r.skipped(format!(
+				"the database size: du could not read all of {} as {}",
+				db.display(),
+				tree::current_user()
+			));
+			return;
+		}
 	};
 	if let Some(kib) = out
 		.stdout_text()
@@ -525,7 +571,7 @@ fn website_settings(tree: &Tree, r: &mut Report) {
 			));
 		}
 	}
-	let env = fs::read_to_string(tree.here.join("install.env")).unwrap_or_default();
+	let env = read_or_skip(&tree.here.join("install.env"), "the driver settings", r).unwrap_or_default();
 	let pinned = |key: &str| env.lines().any(|l| l == format!("{key}=true"));
 	if pinned("PYP_NV") && !proc::available("nvidia-smi") && !Path::new("/proc/driver/nvidia").exists() {
 		r.problem("install.env has PYP_NV=true, but no NVIDIA driver is loaded on this machine. Containers will fail to start with --nv; remove the line or load the driver.");
@@ -574,7 +620,7 @@ fn gpu_count(tree: &Tree, r: &mut Report) {
 	if !nv && !amd {
 		return;
 	}
-	let Ok(log) = fs::read_to_string(tree.local.join("logs/micromon")) else {
+	let Some(log) = read_or_skip(&tree.local.join("logs/micromon"), "the GPU count", r) else {
 		return;
 	};
 	let Some(count) = log
@@ -646,6 +692,11 @@ pub fn report(tree: &Tree) -> Report {
 		}
 	};
 	r.note(format!("install: {}", tree.here.display()));
+	read_or_skip(
+		&tree.config,
+		"the settings checks (they ran on an empty config.toml)",
+		&mut r,
+	);
 	record(tree, &mut r);
 	release(tree, &mut r);
 	maintenance(tree, &mut r);
@@ -881,8 +932,10 @@ pub fn doctor(here: &Path, verbose: bool, extra: Extra) -> Result<u8> {
 		Extra::DataFolder(dir) => data_folder(&tree, dir, &mut r),
 	}
 	let problems = r.problems();
-	if problems == 0 {
+	if problems == 0 && r.skipped.is_empty() {
 		ui::ok("doctor: ok");
+	} else if problems == 0 {
+		ui::say("doctor: no problems found, but not everything could be checked");
 	} else {
 		ui::say("doctor: problems found");
 	}
@@ -891,6 +944,15 @@ pub fn doctor(here: &Path, verbose: bool, extra: Extra) -> Result<u8> {
 			ui::say(&format!("PROBLEM: {text}"));
 		} else if verbose {
 			ui::say(text);
+		}
+	}
+	if !r.skipped.is_empty() {
+		ui::say(&format!(
+			"Not checked as {} (run sudo nextpyp doctor for these):",
+			tree::current_user()
+		));
+		for text in &r.skipped {
+			ui::say(&format!("  {text}"));
 		}
 	}
 	if problems > 0 && !verbose {

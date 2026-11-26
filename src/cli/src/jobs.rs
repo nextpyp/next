@@ -222,7 +222,7 @@ pub fn confirm(tree: &Tree, version: &str, choice: Choice, timeout: Option<Durat
 			let ours = drain(tree)?;
 			if let Err(err) = wait(tree, timeout) {
 				if ours {
-					svc::maintenance_off(tree);
+					svc::maintenance_off_or_warn(tree);
 				}
 				return Err(err);
 			}
@@ -270,7 +270,7 @@ pub fn confirm(tree: &Tree, version: &str, choice: Choice, timeout: Option<Durat
 			let ours = drain(tree)?;
 			if let Err(err) = wait(tree, timeout) {
 				if ours {
-					svc::maintenance_off(tree);
+					svc::maintenance_off_or_warn(tree);
 				}
 				return Err(err);
 			}

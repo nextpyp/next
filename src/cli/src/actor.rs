@@ -55,6 +55,8 @@ pub enum Verb {
 	SnapTake,
 	SnapRestore,
 	SnapCommit,
+	/// `apptainer instance list` as the account that owns the local directory.
+	InstanceList,
 }
 
 impl Verb {
@@ -78,6 +80,7 @@ impl Verb {
 			Verb::SnapTake => "snap-take",
 			Verb::SnapRestore => "snap-restore",
 			Verb::SnapCommit => "snap-commit",
+			Verb::InstanceList => "instance-list",
 		}
 	}
 
@@ -110,6 +113,7 @@ impl Verb {
 			"snap-take" => Verb::SnapTake,
 			"snap-restore" => Verb::SnapRestore,
 			"snap-commit" => Verb::SnapCommit,
+			"instance-list" => Verb::InstanceList,
 			_ => return None,
 		})
 	}
@@ -213,6 +217,20 @@ pub fn perform(verb: Verb, args: &[String], here: &Path, launcher: &Path) -> Res
 	match verb {
 		Verb::SnapMeasure | Verb::SnapTake | Verb::SnapRestore | Verb::SnapCommit => {
 			crate::snap::for_root_side(verb, args, here)
+		}
+		Verb::InstanceList => {
+			let tree = crate::tree::Tree::open(here)?;
+			let account = crate::snap::local_owner(&tree)?;
+			let out = proc::run(
+				"apptainer",
+				&["instance", "list", "-u", &account],
+				Duration::from_secs(30),
+			)?;
+			if out.success() {
+				Ok(out.stdout_text())
+			} else {
+				Err(anyhow!("{}", out.tail(2)))
+			}
 		}
 		Verb::StopUnit => unit("stop", timings::get(Timing::StopLimit)),
 		Verb::StartUnit => unit("start", timings::get(Timing::HealthLimit)),
@@ -434,6 +452,19 @@ pub fn run_as_answer(name: &str, here: &Path, work: impl FnOnce() -> Result<Stri
 	}
 }
 
+/// Do `work` as the account that owns `dir`. Root that changes a file in somebody else's
+/// folder leaves it root's (and on a root-squashed export cannot change it at all), so root
+/// does it as that folder's owner. Anyone else does it as themselves.
+pub fn as_owner_of(dir: &Path, here: &Path, work: impl FnOnce() -> Result<String>) -> Result<String> {
+	if hooks::euid() != 0 {
+		return work();
+	}
+	match crate::tree::owner_name(dir) {
+		Some(owner) if owner != "root" => run_as_answer(&owner, here, work),
+		_ => work(),
+	}
+}
+
 /// Root becomes `name` for the rest of this command (the website runs as its service account,
 /// never as root). Nothing is left behind as root.
 pub fn become_account(name: &str, here: &Path) -> Result<()> {
@@ -586,6 +617,7 @@ mod tests {
 			Verb::SnapTake,
 			Verb::SnapRestore,
 			Verb::SnapCommit,
+			Verb::InstanceList,
 		] {
 			assert_eq!(Verb::parse(v.as_str()), Some(v));
 		}

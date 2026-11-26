@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::actor;
 use crate::failure::{exit, Failure};
@@ -129,19 +129,39 @@ impl<'a> Service<'a> {
 		}
 	}
 
-	/// The pid of the Apptainer instance named nextPYP, listed as the service account.
-	fn instance_pid(&self) -> Option<u32> {
+	/// `apptainer instance list` for the account the website runs as, one line per row. None
+	/// when this process cannot list that account's instances: only root can, so a command root
+	/// split asks its root side, and the install owner without sudo cannot see them at all.
+	fn instance_rows(&self) -> Option<Vec<String>> {
 		if !proc::available("apptainer") {
 			return None;
 		}
 		let me = tree::current_user();
 		let account = self.tree.service_account().unwrap_or_else(|| me.clone());
-		let out = if account != me && hooks::euid() == 0 {
-			proc::run("apptainer", &["instance", "list", "-u", &account], SHORT).ok()?
+		let text = if account == me {
+			proc::run("apptainer", &["instance", "list"], SHORT)
+				.ok()?
+				.stdout_text()
+		} else if hooks::euid() == 0 {
+			proc::run("apptainer", &["instance", "list", "-u", &account], SHORT)
+				.ok()?
+				.stdout_text()
+		} else if actor::has_root_side() {
+			// The root side's answer is one line, its rows joined with " | ".
+			actor::ask(actor::Verb::InstanceList)
+				.ok()?
+				.split(" | ")
+				.collect::<Vec<_>>()
+				.join("\n")
 		} else {
-			proc::run("apptainer", &["instance", "list"], SHORT).ok()?
+			return None;
 		};
-		for line in out.stdout_text().lines().skip(1) {
+		Some(text.lines().map(str::to_string).collect())
+	}
+
+	/// The pid of the Apptainer instance named nextPYP, listed as the service account.
+	fn instance_pid(&self) -> Option<u32> {
+		for line in self.instance_rows()?.iter().skip(1) {
 			let mut parts = line.split_whitespace();
 			if parts.next() == Some(INSTANCE) {
 				return Some(parts.next().and_then(|p| p.parse().ok()).unwrap_or(0));
@@ -150,21 +170,14 @@ impl<'a> Service<'a> {
 		None
 	}
 
+	/// Whether this process can see the service account's instances at all.
+	pub fn can_list_instances(&self) -> bool {
+		self.instance_rows().is_some()
+	}
+
 	/// The image the instance named nextPYP runs, when this account can list it.
 	pub fn instance_image(&self) -> Option<PathBuf> {
-		if !proc::available("apptainer") {
-			return None;
-		}
-		let me = tree::current_user();
-		let account = self.tree.service_account().unwrap_or_else(|| me.clone());
-		let out = if account != me && hooks::euid() == 0 {
-			proc::run("apptainer", &["instance", "list", "-u", &account], SHORT).ok()?
-		} else if account == me {
-			proc::run("apptainer", &["instance", "list"], SHORT).ok()?
-		} else {
-			return None;
-		};
-		for line in out.stdout_text().lines().skip(1) {
+		for line in self.instance_rows()?.iter().skip(1) {
 			let mut parts = line.split_whitespace();
 			if parts.next() == Some(INSTANCE) {
 				// name, pid, (ip, empty), image: the image is the last field.
@@ -398,19 +411,35 @@ fn last_line(out: &proc::Output) -> String {
 
 /// The flag that makes the website refuse new jobs. It lives in the install directory and is
 /// copied to sharedExec, where the website reads it.
+/// The copy the website reads is written first, so a failure never leaves the install's flag
+/// saying "on" while the website takes jobs.
 pub fn maintenance_on(tree: &Tree, why: &str) -> Result<()> {
 	let text = format!("who={}\nwhen={}\nwhy={why}\n", tree::current_user(), utc_now());
-	fsx::write_atomic(&tree.here.join("maintenance"), text.as_bytes(), 0o644)?;
 	if tree.shared_exec != tree.here && tree.shared_exec.is_dir() {
 		fsx::write_atomic(&tree.shared_exec.join("maintenance"), text.as_bytes(), 0o444)?;
 	}
+	fsx::write_atomic(&tree.here.join("maintenance"), text.as_bytes(), 0o644)?;
 	Ok(())
 }
 
-pub fn maintenance_off(tree: &Tree) {
-	let _ = fs::remove_file(tree.here.join("maintenance"));
+/// Err names a flag that is still there: the website's copy first, since that one refuses jobs.
+pub fn maintenance_off(tree: &Tree) -> Result<()> {
 	if tree.shared_exec != tree.here {
-		let _ = fs::remove_file(tree.shared_exec.join("maintenance"));
+		let flag = tree.shared_exec.join("maintenance");
+		fsx::remove_file_gone(&flag).with_context(|| format!("could not remove {}", flag.display()))?;
+	}
+	let flag = tree.here.join("maintenance");
+	fsx::remove_file_gone(&flag).with_context(|| format!("could not remove {}", flag.display()))?;
+	Ok(())
+}
+
+/// For the steps of an upgrade that clear the flag on their way out: a flag left behind is
+/// said, not swallowed.
+pub fn maintenance_off_or_warn(tree: &Tree) {
+	if let Err(err) = maintenance_off(tree) {
+		ui::warn(&format!(
+			"{err:#}. New jobs stay refused until it is gone: nextpyp maintenance off"
+		));
 	}
 }
 
