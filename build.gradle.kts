@@ -704,9 +704,20 @@ afterEvaluate {
 			return configPath
 		}
 
+		// run/nextpyp is a short script that runs run/lib/nextpyp-core, so a developer run
+		// needs that program. Cargo in rustc.sif (scripts/build-cli.sh) rebuilds it only
+		// when src/cli changed, and copies it to build/cli/nextpyp and run/lib/nextpyp-core.
+		create<Exec>("buildCli") {
+			group = "build"
+			description = "Build the nextpyp command (src/cli) with cargo in rustc.sif, on this machine"
+			workingDir = projectDir
+			commandLine("scripts/build-cli.sh", "build")
+			environment("PYP_DIR", pypDir)
+		}
+
 		create("containerRun") {
 			group = "run"
-			dependsOn("jar", classpathFileDevRunTask)
+			dependsOn("jar", classpathFileDevRunTask, "buildCli")
 			mustRunAfter("containerStop")
 			doLast {
 
@@ -726,7 +737,7 @@ afterEvaluate {
 
 		create("containerStop") {
 			group = "run"
-			dependsOn("jar", classpathFileDevRunTask)
+			dependsOn("jar", classpathFileDevRunTask, "buildCli")
 			doLast {
 
 				// make sure the needed files exist

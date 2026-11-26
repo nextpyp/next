@@ -117,7 +117,11 @@ case "$action" in
 		# Copy, then rename: a test that is running the old binary keeps it.
 		cp -f "$crate/target/release/nextpyp" "$out/nextpyp.new"
 		mv -f "$out/nextpyp.new" "$out/nextpyp"
-		echo "Built $out/nextpyp"
+		# run/nextpyp runs lib/nextpyp-core beside it, so a developer run from run/
+		# (./gradlew containerRun) needs the program there too. Git ignores it.
+		cp -f "$out/nextpyp" "$root/run/lib/nextpyp-core.new"
+		mv -f "$root/run/lib/nextpyp-core.new" "$root/run/lib/nextpyp-core"
+		echo "Built $out/nextpyp (and run/lib/nextpyp-core)"
 		;;
 	test)
 		in_image cargo test "$@"
