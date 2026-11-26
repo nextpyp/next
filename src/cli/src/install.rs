@@ -1271,6 +1271,7 @@ fn root_work(verb: Verb, plan: &Plan) -> Result<String> {
 			rootsteps::apply(&late(plan))?;
 		}
 		Verb::InstallStart => {
+			svc::clear_start_limit(&[], &[], svc::UNIT);
 			let out = proc::run(
 				"systemctl",
 				&["start", svc::UNIT],

@@ -726,16 +726,12 @@ struct ConfigLock {
 
 fn lock(config: &Path) -> Result<ConfigLock> {
 	let path = fsx::parent(config).join(".config.lock");
-	let file = fs::OpenOptions::new()
-		.create(true)
-		.append(true)
-		.open(&path)
-		.with_context(|| {
-			format!(
-				"could not open {}; run this as the account that owns the configuration",
-				path.display()
-			)
-		})?;
+	let file = open_lock(&path).with_context(|| {
+		format!(
+			"could not open {}; run this as the account that owns the configuration",
+			path.display()
+		)
+	})?;
 	// SAFETY: flock on a descriptor we own.
 	if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0
 		&& std::io::Error::last_os_error().raw_os_error() == Some(libc::EWOULDBLOCK)
@@ -748,6 +744,26 @@ fn lock(config: &Path) -> Result<ConfigLock> {
 		));
 	}
 	Ok(ConfigLock { _file: file })
+}
+
+/// The lock file, open for flock (which a read-only descriptor is enough for). It is a file of
+/// the owner of the configuration's folder: run as root, the owner creates it (root's would be
+/// left behind in that folder, and on a root-squashed export root may not create it at all).
+fn open_lock(path: &Path) -> std::io::Result<fs::File> {
+	let dir = fsx::parent(path);
+	if crate::who::is_root() && !path.exists() {
+		if let Some(owner) = crate::tree::owner_name(dir).filter(|o| o != "root") {
+			let p = path.to_path_buf();
+			let _ = crate::actor::run_as_answer(&owner, dir, || {
+				fs::OpenOptions::new().create(true).append(true).open(&p)?;
+				Ok(String::new())
+			});
+		}
+	}
+	match fs::OpenOptions::new().create(true).append(true).open(path) {
+		Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => fs::File::open(path),
+		other => other,
+	}
 }
 
 /// Keep a copy of the file that is about to be replaced: same mode, five newest kept.

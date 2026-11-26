@@ -243,7 +243,15 @@ fn route_to_unit(tree: &Tree, action: &str) -> Result<Option<u8>> {
 			"your user systemd"
 		}
 	));
-	let out = if service.backend == Backend::Systemd && !crate::who::is_root() {
+	let sudo: &[&str] = if service.backend == Backend::Systemd && !crate::who::is_root() {
+		&["sudo", "-n"]
+	} else {
+		&[]
+	};
+	if action != "stop" {
+		crate::svc::clear_start_limit(sudo, user_flag, unit);
+	}
+	let out = if !sudo.is_empty() {
 		proc::run("sudo", &["-n", "systemctl", action, unit], limit)?
 	} else {
 		let mut args: Vec<&str> = user_flag.to_vec();

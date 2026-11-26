@@ -61,6 +61,19 @@ const SHORT: Duration = Duration::from_secs(30);
 
 /// Stop or start the system unit: directly as root, through the root side of a command that
 /// root started, and only as a last resort through `sudo -n`. Err holds what was said.
+/// systemd counts deliberate starts against the unit's StartLimitBurst too, not only the
+/// restarts after a crash: an install, an upgrade and a rollback within a minute, and the next
+/// start is refused ("start request repeated too quickly"). Before starting on purpose, the
+/// count is cleared. `prefix` is how systemctl is run (["sudo", "-n"], or nothing). Best effort:
+/// a start that is still refused says so itself.
+pub fn clear_start_limit(prefix: &[&str], user_flag: &[&str], unit: &str) {
+	let mut argv: Vec<&str> = prefix.to_vec();
+	argv.push("systemctl");
+	argv.extend_from_slice(user_flag);
+	argv.extend_from_slice(&["reset-failed", unit]);
+	let _ = proc::run(argv[0], &argv[1..], SHORT);
+}
+
 fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), String>> {
 	if crate::who::is_split() {
 		let verb = if action == "stop" {
@@ -71,6 +84,9 @@ fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), 
 		return Ok(actor::ask(verb).map(|_| ()).map_err(|e| e.to_string()));
 	}
 	let out = if crate::who::is_root() || !proc::available("sudo") {
+		if action != "stop" {
+			clear_start_limit(&[], &[], UNIT);
+		}
 		proc::run("systemctl", &[action, UNIT], limit)?
 	} else {
 		// PYP_SUDO=doas for machines that use doas where others use sudo.
@@ -78,6 +94,9 @@ fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), 
 			Ok("doas") => "doas",
 			_ => "sudo",
 		};
+		if action != "stop" {
+			clear_start_limit(&[sudo, "-n"], &[], UNIT);
+		}
 		proc::run(sudo, &["-n", "systemctl", action, UNIT], limit)?
 	};
 	Ok(if out.success() {

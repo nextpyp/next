@@ -380,9 +380,46 @@ impl Action {
 				group,
 				mode,
 			} => {
-				fs::create_dir_all(path).with_context(|| format!("could not create {}", path.display()))?;
-				if !owner_matches(path, owner, group) {
-					chown(path, owner, group)?;
+				let existed = path.exists();
+				let made = fs::create_dir_all(path)
+					.with_context(|| format!("could not create {}", path.display()))
+					.and_then(|()| {
+						if owner_matches(path, owner, group) {
+							Ok(())
+						} else {
+							chown(path, owner, group)
+						}
+					});
+				if let Err(err) = made {
+					// On a network filesystem that squashes root, root is nobody: it may not
+					// give a folder away, or not create it at all. There the owner makes it.
+					if owner.is_empty() || owner == "root" || pretending() {
+						return Err(err);
+					}
+					if !existed {
+						let _ = fs::remove_dir(path);
+					}
+					let (p, g, m) = (path.clone(), group.clone(), *mode);
+					crate::actor::run_as_answer(owner, fsx::parent(path), || {
+						fs::create_dir_all(&p)
+							.with_context(|| format!("could not create {}", p.display()))?;
+						// The group is the owner's to set only when it is in that group.
+						if !g.is_empty() {
+							let _ = chown(&p, "", &g);
+						}
+						if let Some(m) = m {
+							fsx::set_mode(&p, m)?;
+						}
+						Ok(String::new())
+					})
+					.map_err(|again| anyhow!("{err:#}; and as {owner}: {again:#}"))?;
+					if !owner_matches(path, owner, "") {
+						return Err(anyhow!(
+							"{} was made, but it does not belong to {owner}",
+							path.display()
+						));
+					}
+					return Ok(());
 				}
 				if let Some(mode) = mode {
 					fsx::set_mode(path, *mode)?;
@@ -399,14 +436,29 @@ impl Action {
 				group,
 				add_mode,
 			} => {
-				if !group.is_empty() && !owner_matches(path, "", group) {
-					chown(path, "", group)?;
+				let (p, g, add) = (path.clone(), group.clone(), *add_mode);
+				let give = move || -> Result<()> {
+					if !g.is_empty() && !owner_matches(&p, "", &g) {
+						chown(&p, "", &g)?;
+					}
+					let have = mode_of(&p).ok_or_else(|| anyhow!("{} does not exist", p.display()))?;
+					if have & add != add {
+						fsx::set_mode(&p, have | add)?;
+					}
+					Ok(())
+				};
+				let Err(err) = give.clone()() else {
+					return Ok(());
+				};
+				// Root that is nobody on a root-squashed export may not change another
+				// account's folder; its owner may (the group: when it is in that group).
+				let owner = crate::tree::owner_name(path).unwrap_or_default();
+				if owner.is_empty() || owner == "root" || pretending() {
+					return Err(err);
 				}
-				let have = mode_of(path).ok_or_else(|| anyhow!("{} does not exist", path.display()))?;
-				if have & add_mode != *add_mode {
-					fsx::set_mode(path, have | add_mode)?;
-				}
-				Ok(())
+				crate::actor::run_as_answer(&owner, fsx::parent(path), || give().map(|()| String::new()))
+					.map(|_| ())
+					.map_err(|again| anyhow!("{err:#}; and as {owner}: {again:#}"))
 			}
 		}
 	}

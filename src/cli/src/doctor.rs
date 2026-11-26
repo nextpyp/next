@@ -329,22 +329,40 @@ fn switching_users(tree: &Tree, sys: &SysPaths, system_install: bool, r: &mut Re
 	if mode == "sudo" {
 		let helper = sys.get("user-switch-helper");
 		let ours = tree.here.join("user-processor");
-		if !helper.is_file() {
-			r.problem(format!(
+		let me = tree::current_user();
+		match fsx::look(&helper) {
+			fsx::Seen::Missing => r.problem(format!(
 				"{} is missing, so the website cannot run jobs as a linked user. Run: sudo ./install --replace",
 				helper.display()
-			));
-		} else if ours.is_file() && fs::read(&helper).ok() != fs::read(&ours).ok() {
-			r.problem(format!(
-				"{} is not the helper of the installed release. Run: sudo ./install --replace",
+			)),
+			fsx::Seen::Denied => r.skipped(format!(
+				"the user-switch helper: {} cannot be seen as {me}",
 				helper.display()
-			));
+			)),
+			fsx::Seen::Here(_) => match (fs::read(&helper), fs::read(&ours)) {
+				(Ok(a), Ok(b)) if a != b => r.problem(format!(
+					"{} is not the helper of the installed release. Run: sudo ./install --replace",
+					helper.display()
+				)),
+				(Err(_), _) => r.skipped(format!(
+					"the user-switch helper: {} cannot be read as {me}",
+					helper.display()
+				)),
+				_ => {}
+			},
 		}
-		if !sys.get("sudoers").exists() {
-			r.problem(format!(
+		// /etc/sudoers.d is root's alone: an ordinary account cannot tell "missing" from "there".
+		let sudoers = sys.get("sudoers");
+		match fsx::look(&sudoers) {
+			fsx::Seen::Missing => r.problem(format!(
 				"{} is missing, so the website may not use the helper. Run: sudo ./install --replace",
-				sys.get("sudoers").display()
-			));
+				sudoers.display()
+			)),
+			fsx::Seen::Denied => r.skipped(format!(
+				"the sudo rule: {} cannot be seen as {me}",
+				sudoers.display()
+			)),
+			fsx::Seen::Here(_) => {}
 		}
 		let group = {
 			let g = web(tree, "usersGroup");

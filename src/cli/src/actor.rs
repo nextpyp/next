@@ -277,6 +277,9 @@ pub fn perform(verb: Verb, args: &[String], here: &Path, launcher: &Path) -> Res
 }
 
 fn unit(action: &str, limit: Duration) -> Result<String> {
+	if action != "stop" {
+		svc::clear_start_limit(&[], &[], svc::UNIT);
+	}
 	let out = proc::run("systemctl", &[action, svc::UNIT], limit)?;
 	if out.success() {
 		Ok(String::new())

@@ -3,9 +3,11 @@
 //! The harness steers this program with a few files named by environment
 //! variables (a system-path prefix, a fault plan, shorter waits). Production
 //! never sets them. A hook is honoured only when the thing it names belongs to
-//! the calling account and nobody else can write it, so a stray or hostile
-//! environment cannot redirect a run, least of all a root one. A hook that is
-//! set but fails that rule stops the program: it is never silently ignored.
+//! the calling account (or to root) and nobody else can write it, so a stray or
+//! hostile environment cannot redirect a run, least of all a root one. Root's
+//! files count because nobody but root can make them, and because a command root
+//! splits (actor.rs) reads its hooks both as root and as the install owner. A hook
+//! that is set but fails that rule stops the program: it is never silently ignored.
 
 use std::env;
 use std::fs;
@@ -89,7 +91,7 @@ pub fn require_owned(var: &str, path: &Path, kind: Kind) -> Result<()> {
 		};
 		return Err(refuse(format!("{} is not {wanted}.", path.display())).into());
 	}
-	if meta.uid() != real_euid() {
+	if meta.uid() != real_euid() && meta.uid() != 0 {
 		return Err(refuse(format!(
 			"{} belongs to uid {}, and this program is running as uid {}.",
 			path.display(),
