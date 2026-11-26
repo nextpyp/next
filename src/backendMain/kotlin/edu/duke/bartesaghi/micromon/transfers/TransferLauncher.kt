@@ -34,6 +34,20 @@ object TransferLauncher {
 
 	private val json = Json { ignoreUnknownKeys = true }
 
+	/**
+	 * Sets PY to the first Python that starts and is new enough for the tool.
+	 *
+	 * The job runs with the user's own PATH, where `python3` can be a conda
+	 * install that no longer starts. So the system Python is tried first, and
+	 * each candidate has to run before it is chosen.
+	 */
+	private const val PYTHON_PROBE =
+		"PY=; " +
+		"for c in /usr/bin/python3 python3 python; do " +
+			"if \"\$c\" -I -c 'import sys; sys.exit(sys.version_info < (3, 7))' >/dev/null 2>&1; then PY=\$c; break; fi; " +
+		"done; " +
+		"if [ -z \"\$PY\" ]; then echo 'No working Python 3.7 or newer was found on this node.' >&2; exit 1; fi; "
+
 	suspend fun launch(
 		transfer: ProjectTransfer,
 		plan: BundlePlan,
@@ -55,8 +69,9 @@ object TransferLauncher {
 			append("export NEXTPYP_PYP_SIF=")
 			append(Posix.quote(edu.duke.bartesaghi.micromon.Config.instance.pyp.container.toString()))
 			append("; ")
-			append("if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi; ")
-			append("\"\$PY\" -u ")
+			append(PYTHON_PROBE)
+			// -I keeps the user's PYTHONHOME, PYTHONPATH and site packages out of the tool.
+			append("\"\$PY\" -I -u ")
 			append(Posix.quote(script.toString()))
 			append(" --plan ")
 			append(Posix.quote(planPath.toString()))
