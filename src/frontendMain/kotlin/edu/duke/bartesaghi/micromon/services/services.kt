@@ -85,6 +85,7 @@ object Services {
 	val tomographyRelionClass3d = TomographyRelionClass3dService()
 	val tomographyInitialRefineRelion = TomographyInitialRefineRelionService()
 	val tomographyMcoreRefine = TomographyMcoreRefineService()
+	val singleParticleMcoreRefine = SingleParticleMcoreRefineService()
 	val tomographyDenoisingTraining = TomographyDenoisingTrainingService()
 	val tomographyDenoisingEval = TomographyDenoisingEvalService()
 	val tomographyMissAlignTrain = TomographyMissAlignTrainService()

@@ -168,6 +168,7 @@ fun Job.spaDisplayedParticleCount(): Long =
 			class2dDisplayedParticleCount() ?: spaSourceCounts().numParticles
 		is SingleParticleHelixInimodel2dJob,
 		is SingleParticleRelionRefinementJob,
+		is SingleParticleMcoreRefineJob,
 		is SingleParticleRelionClass3dJob,
 		is SingleParticleRelionCtfRefineJob,
 		is SingleParticleRelionPolishJob,
@@ -194,6 +195,7 @@ fun Job.spaDisplayedParticleCountForDisplay(): Long? {
 			class2dDisplayedParticleCount()
 		is SingleParticleHelixInimodel2dJob,
 		is SingleParticleRelionRefinementJob,
+		is SingleParticleMcoreRefineJob,
 		is SingleParticleRelionClass3dJob,
 		is SingleParticleRelionCtfRefineJob,
 		is SingleParticleRelionPolishJob,

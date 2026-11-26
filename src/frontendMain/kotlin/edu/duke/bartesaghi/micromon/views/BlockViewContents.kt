@@ -217,6 +217,7 @@ object BlockViewContents {
 		register(TomographyRelionClass3dNodeConfig, integratedRefinement)
 		register(TomographyInitialRefineRelionNodeConfig, integratedRefinement)
 		register(TomographyMcoreRefineNodeConfig, integratedRefinement)
+		register(SingleParticleMcoreRefineNodeConfig, integratedRefinement)
 		register(TomographyReferenceFreeRefinementNodeConfig, integratedRefinement)
 		register(TomographyReferenceBasedRefinementNodeConfig, integratedRefinement)
 		register(TomographyNewCoarseRefinementNodeConfig, integratedRefinement)

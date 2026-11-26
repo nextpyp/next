@@ -234,6 +234,7 @@ fun Application.main(config: Config.Web) {
 		applyRoutes(TomographyRelionClass3dServiceManager)
 		applyRoutes(TomographyInitialRefineRelionServiceManager)
 		applyRoutes(TomographyMcoreRefineServiceManager)
+		applyRoutes(SingleParticleMcoreRefineServiceManager)
 		applyRoutes(TomographyDenoisingTrainingServiceManager)
 		applyRoutes(TomographyDenoisingEvalServiceManager)
 		applyRoutes(TomographyMissAlignTrainServiceManager)

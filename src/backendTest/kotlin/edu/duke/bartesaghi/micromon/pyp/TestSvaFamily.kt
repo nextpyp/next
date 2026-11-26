@@ -13,6 +13,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixToolboxNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleInitialRefineRelionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleImageHandlerNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleMaskingNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleMcoreRefineNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePickingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticlePostprocessingNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionClass3dNodeConfig
@@ -181,6 +182,7 @@ class TestSvaFamily : FunSpec({
 			SingleParticleRelionRefinementNodeConfig,
 			TomographyRelionRefinementNodeConfig,
 			TomographyMcoreRefineNodeConfig,
+			SingleParticleMcoreRefineNodeConfig,
 		)) {
 			feeds(parent, SingleParticleMaskingNodeConfig) shouldBe true
 			feeds(parent, SingleParticlePostprocessingNodeConfig) shouldBe true
@@ -239,6 +241,7 @@ class TestSvaFamily : FunSpec({
 			SingleParticleRelionRefinementNodeConfig,
 			TomographyRelionRefinementNodeConfig,
 			TomographyMcoreRefineNodeConfig,
+			SingleParticleMcoreRefineNodeConfig,
 			SingleParticleRelionClass3dNodeConfig,
 			TomographyRelionClass3dNodeConfig,
 			SingleParticleInitialRefineRelionNodeConfig,
@@ -251,6 +254,48 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleImageHandlerNodeConfig) shouldBe true
 		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticleMaskingNodeConfig) shouldBe false
 		feeds(SingleParticleHelixInimodel2dNodeConfig, SingleParticlePostprocessingNodeConfig) shouldBe false
+	}
+
+	test("M-core follows Relion refinement or another M-core (SPA and tomo)") {
+		feeds(TomographyRelionRefinementNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe true
+		feeds(TomographyMcoreRefineNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe true
+		feeds(TomographyInitialRefineRelionNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+		feeds(TomographyRelionClass3dNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+		feeds(TomographyMcoreRefineNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe false
+
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleMcoreRefineNodeConfig) shouldBe true
+		feeds(SingleParticleMcoreRefineNodeConfig, SingleParticleMcoreRefineNodeConfig) shouldBe true
+		for (parent in listOf(
+			SingleParticleInitialRefineRelionNodeConfig,
+			SingleParticleRelionClass3dNodeConfig,
+			SingleParticleClass3dSelectionNodeConfig,
+			SingleParticleRelionCtfRefineNodeConfig,
+			SingleParticleRelionPolishNodeConfig,
+			SingleParticleHelixInimodel2dNodeConfig,
+			SingleParticleRelionExtractNodeConfig,
+			SingleParticleClassSelectionNodeConfig,
+			SingleParticleStackHandlerNodeConfig,
+			SingleParticlePickingNodeConfig,
+			TomographyRelionRefinementNodeConfig,
+			TomographyMcoreRefineNodeConfig,
+		)) {
+			feeds(parent, SingleParticleMcoreRefineNodeConfig) shouldBe false
+		}
+		feeds(SingleParticleRelionRefinementNodeConfig, TomographyMcoreRefineNodeConfig) shouldBe false
+
+		// SPA M-core feeds another M-core and the map tools only
+		val spaMcoreConsumers = NodeConfigs.nodes
+			.filter { feeds(SingleParticleMcoreRefineNodeConfig, it) }
+			.map { it.id }
+			.toSet()
+		spaMcoreConsumers shouldBe setOf(
+			SingleParticleMcoreRefineNodeConfig.ID,
+			SingleParticleMaskingNodeConfig.ID,
+			SingleParticlePostprocessingNodeConfig.ID,
+			SingleParticleImageHandlerNodeConfig.ID,
+			SingleParticleHelixToolboxNodeConfig.ID,
+			SingleParticleStackHandlerNodeConfig.ID,
+		)
 	}
 
 	test("Particle Stack Extraction only feeds tomography Relion blocks") {

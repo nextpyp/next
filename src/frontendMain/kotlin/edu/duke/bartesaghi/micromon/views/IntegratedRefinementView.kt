@@ -30,6 +30,7 @@ private val refinementNodes = listOf(
 	TomographyRelionClass3dNode,
 	TomographyInitialRefineRelionNode,
 	TomographyMcoreRefineNode,
+	SingleParticleMcoreRefineNode,
 	TomographyReferenceFreeRefinementNode,
 	TomographyReferenceBasedRefinementNode,
 	TomographyNewCoarseRefinementNode,
@@ -417,6 +418,7 @@ class IntegratedRefinementView(
 					TomographyRelionRefinementNode
 				)
 				val isMcoreRefine = nodeInfo == TomographyMcoreRefineNode
+					|| nodeInfo == SingleParticleMcoreRefineNode
 				mapsTab = MapsTab(
 					job,
 					state,

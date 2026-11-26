@@ -32,6 +32,7 @@ object NodeConfigs {
 		SingleParticleRelionRefinementNodeConfig,
 		SingleParticleRelionCtfRefineNodeConfig,
 		SingleParticleRelionPolishNodeConfig,
+		SingleParticleMcoreRefineNodeConfig,
 		SingleParticleFineRefinementNodeConfig,
 		SingleParticleFlexibleRefinementNodeConfig,
 		SingleParticlePostprocessingNodeConfig,
@@ -131,6 +132,8 @@ object NodeConfigs {
 	 * Exact type match, plus intentional cross-type bridges, minus forbidden pairs:
 	 * - Allowed: Relion refinement → M-core, M-core → M-core
 	 * - Forbidden: Relion initial refinement / Class3D → M-core, M-core → Relion refinement
+	 *   (SPA and tomo). SPA M-core also cannot follow 3D Class Selection, CTF refine, Polish,
+	 *   or helical reconstruction, and does not feed Relion blocks or Particle Extraction.
 	 * - Relion refinement / Class3D (tomo) only after native 3D refinement, Calculate reconstruction,
 	 *   or Particle Stack Extraction (or Relion 3D initial reference / Relion refinement / Relion Class3D).
 	 *   Not after Sub-tomogram averaging.
@@ -231,6 +234,28 @@ object NodeConfigs {
 		if ((outNodeConfig.id == TomographyInitialRefineRelionNodeConfig.ID
 				|| outNodeConfig.id == TomographyRelionClass3dNodeConfig.ID)
 			&& inNodeConfig.id == TomographyMcoreRefineNodeConfig.ID
+		) {
+			return false
+		}
+		// SPA M-core only after Relion refinement or another M-core. Forbidden: Relion 3D initial
+		// reference, Class3D, 3D Class Selection, CTF refine, Polish, helical reconstruction → M-core.
+		if (inNodeConfig.id == SingleParticleMcoreRefineNodeConfig.ID
+			&& outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
+			&& outNodeConfig.id != SingleParticleMcoreRefineNodeConfig.ID
+		) {
+			return false
+		}
+		// SPA M-core only feeds another M-core plus the map tools handled below (masking, map
+		// operations, helix toolbox, stack operations, post-processing). Forbidden: M-core →
+		// Relion refinement / Class3D / initial reference / CTF refine / Polish / Particle Extraction.
+		if (outNodeConfig.id == SingleParticleMcoreRefineNodeConfig.ID
+			&& (inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionCtfRefineNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionPolishNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleClass3dSelectionNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID)
 		) {
 			return false
 		}
@@ -528,6 +553,7 @@ object NodeConfigs {
 				|| inNodeConfig.id == SingleParticleHelixToolboxNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleStackHandlerNodeConfig.ID
 			val spaParent = outNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| outNodeConfig.id == SingleParticleMcoreRefineNodeConfig.ID
 				|| (masking && (
 					outNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 						|| outNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID

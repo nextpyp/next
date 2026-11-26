@@ -67,6 +67,7 @@ object Nodes {
 		TomographyRelionClass3dNodeConfig to TomographyRelionClass3dNode.Companion,
 		TomographyInitialRefineRelionNodeConfig to TomographyInitialRefineRelionNode.Companion,
 		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineNode.Companion,
+		SingleParticleMcoreRefineNodeConfig to SingleParticleMcoreRefineNode.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingNode.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalNode.Companion,
 		TomographyMissAlignTrainNodeConfig to TomographyMissAlignTrainNode.Companion,

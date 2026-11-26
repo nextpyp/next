@@ -111,6 +111,7 @@ enum class BlockStage(val displayName: String) {
 			TomographyRelionRefinementNodeConfig.ID to Refine,
 			TomographyInitialRefineRelionNodeConfig.ID to Refine,
 			TomographyMcoreRefineNodeConfig.ID to Refine,
+			SingleParticleMcoreRefineNodeConfig.ID to Refine,
 			TomographyInitialRefinementNodeConfig.ID to Refine,
 			TomographyReferenceFreeRefinementNodeConfig.ID to Refine,
 			TomographyReferenceBasedRefinementNodeConfig.ID to Refine,

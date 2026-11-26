@@ -280,6 +280,7 @@ object PypService {
 					is TomographyRelionClass3dJob,
 					is TomographyInitialRefineRelionJob,
 					is TomographyMcoreRefineJob,
+					is SingleParticleMcoreRefineJob,
 					is TomographyReferenceFreeRefinementJob,
 					is TomographyReferenceBasedRefinementJob,
 					is TomographyNewCoarseRefinementJob,
@@ -477,7 +478,7 @@ object PypService {
 				}
 				val jobInfoString = when {
 					job is ImageHandlerStatus -> null
-					job is TomographyMcoreRefineJob && metadata.sigma > 0 ->
+					(job is TomographyMcoreRefineJob || job is SingleParticleMcoreRefineJob) && metadata.sigma > 0 ->
 						"Iteration $iteration: $particlesUsed particles, ${"%.1f".format(metadata.sigma)} A"
 					job is SingleParticleHelixInimodel2dJob ->
 						"Iteration $iteration: $particlesUsed classes"
@@ -486,7 +487,8 @@ object PypService {
 						|| job is TomographyInitialRefineRelionJob
 						|| job is SingleParticleInitialRefineRelionJob
 						|| job is SingleParticleRelionClass3dJob
-						|| job is SingleParticleRelionRefinementJob ->
+						|| job is SingleParticleRelionRefinementJob
+						|| job is SingleParticleMcoreRefineJob ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal particles"
 					else ->
 						"Iteration $iteration: $particlesUsed from $particlesTotal projections"

@@ -64,6 +64,7 @@ object Jobs {
 		TomographyRelionClass3dNodeConfig to TomographyRelionClass3dJob.Companion,
 		TomographyInitialRefineRelionNodeConfig to TomographyInitialRefineRelionJob.Companion,
 		TomographyMcoreRefineNodeConfig to TomographyMcoreRefineJob.Companion,
+		SingleParticleMcoreRefineNodeConfig to SingleParticleMcoreRefineJob.Companion,
 		TomographyDenoisingTrainingNodeConfig to TomographyDenoisingTrainingJob.Companion,
 		TomographyDenoisingEvalNodeConfig to TomographyDenoisingEvalJob.Companion,
 		TomographyMissAlignTrainNodeConfig to TomographyMissAlignTrainJob.Companion,

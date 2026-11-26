@@ -62,6 +62,7 @@ object MockPyp {
 				+ TomographyRelionClass3dMockArgs.all
 				+ TomographyInitialRefineRelionMockArgs.all
 				+ TomographyMcoreRefineMockArgs.all
+				+ SingleParticleMcoreRefineMockArgs.all
 				+ TomographyPickingMockArgs.all
 				+ TomographySegmentationClosedMockArgs.all
 				+ TomographyPickingOpenMockArgs.all
@@ -184,6 +185,12 @@ object TomographyMcoreRefineMockArgs : JobMockArgs(TomographyMcoreRefineJob) {
 	val tomogramHeight = mockArg("tomogram_height", ArgType.TInt(), ArgValue.VInt(8192))
 	val tiltAngleMagnitude = mockArg("tilt_angle_magnitude", ArgType.TInt(), ArgValue.VInt(45))
 	val splitMode = mockArg("split_mode", ArgType.TBool(), ArgValue.VBool(false))
+}
+
+object SingleParticleMcoreRefineMockArgs : JobMockArgs(SingleParticleMcoreRefineJob) {
+	val numMicrographs = mockArg("num_micrographs", ArgType.TInt(), ArgValue.VInt(4))
+	val micrographWidth = mockArg("micrograph_width", ArgType.TInt(), ArgValue.VInt(8192))
+	val micrigraphHeight = mockArg("micrograph_height", ArgType.TInt(), ArgValue.VInt(8192))
 }
 
 object TomographyPickingMockArgs : JobMockArgs(TomographyPickingJob) {
