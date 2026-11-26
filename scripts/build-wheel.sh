@@ -6,7 +6,7 @@
 #
 # The wheel holds real executables, not Python: the pyp launcher under its five names, the
 # seven wrapper scripts, the nextpyp program, and pyp-setup. pip puts them on PATH, and none
-# of them needs Python to run. The 44 GiB compute container cannot go on PyPI; pyp-setup
+# of them needs Python to run. The compute container (tens of GiB) cannot go on PyPI; pyp-setup
 # downloads it, checked against the release's signed manifest and against the SHA-256 this
 # wheel carries (taken from the release's SHA256SUMS here), so the hash arrives through pip.
 #
@@ -81,6 +81,11 @@ def checked(rel):
 container = sums.get("pyp.sif")
 if not container or len(container) != 64:
     sys.exit("ERROR: the release's SHA256SUMS does not list pyp.sif")
+# Its size, for the description; the number changes from release to release.
+try:
+    size = "about %d GiB" % round(os.path.getsize(os.path.join(release, "pyp.sif")) / 2**30)
+except OSError:
+    size = "tens of GiB"
 
 launcher = checked("cli/launcher")
 scripts = {}
@@ -114,12 +119,12 @@ Description-Content-Type: text/plain
 The PYP command-line tools: pyp, psp, csp and the others, as ready-to-run programs.
 
 After "pip install nextpyp-cli", run "pyp-setup" in the directory that should hold the
-compute container (about 44 GiB). It downloads the container of this exact version,
+compute container (%(size)s). It downloads the container of this exact version,
 verifies it, and writes config.toml. Then set PYP_CONFIG as it tells you.
 
 Apptainer must be installed on every machine the commands run on.
 Documentation: https://nextpyp.app/docs/cli/installation.html
-""" % {"project": project, "version": version}
+""" % {"project": project, "version": version, "size": size}
 wheel = "Wheel-Version: 1.0\nGenerator: nextpyp build-wheel.sh\nRoot-Is-Purelib: false\nTag: %s\n" % tag
 
 entries = [("%s/%s" % (data, command), blob, 0o755) for command, blob in sorted(scripts.items())]

@@ -846,6 +846,19 @@ pub(crate) fn domain_problem(domain: &str) -> Option<String> {
 	})
 }
 
+/// The size of this version's compute container, as the server (or PYP_DIST) reports it. Only
+/// for messages: the download itself checks the free space against the same number.
+fn container_size(version: &str) -> Option<u64> {
+	match Source::for_version(version) {
+		Source::Dist { dir } => fs::metadata(dir.join(container::FILE)).ok().map(|m| m.len()),
+		Source::Http { base } => crate::net::Client::detect()
+			.ok()?
+			.remote_size(&format!("{base}/{}", container::FILE))
+			.ok()
+			.flatten(),
+	}
+}
+
 /// Defaults of a command-line install that differ from the wizard's: said, so a scripted
 /// install is not surprised.
 fn defaults_note(s: &Settings) {
@@ -854,7 +867,7 @@ fn defaults_note(s: &Settings) {
 		lines.push("PYP_AUTH is not set: the website has no login page (auth = \"none\"). The wizard uses login. Set PYP_AUTH=login to match.");
 	}
 	if !s.has("PYP_FETCH") {
-		lines.push("PYP_FETCH is not set: this run waits for the compute container (about 44 GiB). The wizard uses PYP_FETCH=background.");
+		lines.push("PYP_FETCH is not set: this run waits for the compute container (tens of GiB). The wizard uses PYP_FETCH=background.");
 	}
 	if !s.has("PYP_CREATE") {
 		lines.push("PYP_CREATE is not set: a folder that does not exist stops the install. The wizard uses PYP_CREATE=true.");
@@ -1688,7 +1701,13 @@ fn compute_container(plan: &Plan) -> Result<()> {
 		ui::nested(false);
 		return result.map(|_| ());
 	}
-	ui::say("The compute container is about 44 GiB. This installer will not wait for it.");
+	ui::say(&match container_size(&f.version) {
+		Some(bytes) => format!(
+			"The compute container is {}. This installer will not wait for it.",
+			ui::human_bytes(bytes)
+		),
+		None => "The compute container is tens of GiB. This installer will not wait for it.".to_string(),
+	});
 	ui::say(&format!("Watch the download with: {watch}"));
 	if container::holder(&store).is_some_and(|h| !h.is_gone()) {
 		ui::say("A download of the compute container is already running.");

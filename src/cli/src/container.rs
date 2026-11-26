@@ -587,7 +587,7 @@ impl<'a> StatusWriter<'a> {
 	fn update(&mut self, bytes: u64) {
 		if self.last.elapsed() >= Duration::from_secs(2) {
 			self.last = Instant::now();
-			// A status that cannot be written must not stop a 44 GiB download.
+			// A status that cannot be written must not stop a download of tens of GiB.
 			let _ = self.store.write_status(self.state, bytes, self.total, "");
 		}
 	}
