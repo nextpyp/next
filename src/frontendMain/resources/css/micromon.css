@@ -16356,20 +16356,21 @@ div.file-browser .file-browser-content {
 }
 
 div.file-browser .file-browser-preview {
-	flex: 0 0 360px;
+	/* a share of the dialog, up to the size previews are made at */
+	flex: 0 0 clamp(300px, 32%, 512px);
 	min-width: 0;
 	margin-left: 12px;
 	padding-left: 12px;
 	border-left: solid 1px #dee2e6;
+	/* name, picture and caption stay together at the top, however tall the dialog is */
 	display: flex;
 	flex-direction: column;
+	justify-content: flex-start;
 }
 
 div.file-browser .file-browser-preview .file-browser-preview-name,
 div.file-browser .file-browser-preview .file-browser-preview-caption {
-	flex-shrink: 0;
-	/* fixed, so the picture doesn't jump as these fill in */
-	height: 24px;
+	flex: none;
 	line-height: 24px;
 	text-align: center;
 	white-space: nowrap;
@@ -16377,27 +16378,49 @@ div.file-browser .file-browser-preview .file-browser-preview-caption {
 	text-overflow: ellipsis;
 }
 
+div.file-browser .file-browser-preview .file-browser-preview-name {
+	font-weight: 500;
+	margin-bottom: 6px;
+}
+
 div.file-browser .file-browser-preview .file-browser-preview-caption {
 	font-size: 85%;
 	color: #6c757d;
+	margin-top: 4px;
+	/* kept even when empty, so the picture doesn't shift as it fills in */
+	min-height: 24px;
 }
 
+/* As tall as the picture, and no taller than the room left over. */
 div.file-browser .file-browser-preview .file-browser-preview-frame {
-	flex: 1 1 0;
+	flex: 0 1 auto;
 	min-height: 0;
-	margin: 6px 0;
 	display: flex;
+	flex-direction: column;
 	align-items: center;
-	justify-content: center;
+	transition: opacity 0.15s;
 }
 
+/* the previous picture, while the next one is on its way */
+div.file-browser .file-browser-preview .file-browser-preview-frame.file-browser-preview-stale {
+	opacity: 0.35;
+}
+
+/* Fills the width of the pane whatever its own size: a 64 pixel map is
+   enlarged, a detector frame is reduced. Shrinks, keeping its shape, when
+   the dialog is too short for it. */
 div.file-browser .file-browser-preview .file-browser-preview-image {
-	max-width: 100%;
-	max-height: 100%;
+	flex: 0 1 auto;
+	min-height: 0;
+	width: 100%;
 	object-fit: contain;
+	background-color: #f1f3f5;
+	border-radius: 4px;
 }
 
+div.file-browser .file-browser-preview .file-browser-preview-frame .loading,
 div.file-browser .file-browser-preview .file-browser-preview-message {
+	padding: 32px 0;
 	color: #6c757d;
 	text-align: center;
 }
@@ -16407,10 +16430,6 @@ div.file-browser .file-browser-preview .file-browser-preview-message {
 	div.file-browser .file-browser-preview {
 		display: none !important;
 	}
-}
-
-div.map-source-dialog div.file-browser .file-browser-preview {
-	flex-basis: 280px;
 }
 
 div.file-browser .file-browser-folder {

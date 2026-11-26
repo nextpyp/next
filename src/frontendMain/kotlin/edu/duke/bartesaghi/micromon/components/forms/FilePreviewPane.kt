@@ -36,6 +36,8 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 
 		const val NO_PREVIEW = "No preview available"
 
+		private const val STALE = "file-browser-preview-stale"
+
 		private fun url(path: String): String {
 			val encode = js("encodeURIComponent")
 			return "/kv/form/filePreview?path=" + (encode(path) as String)
@@ -75,9 +77,17 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 		val name = path.substringAfterLast('/')
 		nameElem.content = name
 		nameElem.title = name
-		caption.content = ""
-		frame.removeAll()
-		frame.loading("Loading preview")
+		if (blobUrl != null) {
+			// Leave the last picture up, dimmed, until this one arrives: clicking
+			// through a folder would otherwise collapse and regrow the pane each time.
+			frame.addCssClass(STALE)
+			caption.content = "Loading preview…"
+		} else {
+			frame.removeAll()
+			frame.loading("Loading preview")
+			caption.content = ""
+		}
+		caption.title = ""
 		visible = true
 
 		timer = window.setTimeout({
@@ -93,8 +103,7 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 		path = null
 		current += 1
 		visible = false
-		frame.removeAll()
-		releaseImage()
+		clearFrame()
 	}
 
 	private fun cancel() {
@@ -104,7 +113,9 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 		aborter = null
 	}
 
-	private fun releaseImage() {
+	private fun clearFrame() {
+		frame.removeAll()
+		frame.removeCssClass(STALE)
 		blobUrl?.let { URL.revokeObjectURL(it) }
 		blobUrl = null
 	}
@@ -172,8 +183,7 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 	}
 
 	private fun showImage(url: String, info: FilePreviewInfo?) {
-		frame.removeAll()
-		releaseImage()
+		clearFrame()
 		blobUrl = url
 		frame.image(url, alt = nameElem.content, classes = setOf("file-browser-preview-image"))
 		val text = info?.caption() ?: ""
@@ -182,9 +192,9 @@ class FilePreviewPane : Div(classes = setOf("file-browser-preview")) {
 	}
 
 	private fun showMessage(msg: String) {
-		frame.removeAll()
-		releaseImage()
+		clearFrame()
 		frame.div(msg, classes = setOf("file-browser-preview-message"))
 		caption.content = ""
+		caption.title = ""
 	}
 }
