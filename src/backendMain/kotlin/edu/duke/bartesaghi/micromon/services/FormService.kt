@@ -258,15 +258,15 @@ actual class FormService : IFormService, Service {
 		}
 	}
 
-	/** Stream an MRC/MAP/CCP4 file the signed-in user is allowed to read. */
+	/** Stream an MRC file, under any of its usual extensions, that the signed-in user is allowed to read. */
 	suspend fun respondMapFile() {
 		val user = call.authOrThrow()
 		val raw = call.request.queryParameters["path"]?.trim().orEmpty()
 		if (raw.isEmpty()) throw BadRequestException("missing path")
 		val path = raw.allowedPathOrThrow(user)
 		val ext = path.fileName?.toString()?.substringAfterLast('.', "")?.lowercase() ?: ""
-		if (ext !in setOf("mrc", "map", "ccp4")) {
-			throw BadRequestException("Choose an MRC, MAP, or CCP4 file")
+		if (ext !in setOf("mrc", "map", "rec", "ccp4")) {
+			throw BadRequestException("Choose an MRC, MAP, REC, or CCP4 file")
 		}
 		val size = when (val stat = path.statAs(user.osUsername)) {
 			is Stat.File -> stat.size.toLong()

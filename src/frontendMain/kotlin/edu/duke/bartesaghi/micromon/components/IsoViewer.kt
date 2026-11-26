@@ -272,7 +272,7 @@ class IsoViewer(
 		private fun openFilePicker() {
 			MapSourceDialog(
 				kind = MapSourceKind.Reference,
-				filenameGlob = "*.mrc|*.MRC|*.map|*.MAP|*.ccp4|*.CCP4",
+				filenameGlob = "*.mrc|*.MRC|*.map|*.MAP|*.rec|*.REC|*.ccp4|*.CCP4",
 				initialFolder = folder,
 				currentPath = null
 			).open(

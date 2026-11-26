@@ -1136,13 +1136,15 @@ class ArgsInputs(
 						val stackInput = blockId == "spr_tomo_stack_handler" && arg.fullId == "image_handler_input"
 						val mapInput = (blockId == "spr_tomo_image_handler" && arg.fullId == "image_handler_input")
 							|| (blockId == "spr_helix_toolbox" && arg.fullId == "helix_toolbox_input")
+						// maps and tomograms also come as .rec and .map, which are MRC files under another name
+						val maps = "*.mrc|*.rec|*.map"
 						ArgInputFile(
 							arg,
 							when {
 								stackInput -> "*.mrcs|*.star"
-								mapInput -> "*.mrc"
-								arg.fullId == "image_handler_input" -> "*.mrc|*.mrcs|*.star"
-								else -> "*.mrc"
+								mapInput -> maps
+								arg.fullId == "image_handler_input" -> "$maps|*.mrcs|*.star"
+								else -> maps
 							},
 							outNodes,
 							MapSourceFields.of(arg.fullId)
