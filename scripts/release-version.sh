@@ -118,9 +118,30 @@ EOF
 	printf 'RELEASE_VERSION=%s\n' "$VERSION"
 }
 
+# Colour, decided once, here, while stdout is still the terminal (later it is a pipe into tee).
+# The log gets the same lines without escape codes. NO_COLOR or TERM=dumb turn it off.
+C_ERR='' C_WARN='' C_OK='' C_HEAD='' C_OFF=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+	C_ERR=$'\033[1;31m' C_WARN=$'\033[33m' C_OK=$'\033[1;32m' C_HEAD=$'\033[1;36m' C_OFF=$'\033[0m'
+fi
+
 die() {
-	printf 'release-nightly: %s\n' "$*" >&2
+	printf '%srelease-nightly: %s%s\n' "$C_ERR" "$*" "$C_OFF" >&2
 	exit 1
+}
+
+warn() {
+	printf '%sWARN: %s%s\n' "$C_WARN" "$*" "$C_OFF"
+}
+
+# A stage header, numbered among the stages this run executes, so it stands out in the
+# build output: ==> [3/5] publish: ...
+STAGE_N=0
+STAGE_TOTAL=0
+stage() { # name description
+	STAGE_N=$((STAGE_N + 1))
+	printf '\n%s==> [%s/%s] %s: %s  (%s)%s\n' "$C_HEAD" "$STAGE_N" "$STAGE_TOTAL" "$1" "$2" \
+		"$(date +%H:%M:%S)" "$C_OFF"
 }
 
 stage_rank() {
@@ -605,7 +626,7 @@ refuse_silent_republish() {
 	when=$(awk -F '\t' -v v="$VERSION" '$3 == v && $4 == "publish" { when = $1 } END { print when }' "$BUILDS/$CHANNEL.history")
 	[ -n "$when" ] || return 0
 	[ "$REPUBLISH" = 1 ] && {
-		printf 'WARN: version %s was already published on %s at %s and is being replaced (--republish)\n' "$VERSION" "$CHANNEL" "$when"
+		warn "$(printf 'version %s was already published on %s at %s and is being replaced (--republish)' "$VERSION" "$CHANNEL" "$when")"
 		return 0
 	}
 	die "version $VERSION was already published on $CHANNEL at $when. Installed copies would no longer match. Use a new version number, or --republish to replace it knowingly."
@@ -667,8 +688,8 @@ publish_tree() {
 		[ -f "$NIGHTLY/cli/launcher" ] \
 			|| die "no pyp launcher at $LAUNCHER and none published in $NIGHTLY/cli to carry over. Build it with the Gradle task vmBuildPypLauncher, or set LAUNCHER."
 		launcher=$NIGHTLY/cli/launcher
-		printf 'WARN: no pyp launcher at %s; carrying over the published cli/launcher (%s)\n' \
-			"$LAUNCHER" "$(date -u -r "$launcher" +%Y-%m-%d)"
+		warn "$(printf 'no pyp launcher at %s; carrying over the published cli/launcher (%s)' \
+			"$LAUNCHER" "$(date -u -r "$launcher" +%Y-%m-%d)")"
 	fi
 	stage_file "$launcher" cli/launcher
 	stop_at staged
@@ -813,7 +834,7 @@ check_release() {
 		fi
 		printf 'signature verified with the published keyring\n'
 	else
-		printf 'WARN: gpg is not installed here; the signature was verified on the signing host only\n'
+		warn 'gpg is not installed here; the signature was verified on the signing host only'
 	fi
 	# A numbered release is one version everywhere: the website and pyp take theirs from
 	# nextpyp.toml in the pyp repository, and so does the nextpyp program when it is built.
@@ -1019,7 +1040,8 @@ LOG=${RELEASE_LOG:-${HOME:-/tmp}/release-nightly-$(date -u +%Y%m%dT%H%M%SZ).log}
 mkdir -p "$(dirname "$LOG")"
 touch "$LOG"
 printf 'release-nightly: log %s\n' "$LOG" >&2
-exec > >(tee -a "$LOG") 2>&1
+# The screen keeps the colours; the log gets the same text without escape codes.
+exec > >(tee >(sed -u 's/\x1b\[[0-9;]*m//g' >>"$LOG")) 2>&1
 
 printf 'release-nightly: start %s from %s version %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$FROM" "$VERSION"
 printf 'BUILD_HOST=%s SIGN_HOST=%s RELEASE_ROOT=%s CHANNEL=%s\n' "$BUILD_HOST" "$SIGN_HOST" "$RELEASE_ROOT" "$CHANNEL"
@@ -1079,17 +1101,23 @@ if reaches pyp; then
 	[ -f "$vars" ] || die "Intel compiler script not found: $vars"
 	require_clean "$PYP_DIR"
 	if [ -z "${TMUX:-}" ]; then
-		printf 'WARN: not inside tmux. A dropped session stops the build.\n'
+		warn 'not inside tmux. A dropped session stops the build.'
 	fi
 fi
 
+for name in next pyp publish sign check expose pypi; do
+	if reaches "$name"; then STAGE_TOTAL=$((STAGE_TOTAL + 1)); fi
+done
 if reaches next; then
+	stage next "build the website and proxy containers and the nextpyp program"
 	build_next
 fi
 if reaches pyp; then
+	stage pyp "build the pyp container"
 	build_pyp
 fi
 if reaches publish; then
+	stage publish "run the installer tests and stage the build"
 	require_next_inputs
 	require_pyp_inputs
 	require_containers
@@ -1097,16 +1125,20 @@ if reaches publish; then
 	publish_tree
 fi
 if reaches sign; then
+	stage sign "sign SHA256SUMS on $SIGN_HOST"
 	sign_release
 fi
 if reaches check; then
+	stage check "check the staged build"
 	check_release
 fi
 if reaches expose; then
+	stage expose "switch $CHANNEL to the new build"
 	expose_release
 fi
 if reaches pypi; then
+	stage pypi "the wheel of the command-line tools"
 	pypi_release
 fi
 
-printf 'release-nightly: done %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+printf '\n%srelease-nightly: done %s%s\n' "$C_OK" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$C_OFF"
