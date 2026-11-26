@@ -26,6 +26,7 @@ npt_real_world() {
 	[ -f /etc/npt-tier3 ] || npt_skip "not a tier-3 guest (run/tests/vm/prep-guest.sh): these tests change the machine"
 	OWNER=npowner
 	SVC=npsvc
+	# shellcheck disable=SC2034 # read by the scenarios
 	ADMIN=npadmin
 	# The install owner reads the release and the scripts of this world: the split child of a
 	# root command runs as that account.
@@ -61,6 +62,7 @@ EOF
 	# The test key stays root's: both halves of a split command read it (hooks.rs). It is public.
 	chmod 644 "$NP_RELEASE_KEY"
 	# Units start from a clean environment: the release is found by what install.env records.
+	# shellcheck disable=SC2153 # DIST is set by lib/dist.sh
 	npt_httpd "$DIST"
 	unset PYP_DIST
 	export PYP_MIRROR=$NPT_HTTPD_URL
