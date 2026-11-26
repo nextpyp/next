@@ -147,6 +147,28 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(dst, "notes.updated")))
         self.assertTrue(os.path.isfile(os.path.join(dst, "keep.txt")))
 
+    def test_swarm_files_are_not_copied(self):
+        src = os.path.join(self.tmp, "job-old")
+        swarm = os.path.join(src, "swarm", "pre_process.swarm")
+        write(swarm, "pyp --file TS_01\n")
+        # pyp leaves these owner-only, so another user's copy cannot open them
+        os.chmod(swarm, 0)
+        write(os.path.join(src, "keep.txt"), "kept")
+        dst = os.path.join(self.tmp, "out", "job-new")
+        progress = os.path.join(self.tmp, "progress-swarm.json")
+        try:
+            report = run({
+                "mode": "full",
+                "jobs": [{"src": src, "dst": dst, "oldDirName": "job-old", "newDirName": "job-new"}],
+            }, progress)
+        finally:
+            os.chmod(swarm, stat.S_IRWXU)
+        self.assertEqual(report["phase"], "done")
+        self.assertEqual(report["filesTotal"], 1)
+        self.assertEqual(report["filesDone"], 1)
+        self.assertFalse(os.path.exists(os.path.join(dst, "swarm")))
+        self.assertTrue(os.path.isfile(os.path.join(dst, "keep.txt")))
+
     def test_tar_roundtrip_keeps_symlinks(self):
         src = os.path.join(self.tmp, "srcjob")
         os.makedirs(src)

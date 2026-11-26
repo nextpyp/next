@@ -692,6 +692,11 @@ def walk_selected(src_root, rules):
             # www/ is rebuilt by the website from the real preview files.
             if child_rel == "www" or child_rel.startswith("www/"):
                 continue
+            # swarm/ holds the command lists of past launches, full of the old
+            # block's paths. pyp writes them again on the next run, and makes them
+            # owner-only, so a copy by any other user cannot even read them.
+            if child_rel == "swarm" or child_rel.startswith("swarm/"):
+                continue
             # A block with no note text should not gain a notes icon from an empty file.
             if blank_notes and (
                 child_rel in NOTE_FILES
