@@ -96,9 +96,10 @@ class TomographyFulltiltEvalJob(
 			upstreamJob.writeFiltersOrClear(dir, project.osUsername, chosenIdFilters(newestArgs.filter, newestArgs.filterCombo))
 		}
 
-		// write out manual particles from the upstream job (next/*.next, train/*.txt)
+		// write out particles from the upstream job (next/*.next, train/*.txt) to use as Fulltilt prompts:
+		// manual particles if there are any, otherwise the upstream's auto particles
 		ParticlesJobs.clear(project.osUsername, dir)
-		upstreamJob.manualParticlesList()
+		(upstreamJob.manualParticlesList() ?: autoParticlesList(upstreamJob))
 			?.let { ParticlesJobs.writeTomography(project.osUsername, upstreamJob, dir, it) }
 
 		// build the args for PYP
@@ -112,6 +113,17 @@ class TomographyFulltiltEvalJob(
 		// and wipe the latest tilt series id, so we can detect when the first one comes in next time
 		latestTiltSeriesId = null
 		update()
+	}
+
+	/**
+	 * The upstream job's auto-picked particles list, if it has one.
+	 * Prefers the standard auto particles list, then any other auto 3D particles list.
+	 */
+	private fun autoParticlesList(upstreamJob: Job): ParticlesList? {
+		val autoLists = Database.instance.particleLists.getAll(upstreamJob.idOrThrow)
+			.filter { it.source == ParticlesSource.Pyp && it.type == ParticlesType.Particles3D }
+		return autoLists.find { it.name == ParticlesList.AutoParticles }
+			?: autoLists.firstOrNull()
 	}
 
 	fun diagramImageURL(): String {
