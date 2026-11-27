@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.services
 import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
+import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.slurm.checkedSlurmLogin
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
@@ -389,6 +390,20 @@ actual class SessionsService : ISessionsService, Service {
 	override suspend fun cancel(sessionId: String) = sanitizeExceptions {
 		val session = auth(sessionId, SessionPermission.Write).session
 		session.cancel()
+	}
+
+	override suspend fun cancelJob(sessionId: String, clusterJobId: String) = sanitizeExceptions {
+		val auth = auth(sessionId, SessionPermission.Write)
+		val clusterJob = auth.user.authSessionClusterJobOrThrow(auth.session, clusterJobId)
+		// daemons have their own Stop controls, which let them shut down cleanly
+		if (SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName) != null) {
+			throw IllegalArgumentException("cluster job $clusterJobId is a session daemon, stop it instead")
+		}
+		if (clusterJob.ownerId != auth.session.id) {
+			throw IllegalArgumentException("cluster job $clusterJobId is not a processing job of this session")
+		}
+		Cluster.cancelOne(clusterJob)
+		Unit
 	}
 
 	override suspend fun logs(sessionId: String, daemon: SessionDaemon): SessionLogs = sanitizeExceptions {

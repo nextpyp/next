@@ -442,6 +442,10 @@ interface ISessionsService {
 	@KVBindingRoute("sessions/cancel")
 	suspend fun cancel(sessionId: String)
 
+	/** Cancel one processing job of the session (not a daemon); the daemons keep running. */
+	@KVBindingRoute("sessions/cancelJob")
+	suspend fun cancelJob(sessionId: String, clusterJobId: String)
+
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/logs")
 	suspend fun logs(sessionId: String, daemon: SessionDaemon): SessionLogs

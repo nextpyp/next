@@ -635,6 +635,37 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		daemonControls.mountRunButton(host)
 	}
 
+	private val canWrite = session?.let { SessionPermission.Write in it.permissions } ?: false
+
+	private fun RunStatus.isActive(): Boolean =
+		this == RunStatus.Waiting || this == RunStatus.Running
+
+	private val stopAllButton = Button(
+		"Stop all",
+		classes = setOf("jobs-action-btn", "stop"),
+	).apply {
+		visible = false
+		enabled = false
+		title = "Stop all waiting and running processing jobs"
+		onClick { e ->
+			e.stopPropagation()
+			val active = infos.values.filter {
+				it.category == SessionJobsCategory.PreprocessingJobs && it.status.isActive()
+			}
+			for (info in active) {
+				info.stop()
+			}
+		}
+	}
+
+	private fun updateStopAllButton() {
+		val numActive = infos.values.count {
+			it.category == SessionJobsCategory.PreprocessingJobs && it.status.isActive()
+		}
+		stopAllButton.visible = canWrite && numActive > 0
+		stopAllButton.enabled = canWrite && numActive > 0
+	}
+
 	fun isSessionRunning(): Boolean =
 		daemonControls.isSessionRunning
 
@@ -700,6 +731,12 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 					span(category.label, classes = setOf("jobs-period-label"))
 					add(countElem)
 					category.daemon?.let { add(this@SessionJobsMonitor.daemonControls.controlsFor(it)) }
+					if (category == SessionJobsCategory.PreprocessingJobs) {
+						div(classes = setOf("session-daemon-controls")) {
+							onClick { e -> e.stopPropagation() }
+							add(this@SessionJobsMonitor.stopAllButton)
+						}
+					}
 				}
 			},
 			disclosed = {
@@ -773,6 +810,53 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			}
 		}
 
+		/** A stop was requested for this job but it has not reported finished yet. */
+		private var stopping = false
+
+		val stopButton = Button(
+			"Stop",
+			classes = setOf("jobs-action-btn", "stop")
+		).apply {
+			visible = false
+			onClick { e ->
+				e.stopPropagation()
+				stop()
+			}
+		}
+
+		fun stop() {
+			if (!status.isActive()) {
+				return
+			}
+			val sessionId = this@SessionJobsMonitor.session?.sessionId ?: return
+			stopping = true
+			updateStopButton()
+			AppScope.launch {
+				try {
+					Services.sessions.cancelJob(sessionId, jobId)
+				} catch (t: Throwable) {
+					stopping = false
+					updateStopButton()
+					t.reportError()
+					Toast.error("Failed to stop job: " + t.message)
+				}
+			}
+		}
+
+		private fun updateStopButton() {
+			val show = this@SessionJobsMonitor.canWrite
+				&& category == SessionJobsCategory.PreprocessingJobs
+				&& status.isActive()
+			stopButton.visible = show
+			stopButton.enabled = show
+			stopButton.text = if (stopping) "Stopping…" else "Stop"
+			stopButton.title = if (stopping) {
+				"Click to send the stop signal again"
+			} else {
+				"Stop this job"
+			}
+		}
+
 		val elem = Div(classes = setOfNotNull(
 			"cluster-job",
 			"jobs-tree-leaf",
@@ -784,6 +868,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 				add(nameElem)
 				add(timingElem)
 				add(metaElem)
+				add(stopButton)
 				add(logsButton)
 			}
 			add(countElem)
@@ -798,8 +883,12 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 					elem.removeCssClass(statusClass(s))
 				}
 				elem.addCssClass(statusClass(value))
+				if (!value.isActive()) {
+					stopping = false
+				}
 				updateTimingState()
 				updateCount()
+				updateStopButton()
 			}
 
 		var finishedAt: Long? = initialFinishedAt
@@ -816,6 +905,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			updateRowLabels()
 			updateCount()
 			updateTimingState()
+			updateStopButton()
 		}
 
 		private fun bundleDateMs(): Long? =
@@ -1313,9 +1403,11 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			val count = infos.values.count { it.category == category }
 			section.updateCount(count)
 		}
+		updateStopAllButton()
 	}
 
 	private fun updateStats() {
+		updateStopAllButton()
 		statsElem.visible = panelOpen && !jobsLoading
 		updateFilterCounts()
 		updateFilterAvailability()

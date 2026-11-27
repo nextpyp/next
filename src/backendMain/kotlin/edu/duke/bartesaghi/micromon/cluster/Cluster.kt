@@ -677,12 +677,46 @@ interface Cluster {
 			// DEBUG
 			//println("Cluster.cancel() $ownerId")
 
-			val jobsToCancel = ArrayList<ClusterJob>()
-			var waitOnCluster = false
-
 			val clusterJobs = ClusterJob.getByOwner(ownerId)
 				.takeIf { it.isNotEmpty() }
 				?: return CancelResult.UnknownJob
+
+			val waitOnCluster = cancelJobs(ownerId, clusterJobs)
+
+			return if (waitOnCluster) {
+				CancelResult.CancelRequested
+			} else {
+
+				// no job ended signals will show up later, so tell the owner listener we've ended now, if needed
+				// Look up by the listener id stored on the jobs (`job`, `spr-session`, …), not by ownerId
+				// (a session/job id), which never matches OwnerListener.id.
+				clusterJobs
+					.firstNotNullOfOrNull { it.ownerListener }
+					?.ended(ownerId, ClusterJobResultType.Canceled)
+
+				CancelResult.AllCanceled
+			}
+		}
+
+		/**
+		 * Cancels one cluster job and leaves the other jobs of its owner running,
+		 * so the owner listener is not told the owner has ended.
+		 */
+		suspend fun cancelOne(clusterJob: ClusterJob): CancelResult {
+			val ownerId = clusterJob.ownerId
+			return if (cancelJobs(ownerId, listOf(clusterJob))) {
+				CancelResult.CancelRequested
+			} else {
+				CancelResult.AllCanceled
+			}
+		}
+
+		/** Returns true when the cluster will send end signals for some of the jobs later. */
+		private suspend fun cancelJobs(ownerId: String?, clusterJobs: List<ClusterJob>): Boolean {
+
+			val jobsToCancel = ArrayList<ClusterJob>()
+			var waitOnCluster = false
+
 			for (clusterJob in clusterJobs) {
 
 				val clusterJobId = clusterJob.id ?: continue
@@ -757,19 +791,7 @@ interface Cluster {
 				instance.cancel(jobsToCancel)
 			}
 
-			return if (waitOnCluster) {
-				CancelResult.CancelRequested
-			} else {
-
-				// no job ended signals will show up later, so tell the owner listener we've ended now, if needed
-				// Look up by the listener id stored on the jobs (`job`, `spr-session`, …), not by ownerId
-				// (a session/job id), which never matches OwnerListener.id.
-				clusterJobs
-					.firstNotNullOfOrNull { it.ownerListener }
-					?.ended(ownerId, ClusterJobResultType.Canceled)
-
-				CancelResult.AllCanceled
-			}
+			return waitOnCluster
 		}
 
 		fun deleteAll(ownerId: String) {
