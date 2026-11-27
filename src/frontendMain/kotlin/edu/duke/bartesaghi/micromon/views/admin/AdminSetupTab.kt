@@ -40,7 +40,7 @@ class AdminSetupTab(val elem: Container) {
 
 	private fun Container.showStatus(status: SetupStatus) {
 		addCssClass("tab")
-		div(classes = setOf("admin-sheet")) {
+		div(classes = setOf("admin-sheet", "admin-setup")) {
 			p("Configuration file: ${status.configPath}", classes = setOf("admin-meta"))
 			if (!status.formsEnabled) {
 				div(
@@ -48,72 +48,113 @@ class AdminSetupTab(val elem: Container) {
 					classes = setOf("admin-notice")
 				)
 			}
+			val gridClasses = if (status.formsEnabled) {
+				setOf("admin-setup-grid")
+			} else {
+				setOf("admin-setup-grid", "single")
+			}
+			div(classes = gridClasses) {
+				showChecklist(status)
+				if (status.formsEnabled) {
+					div(classes = setOf("admin-setup-side")) {
+						showWebsite(status)
+						showLimits(status.limits)
+					}
+				}
+			}
+		}
+	}
+
+	/** One card, one compact row per item: title on the left, what it means and the command on the right. */
+	private fun Container.showChecklist(status: SetupStatus) {
+		div(classes = setOf("admin-card", "admin-setup-checklist")) {
+			div(classes = setOf("admin-card-head")) {
+				h3("Checklist")
+				val todo = status.items.count { it.pending }
+				if (todo > 0) {
+					span("$todo still to do", classes = setOf("admin-status", "todo"))
+				} else {
+					span("All done", classes = setOf("admin-status", "succeeded"))
+				}
+			}
 			status.items.forEach { item ->
 				val classes = if (item.pending) {
-					setOf("admin-card", "pending")
+					setOf("admin-setup-item", "pending")
 				} else {
-					setOf("admin-card")
+					setOf("admin-setup-item")
 				}
 				div(classes = classes) {
-					div(classes = setOf("admin-card-head")) {
-						h3(item.title)
-						if (item.pending) {
-							span("Still to do", classes = setOf("admin-status", "todo"))
+					div(classes = setOf("admin-setup-item-title")) {
+						val icon = if (item.pending) "fas fa-exclamation-circle" else "fas fa-check-circle"
+						span(classes = setOf("admin-setup-item-icon")) {
+							addCssClass(icon)
 						}
+						span(item.title)
 					}
-					p(item.detail)
-					div(item.command, classes = setOf("admin-command"))
+					div(classes = setOf("admin-setup-item-body")) {
+						p(item.detail)
+						div(item.command, classes = setOf("admin-command"))
+					}
 				}
 			}
-			if (status.formsEnabled) {
-				div(classes = setOf("admin-card", "admin-setup-form")) {
-					val binds: Text = text {
-						label = "Data folder to add"
+		}
+	}
+
+	private fun saved() {
+		Alert.show(
+			caption = "Saved",
+			text = "Run nextpyp config apply, then nextpyp restart."
+		)
+	}
+
+	/** Data folders and the alarm link URL: one field and its Save button per row. */
+	private fun Container.showWebsite(status: SetupStatus) {
+		div(classes = setOf("admin-card", "admin-setup-form")) {
+			h3("Website")
+
+			div(classes = setOf("admin-inline-field")) {
+				val binds: Text = text {
+					label = "Data folder to add"
+					placeholder = "/path/to/data"
+				}
+				button("Save", "fas fa-save").onClick {
+					val path = binds.value ?: ""
+					if (path.isBlank()) {
+						return@onClick
 					}
-					button("Save data folder", "fas fa-save").onClick {
-						val path = binds.value ?: ""
-						if (path.isBlank()) {
-							return@onClick
-						}
-						AppScope.launch {
-							try {
-								Services.admin.savePendingConfig(listOf(PendingChange("pyp.binds", path)))
-								Alert.show(
-									caption = "Saved",
-									text = "Run nextpyp config apply, then nextpyp restart."
-								)
-							} catch (t: Throwable) {
-								errorMessage(t)
-							}
+					AppScope.launch {
+						try {
+							Services.admin.savePendingConfig(listOf(PendingChange("pyp.binds", path)))
+							saved()
+						} catch (t: Throwable) {
+							errorMessage(t)
 						}
 					}
 				}
-
-				div(classes = setOf("admin-card", "admin-setup-form")) {
-					h3("Alarm links")
-					p("Browser URL used in alarm notifications (web.publicUrl). Leave blank to use web.webhost. This does not change the cluster callback URL.")
-					val publicUrl: Text = text(value = status.publicUrl.ifBlank { null }) {
-						label = "Public website URL for alarms"
-						placeholder = "https://nextpyp.example.edu"
-					}
-					button("Save alarm link URL", "fas fa-save").onClick {
-						val value = publicUrl.value?.trim().orEmpty()
-						AppScope.launch {
-							try {
-								Services.admin.savePendingConfig(listOf(PendingChange("web.publicUrl", value)))
-								Alert.show(
-									caption = "Saved",
-									text = "Run nextpyp config apply, then nextpyp restart."
-								)
-							} catch (t: Throwable) {
-								errorMessage(t)
-							}
-						}
-					}
-				}
-
-				showLimits(status.limits)
 			}
+
+			div(classes = setOf("admin-inline-field")) {
+				val publicUrl: Text = text(value = status.publicUrl.ifBlank { null }) {
+					label = "Public website URL for alarms"
+					placeholder = "https://nextpyp.example.edu"
+				}
+				button("Save", "fas fa-save").onClick {
+					val value = publicUrl.value?.trim().orEmpty()
+					AppScope.launch {
+						try {
+							Services.admin.savePendingConfig(listOf(PendingChange("web.publicUrl", value)))
+							saved()
+						} catch (t: Throwable) {
+							errorMessage(t)
+						}
+					}
+				}
+			}
+			p(
+				"Alarm notifications link to this URL (web.publicUrl). Leave it blank to use web.webhost." +
+				" It does not change the cluster callback URL.",
+				classes = setOf("admin-meta")
+			)
 		}
 	}
 
@@ -150,6 +191,7 @@ class AdminSetupTab(val elem: Container) {
 			)
 
 			// start from the saved value when one is waiting, so a second visit shows what will apply
+			val grid = div(classes = setOf("admin-limit-grid"))
 			val fields = limits.map { limit ->
 				val shown = limit.pending ?: limit.value
 				val waiting = limit.pending != null && limit.pending != limit.value
@@ -158,18 +200,26 @@ class AdminSetupTab(val elem: Container) {
 				} else {
 					""
 				}
-				val input: () -> String = if (limit.isBool) {
-					val toggle: LabeledToggle = labeledToggle(value = shown == "true", label = limit.label)
-					p(limit.help + note, classes = setOf("admin-meta"))
-					({ toggle.value.toString() })
-				} else {
-					val text: Text = text(value = shown.ifEmpty { null }) {
-						label = limit.label
-						placeholder = "no limit"
+				val cellClasses = buildSet {
+					add("admin-limit")
+					if (limit.isBool) add("wide")
+					if (waiting) add("waiting")
+				}
+				var input: () -> String = { "" }
+				grid.div(classes = cellClasses) {
+					input = if (limit.isBool) {
+						val toggle: LabeledToggle = labeledToggle(value = shown == "true", label = limit.label)
+						p(limit.help + note, classes = setOf("admin-meta"))
+						({ toggle.value.toString() })
+					} else {
+						val text: Text = text(value = shown.ifEmpty { null }) {
+							label = limit.label
+							placeholder = "no limit"
+						}
+						text.wholeNumbersOnly()
+						p(limit.help + note, classes = setOf("admin-meta"))
+						({ text.value?.trim().orEmpty() })
 					}
-					text.wholeNumbersOnly()
-					p(limit.help + note, classes = setOf("admin-meta"))
-					({ text.value?.trim().orEmpty() })
 				}
 				Triple(limit, shown, input)
 			}
@@ -205,10 +255,7 @@ class AdminSetupTab(val elem: Container) {
 				AppScope.launch {
 					try {
 						Services.admin.savePendingConfig(changes)
-						Alert.show(
-							caption = "Saved",
-							text = "Run nextpyp config apply, then nextpyp restart."
-						)
+						saved()
 					} catch (t: Throwable) {
 						errors.errorMessage(t)
 					}

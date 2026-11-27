@@ -6140,6 +6140,147 @@ div.admin input.sessionSearch {
 	margin-top: 2px;
 }
 
+/* Setup tab: checklist on the left, settings on the right, so the whole
+   page fits on one screen of a wide monitor instead of one long column. */
+.admin-setup-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+@media (min-width: 1100px) {
+	.admin-setup-grid:not(.single) {
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	}
+}
+
+.admin-setup-side {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.admin-setup-checklist {
+	gap: 0;
+	padding-bottom: 6px;
+}
+
+.admin-setup-checklist > .admin-card-head {
+	padding-bottom: 10px;
+}
+
+.admin-setup-item {
+	display: grid;
+	grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr);
+	column-gap: 16px;
+	row-gap: 4px;
+	align-items: start;
+	margin: 0 -16px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--border-edge);
+}
+
+.admin-setup-item.pending {
+	background: #fbf6e8;
+}
+
+.admin-setup-item-title {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-weight: 600;
+	font-size: 0.95em;
+	color: var(--text-primary);
+	line-height: 1.35;
+}
+
+.admin-setup-item-icon {
+	flex-shrink: 0;
+	color: #1e7a46;
+}
+
+.admin-setup-item.pending .admin-setup-item-icon {
+	color: var(--color-warning-text);
+}
+
+.admin-setup-item-body {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.admin-setup-item-body > p {
+	margin: 0;
+	color: var(--text-secondary);
+	font-size: 0.92em;
+	line-height: 1.4;
+}
+
+.admin-setup-item .admin-command {
+	padding: 4px 8px;
+	font-size: 0.8em;
+}
+
+@media (max-width: 640px) {
+	.admin-setup-item {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* A field with its Save button on the same line */
+.admin-inline-field {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.admin-setup-form .admin-inline-field .form-group {
+	flex: 1 1 auto;
+	min-width: 0;
+	max-width: none;
+	margin-bottom: 0;
+}
+
+.admin-inline-field > .btn {
+	flex-shrink: 0;
+}
+
+/* Resource limits: a grid of short number fields; on/off settings take a full row */
+.admin-limit-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+	gap: 12px 16px;
+}
+
+.admin-limit {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.admin-limit.wide {
+	grid-column: 1 / -1;
+}
+
+.admin-setup-form .admin-limit .form-group {
+	max-width: none;
+	margin-bottom: 0;
+}
+
+.admin-limit .admin-meta {
+	font-size: 0.82em;
+	line-height: 1.35;
+}
+
+.admin-limit.waiting .form-control {
+	border-color: #e6d39a;
+	background: #fffbea;
+}
+
 div.admin-popup h1 {
 	font-size: 140%;
 }
