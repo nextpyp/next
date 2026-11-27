@@ -139,9 +139,13 @@ data class FilePreviewInfo(
 	val mode: String = MODE_SINGLE,
 	/** the zero-based slice shown, for a slice */
 	val section: Int? = null,
+	/** the axis the slice is taken across: "x", "y", or "z" (or absent) for an ordinary XY slice */
+	val axis: String? = null,
 	/** how many frames were averaged, for an average */
 	val frames: Int? = null,
-	/** true when the average stopped early, before reading every frame */
+	/** the zero-based first frame averaged: averages are of frames from the middle of the movie */
+	val firstFrame: Int? = null,
+	/** true when the average stopped early, before reading every frame it meant to */
 	val partial: Boolean = false,
 	val pixelA: Double? = null
 ) {
@@ -157,9 +161,22 @@ data class FilePreviewInfo(
 		val parts = ArrayList<String>()
 		parts.add(if (nz > 1) "$nx × $ny × $nz" else "$nx × $ny")
 		when (mode) {
-			MODE_SLICE -> section?.let { parts.add("slice ${it + 1}") }
-			MODE_AVERAGE -> frames?.let {
-				parts.add(if (partial) "average of the first $it frames" else "average of $it frames")
+			MODE_SLICE -> section?.let {
+				val plane = when (axis) {
+					"x" -> "YZ slice"
+					"y" -> "XZ slice"
+					else -> "slice"
+				}
+				parts.add("$plane ${it + 1}")
+			}
+			MODE_AVERAGE -> frames?.let { count ->
+				val first = firstFrame
+				parts.add(when {
+					// from a preview tool that averaged from the start
+					first == null -> if (partial) "average of the first $count frames" else "average of $count frames"
+					count == 1 -> "frame ${first + 1}"
+					else -> "average of frames ${first + 1}–${first + count}"
+				} + if (partial && first != null) ", stopped early" else "")
 			}
 		}
 		pixelA?.takeIf { it > 0 }?.let {

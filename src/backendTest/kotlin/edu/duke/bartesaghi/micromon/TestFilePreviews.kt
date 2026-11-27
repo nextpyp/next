@@ -70,6 +70,15 @@ class TestFilePreviews : FunSpec({
 				.caption() shouldBe "928 × 928 × 464 · slice 233 · 13.68 Å/px"
 		}
 
+		test("a slice across X or Y names its plane") {
+			FilePreviewInfo("mrc", 512, 124, 720, FilePreviewInfo.MODE_SLICE, section = 62, axis = "y")
+				.caption() shouldBe "512 × 124 × 720 · XZ slice 63"
+			FilePreviewInfo("mrc", 124, 512, 720, FilePreviewInfo.MODE_SLICE, section = 62, axis = "x")
+				.caption() shouldBe "124 × 512 × 720 · YZ slice 63"
+			FilePreviewInfo("mrc", 512, 512, 100, FilePreviewInfo.MODE_SLICE, section = 50, axis = "z")
+				.caption() shouldBe "512 × 512 × 100 · slice 51"
+		}
+
 		test("average of a movie") {
 			FilePreviewInfo("tiff", 5760, 4092, 56, FilePreviewInfo.MODE_AVERAGE, frames = 56)
 				.caption() shouldBe "5760 × 4092 × 56 · average of 56 frames"
@@ -78,6 +87,15 @@ class TestFilePreviews : FunSpec({
 		test("average that ran out of time says how far it got") {
 			FilePreviewInfo("mrc", 4096, 4096, 300, FilePreviewInfo.MODE_AVERAGE, frames = 120, partial = true)
 				.caption() shouldBe "4096 × 4096 × 300 · average of the first 120 frames"
+		}
+
+		test("average of the middle frames names them, counted from one") {
+			FilePreviewInfo("eer", 4096, 4096, 434, FilePreviewInfo.MODE_AVERAGE, frames = 22, firstFrame = 214)
+				.caption() shouldBe "4096 × 4096 × 434 · average of frames 215–236"
+			FilePreviewInfo("tiff", 5760, 4092, 3, FilePreviewInfo.MODE_AVERAGE, frames = 1, firstFrame = 1)
+				.caption() shouldBe "5760 × 4092 × 3 · frame 2"
+			FilePreviewInfo("mrc", 4096, 4096, 60, FilePreviewInfo.MODE_AVERAGE, frames = 2, firstFrame = 28, partial = true)
+				.caption() shouldBe "4096 × 4096 × 60 · average of frames 29–30, stopped early"
 		}
 
 		test("pixel size keeps two decimals") {
