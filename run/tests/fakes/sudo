@@ -1,13 +1,17 @@
 #!/bin/bash
 # Fake sudo. See lib.sh for the rules all fakes follow.
 #
-# Modelled: -n, -u ACCOUNT, -v, -k, -K, -H, "--", and a command. The command starts from an empty
-# environment with sudo's secure path: PYP_* and NP_* settings of the caller do not cross.
+# Modelled: -n, -u ACCOUNT, -v, -k, -K, -H, -l COMMAND, --preserve-env=NAMES, "--", and a
+# command. The command starts from an empty environment with sudo's secure path: PYP_* and NP_*
+# settings of the caller do not cross, except the ones named by --preserve-env=.
+# -l COMMAND says whether the account may run the command. The policy here is per account, not
+# per command: an account that may use sudo may run any command.
 #
 # Who may use it is the test's choice, one file per calling account:
 #   sudo/policy.<account>   "nopasswd", or "password <word>". No file: not in the sudoers file.
 #   sudo/ticket.<account>   a cached authentication. Remove it to model one that expired.
-#   sudo/setenv             when present, "sudo NAME=value command" is allowed.
+#   sudo/setenv             when present, "sudo NAME=value command" and --preserve-env=NAMES
+#                           are allowed (the SETENV tag of a sudoers rule).
 #   sudo/lenient            when present, a drop-in that does not parse is skipped (sudo 1.9.5
 #                           and later). Without it, it stops sudo for everyone (sudo 1.8, as
 #                           on Ubuntu 20.04): the worst case is the default.
@@ -18,6 +22,8 @@ fake_log "$@"
 noninteractive=0
 target=root
 validate=0
+list=0
+preserve=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		-n | --non-interactive) noninteractive=1 ;;
@@ -28,6 +34,8 @@ while [ $# -gt 0 ]; do
 			;;
 		--user=*) target=${1#--user=} ;;
 		-v | --validate) validate=1 ;;
+		-l | --list) list=1 ;;
+		--preserve-env=*) preserve=${1#--preserve-env=} ;;
 		-k | -K | --reset-timestamp | --remove-timestamp)
 			rm -f "$NPT_MACHINE/sudo/ticket.$fake_persona"
 			[ $# -eq 1 ] && exit 0
@@ -113,6 +121,12 @@ if [ "$validate" = 1 ]; then
 	exit 0
 fi
 
+if [ "$list" = 1 ]; then
+	[ $# -ge 1 ] || fake_unmodelled "-l without a command"
+	printf '%s\n' "$*"
+	exit 0
+fi
+
 if ! fake_account "$target" 1 > /dev/null; then
 	echo "sudo: unknown user $target" >&2
 	echo "sudo: error initializing audit plugin sudoers_audit" >&2
@@ -137,6 +151,20 @@ while [ $# -gt 0 ]; do
 		*) break ;;
 	esac
 done
+
+if [ -n "$preserve" ]; then
+	if [ ! -e "$NPT_MACHINE/sudo/setenv" ]; then
+		echo "sudo: sorry, you are not allowed to preserve the environment" >&2
+		exit 1
+	fi
+	IFS=, read -r -a names <<< "$preserve"
+	for name in "${names[@]}"; do
+		case "$name" in
+			"" | *[!A-Za-z0-9_]*) fake_unmodelled "--preserve-env=$preserve" ;;
+		esac
+		[ -n "${!name+set}" ] && assignments+=("$name=${!name}")
+	done
+fi
 
 if [ $# -eq 0 ]; then
 	fake_unmodelled "no command (an interactive shell)"

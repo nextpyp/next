@@ -2,7 +2,7 @@
 # Build the nightly nextPYP, reverse proxy, and pyp containers, stage the installer bundle,
 # sign it, check it, and only then switch the published channel to it.
 #
-# Usage: release-version.sh [--from <stage>] [--version <name>] [--republish] [--help]
+# Usage: release-version.sh [--from <stage>] [--version <name>] [--pyp <mode>] [--republish] [--help]
 #        release-version.sh --convert | --rollback
 #
 # A published channel (nightly, test) is a link to one complete build under .builds/ beside
@@ -12,6 +12,9 @@
 #
 # Run this on the build host, inside tmux. Signing SSHes to the signing host,
 # where the release key lives (~/.gnupg-nextpyp-release).
+#
+# The pyp container takes hours to build. --pyp auto builds it only when something it is built
+# from changed since the last build; what that was is recorded beside the image.
 #
 #   INTEL_ROOT       default /nfs/bartesaghilab/ab690/intel-2020
 #   RELEASE_VERSION  same as --version; default nightly
@@ -26,6 +29,8 @@ NEXT_DIR=${NEXT_DIR:-/nfs/bartesaghilab/ab690/nextpyp/apptainer/next}
 PYP_DIR=${PYP_DIR:-/nfs/bartesaghilab/ab690/nextpyp/apptainer/pyp}
 PYP_BUILD=${PYP_BUILD:-/nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh}
 SCRATCH_SIF=${SCRATCH_SIF:-/scratch/pyp.sif}
+# What the pyp image was built from, written after each build of it (see pyp_inputs).
+PYP_STAMP=${PYP_STAMP:-$SCRATCH_SIF.inputs}
 # The published channel is $RELEASE_ROOT/$CHANNEL. NIGHTLY, the older way to name it, still works.
 NIGHTLY=${NIGHTLY:-/nfs/bartesaghilab/www/files/pyp/nightly}
 RELEASE_ROOT=${RELEASE_ROOT:-$(dirname "$NIGHTLY")}
@@ -40,6 +45,7 @@ INTEL_ROOT=${INTEL_ROOT:-/nfs/bartesaghilab/ab690/intel-2020}
 VMID=${VMID:-nextPYP}
 
 VERSION=${RELEASE_VERSION:-nightly}
+PYP_MODE=${RELEASE_PYP:-always}
 FROM=next
 HELP=0
 ACTION=release
@@ -47,7 +53,8 @@ REPUBLISH=0
 
 usage() {
 	cat <<'EOF'
-Usage: release-version.sh [--from <stage>] [--version <name>] [--republish] [--help]
+Usage: release-version.sh [--from <stage>] [--version <name>] [--pyp <mode>]
+                          [--republish] [--help]
        release-version.sh --convert
        release-version.sh --rollback
 
@@ -59,7 +66,8 @@ A bare run starts at next and runs every stage.
 --from <stage> starts at that stage and runs the rest.
 
   next      pull the next checkout, start the VM, run vmBuildNextPyp and vmBuildReverseProxy
-  pyp       pull the pyp checkout and run apptainer/build.sh
+  pyp       run apptainer/build.sh, or keep the pyp container there is (see --pyp).
+            The pyp checkout is pulled before the next stage, which reads its version.
   publish   run the installer tests, then copy containers and scripts into a new build
             under .builds/. The published channel does not change.
   sign      write SHA256SUMS for exactly the staged files and sign it on the signing host
@@ -72,6 +80,16 @@ A bare run starts at next and runs every stage.
             with PYPI_UPLOAD=true (needs twine, and a token in TWINE_PASSWORD or ~/.pypirc).
 
 --version <name>  text written into install, install-cli, and install-rprox
+--pyp <mode>      what the pyp stage does with the pyp container:
+                    always  build it (the default)
+                    auto    build it only if something it is built from changed since
+                            the last build: the pyp checkout, build.sh and the files
+                            beside it (uncommitted edits included), the cryoluge, csp2
+                            and mojit checkouts, or INTEL_ROOT. Programs the definition
+                            file copies from other directories are not watched: after
+                            changing one of those, run with --pyp always.
+                    reuse   do not build. Keep the container there is, and record it as
+                            built from the files as they are now.
 --republish       allow a numbered version (1.2.3) that this channel already published
                   to be published again with different files
 --convert         one time per channel: turn the channel directory into a link to a
@@ -80,12 +98,15 @@ A bare run starts at next and runs every stage.
 --help            show this text
 
 Run on the build host, inside tmux. A dropped session stops a build.
-The pyp build asks for a sudo password when it starts. SSH to the signing
-host must succeed without a password.
+The pyp build asks for a sudo password when it starts, unless sudo runs build.sh
+without one. For a run with no terminal, give the account this rule in sudoers:
+  <account> ALL=(root) NOPASSWD:SETENV: <PYP_BUILD>
+SSH to the signing host must succeed without a password.
 
 Environment:
   INTEL_ROOT       Intel classic compiler prefix
   RELEASE_VERSION  same as --version
+  RELEASE_PYP      same as --pyp
   BUILD_HOST       machine that builds and publishes
   SIGN_HOST        machine that holds the release key
   SIGN_USER        SSH user on the signing host
@@ -93,6 +114,7 @@ Environment:
   PYP_DIR          pyp checkout; build.sh uses this as its working directory
   PYP_BUILD        pyp build.sh (definition file lives next to this script)
   SCRATCH_SIF      pyp.sif written by build.sh
+  PYP_STAMP        record of what pyp.sif was built from (default SCRATCH_SIF.inputs)
   RELEASE_ROOT     directory that holds the channels and .builds/
   CHANNEL          channel name: nightly, test
   NIGHTLY          the channel as one path; sets RELEASE_ROOT and CHANNEL when they are not set
@@ -110,12 +132,14 @@ EOF
 	printf 'PYP_DIR=%s\n' "$PYP_DIR"
 	printf 'PYP_BUILD=%s\n' "$PYP_BUILD"
 	printf 'SCRATCH_SIF=%s\n' "$SCRATCH_SIF"
+	printf 'PYP_STAMP=%s\n' "$PYP_STAMP"
 	printf 'RELEASE_ROOT=%s\n' "$RELEASE_ROOT"
 	printf 'CHANNEL=%s\n' "$CHANNEL"
 	printf 'RELEASE_KEEP=%s\n' "$RELEASE_KEEP"
 	printf 'LAUNCHER=%s\n' "$LAUNCHER"
 	printf 'INTEL_ROOT=%s\n' "$INTEL_ROOT"
 	printf 'RELEASE_VERSION=%s\n' "$VERSION"
+	printf 'RELEASE_PYP=%s\n' "$PYP_MODE"
 }
 
 # Colour, decided once, here, while stdout is still the terminal (later it is a pipe into tee).
@@ -215,12 +239,14 @@ choose_java_home() {
 	return 1
 }
 
+# sudo is used for one command, the pyp build. A rule for that command alone is enough, so ask
+# about the command too: "sudo -n true" fails under such a rule.
 ensure_sudo() {
-	if sudo -n true 2>/dev/null; then
+	if sudo -n true 2>/dev/null || sudo -n -l "$PYP_BUILD" >/dev/null 2>&1; then
 		return 0
 	fi
 	if [ ! -t 0 ]; then
-		die "sudo needs a password, and this session has no terminal. Run sudo -v here, then re-run with --from pyp."
+		die "sudo needs a password, and this session has no terminal. Run sudo -v here, then re-run with --from pyp. For runs with no terminal, add this rule to sudoers: $(id -un) ALL=(root) NOPASSWD:SETENV: $PYP_BUILD"
 	fi
 	printf 'Enter the sudo password for the pyp build.\n'
 	sudo -v
@@ -273,6 +299,9 @@ build_next() {
 	java -version
 	git -C "$NEXT_DIR" pull --ff-only
 	log_rev "next" "$NEXT_DIR"
+	# The program built below reports the version in nextpyp.toml of the pyp checkout, so that
+	# checkout is brought up to date first.
+	pull_pyp
 	require_next_inputs
 	(
 		cd "$NEXT_DIR"
@@ -294,15 +323,104 @@ build_next() {
 	[ -s "$NEXT_DIR/run/reverse-proxy.sif" ] || die "reverse proxy build did not write $NEXT_DIR/run/reverse-proxy.sif"
 }
 
+# Bring the pyp checkout up to date, once in a run.
+PYP_PULLED=0
+pull_pyp() {
+	if [ "$PYP_PULLED" = 1 ]; then
+		return 0
+	fi
+	require_clean "$PYP_DIR"
+	git -C "$PYP_DIR" pull --ff-only
+	PYP_PULLED=1
+}
+
+# One hash for every file in a directory: names and contents, whether committed or not.
+dir_digest() { # directory
+	(
+		cd "$1"
+		find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+	) | sha256sum | cut -d ' ' -f 1
+}
+
+# What the pyp image is built from, one line per input. The definition file clones the pyp
+# checkout and the three checkouts beside it, so their commits are what counts. build.sh, the
+# definition file and the scripts it copies in are read as files, from the directory of build.sh,
+# which may be another checkout with edits that are not committed: those are hashed as they are.
+pyp_inputs() {
+	local name dir rev
+	printf 'pyp %s\n' "$(git -C "$PYP_DIR" rev-parse HEAD)"
+	for name in cryoluge csp2 mojit; do
+		dir=$(dirname "$PYP_DIR")/$name
+		rev=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || rev=absent
+		printf '%s %s\n' "$name" "$rev"
+	done
+	printf 'build %s\n' "$(dir_digest "$(dirname "$PYP_BUILD")")"
+	printf 'intel %s\n' "$INTEL_ROOT"
+}
+
+# The record: the inputs, and which image file they made. An image that was replaced by a build
+# outside this script no longer matches its record.
+pyp_stamp_text() { # inputs
+	printf '%s\n' "$1"
+	printf 'image %s\n' "$(stat -c '%s %Y' "$SCRATCH_SIF")"
+}
+
+write_pyp_stamp() { # inputs
+	local tmp=$PYP_STAMP.tmp.$$
+	pyp_stamp_text "$1" > "$tmp"
+	mv -f "$tmp" "$PYP_STAMP"
+}
+
+# True when the image there is was built from these inputs. Otherwise prints why not.
+pyp_is_current() { # inputs
+	local want changed
+	if [ ! -s "$SCRATCH_SIF" ]; then
+		printf 'there is no image at %s\n' "$SCRATCH_SIF"
+		return 1
+	fi
+	if [ ! -f "$PYP_STAMP" ]; then
+		printf 'nothing records what %s was built from (%s is missing)\n' "$SCRATCH_SIF" "$PYP_STAMP"
+		return 1
+	fi
+	want=$(pyp_stamp_text "$1")
+	if [ "$(cat "$PYP_STAMP")" = "$want" ]; then
+		return 0
+	fi
+	changed=$(diff <(cat "$PYP_STAMP") <(printf '%s\n' "$want") | sed -n 's/^> \([a-z0-9]*\) .*/\1/p' | tr '\n' ' ')
+	printf 'changed since the last recorded build: %s\n' "${changed% }"
+	return 1
+}
+
 build_pyp() {
 	local vars=$INTEL_ROOT/compilers_and_libraries/linux/bin/compilervars.sh
+	local inputs reason
 	require_clean "$PYP_DIR"
 	[ -f "$PYP_BUILD" ] || die "pyp build script not found: $PYP_BUILD"
 	[ -f "$vars" ] || die "Intel compiler script not found: $vars"
 	export INTEL_ROOT
-	git -C "$PYP_DIR" pull --ff-only
+	pull_pyp
 	log_rev "pyp" "$PYP_DIR"
 	require_pyp_inputs
+	# Read before the build starts: a file that changes during the hours it takes must make
+	# the next run build again.
+	inputs=$(pyp_inputs)
+	printf '%s\n' "$inputs" | sed 's/^/pyp input: /'
+	case $PYP_MODE in
+		reuse)
+			[ -s "$SCRATCH_SIF" ] || die "--pyp reuse: there is no image at $SCRATCH_SIF"
+			write_pyp_stamp "$inputs"
+			printf 'pyp: keeping %s and recording it as built from the inputs above (--pyp reuse)\n' "$SCRATCH_SIF"
+			return 0
+			;;
+		auto)
+			if reason=$(pyp_is_current "$inputs"); then
+				printf 'pyp: nothing it is built from changed; keeping %s (%s)\n' "$SCRATCH_SIF" \
+					"$(date -d "@$(stat -c %Y "$SCRATCH_SIF")" '+built %Y-%m-%d %H:%M')"
+				return 0
+			fi
+			printf 'pyp: building the container: %s\n' "$reason"
+			;;
+	esac
 	printf 'pyp build INTEL_ROOT=%s\n' "$INTEL_ROOT"
 	ensure_sudo
 	(
@@ -310,6 +428,11 @@ build_pyp() {
 		time sudo --preserve-env=INTEL_ROOT "$PYP_BUILD"
 	)
 	[ -s "$SCRATCH_SIF" ] || die "pyp build did not write $SCRATCH_SIF"
+	if [ -w "$(dirname "$PYP_STAMP")" ]; then
+		write_pyp_stamp "$inputs"
+	else
+		warn "cannot write $PYP_STAMP: the next run with --pyp auto will build the container again"
+	fi
 }
 
 # What the build stages make. Checked when publishing starts, never before the builds run.
@@ -1000,6 +1123,15 @@ while [ $# -gt 0 ]; do
 			VERSION=${1#--version=}
 			shift
 			;;
+		--pyp)
+			[ $# -ge 2 ] || die "missing value for --pyp"
+			PYP_MODE=$2
+			shift 2
+			;;
+		--pyp=*)
+			PYP_MODE=${1#--pyp=}
+			shift
+			;;
 		--republish)
 			REPUBLISH=1
 			shift
@@ -1024,6 +1156,10 @@ if [ "$HELP" = 1 ]; then
 fi
 
 stage_rank "$FROM" >/dev/null || die "unknown stage: $FROM (next, pyp, publish, sign, check, expose, pypi)"
+case $PYP_MODE in
+	always|auto|reuse) ;;
+	*) die "unknown --pyp mode: $PYP_MODE (always, auto, reuse)" ;;
+esac
 case $CHANNEL in
 	""|*[!0-9A-Za-z._-]*|[!0-9A-Za-z]*) die "not a channel name: $CHANNEL" ;;
 esac
@@ -1100,6 +1236,10 @@ if reaches pyp; then
 	[ -f "$PYP_BUILD" ] || die "pyp build script not found: $PYP_BUILD"
 	[ -f "$vars" ] || die "Intel compiler script not found: $vars"
 	require_clean "$PYP_DIR"
+	# Found now, not after a build of some hours.
+	if [ "$PYP_MODE" != always ] && [ ! -w "$(dirname "$PYP_STAMP")" ]; then
+		die "--pyp $PYP_MODE keeps its record in $PYP_STAMP, and that directory is not writable. Set PYP_STAMP to a file that is."
+	fi
 	if [ -z "${TMUX:-}" ]; then
 		warn 'not inside tmux. A dropped session stops the build.'
 	fi
@@ -1113,7 +1253,11 @@ if reaches next; then
 	build_next
 fi
 if reaches pyp; then
-	stage pyp "build the pyp container"
+	case $PYP_MODE in
+		always) stage pyp "build the pyp container" ;;
+		auto) stage pyp "build the pyp container, if what it is built from changed" ;;
+		reuse) stage pyp "keep the pyp container there is" ;;
+	esac
 	build_pyp
 fi
 if reaches publish; then

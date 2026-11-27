@@ -56,6 +56,17 @@ npt_rc 1 "sudo to an account the machine does not have"
 npt_run -- sudo -n PYP_X=1 true
 npt_rc 1 "sudo with an assignment, which the policy does not allow"
 npt_out_has "not allowed to set the following environment variables: PYP_X"
+npt_run -- sudo -n -l /bin/true
+npt_rc 0 "asking sudo whether a command is allowed"
+npt_out_has "/bin/true"
+PYP_KEPT=kept npt_run -- sudo -n --preserve-env=PYP_KEPT sh -c 'echo "kept=${PYP_KEPT:-gone}"'
+npt_rc 1 "sudo keeping a variable, which the policy does not allow"
+npt_out_has "not allowed to preserve the environment"
+: > "$NPT_MACHINE/sudo/setenv"
+PYP_KEPT=kept PYP_OTHER=other npt_run -- sudo -n --preserve-env=PYP_KEPT sh -c 'echo "kept=${PYP_KEPT:-gone} other=${PYP_OTHER:-gone}"'
+npt_rc 0 "sudo keeping one named variable"
+npt_out_has "kept=kept other=gone"
+rm "$NPT_MACHINE/sudo/setenv"
 npt_run -- sudo -n --preserve-env true
 npt_rc 97 "a sudo option the fake does not model"
 npt_forget_unmodelled
