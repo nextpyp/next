@@ -2002,6 +2002,9 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 		waitingFiles.remove(msg.filename)
 
+		// a repeated start for the same file replaces its row, rather than orphaning the old one
+		infos.remove(msg.filename)?.let { old -> transferRows.remove(old.elem) }
+
 		val info = Info(msg.filename, msg.bytesTotal, measurable = true)
 		infos[info.filename] = info
 		transferRows.add(info.elem)
@@ -2038,11 +2041,15 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 			delay(5000)
 
-			infos.remove(info.filename)
+			// only remove the entry if a newer start for the same file hasn't replaced it
+			if (infos[info.filename] === info) {
+				infos.remove(info.filename)
+				counts.transferring = infos.size
+			}
 			transferRows.remove(info.elem)
 
-			counts.transferring = infos.size
 			counts.finished += 1
+			updateEmpty()
 		}
 
 		updateEmpty()

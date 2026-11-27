@@ -139,8 +139,11 @@ class TransferWatcher {
 				if (dstPath.fileName in srcFilenames) {
 					val srcPath = srcDir.resolve(dstPath.fileName)
 					val bytesTotal = srcPath.fileSize()
-					timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
-					onStarted?.invoke(dstPath, bytesTotal)
+					// don't report a second start for a file we're already tracking
+					if (dstPath.fileName !in timings) {
+						timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
+						onStarted?.invoke(dstPath, bytesTotal)
+					}
 					val bytesTransferred = dstPath.fileSize()
 					if (bytesTransferred == bytesTotal) {
 						notifyFinished(dstPath)
