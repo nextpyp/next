@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.auth.allowedPathOrThrow
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
+import edu.duke.bartesaghi.micromon.cluster.capResourcesFor
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.slurm.checkedSlurmLogin
 import edu.duke.bartesaghi.micromon.jobs.BlockNotes
@@ -621,6 +622,7 @@ actual class ProjectsService : IProjectsService {
 
 		Backend.instance.pypArgsWithMicromon
 			.filterArgs(blocks.flatMap { it.askArgs })
+			.capResourcesFor(user)
 			.toJson()
 	}
 

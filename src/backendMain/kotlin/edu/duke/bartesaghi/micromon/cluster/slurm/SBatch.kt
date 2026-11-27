@@ -168,7 +168,7 @@ class SBatch(val config: Config.Slurm) : Cluster {
 
 		// render the array arguments
 		clusterJob.commands.arraySize?.let { arraySize ->
-			val bundleInfo = clusterJob.commands.bundleSize
+			val bundleInfo = (clusterJob.arrayThrottle ?: clusterJob.commands.bundleSize)
 				?.let { "%$it" }
 				?: ""
 			template.args.job["array"] = "1-$arraySize$bundleInfo"

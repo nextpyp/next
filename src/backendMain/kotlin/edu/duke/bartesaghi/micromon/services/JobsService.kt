@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.services
 
 import com.google.inject.Inject
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.auth.auth
+import edu.duke.bartesaghi.micromon.cluster.capResourcesFor
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.linux.userprocessor.readStringAs
@@ -1123,6 +1125,7 @@ actual class JobsService : IJobsService, Service {
 
 	override suspend fun getAllArgs(): Serialized<Args> = sanitizeExceptions {
 		Backend.instance.pypArgsWithMicromon
+			.capResourcesFor(call.auth())
 			.toJson()
 	}
 

@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.services
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 
 class TestSetupChecklist : DescribeSpec({
 
@@ -40,6 +41,45 @@ class TestSetupChecklist : DescribeSpec({
 				installed = "0.8.0"
 			)
 			items.any { it.pending }.shouldBe(false)
+		}
+	}
+
+	describe("resource limits") {
+
+		fun limit(key: String) = SetupChecklist.limits.first { it.key == key }
+
+		it("accepts a whole number at the minimum or above, or empty for no limit") {
+			SetupChecklist.limitProblem(limit("web.maxCpusPerJob"), "64").shouldBe(null)
+			SetupChecklist.limitProblem(limit("web.maxCpusPerJob"), "").shouldBe(null)
+			SetupChecklist.limitProblem(limit("web.maxGpusPerJob"), "0").shouldBe(null)
+		}
+
+		it("refuses anything else") {
+			SetupChecklist.limitProblem(limit("web.maxCpusPerJob"), "0")
+				.shouldBe("web.maxCpusPerJob must be at least 1, or empty for no limit.")
+			SetupChecklist.limitProblem(limit("web.maxMemoryGiBPerCpu"), "lots")
+				.shouldBe("web.maxMemoryGiBPerCpu must be a whole number, or empty for no limit.")
+			SetupChecklist.limitProblem(limit("web.maxGpusPerJob"), "-1").shouldNotBe(null)
+			SetupChecklist.limitProblem(limit("web.allowParallelJobRuns"), "yes")
+				.shouldBe("web.allowParallelJobRuns must be true or false.")
+			SetupChecklist.limitProblem(limit("web.allowParallelJobRuns"), "false").shouldBe(null)
+		}
+
+		it("covers every limit the website reads") {
+			SetupChecklist.limits.map { it.key }.shouldBe(listOf(
+				"web.maxProjectsPerUser",
+				"web.allowParallelJobRuns",
+				"web.maxCpusPerJob",
+				"web.maxGpusPerJob",
+				"web.maxCpusPerGpu",
+				"web.maxMemoryGiBPerCpu",
+			))
+		}
+
+		it("reads what is waiting in the pending file") {
+			SetupChecklist.parsePending(
+				"# user = admin\n# time = now\nweb.maxCpusPerJob = \"64\"\nweb.maxGpusPerJob = \"\"\n"
+			).shouldBe(mapOf("web.maxCpusPerJob" to "64", "web.maxGpusPerJob" to ""))
 		}
 	}
 })

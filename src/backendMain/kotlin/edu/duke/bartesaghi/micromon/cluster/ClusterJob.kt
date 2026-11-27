@@ -84,6 +84,12 @@ class ClusterJob(
 				}
 			}
 
+	/**
+	 * How many array elements may run at once, after the site's resource limits (see [ResourceCap]).
+	 * Set at submit, and not saved. Null means use [Commands.bundleSize].
+	 */
+	var arrayThrottle: Int? = null
+
 	fun submit(): String? = runBlocking {
 		Cluster.submit(this@ClusterJob)
 	}

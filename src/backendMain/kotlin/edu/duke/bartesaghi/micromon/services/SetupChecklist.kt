@@ -12,6 +12,92 @@ object SetupChecklist {
 
 	private val secret = Regex("(?i)(password|secret|token|sendmail)")
 
+	/** A limit the Setup tab can edit. [min] is null for an on/off setting. */
+	class Limit(
+		val key: String,
+		val label: String,
+		val help: String,
+		val min: Int?,
+		val value: (Config.Web) -> Any?
+	) {
+		val isBool: Boolean get() = min == null
+	}
+
+	val limits = listOf(
+		Limit(
+			"web.maxProjectsPerUser", "Projects per user",
+			"The most projects one user may own.",
+			1, { it.maxProjectsPerUser }
+		),
+		Limit(
+			"web.allowParallelJobRuns", "Run blocks of a project at the same time",
+			"Off runs one block per project at a time, which makes the limits below a total for each user.",
+			null, { it.allowParallelJobRuns }
+		),
+		Limit(
+			"web.maxCpusPerJob", "Threads per job",
+			"The most threads one job may hold at once. Split tasks beyond it wait their turn.",
+			1, { it.maxCpusPerJob }
+		),
+		Limit(
+			"web.maxGpusPerJob", "GPUs per job",
+			"The most GPUs one job may hold at once. 0 refuses GPU jobs.",
+			0, { it.maxGpusPerJob }
+		),
+		Limit(
+			"web.maxCpusPerGpu", "Threads per GPU",
+			"The most threads a GPU job may ask for, for each GPU it asks for.",
+			1, { it.maxCpusPerGpu }
+		),
+		Limit(
+			"web.maxMemoryGiBPerCpu", "Memory per thread (GB)",
+			"The most memory a job may ask for, for each thread it asks for.",
+			1, { it.maxMemoryGiBPerCpu }
+		),
+	)
+
+	/**
+	 * The problem with a value for a limit, or null when it is fine.
+	 * An empty value removes the limit.
+	 */
+	fun limitProblem(limit: Limit, value: String): String? {
+		val v = value.trim()
+		val min = limit.min
+		return if (min == null) {
+			if (v == "true" || v == "false") null else "${limit.key} must be true or false."
+		} else if (v.isEmpty()) {
+			null
+		} else {
+			val n = v.toIntOrNull()
+			when {
+				n == null -> "${limit.key} must be a whole number, or empty for no limit."
+				n < min -> "${limit.key} must be at least $min, or empty for no limit."
+				else -> null
+			}
+		}
+	}
+
+	fun readLimits(web: Config.Web, pending: Map<String,String>): List<SetupLimit> =
+		limits.map { limit ->
+			SetupLimit(
+				key = limit.key,
+				label = limit.label,
+				help = limit.help,
+				isBool = limit.isBool,
+				value = limit.value(web)?.toString() ?: "",
+				pending = pending[limit.key]
+			)
+		}
+
+	/** The key = "value" lines of a pending file. */
+	fun parsePending(text: String): Map<String,String> =
+		text.lines()
+			.filter { !it.trimStart().startsWith("#") && it.contains('=') }
+			.associate { line ->
+				val (key, value) = line.split('=', limit = 2)
+				key.trim() to value.trim().removeSurrounding("\"")
+			}
+
 	fun items(
 		bindsEmpty: Boolean,
 		hostLocal: Boolean,
@@ -124,7 +210,13 @@ object SetupChecklist {
 		}
 		val fetch = readFetch(config)
 		val fetchState = fetch?.state
-		val pending = Files.isRegularFile(config.web.localDir.resolve("pending").resolve("config.toml"))
+		val pendingFile = config.web.localDir.resolve("pending").resolve("config.toml")
+		val pending = Files.isRegularFile(pendingFile)
+		val pendingValues = try {
+			if (pending) parsePending(Files.readString(pendingFile)) else emptyMap()
+		} catch (t: Throwable) {
+			emptyMap()
+		}
 		val installed = readInstalledVersion(config)
 		val latest = readLatest(config, installed)
 		return SetupStatus(
@@ -140,7 +232,8 @@ object SetupChecklist {
 			latestVersion = latest,
 			fetchState = fetchState,
 			pendingConfig = pending,
-			items = items(bindsEmpty, hostLocal, config.web.auth, slurm, webhostWarning, fetchState, pending, latest, installed, fetch)
+			items = items(bindsEmpty, hostLocal, config.web.auth, slurm, webhostWarning, fetchState, pending, latest, installed, fetch),
+			limits = readLimits(config.web, pendingValues)
 		)
 	}
 
@@ -150,6 +243,9 @@ object SetupChecklist {
 				throw io.kvision.remote.ServiceException(
 					"A secret cannot be saved here. Set it with: nextpyp config set ${change.key}"
 				)
+			}
+			limits.firstOrNull { it.key == change.key }?.let { limit ->
+				limitProblem(limit, change.value)?.let { throw io.kvision.remote.ServiceException(it) }
 			}
 			if (change.key == "web.publicUrl") {
 				val trimmed = change.value.trim()

@@ -232,6 +232,56 @@ fun Args.gateMergeResourcesOnVdamSplits(): Args {
 	)
 }
 
+/** Thread counts in the Resources tab, which the site's per-job CPU limit bounds. */
+val SLURM_THREAD_ARG_IDS = setOf(
+	"tasks",
+	"merge_tasks",
+	"launch_tasks",
+	"daemon_tasks",
+	"class2d_tasks",
+	"relion_tasks",
+	"warp_tasks",
+)
+
+/**
+ * Stops the form's thread fields at the site's per-job CPU limit.
+ * Only a hint: the website refuses a job that asks for more when it is submitted.
+ */
+fun Args.capThreads(maxCpus: Int): Args =
+	capSlurmInts(SLURM_THREAD_ARG_IDS, maxCpus)
+
+/** Memory per thread in the Resources tab, which the site's memory-per-thread limit bounds. */
+val SLURM_MEMORY_PER_THREAD_ARG_IDS = setOf(
+	"memory_per_task",
+	"merge_memory_per_task",
+	"launch_memory_per_task",
+	"daemon_memory_per_task",
+	"class2d_memory_per_task",
+	"relion_memory_per_task",
+	"warp_memory_per_task",
+)
+
+/**
+ * Stops the form's memory-per-thread fields at the site's limit, in GB.
+ * Only a hint: the website refuses a job that asks for more when it is submitted.
+ */
+fun Args.capMemoryPerThread(maxGiB: Int): Args =
+	capSlurmInts(SLURM_MEMORY_PER_THREAD_ARG_IDS, maxGiB)
+
+private fun Args.capSlurmInts(argIds: Set<String>, limit: Int): Args =
+	Args(
+		blocks,
+		groups,
+		args.map { arg ->
+			if (arg.groupId == "slurm" && arg.argId in argIds && arg.type is ArgType.TInt) {
+				val max = arg.max?.coerceAtMost(limit.toDouble()) ?: limit.toDouble()
+				arg.withMax(max)
+			} else {
+				arg
+			}
+		}
+	)
+
 private fun Arg.isSlurmMergeResource(): Boolean {
 	if (groupId != "slurm") {
 		return false

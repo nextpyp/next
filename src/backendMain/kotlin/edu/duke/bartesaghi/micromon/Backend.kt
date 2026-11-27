@@ -76,6 +76,9 @@ class Backend(config: Config, val pypArgs: Args) {
 	init {
 		// echo the configuration, useful for troubleshooting issues
 		log.info("Configuration:\n$config")
+		for (warning in config.resourceCapWarnings()) {
+			log.warn(warning)
+		}
 	}
 
 	fun init() {

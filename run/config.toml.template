@@ -27,3 +27,10 @@ heapMiB = 2048
 databaseGB = 1
 jmx = false
 oomdump = true
+# limits for shared sites; users with the Admin permission are not limited
+#maxProjectsPerUser = 1
+#allowParallelJobRuns = false
+#maxCpusPerJob = 64
+#maxGpusPerJob = 2
+#maxCpusPerGpu = 12
+#maxMemoryGiBPerCpu = 8

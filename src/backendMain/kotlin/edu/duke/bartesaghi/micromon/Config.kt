@@ -208,6 +208,17 @@ class Config(toml: String) {
 		val workflowDirs: List<Path>,
 		val demo: Boolean,
 		val maxProjectsPerUser: Int?,
+		/**
+		 * Most cores one cluster job may hold at once, counting every running element of an array.
+		 * Null means no limit. Users with the Admin permission are not limited.
+		 */
+		val maxCpusPerJob: Int? = null,
+		/** Most GPUs one cluster job may hold at once. 0 refuses GPU jobs. Null means no limit. */
+		val maxGpusPerJob: Int? = null,
+		/** Most threads a GPU job may ask for, per GPU it requests. Null means no limit. */
+		val maxCpusPerGpu: Int? = null,
+		/** Most memory a job may ask for, in GiB per thread it asks for. Null means no limit. */
+		val maxMemoryGiBPerCpu: Int? = null,
 		/** When true, independent dependency chains can run in parallel; when false, only one job runs per project at a time. */
 		val allowParallelJobRuns: Boolean,
 		val minPasswordLength: Int,
@@ -299,6 +310,10 @@ class Config(toml: String) {
 				} ?: emptyList(),
 				demo = getBoolean("demo") ?: false,
 				maxProjectsPerUser = getInt("maxProjectsPerUser"),
+				maxCpusPerJob = getLimit("maxCpusPerJob", 1),
+				maxGpusPerJob = getLimit("maxGpusPerJob", 0),
+				maxCpusPerGpu = getLimit("maxCpusPerGpu", 1),
+				maxMemoryGiBPerCpu = getLimit("maxMemoryGiBPerCpu", 1),
 				allowParallelJobRuns = getBoolean("allowParallelJobRuns") ?: true,
 				minPasswordLength = getInt("minPasswordLength") ?: 12,
 				trustedProxies = getArray("trustedProxies")?.run {
@@ -401,6 +416,11 @@ class Config(toml: String) {
 			|   OOM heap dumps:  ${web.oomdump}
 			|    workflow dirs:  ${web.workflowDirs.joinToString("\n$indent")}
 			|        demo mode:  ${web.demo}
+			|     max projects:  ${web.maxProjectsPerUser ?: "(no limit)"}
+			|  max cpus per job:  ${web.maxCpusPerJob ?: "(no limit)"}
+			|  max gpus per job:  ${web.maxGpusPerJob ?: "(no limit)"}
+			|  max cpus per gpu:  ${web.maxCpusPerGpu ?: "(no limit)"}
+			|   max GiB per cpu:  ${web.maxMemoryGiBPerCpu ?: "(no limit)"}
 			|    parallel jobs:  ${web.allowParallelJobRuns}
 			|   trusted proxies:  ${web.trustedProxies.joinToString(", ")}
 			|       auth header:  ${web.authHeader}
@@ -502,9 +522,43 @@ class Config(toml: String) {
 		return Slurm(templatesDir, defaultLoginId, logins, loginSwitch, helperPath)
 	}
 
+	/** What the per-job CPU and GPU limits do not cover with this config, for the startup log. */
+	fun resourceCapWarnings(): List<String> {
+		if (web.maxCpusPerJob == null && web.maxGpusPerJob == null) {
+			return emptyList()
+		}
+		val warnings = ArrayList<String>()
+		if (slurm == null) {
+			warnings.add(
+				"web.maxCpusPerJob and web.maxGpusPerJob refuse single jobs that are too large," +
+				" but standalone mode does not limit how many array elements run at once."
+			)
+		}
+		if (web.allowParallelJobRuns || web.maxProjectsPerUser == null) {
+			warnings.add(
+				"web.maxCpusPerJob and web.maxGpusPerJob apply to each job, not to each user." +
+				" A user can exceed them by running several blocks or projects at once." +
+				" Set web.maxProjectsPerUser = 1 and web.allowParallelJobRuns = false to make them a per-user total."
+			)
+		}
+		return warnings
+	}
+
 	/** Login-node backend. Falls back to the web host backend, which is never sshkey. */
 	fun loginUserSwitch(): String =
 		slurm?.userSwitch ?: web.userSwitch
 }
 
 private val SLURM_LOGIN_ID = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+
+/** An optional whole-number limit. Absent means no limit; a value below [min] is a config error. */
+private fun TomlTable.getLimit(key: String, min: Int): Int? {
+	val value = get(key)
+		?: return null
+	val n = (value as? Long)
+		?: throw TomlParseException("web.$key must be a whole number, but found $value", inputPositionOf(key))
+	if (n < min || n > Int.MAX_VALUE) {
+		throw TomlParseException("web.$key must be at least $min, but found $n", inputPositionOf(key))
+	}
+	return n.toInt()
+}

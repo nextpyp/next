@@ -109,6 +109,36 @@ pub const SCHEMA: &[(&str, Kind, &str)] = &[
 		Kind::Text,
 		"Group allowed to be the target of the helper.",
 	),
+	(
+		"web.maxProjectsPerUser",
+		Kind::Int,
+		"Most projects one user may own. Leave unset for no limit.",
+	),
+	(
+		"web.allowParallelJobRuns",
+		Kind::Bool,
+		"false runs one block per project at a time.",
+	),
+	(
+		"web.maxCpusPerJob",
+		Kind::Int,
+		"Most threads one job may hold at once. Admins are not limited.",
+	),
+	(
+		"web.maxGpusPerJob",
+		Kind::Int,
+		"Most GPUs one job may hold at once. 0 refuses GPU jobs.",
+	),
+	(
+		"web.maxCpusPerGpu",
+		Kind::Int,
+		"Most threads a GPU job may ask for, per GPU.",
+	),
+	(
+		"web.maxMemoryGiBPerCpu",
+		Kind::Int,
+		"Most memory a job may ask for, in GiB per thread.",
+	),
 	("slurm.templatesDir", Kind::Path, "Folder of SLURM job templates."),
 	(
 		"slurm.host",
@@ -161,8 +191,6 @@ const KNOWN_EXTRA: &[&str] = &[
 	"web.jmx",
 	"web.oomdump",
 	"web.demo",
-	"web.maxProjectsPerUser",
-	"web.allowParallelJobRuns",
 	"web.minPasswordLength",
 	"slurm.mpirun",
 	"slurm.defaultLogin",
@@ -310,6 +338,17 @@ fn render_array(items: &[String]) -> String {
 	}
 }
 
+/// Smallest value the website accepts for a limit. It refuses to start below it.
+fn int_minimum(key: &str) -> Option<i64> {
+	match key {
+		"web.maxProjectsPerUser" | "web.maxCpusPerJob" | "web.maxCpusPerGpu" | "web.maxMemoryGiBPerCpu" => {
+			Some(1)
+		}
+		"web.maxGpusPerJob" => Some(0),
+		_ => None,
+	}
+}
+
 fn check_value(key: &str, value: &str, kind: Kind) -> Result<()> {
 	let bad = |what: String| {
 		problem(
@@ -322,8 +361,13 @@ fn check_value(key: &str, value: &str, kind: Kind) -> Result<()> {
 	match kind {
 		Kind::Secret | Kind::Text => Ok(()),
 		Kind::Int => {
-			if value.parse::<i64>().is_err() {
+			let Ok(n) = value.parse::<i64>() else {
 				return Err(bad(format!("{key} must be an integer.")));
+			};
+			if let Some(min) = int_minimum(key) {
+				if n < min {
+					return Err(bad(format!("{key} must be at least {min}.")));
+				}
 			}
 			Ok(())
 		}
@@ -977,6 +1021,18 @@ fn edit(tree: &Tree, config: &Path) -> Result<u8> {
 	result
 }
 
+/// One line of a pending file. The Setup tab saves an empty limit to mean no limit, which
+/// removes the key.
+fn set_pending(doc: &mut Doc, key: &str, value: &str) -> Result<()> {
+	if value.trim().is_empty() && int_minimum(key).is_some() {
+		if doc.get(key)?.is_some() {
+			doc.unset(key)?;
+		}
+		return Ok(());
+	}
+	doc.set(key, value)
+}
+
 /// What a pending file would change: (key, value now, value after). Secrets are named, and
 /// their values hidden.
 fn pending_changes(live: &Doc, pending: &str) -> Result<Vec<(String, String, String)>> {
@@ -988,8 +1044,8 @@ fn pending_changes(live: &Doc, pending: &str) -> Result<Vec<(String, String, Str
 		};
 		let value = unquote(strip_comment(line.split_once('=').map(|(_, v)| v).unwrap_or("")));
 		let before = live.get(key)?.unwrap_or_else(|| "(default)".to_string());
-		after.set(key, &value)?;
-		let now = after.get(key)?.unwrap_or_default();
+		set_pending(&mut after, key, &value)?;
+		let now = after.get(key)?.unwrap_or_else(|| "(default)".to_string());
 		if before == now {
 			continue;
 		}
@@ -1117,10 +1173,10 @@ fn apply(tree: &Tree, config: &Path) -> Result<u8> {
 			));
 		}
 		let before = doc.get(key)?.unwrap_or_else(|| "(default)".to_string());
-		doc.set(key, &value)?;
+		set_pending(&mut doc, key, &value)?;
 		changes.push(format!(
 			"  {key}: {before} -> {}",
-			doc.get(key)?.unwrap_or_default()
+			doc.get(key)?.unwrap_or_else(|| "(default)".to_string())
 		));
 	}
 	if changes.is_empty() {
@@ -1351,6 +1407,69 @@ mod tests {
 			err.downcast_ref::<Failure>().unwrap().why.contains("web.auth"),
 			"a near miss is suggested"
 		);
+	}
+
+	#[test]
+	fn resource_limits_are_settable_and_checked() {
+		let mut doc = Doc::parse(SAMPLE);
+		doc.set("web.maxProjectsPerUser", "1").unwrap();
+		doc.set("web.allowParallelJobRuns", "false").unwrap();
+		doc.set("web.maxCpusPerJob", "64").unwrap();
+		doc.set("web.maxGpusPerJob", "0").unwrap();
+		doc.set("web.maxCpusPerGpu", "12").unwrap();
+		doc.set("web.maxMemoryGiBPerCpu", "8").unwrap();
+		let text = doc.render();
+		assert!(text.contains("maxCpusPerJob = 64\n"), "{text}");
+		assert!(text.contains("maxGpusPerJob = 0\n"), "{text}");
+		assert!(text.contains("allowParallelJobRuns = false\n"), "{text}");
+
+		let before = doc.clone();
+		for (key, value) in [
+			("web.maxCpusPerJob", "lots"),
+			("web.maxCpusPerJob", "0"),
+			("web.maxGpusPerJob", "-1"),
+			("web.maxCpusPerGpu", "0"),
+			("web.maxMemoryGiBPerCpu", "0"),
+			("web.maxProjectsPerUser", "0"),
+			("web.allowParallelJobRuns", "no"),
+		] {
+			assert!(doc.set(key, value).is_err(), "{key}={value}");
+		}
+		assert_eq!(doc, before);
+		let err = doc.set("web.maxCpusPerJob", "0").unwrap_err();
+		assert!(
+			err.downcast_ref::<Failure>().unwrap().what.contains("at least 1"),
+			"the minimum is named"
+		);
+	}
+
+	#[test]
+	fn a_pending_empty_limit_removes_it() {
+		let mut live = Doc::parse(SAMPLE);
+		live.set("web.maxCpusPerJob", "64").unwrap();
+		let pending =
+			"# user = admin\nweb.maxCpusPerJob = \"\"\nweb.maxGpusPerJob = \"2\"\nweb.maxCpusPerGpu = \"\"\n";
+		let changes = pending_changes(&live, pending).unwrap();
+		assert_eq!(
+			changes,
+			vec![
+				(
+					"web.maxCpusPerJob".to_string(),
+					"64".to_string(),
+					"(default)".to_string()
+				),
+				(
+					"web.maxGpusPerJob".to_string(),
+					"(default)".to_string(),
+					"2".to_string()
+				),
+			],
+			"an empty limit that is already unset changes nothing"
+		);
+		let mut doc = live.clone();
+		set_pending(&mut doc, "web.maxCpusPerJob", "").unwrap();
+		assert_eq!(doc.get("web.maxCpusPerJob").unwrap(), None);
+		assert!(set_pending(&mut doc, "web.maxGpusPerJob", "lots").is_err());
 	}
 
 	#[test]

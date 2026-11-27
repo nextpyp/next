@@ -1,10 +1,13 @@
 package edu.duke.bartesaghi.micromon.views.admin
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.components.LabeledToggle
+import edu.duke.bartesaghi.micromon.components.labeledToggle
 import edu.duke.bartesaghi.micromon.errorMessage
 import edu.duke.bartesaghi.micromon.loading
 import edu.duke.bartesaghi.micromon.services.PendingChange
 import edu.duke.bartesaghi.micromon.services.Services
+import edu.duke.bartesaghi.micromon.services.SetupLimit
 import edu.duke.bartesaghi.micromon.services.SetupStatus
 import io.kvision.core.Container
 import io.kvision.form.text.Text
@@ -105,6 +108,66 @@ class AdminSetupTab(val elem: Container) {
 								errorMessage(t)
 							}
 						}
+					}
+				}
+
+				showLimits(status.limits)
+			}
+		}
+	}
+
+	private fun Container.showLimits(limits: List<SetupLimit>) {
+		if (limits.isEmpty()) {
+			return
+		}
+		div(classes = setOf("admin-card", "admin-setup-form")) {
+			h3("Resource limits")
+			p(
+				"Limits for a shared site. Users with the Admin permission are not limited." +
+				" Leave a number empty for no limit. A job that asks for more is refused with a message that names the limit."
+			)
+
+			// start from the saved value when one is waiting, so a second visit shows what will apply
+			val fields = limits.map { limit ->
+				val shown = limit.pending ?: limit.value
+				val waiting = limit.pending != null && limit.pending != limit.value
+				val note = if (waiting) {
+					" Saved, waiting for nextpyp config apply. Now: ${limit.value.ifEmpty { "no limit" }}."
+				} else {
+					""
+				}
+				val input: () -> String = if (limit.isBool) {
+					val toggle: LabeledToggle = labeledToggle(value = shown == "true", label = limit.label)
+					p(limit.help + note, classes = setOf("admin-meta"))
+					({ toggle.value.toString() })
+				} else {
+					val text: Text = text(value = shown.ifEmpty { null }) {
+						label = limit.label
+						placeholder = "no limit"
+					}
+					p(limit.help + note, classes = setOf("admin-meta"))
+					({ text.value?.trim().orEmpty() })
+				}
+				Triple(limit, shown, input)
+			}
+
+			button("Save resource limits", "fas fa-save").onClick {
+				val changes = fields
+					.filter { (_, shown, input) -> input() != shown }
+					.map { (limit, _, input) -> PendingChange(limit.key, input()) }
+				if (changes.isEmpty()) {
+					Alert.show(caption = "Nothing changed", text = "The limits are as shown.")
+					return@onClick
+				}
+				AppScope.launch {
+					try {
+						Services.admin.savePendingConfig(changes)
+						Alert.show(
+							caption = "Saved",
+							text = "Run nextpyp config apply, then nextpyp restart."
+						)
+					} catch (t: Throwable) {
+						errorMessage(t)
 					}
 				}
 			}

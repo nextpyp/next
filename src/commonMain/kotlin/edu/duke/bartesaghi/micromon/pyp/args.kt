@@ -259,6 +259,15 @@ class Arg(
 		}
 
 	fun withCondition(condition: ArgCondition?): Arg =
+		copy(condition = condition)
+
+	fun withMax(max: Double?): Arg =
+		copy(max = max)
+
+	private fun copy(
+		condition: ArgCondition? = this.condition,
+		max: Double? = this.max,
+	): Arg =
 		Arg(
 			groupId = groupId,
 			argId = argId,

@@ -15,6 +15,7 @@ import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ClusterMode
 import edu.duke.bartesaghi.micromon.services.ContainerFetch
 import edu.duke.bartesaghi.micromon.services.StreamLog
+import edu.duke.bartesaghi.micromon.sessions.Session
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -309,6 +310,9 @@ interface Cluster {
 			// but wait until at least after the submission event went out, so failures here can be shown in the UI
 			instance.validate(clusterJob)
 
+			// apply the site's per-job CPU and GPU limits, if any
+			applyResourceCap(clusterJob)
+
 			// write the container launcher script, if needed
 			containerizeScript.createIfNeeded {
 				containerizeScript.path.writeString(Container.launchScript())
@@ -400,6 +404,53 @@ interface Cluster {
 			)
 
 			return clusterJobId
+		}
+
+		/**
+		 * Refuses a job one of whose elements alone breaks a site limit,
+		 * and limits how many elements of an array run at once so they stay within the limits together.
+		 */
+		private fun applyResourceCap(clusterJob: ClusterJob) {
+
+			val cap = ResourceCap.from(Config.instance.web)
+				?: return
+			if (clusterJob.ownerIsAdmin()) {
+				return
+			}
+
+			val request = try {
+				ResourceRequest.parse(clusterJob.argsParsed)
+			} catch (t: IllegalArgumentException) {
+				throw ClusterJob.ValidationFailedException(t)
+			}
+
+			val problems = cap.problems(request)
+			if (problems.isNotEmpty()) {
+				throw ClusterJob.ValidationFailedException(problems.joinToString("\n"))
+			}
+
+			clusterJob.commands.arraySize?.let { arraySize ->
+				clusterJob.arrayThrottle = cap.throttle(request, arraySize, clusterJob.commands.bundleSize)
+			}
+		}
+
+		/** Users with the Admin permission are not held to the site's resource limits. */
+		private fun ClusterJob.ownerIsAdmin(): Boolean {
+
+			// without logins, everyone is the administrator
+			if (!Config.instance.web.auth.hasUsers) {
+				return true
+			}
+
+			val userId = when (val owner = findOwner()) {
+				is ClusterJobOwner.Job -> owner.job.userId
+				is ClusterJobOwner.Session -> owner.session.userId
+				is ClusterJobOwner.SessionExport -> runCatching { Session.fromId(owner.export.sessionId) }.getOrNull()?.userId
+				is ClusterJobOwner.Transfer -> owner.transfer.userId
+				null -> null
+			} ?: return false
+
+			return Database.instance.users.getUser(userId)?.isAdmin == true
 		}
 
 		suspend fun started(clusterJobId: String, arrayId: Int?) {

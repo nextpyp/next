@@ -139,7 +139,24 @@ data class SetupStatus(
 	val latestVersion: String?,
 	val fetchState: String?,
 	val pendingConfig: Boolean,
-	val items: List<SetupItem>
+	val items: List<SetupItem>,
+	/** Resource limits for shared sites, editable from the Setup tab. */
+	val limits: List<SetupLimit> = emptyList()
+)
+
+/** One resource limit in the [web] section of config.toml, as the Setup tab shows it. */
+@Serializable
+data class SetupLimit(
+	/** Full config key, eg web.maxCpusPerJob */
+	val key: String,
+	val label: String,
+	val help: String,
+	/** True for an on/off setting, false for a whole number where empty means no limit */
+	val isBool: Boolean,
+	/** The value the website runs with now. Empty for no limit. */
+	val value: String,
+	/** The value saved on the Setup tab and waiting for nextpyp config apply, if any */
+	val pending: String?
 )
 
 
