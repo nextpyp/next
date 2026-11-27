@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.auth.dir
 import edu.duke.bartesaghi.micromon.cluster.slurm.TemplateEngine
 import edu.duke.bartesaghi.micromon.linux.Filesystem
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
+import edu.duke.bartesaghi.micromon.linux.userprocessor.createDirsIfNeededAs
 import edu.duke.bartesaghi.micromon.linux.userprocessor.globCountAsOrNull
 import edu.duke.bartesaghi.micromon.linux.userprocessor.globListAsOrNull
 import edu.duke.bartesaghi.micromon.linux.userprocessor.listFolderFastAs
@@ -187,6 +188,10 @@ actual class FormService : IFormService, Service {
 		val user = call.authOrThrow()
 
 		val paths = user.allowedRoots()
+
+		// the user's folder is otherwise made only with their first project,
+		// so make it here, or the home button opens a folder that doesn't exist
+		user.dir().createDirsIfNeededAs(user.osUsername)
 
 		return FileBrowserInit(
 			dataDirs = FileBrowserEntries(
