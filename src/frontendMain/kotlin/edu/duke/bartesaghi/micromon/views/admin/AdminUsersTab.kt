@@ -327,7 +327,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 		Confirm.show(
 			"Delete password for user ${user.id}?",
 			"This user will no longer be able to login using their password."
-				+ " An administrator must create a one-time login link for anyone to access this account."
+				+ " An administrator must create a set-password link before anyone can access this account."
 		) {
 			deletePassword(user)
 		}
@@ -335,22 +335,23 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 
 	private fun showLoginLinkForm(user: User) {
 		Modal(
-			caption = "One-time login link",
+			caption = "Set-password link",
 			escape = true,
 			closeButton = true,
 			classes = setOf("admin-popup", "admin-login-link-popup")
 		).apply {
 
-			p("Create a one-time link anyone can use to log into this user's account.")
-			p("Make sure to only share this link with the intended recipient.")
-			p("After the link is used once, it can't be used again.")
-			p("A link stays valid until it is used. Generating a new link does not cancel older ones.")
+			p("Create a link that lets this user choose a password. Setting the password signs them in.")
+			p("Anyone with the link can set the password, even if the account already has one,"
+				+ " so only share it with the intended recipient.")
+			p("A link stays valid until a password is set with it. Generating a new link does not cancel older ones.")
+			p("Setting a password cancels the user's other links and signs them out of all other browsers.")
 
 			lateinit var generate: Button
 			lateinit var copyText: CopyText
 			div(classes = setOf("login-link-actions")) {
 				generate = button("Generate")
-				copyText = CopyText(toast = "Copied login link to the clipboard")
+				copyText = CopyText(toast = "Copied the link to the clipboard")
 					.also { add(it) }
 			}
 
@@ -368,8 +369,8 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 
 			revoke.onClick {
 				Confirm.show(
-					"Revoke login links for user ${user.id}?",
-					"Every unused login link for this user will stop working,"
+					"Revoke links for user ${user.id}?",
+					"Every unused set-password link for this user will stop working,"
 						+ " and they will be signed out of all browsers."
 				) {
 					AppScope.launch {
@@ -384,7 +385,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						copyText.valueText.value = null
 						Alert.show(
 							caption = "Success",
-							text = "The login links for user ${user.id} have been revoked"
+							text = "The links for user ${user.id} have been revoked"
 						)
 					}
 				}
@@ -458,7 +459,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 								}
 
 								button("", icon = "fas fa-sign-in-alt").apply {
-									title = "Create a one-time login link for this user"
+									title = "Create a set-password link for this user"
 									enabled = info.authType.hasUsers
 								}.onClick {
 									showLoginLinkForm(user)

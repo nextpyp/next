@@ -184,14 +184,15 @@ object AuthService {
 				)
 			}
 
-			// allow logging in with a one-time link from an administrator
+			// A link from an administrator opens the page where the user chooses a password.
+			// The link never signs anyone in by itself: only setting the password does.
 			get("token/{userId}/{encodedToken}") handler@{
 
 				// if there's no password auth, return a 404
 				if (Config.instance.web.auth != AuthType.Login) {
 					call.respondAuthPage(
-						title = "Link logins disabled",
-						message = "One-time login links are not enabled on this server.",
+						title = "Password links disabled",
+						message = "Set-password links are not enabled on this server.",
 						status = HttpStatusCode.NotFound
 					)
 					return@handler
@@ -200,22 +201,15 @@ object AuthService {
 				val userId = call.parameters.getOrFail("userId")
 				val encodedToken = call.parameters.getOrFail("encodedToken")
 
-				// authenticate the token
-				val token = encodedToken.base62Decode()
-				if (verifyLoginToken(userId, token)) {
+				// Check the token, but leave it in place: it is used up when the password is set.
+				// That way, a mail scanner or a closed tab doesn't cost the user their link.
+				if (verifyLoginToken(userId, encodedToken.base62DecodeOrNull())) {
 
-					// consume this token (it's only one-time use)
-					revokeLoginToken(userId, token)
-
-					// login the user
-					val user = Database.instance.users.getUser(userId)
-						?: throw RuntimeException("couldn't find authenticated user: $userId")
-					call.login(user)
-
-					// yatta!!
+					// The app decodes the user id with decodeURIComponent, which doesn't read + as a space
+					val encodedUserId = userId.urlEncode().replace("+", "%20")
 					call.respondRedirect(
 						permanent = false,
-						url = "/#/account"
+						url = "/#/pw/link/$encodedUserId/$encodedToken"
 					)
 
 				} else {
@@ -224,8 +218,66 @@ object AuthService {
 
 					// respond with HTTP 401 unauthorized
 					call.respondAuthPage(
-						title = "Login unsuccessful",
-						message = "This login link is invalid or has already been used. Ask an administrator for a new link.",
+						title = "Link not valid",
+						message = "$LOGIN_LINK_INVALID Ask an administrator for a new link.",
+						status = HttpStatusCode.Unauthorized
+					)
+				}
+			}
+
+			// set the password for the user a link was made for, then sign them in
+			post("setpw/link") handler@{
+
+				// if there's no password auth, return a 404
+				if (Config.instance.web.auth != AuthType.Login) {
+					call.respondText("fail",
+						contentType = ContentType.Text.Plain,
+						status = HttpStatusCode.NotFound
+					)
+					return@handler
+				}
+
+				var userId: String? = null
+				try {
+
+					// read the link's user and token from the form
+					val multipart = call.receiveMultipart()
+					val linkUserId = (multipart.readPart() as? PartData.FormItem)
+						?.value
+						?: throw BadRequestException("malformed request")
+					userId = linkUserId
+					val encodedToken = (multipart.readPart() as? PartData.FormItem)
+						?.value
+						?: throw BadRequestException("malformed request")
+
+					// read the new password
+					// try to keep it in memory for as little as possible
+					val newpwPart = (multipart.readPart() as? PartData.FileItem)
+						?: throw BadRequestException("malformed request")
+					val user = Password(newpwPart.provider).use { pw ->
+						setPasswordWithLoginToken(
+							linkUserId,
+							encodedToken.base62DecodeOrNull(),
+							pw,
+							Config.instance.web.minPasswordLength
+						)
+					}
+
+					// drop whatever session this browser had before, then sign in as the link's user
+					call.logout()
+					call.login(user)
+
+					call.respondText("success",
+						contentType = ContentType.Text.Plain
+					)
+
+				} catch (ex: AuthException) {
+
+					Backend.log.info("Unsuccessful attempt to set a password by link for user $userId, reason: ${ex.msg}")
+
+					// respond with HTTP 4o1 unauthorized
+					call.respondText(ex.message ?: "(unknown error)",
+						contentType = ContentType.Text.Plain,
 						status = HttpStatusCode.Unauthorized
 					)
 				}
@@ -276,13 +328,7 @@ object AuthService {
 
 					// set the new password
 					Password(newpwPart.provider).use { pw ->
-
-						// enforce password restrictions
-						if (pw.len() < Config.instance.web.minPasswordLength) {
-							throw AuthException("New password must be at least ${Config.instance.web.minPasswordLength} characters long")
-						}
-
-						Database.instance.users.setPasswordHash(user.id, pw.hash())
+						setNewPassword(user.id, pw, Config.instance.web.minPasswordLength)
 					}
 
 					// update the session cookie
@@ -307,6 +353,14 @@ object AuthService {
 		}
 	}
 }
+
+/** A token that isn't valid base62 can't match anything, so treat it as no token at all. */
+private fun String.base62DecodeOrNull(): ByteArray? =
+	try {
+		base62Decode()
+	} catch (t: Throwable) {
+		null
+	}
 
 /** Simple HTML page matching the app's flat chrome, for rare non-SPA auth responses. */
 private suspend fun ApplicationCall.respondAuthPage(

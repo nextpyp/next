@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
+import edu.duke.bartesaghi.micromon.views.admin.Admin
+import js.decodeURIComponent
 import kotlinext.js.jsObject
 import io.kvision.jquery.JQueryAjaxSettings
 import io.kvision.jquery.jQuery
@@ -20,7 +22,16 @@ fun Widget.onGoToSetPassword() {
 	onGo(SetPasswordView.path())
 }
 
-class SetPasswordView : View {
+/**
+ * Lets a user choose a password.
+ *
+ * Usually the user is signed in and changing their own password.
+ * With a [loginLink] from an administrator, nobody is signed in yet:
+ * the link's token authorizes the change, and setting the password signs the user in.
+ */
+class SetPasswordView(private val loginLink: LoginLink? = null) : View {
+
+	class LoginLink(val userId: String, val token: String)
 
 	companion object : Routed {
 
@@ -28,23 +39,61 @@ class SetPasswordView : View {
 			routing.register("^${path()}$") {
 				viewport.setView(SetPasswordView())
 			}
+			// the server sends set-password links here, see the `auth/token` route in AuthService
+			routing.registerParams("^${path()}/link/($urlToken)/($urlToken)$") { userId, token ->
+				viewport.setView(SetPasswordView(LoginLink(decodeURIComponent(userId), token)))
+			}
 		}
 
 		fun path() = "/pw"
+
+		private const val boundary = "AaB03x"
+
+		// Make a multipart encoding for forms with uploaded files, see HTTP spec:
+		// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
+		// HTTP requires CR LF line endings
+
+		private fun formField(name: String, value: String): String =
+			"--$boundary\r\n" +
+			"Content-Disposition: form-data; name=\"$name\"\r\n" +
+			"\r\n" +
+			"$value\r\n"
+
+		/**
+		 * Upload passwords as "files" so the JVM backend can
+		 * read the password into a byte/char buffer instead of a String object.
+		 * Putting passwords into String objects has known security flaws due to the
+		 * immutability and caching of JVM strings.
+		 */
+		private fun formFile(name: String, value: String): String =
+			"--$boundary\r\n" +
+			"Content-Disposition: form-data; name=\"$name\"; filename=\"$name.txt\"\r\n" +
+			"Content-Type: text/plain\r\n" +
+			"\r\n" +
+			"$value\r\n"
+
+		private fun formBody(vararg parts: String): String =
+			parts.joinToString("") + "--$boundary--"
 	}
 
 	override val routed = Companion
 	override val elem = Div(classes = setOf("dock-page", "pw"))
 
+	// a link user isn't signed in yet, so don't show whoever else might be signed in on this browser
+	override val showsUserChrome = loginLink == null
+
 	override fun init(viewport: Viewport) {
 
 		// update the navbar
-		viewport.navbarElem.apply {
-			navex {
-				navLink("Your Account", icon = "fas fa-user")
-					.onGoToYourAccount()
-				navLink("Set Password", icon = "fas fa-key")
-					.onGoToSetPassword()
+		// a link user has nowhere else to go until the password is set
+		if (loginLink == null) {
+			viewport.navbarElem.apply {
+				navex {
+					navLink("Your Account", icon = "fas fa-user")
+						.onGoToYourAccount()
+					navLink("Set Password", icon = "fas fa-key")
+						.onGoToSetPassword()
+				}
 			}
 		}
 
@@ -56,8 +105,20 @@ class SetPasswordView : View {
 		bar.h1("Set Password")
 		val content = elem.div(classes = setOf("block-view-content"))
 
-		if (session != null) {
-			content.pwForm(session)
+		if (loginLink != null) {
+			content.pwForm(
+				lead = "Choose a password for the account ${loginLink.userId}. You will be signed in once it is set.",
+				askOldPassword = false
+			)
+		} else if (session != null) {
+			content.pwForm(
+				lead = if (session.haspw) {
+					"Choose a new password for your account."
+				} else {
+					"Set a password for your account."
+				},
+				askOldPassword = session.haspw
+			)
 		} else {
 			content.gateMessage(
 				icon = "fas fa-lock",
@@ -70,20 +131,13 @@ class SetPasswordView : View {
 		}
 	}
 
-	private fun Container.pwForm(session: User.Session) {
+	private fun Container.pwForm(lead: String, askOldPassword: Boolean) {
 
 		div(classes = setOf("auth-panel")) {
 
-			p(
-				if (session.haspw) {
-					"Choose a new password for your account."
-				} else {
-					"Set a password for your account."
-				},
-				classes = setOf("auth-lead")
-			)
+			p(lead, classes = setOf("auth-lead"))
 
-			val oldpwText = if (session.haspw) {
+			val oldpwText = if (askOldPassword) {
 				password {
 					label = "Old Password"
 				}
@@ -109,32 +163,26 @@ class SetPasswordView : View {
 					return@click
 				}
 
-				// Upload the passwords as "files" so the JVM backend can
-				// read the password into a byte/char buffer instead of a String object.
-				// Putting passwords into String objects has known security flaws due to the
-				// immutability and caching of JVM strings.
+				val newpw = newpw1Text.value ?: ""
+
 				jQuery.ajax(jsObject<JQueryAjaxSettings> {
-					url = "/auth/setpw"
 					method = "POST"
-					contentType = "multipart/form-data; boundary=AaB03x"
+					contentType = "multipart/form-data; boundary=$boundary"
 					processData = false
-					// make a multipart encoding for forms with uploaded files, see HTTP spec:
-					// https://www.w3.org/TR/html401/interact/forms.html#h-17.13.4
-					data = """
-						|--AaB03x
-						|Content-Disposition: form-data; name="oldPassword"; filename="oldPassword.txt"
-						|Content-Type: text/plain
-						|
-						|${oldpwText?.value ?: ""}
-						|--AaB03x
-						|Content-Disposition: form-data; name="newPassword"; filename="newPassword.txt"
-						|Content-Type: text/plain
-						|
-						|${newpw1Text.value ?: ""}
-						|--AaB03x--
-					""".trimMargin()
-						// HTTP requires CR LF line endings
-						.replace("\n", "\r\n")
+					if (loginLink != null) {
+						url = "/auth/setpw/link"
+						data = formBody(
+							formField("userId", loginLink.userId),
+							formField("token", loginLink.token),
+							formFile("newPassword", newpw)
+						)
+					} else {
+						url = "/auth/setpw"
+						data = formBody(
+							formFile("oldPassword", oldpwText?.value ?: ""),
+							formFile("newPassword", newpw)
+						)
+					}
 				}).then(
 					doneCallback = { response, status, xhr ->
 
@@ -143,14 +191,23 @@ class SetPasswordView : View {
 						newpw1Text.value = null
 						newpw2Text.value = null
 
-						Alert.show(
-							caption = "Success",
-							text = "Password changed successfully!"
-						)
+						if (loginLink != null) {
+
+							// the server just signed us in:
+							// clear any caches containing any login info, then go into the app
+							Admin.info.clear()
+							routing.go(YourAccountView.path())
+
+						} else {
+							Alert.show(
+								caption = "Success",
+								text = "Password changed successfully!"
+							)
+						}
 					},
 					failCallback = { xhr, status, error ->
 						Alert.show(
-							caption = "Password change failed",
+							caption = if (loginLink != null) "Couldn't set the password" else "Password change failed",
 							text = xhr.responseText
 						)
 					}

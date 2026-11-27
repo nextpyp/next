@@ -90,11 +90,56 @@ fun revokeLoginToken(userId: String, token: ByteArray) {
 
 /**
  * Revokes every login token for the user.
- * One-time login links and browser sessions share one token list,
+ * Set-password links and browser sessions share one token list,
  * so this cancels all unused links and also signs the user out everywhere.
  */
 fun revokeAllLoginTokens(userId: String) {
 	Database.instance.users.clearTokenHashes(userId)
+}
+
+
+/**
+ * Saves a new password for the user, after checking it against the minimum length.
+ * Assumes the caller has already decided the user may change this password.
+ */
+fun setNewPassword(userId: String, password: Password, minLength: Int) {
+	if (password.len() < minLength) {
+		throw AuthException("New password must be at least $minLength characters long")
+	}
+	Database.instance.users.setPasswordHash(userId, password.hash())
+}
+
+const val LOGIN_LINK_INVALID = "This link is invalid, or a password has already been set with it."
+
+/**
+ * Sets the password for the user a login link was made for, and returns that user.
+ * The link's token is the only credential needed, so this replaces any existing password.
+ *
+ * Once the password is saved, every login token for the user is revoked.
+ * That ends this link, any other unused links, and any open browser sessions,
+ * so the caller must create a new session for the user afterwards.
+ *
+ * A rejected password leaves the token alone, so the user can try again with the same link.
+ */
+fun setPasswordWithLoginToken(userId: String, token: ByteArray?, password: Password, minLength: Int): User {
+
+	if (!verifyLoginToken(userId, token)) {
+		throw AuthException(LOGIN_LINK_INVALID)
+	}
+	val user = Database.instance.users.getUser(userId)
+		?: throw AuthException(LOGIN_LINK_INVALID)
+
+	// demo users never get to choose a password
+	if (user.isDemo) {
+		throw AuthException("denied")
+	}
+
+	setNewPassword(userId, password, minLength)
+	revokeAllLoginTokens(userId)
+
+	// read the user again, to pick up the new password flag
+	return Database.instance.users.getUser(userId)
+		?: throw AuthException(LOGIN_LINK_INVALID)
 }
 
 

@@ -6396,7 +6396,7 @@ div.admin-popup h1 {
 	font-size: 140%;
 }
 
-/* One-time login link: space Generate above the copy-text row */
+/* Set-password link: space Generate above the copy-text row */
 .admin-login-link-popup .login-link-actions {
 	display: flex;
 	flex-direction: column;
