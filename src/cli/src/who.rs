@@ -142,8 +142,6 @@ pub fn as_owner(tree: &Tree, work: impl FnOnce() -> Result<String>) -> Result<St
 }
 
 /// Service-side work, by name: it can be asked of the root side of a split command.
-// The snapshot is the first service-side work that crosses the split; others will join it.
-#[allow(clippy::enum_variant_names)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceOp {
 	/// Look at the database before a snapshot is planned (snap.rs).
@@ -163,6 +161,11 @@ pub enum ServiceOp {
 	SnapDropPartial {
 		from_version: String,
 	},
+	/// Stop the website's Apptainer instance, which only its account may (svc.rs: a website
+	/// started outside its unit is not stopped by stopping the unit).
+	StopInstance,
+	/// Stop the website's processors that run outside its unit (svc.rs).
+	StopProcessors,
 }
 
 impl ServiceOp {
@@ -177,6 +180,8 @@ impl ServiceOp {
 			ServiceOp::SnapDropPartial { from_version } => {
 				vec!["snap-drop-partial".into(), from_version.clone()]
 			}
+			ServiceOp::StopInstance => vec!["stop-instance".into()],
+			ServiceOp::StopProcessors => vec!["stop-processors".into()],
 		}
 	}
 
@@ -197,13 +202,19 @@ impl ServiceOp {
 			["snap-drop-partial", v] => ServiceOp::SnapDropPartial {
 				from_version: v.to_string(),
 			},
+			["stop-instance"] => ServiceOp::StopInstance,
+			["stop-processors"] => ServiceOp::StopProcessors,
 			_ => return None,
 		})
 	}
 
 	/// Do it, as the service account.
 	fn run(&self, side: &ServiceSide) -> Result<String> {
-		crate::snap::run_op(self, side)
+		match self {
+			ServiceOp::StopInstance => crate::svc::stop_instance_as_me(),
+			ServiceOp::StopProcessors => crate::svc::stop_processors_as_me(&side.local.join("sock")),
+			_ => crate::snap::run_op(self, side),
+		}
 	}
 }
 
@@ -397,6 +408,8 @@ mod tests {
 			ServiceOp::SnapDropPartial {
 				from_version: "legacy".into(),
 			},
+			ServiceOp::StopInstance,
+			ServiceOp::StopProcessors,
 		] {
 			let words = op.encode();
 			assert!(words.iter().all(|w| actor::safe_arg(w)), "{words:?}");

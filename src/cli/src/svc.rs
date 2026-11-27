@@ -14,6 +14,7 @@ use anyhow::{Context, Result};
 use crate::actor;
 use crate::failure::{exit, Failure};
 use crate::fsx;
+use crate::hooks;
 use crate::proc;
 use crate::timings::{self, Timing};
 use crate::tree::{self, Tree};
@@ -217,8 +218,9 @@ impl<'a> Service<'a> {
 			} else {
 				None
 			};
+			// A pid in a socket's name may since belong to anything: only a live processor counts.
 			if let Some(pid) = pid {
-				if Path::new("/proc").join(pid.to_string()).exists() {
+				if is_processor(pid) {
 					return Some(entry.path());
 				}
 			}
@@ -286,6 +288,10 @@ impl<'a> Service<'a> {
 			)
 			.into());
 		}
+		if self.backend != Backend::Direct {
+			self.stop_stray_instance()?;
+			self.stop_stray_processors()?;
+		}
 		let started = Instant::now();
 		let mut spinner = ui::Spinner::new("Waiting for the website to stop", limit);
 		while let Some(why) = self.running_because() {
@@ -295,7 +301,10 @@ impl<'a> Service<'a> {
 					exit::PREFLIGHT,
 					"nextPYP did not stop.",
 					format!("After {}, {why}.", ui::human_duration(limit)),
-					"Nothing was changed. Stop it by hand (systemctl stop nextPYP, or nextpyp stop), then run the same command again.",
+					format!(
+						"Nothing was changed. Stop it by hand ({}), then run the same command again.",
+						self.stop_by_hand()
+					),
 				)
 				.into());
 			}
@@ -304,6 +313,103 @@ impl<'a> Service<'a> {
 		}
 		spinner.finish();
 		Ok(())
+	}
+
+	/// The website's instance after its unit was stopped. systemd ends every process of a unit
+	/// when it stops it, so an instance that is still there was started outside the unit: by
+	/// hand, or by an older release. Stopping the unit does not stop it; its account must.
+	fn stop_stray_instance(&self) -> Result<()> {
+		let Some(pid) = self.instance_pid() else {
+			return Ok(());
+		};
+		if pid != 0 && pid_in_our_unit(pid) {
+			// Still the unit's, on its way down.
+			return Ok(());
+		}
+		let account = self
+			.tree
+			.service_account()
+			.unwrap_or_else(|| "the website's account".to_string());
+		let from = pid_cgroup(pid)
+			.filter(|c| c.contains("/session-") && c.ends_with(".scope"))
+			.map(|_| " from a login session")
+			.unwrap_or("");
+		ui::say(&format!(
+			"The website runs outside {}: its Apptainer instance (pid {pid}, as {account}) was started{from}, so stopping the unit does not stop it. Stopping the instance as {account}.",
+			self.unit_name()
+		));
+		crate::who::as_service(self.tree, crate::who::ServiceOp::StopInstance).map_err(|err| {
+			Failure::new(
+				exit::PREFLIGHT,
+				"nextPYP did not stop.",
+				format!(
+					"Its instance runs outside {}, and stopping it failed: {err:#}",
+					self.unit_name()
+				),
+				format!(
+					"Nothing was changed. Stop it by hand ({}), then run the same command again.",
+					self.stop_by_hand()
+				),
+			)
+		})?;
+		Ok(())
+	}
+
+	/// The website's processors after its unit was stopped: a host processor started with a
+	/// website outside the unit outlives it. As with the instance, its account stops it.
+	fn stop_stray_processors(&self) -> Result<()> {
+		let strays = stray_processors(&self.tree.local.look().join("sock"));
+		if strays.is_empty() {
+			return Ok(());
+		}
+		let account = self
+			.tree
+			.service_account()
+			.unwrap_or_else(|| "the website's account".to_string());
+		let pids: Vec<String> = strays.iter().map(|(_, pid)| pid.to_string()).collect();
+		ui::say(&format!(
+			"Processors of the website run outside {} (pid {}). Stopping them as {account}.",
+			self.unit_name(),
+			pids.join(", ")
+		));
+		crate::who::as_service(self.tree, crate::who::ServiceOp::StopProcessors).map_err(|err| {
+			Failure::new(
+				exit::PREFLIGHT,
+				"nextPYP did not stop.",
+				format!(
+					"Processors of the website run outside {}: {err:#}",
+					self.unit_name()
+				),
+				format!(
+					"Nothing was changed. Stop them by hand (sudo kill {}), then run the same command again.",
+					pids.join(" ")
+				),
+			)
+		})?;
+		Ok(())
+	}
+
+	fn unit_name(&self) -> String {
+		match self.backend {
+			Backend::User => format!("{USER_UNIT}.service"),
+			_ => format!("{UNIT}.service"),
+		}
+	}
+
+	/// What stops this website by hand: the unit, and an instance outside it.
+	fn stop_by_hand(&self) -> String {
+		let account = self
+			.tree
+			.service_account()
+			.unwrap_or_else(|| "<the website's account>".to_string());
+		let unit = match self.backend {
+			Backend::Systemd => format!("sudo systemctl stop {UNIT}"),
+			Backend::User => format!("systemctl --user stop {USER_UNIT}"),
+			Backend::Direct => "nextpyp stop".to_string(),
+		};
+		format!(
+			"{unit}; and outside it: sudo -u {account} apptainer instance stop {INSTANCE}, sudo pkill -u {account} -x host-processor"
+		)
 	}
 
 	/// Start the website. Returns when the start command has returned; health is separate.
@@ -431,6 +537,142 @@ fn last_line(out: &proc::Output) -> String {
 /// copied to sharedExec, where the website reads it.
 /// The copy the website reads is written first, so a failure never leaves the install's flag
 /// saying "on" while the website takes jobs.
+/// Whether a pid is one of our processors: a pid in a socket name can have been reused by
+/// anything, and nothing else is ever signalled.
+pub fn is_processor(pid: u32) -> bool {
+	fs::read_to_string(format!("/proc/{pid}/comm"))
+		.map(|c| {
+			let c = c.trim();
+			c.starts_with("host-processor")
+				|| c.starts_with("user-processor")
+				|| c.starts_with("nextpyp-host")
+		})
+		.unwrap_or(false)
+}
+
+/// Processors named by the sockets of `sockdir` that are alive and not in the website's unit.
+fn stray_processors(sockdir: &Path) -> Vec<(PathBuf, u32)> {
+	let mut out = Vec::new();
+	for entry in fs::read_dir(sockdir).into_iter().flatten().flatten() {
+		let name = entry.file_name().to_string_lossy().into_owned();
+		let pid = name
+			.strip_prefix("host-processor-")
+			.and_then(|r| r.parse::<u32>().ok())
+			.or_else(|| {
+				name.strip_prefix("user-processor-")
+					.and_then(|r| r.split('-').next())
+					.and_then(|p| p.parse::<u32>().ok())
+			});
+		if let Some(pid) = pid {
+			if is_processor(pid) && !pid_in_our_unit(pid) {
+				out.push((entry.path(), pid));
+			}
+		}
+	}
+	out
+}
+
+/// The uid a process runs as, from /proc.
+fn pid_uid(pid: u32) -> Option<u32> {
+	let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+	status
+		.lines()
+		.find_map(|l| l.strip_prefix("Uid:"))
+		.and_then(|rest| rest.split_whitespace().next())
+		.and_then(|u| u.parse().ok())
+}
+
+/// Stop the stray processors that are this account's (who.rs ServiceOp): SIGTERM, then SIGKILL
+/// after 15s, and their sockets go. Err names those that are another account's, or that
+/// would not end.
+pub fn stop_processors_as_me(sockdir: &Path) -> Result<String> {
+	let me = hooks::real_euid();
+	let strays = stray_processors(sockdir);
+	let (mine, others): (Vec<_>, Vec<_>) = strays.into_iter().partition(|(_, pid)| pid_uid(*pid) == Some(me));
+	for (_, pid) in &mine {
+		// SAFETY: a signal to a processor of this account, checked just above.
+		unsafe {
+			libc::kill(*pid as i32, libc::SIGTERM);
+		}
+	}
+	let deadline = Instant::now() + Duration::from_secs(15);
+	while mine.iter().any(|(_, pid)| is_processor(*pid)) && Instant::now() < deadline {
+		std::thread::sleep(Duration::from_millis(200));
+	}
+	for (_, pid) in &mine {
+		if is_processor(*pid) {
+			// SAFETY: as above; it did not end on SIGTERM.
+			unsafe {
+				libc::kill(*pid as i32, libc::SIGKILL);
+			}
+		}
+	}
+	std::thread::sleep(Duration::from_millis(300));
+	let mut left = Vec::new();
+	for (sock, pid) in mine.iter().chain(others.iter()) {
+		if is_processor(*pid) {
+			let who = pid_uid(*pid)
+				.and_then(tree::user_name)
+				.unwrap_or_else(|| "another account".to_string());
+			left.push(format!("pid {pid} ({who})"));
+		} else {
+			let _ = fs::remove_file(sock);
+		}
+	}
+	if left.is_empty() {
+		Ok(String::new())
+	} else {
+		Err(anyhow::anyhow!("still running: {}", left.join(", ")))
+	}
+}
+
+/// The control group of a process, as /proc tells it (cgroup v2: one "0::<path>" line).
+fn pid_cgroup(pid: u32) -> Option<String> {
+	let text = fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+	text.lines()
+		.find_map(|l| l.strip_prefix("0::"))
+		.or_else(|| text.lines().find_map(|l| l.rsplit_once(':').map(|(_, p)| p)))
+		.map(str::to_string)
+}
+
+fn in_unit_cgroup(cgroup: &str) -> bool {
+	cgroup.contains(&format!("/{UNIT}.service")) || cgroup.contains(&format!("/{USER_UNIT}.service"))
+}
+
+fn pid_in_our_unit(pid: u32) -> bool {
+	pid_cgroup(pid).is_some_and(|c| in_unit_cgroup(&c))
+}
+
+/// Whether this process runs as the website's own unit (its ExecStart and ExecStop). Not the
+/// same as INVOCATION_ID being set: every process of any service has that, a terminal or an
+/// editor started by the user's systemd included, and from there `nextpyp start` would start
+/// the website beside its unit instead of asking the unit.
+pub fn inside_own_unit() -> bool {
+	// The fake systemd of the tests has no control groups; its units' processes carry
+	// INVOCATION_ID, and only they.
+	if hooks::persona().is_some() {
+		return std::env::var_os("INVOCATION_ID").is_some();
+	}
+	match fs::read_to_string("/proc/self/cgroup") {
+		Ok(text) => text.lines().any(in_unit_cgroup),
+		Err(_) => std::env::var_os("INVOCATION_ID").is_some(),
+	}
+}
+
+/// `apptainer instance stop` of the website's instance, as this account (who.rs ServiceOp).
+pub fn stop_instance_as_me() -> Result<String> {
+	let out = proc::run(
+		"apptainer",
+		&["instance", "stop", "-t", "60", INSTANCE],
+		Duration::from_secs(90),
+	)?;
+	if out.success() {
+		Ok(String::new())
+	} else {
+		Err(anyhow::anyhow!("{}", last_line(&out)))
+	}
+}
+
 pub fn maintenance_on(tree: &Tree, why: &str) -> Result<()> {
 	let text = format!("who={}\nwhen={}\nwhy={why}\n", tree::current_user(), utc_now());
 	if tree.shared_exec != tree.here && tree.shared_exec.is_dir() {

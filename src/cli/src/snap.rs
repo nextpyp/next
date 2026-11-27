@@ -338,6 +338,7 @@ pub fn run_op(op: &ServiceOp, side: &ServiceSide) -> Result<String> {
 			}
 			Ok(String::new())
 		}
+		_ => Err(anyhow!("that is not snapshot work")),
 	}
 }
 

@@ -218,10 +218,10 @@ fn in_group(group: &str) -> bool {
 		.unwrap_or(false)
 }
 
-/// A person at a shell, on a site a unit manages: the unit does it. systemd marks the
-/// processes it starts with INVOCATION_ID, so the unit's own ExecStart is not routed back.
+/// A person at a shell, on a site a unit manages: the unit does it. Only the unit's own
+/// ExecStart and ExecStop (svc::inside_own_unit) do the work themselves.
 fn route_to_unit(tree: &Tree, action: &str) -> Result<Option<u8>> {
-	if std::env::var_os("INVOCATION_ID").is_some() {
+	if crate::svc::inside_own_unit() {
 		return Ok(None);
 	}
 	let service = Service::detect(tree);
@@ -310,19 +310,6 @@ fn processor_sockets(sockdir: &Path) -> Vec<(PathBuf, u32, bool)> {
 		}
 	}
 	out
-}
-
-/// Whether a pid is one of our processors: a pid in a socket name can have been reused by
-/// anything, and nothing else is ever signalled.
-fn is_processor(pid: u32) -> bool {
-	fs::read_to_string(format!("/proc/{pid}/comm"))
-		.map(|c| {
-			let c = c.trim();
-			c.starts_with("host-processor")
-				|| c.starts_with("user-processor")
-				|| c.starts_with("nextpyp-host")
-		})
-		.unwrap_or(false)
 }
 
 /// Whether this machine has an NVIDIA GPU: the tool, the device node, or the loaded driver
@@ -953,7 +940,7 @@ fn stop_direct(tree: &Tree) -> Result<u8> {
 			if is_user != user_first || !pid_alive(pid) {
 				continue;
 			}
-			if !is_processor(pid) {
+			if !crate::svc::is_processor(pid) {
 				ui::warn(&format!(
 					"pid {pid} is named by a processor socket but is another program now; it was left alone."
 				));
@@ -976,7 +963,7 @@ fn stop_direct(tree: &Tree) -> Result<u8> {
 		let left = instance_pid().is_some()
 			|| processor_sockets(&sockdir)
 				.iter()
-				.any(|(_, pid, _)| pid_alive(*pid) && is_processor(*pid));
+				.any(|(_, pid, _)| pid_alive(*pid) && crate::svc::is_processor(*pid));
 		if !left {
 			break;
 		}
@@ -1192,7 +1179,7 @@ mod tests {
 	#[test]
 	fn only_our_processors_count_as_processors() {
 		// This test process is not one.
-		assert!(!is_processor(std::process::id()));
-		assert!(!is_processor(4_000_000));
+		assert!(!crate::svc::is_processor(std::process::id()));
+		assert!(!crate::svc::is_processor(4_000_000));
 	}
 }
