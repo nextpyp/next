@@ -4,8 +4,7 @@ import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.TabulatorProxy
 import edu.duke.bartesaghi.micromon.services.Services
 import io.kvision.core.Container
-import io.kvision.form.text.TextInput
-import io.kvision.form.text.textInput
+import io.kvision.form.text.text
 import io.kvision.html.*
 import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
@@ -29,22 +28,20 @@ class AdminGroupsTab(val elem: Container) {
 		).apply modal@{
 			AppScope.launch {
 
-				lateinit var nameText: TextInput
-				div(classes = setOf("group-form-actions")) {
-					nameText = textInput {
-						placeholder = "Name"
-						value = group?.name ?: ""
-					}
-					button("Save").onClick addGroup@{
-
-						// get form data
-						val name = nameText.value
-							?: return@addGroup
-
-						onSave(Group(name, group?.id))
-						this@modal.hide()
-					}
+				val nameText = text {
+					label = "Name"
+					value = group?.name ?: ""
 				}
+
+				addButton(Button("Save").onClick addGroup@{
+
+					// get form data
+					val name = nameText.value
+						?: return@addGroup
+
+					onSave(Group(name, group?.id))
+					this@modal.hide()
+				})
 
 				show()
 			}
@@ -127,9 +124,9 @@ class AdminGroupsTab(val elem: Container) {
 				columns = listOf(
 					ColumnDefinition(
 						"",
-						cssClass = "actionsColumn",
+						cssClass = "blocks-table-actions-col",
 						formatterComponentFunction = { _, _, key ->
-							Div().apply {
+							Div(classes = setOf("blocks-table-actions")).apply {
 
 								val group = proxy.resolve(key)
 
@@ -154,7 +151,8 @@ class AdminGroupsTab(val elem: Container) {
 						formatterComponentFunction = { _, _, key ->
 							val group = proxy.resolve(key)
 							Span(group.name)
-						}
+						},
+						sorterFunction = proxy.sorter { it.name.lowercase() }
 					)
 				),
 				pagination = PaginationMode.LOCAL,
@@ -167,11 +165,17 @@ class AdminGroupsTab(val elem: Container) {
 			showGroupForm(null) { add(it) }
 		}
 
-		// layout elements
+		// layout elements: the same sheet, toolbar, and table as the Users tab
 		elem.addCssClass("tab")
-		elem.div {
-			add(proxy.tabulatorOrThrow)
-			add(showAddButton)
+		elem.div(classes = setOf("admin-sheet")) {
+			div(classes = setOf("filter-table", "admin-list-table")) {
+				div(classes = setOf("selection", "admin-list-toolbar")) {
+					div(classes = setOf("admin-list-add")) {
+						add(showAddButton)
+					}
+				}
+				add(this@AdminGroupsTab.proxy.tabulatorOrThrow)
+			}
 		}
 
 		AppScope.launch {

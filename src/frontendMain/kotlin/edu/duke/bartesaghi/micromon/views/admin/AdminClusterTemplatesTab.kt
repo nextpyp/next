@@ -71,7 +71,7 @@ class AdminClusterTemplatesTab(val elem: Container) {
 
 				p(
 					"Pebble template for the SLURM sbatch script. See https://pebbletemplates.io/wiki/guide/basic-usage/",
-					classes = setOf("text-muted")
+					classes = setOf("admin-meta")
 				)
 
 				val saveButton = Button("Save").onClick save@{
@@ -194,9 +194,9 @@ class AdminClusterTemplatesTab(val elem: Container) {
 				columns = listOf(
 					ColumnDefinition(
 						"",
-						cssClass = "actionsColumn",
+						cssClass = "blocks-table-actions-col",
 						formatterComponentFunction = { _, _, key ->
-							Div().apply {
+							Div(classes = setOf("blocks-table-actions")).apply {
 
 								val template = proxy.resolve(key)
 
@@ -224,19 +224,22 @@ class AdminClusterTemplatesTab(val elem: Container) {
 						"Filename",
 						formatterComponentFunction = { _, _, key ->
 							Span(proxy.resolve(key).path)
-						}
+						},
+						sorterFunction = proxy.sorter { it.path.lowercase() }
 					),
 					ColumnDefinition(
 						"Title",
 						formatterComponentFunction = { _, _, key ->
 							Span(proxy.resolve(key).title)
-						}
+						},
+						sorterFunction = proxy.sorter { it.title.lowercase() }
 					),
 					ColumnDefinition(
 						"Description",
 						formatterComponentFunction = { _, _, key ->
 							Span(proxy.resolve(key).description ?: "")
-						}
+						},
+						headerSort = false
 					)
 				),
 				pagination = PaginationMode.LOCAL,
@@ -248,11 +251,21 @@ class AdminClusterTemplatesTab(val elem: Container) {
 			showTemplateForm(null) { add(it) }
 		}
 
+		// layout elements: the same sheet, toolbar, and table as the Users tab
 		elem.addCssClass("tab")
-		elem.div {
-			p("SLURM sbatch templates stored under the configured templates directory.")
-			add(proxy.tabulatorOrThrow)
-			add(showAddButton)
+		elem.div(classes = setOf("admin-sheet")) {
+			p(
+				"SLURM sbatch templates stored under the configured templates directory.",
+				classes = setOf("admin-meta")
+			)
+			div(classes = setOf("filter-table", "admin-list-table")) {
+				div(classes = setOf("selection", "admin-list-toolbar")) {
+					div(classes = setOf("admin-list-add")) {
+						add(showAddButton)
+					}
+				}
+				add(this@AdminClusterTemplatesTab.proxy.tabulatorOrThrow)
+			}
 		}
 
 		AppScope.launch {

@@ -30,6 +30,14 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 
 	private val proxy = TabulatorProxy<User>()
 
+	private val countSpan = Span("", classes = setOf("search-results"))
+
+	private fun updateCount() {
+		val total = proxy.items.size
+		val shown = proxy.items.count { proxy.filter(it) }
+		countSpan.content = "Showing $shown of $total ${if (total == 1) "user" else "users"}"
+	}
+
 	private fun showUserForm(user: User?, onSave: (User, UserProperties) -> Unit) {
 		Modal(
 			caption = if (user == null) {
@@ -236,6 +244,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			// update the table
 			proxy.items = (proxy.items + user)
 				.sortedBy { it.id }
+			updateCount()
 		}
 	}
 
@@ -257,6 +266,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 				.toMutableList()
 				.also { it.add(user) }
 				.sortedBy { it.id }
+			updateCount()
 		}
 	}
 
@@ -274,6 +284,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			// update the table
 			proxy.items = proxy.items
 				.filter { it.id != user.id }
+			updateCount()
 		}
 	}
 
@@ -401,9 +412,6 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 	}
 
 	init {
-		elem.p(
-			"A web account is not a Linux account. Link an operating-system user when that person runs jobs on the cluster. The link applies to projects created from now on."
-		)
 		// make a fancy table to show all the users
 		proxy.tabulator = Tabulator.create(
 			classes = setOf("table"),
@@ -412,9 +420,9 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 				columns = listOf(
 					ColumnDefinition(
 						"",
-						cssClass = "actionsColumn",
+						cssClass = "blocks-table-actions-col",
 						formatterComponentFunction = { _, _, key ->
-							Div().apply {
+							Div(classes = setOf("blocks-table-actions")).apply {
 
 								val user = proxy.resolve(key)
 
@@ -458,7 +466,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 							}
 						},
 						headerSort = false,
-						minWidth = 100
+						minWidth = 150
 					),
 					ColumnDefinition(
 						"User ID",
@@ -480,7 +488,11 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						"Permissions",
 						formatterComponentFunction = { _, _, key ->
 							val user = proxy.resolve(key)
-							Span(user.permissions.joinToString(", ") { it.name })
+							Div(classes = setOf("admin-chips")).apply {
+								for (perm in user.permissions) {
+									span(perm.name, classes = setOf("admin-chip", perm.id))
+								}
+							}
 						},
 						headerSort = false
 					),
@@ -488,7 +500,11 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						"Groups",
 						formatterComponentFunction = { _, _, key ->
 							val user = proxy.resolve(key)
-							Span(user.groups.joinToString(", ") { it.name })
+							Div(classes = setOf("admin-chips")).apply {
+								for (group in user.groups) {
+									span(group.name, classes = setOf("admin-chip"))
+								}
+							}
 						},
 						headerSort = false
 					)
@@ -499,7 +515,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 		)
 
 		// make a text box to search for users
-		val textbox = TextInput(classes = setOf("useridSearch")).apply {
+		val textbox = TextInput(classes = setOf("search-box")).apply {
 			placeholder = "Search by user ID"
 		}
 
@@ -507,13 +523,13 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			options = listOf("" to "All permissions") +
 				User.Permission.values().map { it.id to it.name },
 			value = "",
-			classes = setOf("useridPermissionFilter")
+			classes = setOf("user-filter")
 		)
 
 		val groupSelect = SelectInput(
 			options = listOf("" to "All groups"),
 			value = "",
-			classes = setOf("useridGroupFilter")
+			classes = setOf("user-filter")
 		)
 
 		fun applyFilters() {
@@ -529,6 +545,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 					&& (permission == null || user.hasPermission(permission))
 					&& (groupId == null || user.hasGroup(groupId))
 			}
+			updateCount()
 		}
 
 		textbox.onEvent {
@@ -548,28 +565,43 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			}
 		}
 
-		// show disclaimer in Auth=None + dev mode
-		if (!info.authType.hasUsers && info.debug) {
-			elem.div(classes = setOf("empty")) {
-				p("""
-						|Authentication is currently disabled, but development mode is on.
-						|You will be able to create and edit users for testing,
-						|but you can't use any of the users to log in,
-						|and you will always be the Aministrator.
-					""".trimMargin())
-			}
-		}
-
-		// layout elements
+		// layout elements: the same sheet, toolbar, and table as the other admin and account tabs
 		elem.addCssClass("tab")
-		elem.div {
-			div(classes = setOf("admin-users-filters")) {
-				add(textbox)
-				add(permissionSelect)
-				add(groupSelect)
+		elem.div(classes = setOf("admin-sheet")) {
+
+			p(
+				"A web account is not a Linux account. Link an operating-system user when that person runs jobs on the cluster. The link applies to projects created from now on.",
+				classes = setOf("admin-meta")
+			)
+
+			// show disclaimer in Auth=None + dev mode
+			if (!info.authType.hasUsers && info.debug) {
+				div(
+					"Authentication is currently disabled, but development mode is on."
+						+ " You will be able to create and edit users for testing,"
+						+ " but you can't use any of the users to log in,"
+						+ " and you will always be the Administrator.",
+					classes = setOf("admin-notice", "warn")
+				)
 			}
-			add(proxy.tabulatorOrThrow)
-			add(showAddUserButton)
+
+			div(classes = setOf("filter-table", "admin-list-table")) {
+				div(classes = setOf("selection", "admin-list-toolbar")) {
+					div(classes = setOf("search-box-container")) {
+						add(textbox)
+						iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+					}
+					div(classes = setOf("search-second-container")) {
+						add(permissionSelect)
+						add(groupSelect)
+						add(this@AdminUsersTab.countSpan)
+					}
+					div(classes = setOf("admin-list-add")) {
+						add(showAddUserButton)
+					}
+				}
+				add(this@AdminUsersTab.proxy.tabulatorOrThrow)
+			}
 		}
 
 		AppScope.launch {
@@ -583,6 +615,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 						groups.map { it.idOrThrow to it.name }
 					proxy.items = Services.admin.getUsers()
 						.sortedBy { it.id }
+					updateCount()
 				}
 			} catch (t: Throwable) {
 				elem.errorMessage(t)
