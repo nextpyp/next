@@ -85,10 +85,9 @@ class AdminSetupTab(val elem: Container) {
 				}
 				div(classes = classes) {
 					div(classes = setOf("admin-setup-item-title")) {
-						val icon = if (item.pending) "fas fa-exclamation-circle" else "fas fa-check-circle"
-						span(classes = setOf("admin-setup-item-icon")) {
-							addCssClass(icon)
-						}
+						// one class name per entry: the browser refuses a class name that holds a space
+						val icon = if (item.pending) "fa-exclamation-circle" else "fa-check-circle"
+						span(classes = setOf("admin-setup-item-icon", "fas", icon))
 						span(item.title)
 					}
 					div(classes = setOf("admin-setup-item-body")) {
