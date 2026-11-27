@@ -194,9 +194,10 @@ class SetPasswordView(private val loginLink: LoginLink? = null) : View {
 						if (loginLink != null) {
 
 							// the server just signed us in:
-							// clear any caches containing any login info, then go into the app
+							// clear any caches containing any login info,
+							// then go to the dashboard, like a password login does
 							Admin.info.clear()
-							routing.go(YourAccountView.path())
+							DashboardView.go()
 
 						} else {
 							Alert.show(
