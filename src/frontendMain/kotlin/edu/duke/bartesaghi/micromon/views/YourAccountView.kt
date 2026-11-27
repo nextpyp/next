@@ -124,7 +124,7 @@ class YourAccountView : View {
 			ClusterMode.SLURM, null -> true
 		}
 
-		content.lazyTabPanel {
+		val tabs = content.lazyTabPanel {
 			addTab("Apps", "fas fa-puzzle-piece") { lazyTab ->
 				lazyTab.elem.add(AppsPanel(session))
 			}
@@ -204,8 +204,31 @@ class YourAccountView : View {
 					}
 				}
 			}
-			addTab("Administration", "fas fa-cogs") { lazyTab ->
+		}
+
+		// Only administrators (or anyone during first-time setup, which the tab explains)
+		// see the Administration tab. It is the last tab, so adding it once info arrives
+		// doesn't shift the other tabs' indices.
+		fun showsAdminTab(info: AdminInfo) = info.adminLoggedIn || info.needsBootstrap
+		fun addAdminTab() {
+			tabs.addTab("Administration", "fas fa-cogs") { lazyTab ->
 				lazyTab.elem.adminTab()
+			}
+		}
+		if (cachedInfo != null) {
+			if (showsAdminTab(cachedInfo)) {
+				addAdminTab()
+			}
+		} else {
+			AppScope.launch {
+				val info = try {
+					Admin.info.get()
+				} catch (_: Throwable) {
+					return@launch
+				}
+				if (showsAdminTab(info)) {
+					addAdminTab()
+				}
 			}
 		}
 	}
