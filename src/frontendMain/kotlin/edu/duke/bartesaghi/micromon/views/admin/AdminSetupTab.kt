@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.services.SetupLimit
 import edu.duke.bartesaghi.micromon.services.SetupStatus
 import io.kvision.core.Container
+import io.kvision.core.onEvent
 import io.kvision.form.text.Text
 import io.kvision.form.text.text
 import io.kvision.html.button
@@ -116,6 +117,27 @@ class AdminSetupTab(val elem: Container) {
 		}
 	}
 
+	/**
+	 * Keeps only digits as they are typed or pasted, so the field always holds a whole number or nothing.
+	 * Every limit is zero or more, so a minus sign is never needed.
+	 */
+	private fun Text.wholeNumbersOnly() {
+		val field = this
+		val element = field.input
+		element.setAttribute("inputmode", "numeric")
+		element.setAttribute("pattern", "[0-9]*")
+		element.setAttribute("autocomplete", "off")
+		element.onEvent {
+			input = {
+				val typed = field.value.orEmpty()
+				val digits = typed.filter { it in '0'..'9' }
+				if (digits != typed) {
+					field.value = digits.ifEmpty { null }
+				}
+			}
+		}
+	}
+
 	private fun Container.showLimits(limits: List<SetupLimit>) {
 		if (limits.isEmpty()) {
 			return
@@ -145,13 +167,34 @@ class AdminSetupTab(val elem: Container) {
 						label = limit.label
 						placeholder = "no limit"
 					}
+					text.wholeNumbersOnly()
 					p(limit.help + note, classes = setOf("admin-meta"))
 					({ text.value?.trim().orEmpty() })
 				}
 				Triple(limit, shown, input)
 			}
 
+			// errors go here, not on the button that was clicked
+			val errors = div()
+
 			button("Save resource limits", "fas fa-save").onClick {
+				errors.removeAll()
+
+				// the fields take only digits, so a number below the minimum is all that is left to catch
+				val tooSmall = fields.mapNotNull { (limit, _, input) ->
+					val min = limit.min
+					val n = input().toIntOrNull()
+					if (min != null && n != null && n < min) {
+						"${limit.label} must be at least $min, or empty for no limit."
+					} else {
+						null
+					}
+				}
+				if (tooSmall.isNotEmpty()) {
+					tooSmall.forEach { errors.errorMessage(it) }
+					return@onClick
+				}
+
 				val changes = fields
 					.filter { (_, shown, input) -> input() != shown }
 					.map { (limit, _, input) -> PendingChange(limit.key, input()) }
@@ -167,7 +210,7 @@ class AdminSetupTab(val elem: Container) {
 							text = "Run nextpyp config apply, then nextpyp restart."
 						)
 					} catch (t: Throwable) {
-						errorMessage(t)
+						errors.errorMessage(t)
 					}
 				}
 			}

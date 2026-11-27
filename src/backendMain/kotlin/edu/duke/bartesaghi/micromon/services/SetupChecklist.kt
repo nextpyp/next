@@ -84,6 +84,7 @@ object SetupChecklist {
 				label = limit.label,
 				help = limit.help,
 				isBool = limit.isBool,
+				min = limit.min,
 				value = limit.value(web)?.toString() ?: "",
 				pending = pending[limit.key]
 			)

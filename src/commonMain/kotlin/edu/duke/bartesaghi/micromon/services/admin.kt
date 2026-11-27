@@ -153,6 +153,8 @@ data class SetupLimit(
 	val help: String,
 	/** True for an on/off setting, false for a whole number where empty means no limit */
 	val isBool: Boolean,
+	/** Smallest whole number accepted. Null for an on/off setting. */
+	val min: Int? = null,
 	/** The value the website runs with now. Empty for no limit. */
 	val value: String,
 	/** The value saved on the Setup tab and waiting for nextpyp config apply, if any */
