@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 
@@ -148,10 +149,10 @@ val app = App()
 
 class CoroutineScopeWrapper {
 
-	private fun makeScope() =
-		CoroutineScope(window.asCoroutineDispatcher())
-
-	private var scope = makeScope()
+	// NOTE: a supervisor job keeps one task's unhandled exception from cancelling every other task.
+	//       With a regular job, a single failure anywhere cancelled the whole scope,
+	//       which silently ended every open websocket connection on the page.
+	private val scope = CoroutineScope(SupervisorJob() + window.asCoroutineDispatcher())
 
 	private val exceptionHandler = CoroutineExceptionHandler { _, t ->
 
@@ -159,12 +160,6 @@ class CoroutineScopeWrapper {
 
 		// show the user something
 		Toast.error("The operation caused an unhandled error: ${t.message ?: "(unknown)"}")
-
-		// recycle the coroutine scope
-		// apparently having an unhandled exception puts the scope into some kind of
-		// totally useless state where we can't launch any more tasks again ever
-		// all we can do is just start over
-		scope = makeScope()
 	}
 
 	fun launch(block: suspend CoroutineScope.() -> Unit) =

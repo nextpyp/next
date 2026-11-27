@@ -12,10 +12,12 @@ import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.uniqueKey
 import io.kvision.remote.ServiceException
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 
 
 /**
@@ -115,7 +117,7 @@ class JobRunner(val project: Project) {
 		val runId = project.pushRun(run)
 
 		// notify listeners
-		for (listener in listeners.values) {
+		notifyListeners { listener ->
 			listener.onInit(project.userId, project.projectId, runId, run.timestamp, jobs.map { it.idOrThrow })
 		}
 	}
@@ -207,7 +209,7 @@ class JobRunner(val project: Project) {
 			if (run.status == RunStatus.Waiting) {
 				run.status = RunStatus.Running
 				project.updateRunStatus(run)
-				for (listener in listeners.values) {
+				notifyListeners { listener ->
 					listener.onStart(project.userId, project.projectId, run.idOrThrow)
 				}
 			}
@@ -287,7 +289,7 @@ class JobRunner(val project: Project) {
 		if (run.status == RunStatus.Waiting) {
 			run.status = RunStatus.Running
 			project.updateRunStatus(run)
-			for (listener in listeners.values) {
+			notifyListeners { listener ->
 				listener.onStart(project.userId, project.projectId, run.idOrThrow)
 			}
 		}
@@ -322,7 +324,7 @@ class JobRunner(val project: Project) {
 			}
 		}
 
-		for (listener in listeners.values) {
+		notifyListeners { listener ->
 			listener.onStartJob(project.userId, project.projectId, run.idOrThrow, job.idOrThrow)
 		}
 
@@ -365,7 +367,7 @@ class JobRunner(val project: Project) {
 		project.updateRunStatus(run)
 
 		// notify listeners
-		for (listener in listeners.values) {
+		notifyListeners { listener ->
 			listener.onFinish(project.userId, project.projectId, run.idOrThrow, run.status)
 		}
 	}
@@ -411,7 +413,7 @@ class JobRunner(val project: Project) {
 		val jobData = job.data()
 
 		// notify listeners
-		for (listener in listeners.values) {
+		notifyListeners { listener ->
 			listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, jobData, status, errorMessage)
 		}
 
@@ -468,7 +470,7 @@ class JobRunner(val project: Project) {
 
 			for (jobRun in skippedJobRuns) {
 				val skippedJobData = Job.fromIdOrThrow(jobRun.jobId).data()
-				for (listener in listeners.values) {
+				notifyListeners { listener ->
 					listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, skippedJobData, jobRun.status, reason)
 				}
 			}
@@ -499,7 +501,7 @@ class JobRunner(val project: Project) {
 				val jobData = Job.fromIdOrThrow(job.jobId).data()
 
 				// notify listeners
-				for (listener in listeners.values) {
+				notifyListeners { listener ->
 					listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, jobData, job.status, null)
 				}
 			}
@@ -576,7 +578,7 @@ class JobRunner(val project: Project) {
 				project.updateRunJobStatus(run, jobId)
 
 				val jobData = job.data()
-				for (listener in listeners.values) {
+				notifyListeners { listener ->
 					listener.onFinishJob(project.userId, project.projectId, run.idOrThrow, jobData, jobRun.status, null)
 				}
 
@@ -638,20 +640,43 @@ class JobRunner(val project: Project) {
 			ClusterJob.ownerListeners.add(this)
 		}
 
-		private val listeners = HashMap<Long,Listener>()
+		// NOTE: listeners get added, removed, and iterated over by different requests at the same time,
+		//       so this needs a map that's safe to change while it's being read
+		private val listeners = ConcurrentHashMap<Long,Listener>()
 
 		/**
 		 * Listen in on all the ClusterJob traffic, for curiosity's sake.
 		 * It's not crucial that any particular event is received by anyone in particular.
 		 */
 		fun addListener(listener: Listener): Long {
-			val id = listeners.uniqueKey()
-			listeners[id] = listener
-			return id
+			synchronized(listeners) {
+				val id = listeners.uniqueKey()
+				listeners[id] = listener
+				return id
+			}
 		}
 
 		fun removeListener(id: Long) {
 			listeners.remove(id)
+		}
+
+		/**
+		 * Calls [block] for every listener, and keeps going when one of them fails.
+		 *
+		 * The callers update run and job statuses around these calls, and then go on to finish
+		 * the run and start the next jobs. A page that went away at the wrong moment must not
+		 * cut that short, or the run would stay marked as running with nothing left to end it.
+		 */
+		private suspend fun notifyListeners(block: suspend (Listener) -> Unit) {
+			for (l in listeners.values) {
+				try {
+					block(l)
+				} catch (t: Throwable) {
+					// if the caller itself was cancelled, there's no point in going on
+					coroutineContext.ensureActive()
+					Backend.log.error("A job runner listener failed, continuing with the others", t)
+				}
+			}
 		}
 
 		override suspend fun ended(ownerId: String, resultType: ClusterJobResultType) {

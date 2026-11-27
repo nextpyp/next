@@ -8,6 +8,8 @@ import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 
 /**
@@ -119,8 +121,10 @@ class ProjectEventListeners {
 		}
 	}
 
-	private var nextId: Long = 0
-	private val entries = HashMap<Long,Entry>()
+	// NOTE: pages connect and disconnect while events are being sent to the others,
+	//       so the ids and the entries need to be safe to change while they're being read
+	private val nextId = AtomicLong(0)
+	private val entries = ConcurrentHashMap<Long,Entry>()
 
 	fun getAll(userId: String, projectId: String): List<Listeners> =
 		entries.values
@@ -130,7 +134,7 @@ class ProjectEventListeners {
 	fun add(userId: String, projectId: String, listeners: Listeners): Long {
 
 		val entry = Entry(
-			nextId++,
+			nextId.getAndIncrement(),
 			userId,
 			projectId,
 			listeners

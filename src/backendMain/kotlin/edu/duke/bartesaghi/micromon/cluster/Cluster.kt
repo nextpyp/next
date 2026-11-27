@@ -227,13 +227,13 @@ interface Cluster {
 			))
 
 			// send events to listeners
-			for (listener in ClusterJob.listeners()) {
+			ClusterJob.notifyListeners { listener ->
 				listener.onEnd(clusterJob.ownerId, clusterJobId, ClusterJobResultType.Failure)
 			}
 			clusterJob.commands.arraySize?.let { arraySize ->
 				// none of the array jobs will actually start (or end), but send the numbers to the client anyway
 				// so the UI does something intelligent instead of showing N unlaunched array jobs
-				for (listener in ClusterJob.listeners()) {
+				ClusterJob.notifyListeners { listener ->
 					listener.onStartArray(clusterJob.ownerId, clusterJobId, 0, arraySize)
 					listener.onEndArray(clusterJob.ownerId, clusterJobId, 0, arraySize, 0, arraySize)
 				}
@@ -293,7 +293,7 @@ interface Cluster {
 			}
 
 			// send events to listeners
-			for (listener in ClusterJob.listeners()) {
+			ClusterJob.notifyListeners { listener ->
 				listener.onSubmit(clusterJob)
 			}
 
@@ -445,14 +445,14 @@ interface Cluster {
 				}
 
 				// yup, send events to listeners
-				for (listener in ClusterJob.listeners()) {
+				ClusterJob.notifyListeners { listener ->
 					listener.onStart(job.ownerId, clusterJobId)
 				}
 			}
 
 			// send array events to listeners if needed
 			if (arrayProgress != null) {
-				for (listener in ClusterJob.listeners()) {
+				ClusterJob.notifyListeners { listener ->
 					listener.onStartArray(job.ownerId, clusterJobId, arrayId.arrayIdOrThrow(), arrayProgress.numStarted)
 				}
 			}
@@ -529,7 +529,7 @@ interface Cluster {
 
 			// send array events to listeners, if needed
 			if (progress != null) {
-				for (listener in ClusterJob.listeners()) {
+				ClusterJob.notifyListeners { listener ->
 					listener.onEndArray(clusterJob.ownerId, clusterJobId, arrayId.arrayIdOrThrow(), progress.numEnded, progress.numCanceled, progress.numFailed)
 				}
 			}
@@ -550,7 +550,7 @@ interface Cluster {
 				}
 
 				// send events to listeners
-				for (listener in ClusterJob.listeners()) {
+				ClusterJob.notifyListeners { listener ->
 					listener.onEnd(clusterJob.ownerId, clusterJobId, result.type)
 				}
 
@@ -761,8 +761,12 @@ interface Cluster {
 
 					ClusterJob.Status.Canceling -> {
 
-						// we already tried to cancel the job once,
-						// it must not have worked, so just abandon the job entirely
+						// we already tried to cancel the job once, and haven't heard that it ended,
+						// so ask the cluster again, in case the first request never got there:
+						// otherwise the job could keep running with nothing tracking it anymore
+						jobsToCancel.add(clusterJob)
+
+						// then abandon the job entirely, rather than wait on the cluster a second time
 						updateClusterJobStatus = ClusterJob.Status.Abandoned
 					}
 
@@ -781,7 +785,7 @@ interface Cluster {
 						out = null,
 					))
 
-					for (listener in ClusterJob.listeners()) {
+					ClusterJob.notifyListeners { listener ->
 						listener.onEnd(ownerId, clusterJobId, ClusterJobResultType.Canceled)
 					}
 				}

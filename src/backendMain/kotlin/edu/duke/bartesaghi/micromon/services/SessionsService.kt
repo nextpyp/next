@@ -320,6 +320,14 @@ actual class SessionsService : ISessionsService, Service {
 		return session.isRunning(daemon)
 	}
 
+	override suspend fun daemonsStatus(sessionId: String): SessionDaemonsStatus = sanitizeExceptions {
+		val session = auth(sessionId, SessionPermission.Read).session
+		return SessionDaemonsStatus(
+			running = SessionDaemon.values().map { session.isRunning(it) },
+			canceling = SessionDaemon.values().map { session.isCanceling(it) }
+		)
+	}
+
 	override suspend fun start(sessionId: String, daemon: SessionDaemon) = sanitizeExceptions {
 		val authed = auth(sessionId, SessionPermission.Write)
 		authed.session.start(daemon)

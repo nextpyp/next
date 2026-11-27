@@ -48,6 +48,24 @@ class WebsocketControl(val connector: WebsocketConnector) : Div(classes = setOf(
 			connector.disconnect()
 		}
 
+		// the connector is getting the connection back by itself: say that updates are paused,
+		// but there's nothing for the user to do about it
+		if (connector.reconnecting && connector.state != WebsocketConnector.State.Connected) {
+
+			if (suppressDisconnectedIndicator) {
+				icon = null
+				visible = false
+				return
+			}
+
+			visible = true
+			t?.reportError()
+			icon = icon("fas fa-exclamation-triangle").apply {
+				title = "Connection to the server lost, reconnecting…"
+			}
+			return
+		}
+
 		when (connector.state) {
 
 			WebsocketConnector.State.Disconnected -> {

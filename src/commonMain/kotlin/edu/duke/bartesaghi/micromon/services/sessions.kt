@@ -391,6 +391,20 @@ enum class SessionExportStatus(val id: String) {
 }
 
 
+@Serializable
+data class SessionDaemonsStatus(
+	/** in order of SessionDaemon.values() */
+	val running: List<Boolean>,
+	/** asked to cancel, and not heard to end yet; in order of SessionDaemon.values() */
+	val canceling: List<Boolean>
+) {
+
+	/** true while the daemon's job is still around, whether running normally or on its way out */
+	fun isActive(daemon: SessionDaemon): Boolean =
+		(running.getOrNull(daemon.ordinal) ?: false) || (canceling.getOrNull(daemon.ordinal) ?: false)
+}
+
+
 @KVService
 @ExportService("Sessions")
 interface ISessionsService {
@@ -417,6 +431,13 @@ interface ISessionsService {
 	@ExportServiceFunction(AppPermission.SessionRead)
 	@KVBindingRoute("sessions/isRunning")
 	suspend fun isRunning(sessionId: String, daemon: SessionDaemon): Boolean
+
+	/**
+	 * Which daemons are running, and which were asked to cancel but haven't ended yet.
+	 * The session page asks for this while a cancel is underway, in case it missed hearing a daemon end.
+	 */
+	@KVBindingRoute("sessions/daemonsStatus")
+	suspend fun daemonsStatus(sessionId: String): SessionDaemonsStatus
 
 	@ExportServiceFunction(AppPermission.SessionControl)
 	@KVBindingRoute("sessions/start")

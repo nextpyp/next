@@ -611,7 +611,9 @@ class ProjectJobsPanelHost(
 			return
 		}
 
-		val connector = WebsocketConnector(RealTimeServices.project) { signaler, input, output ->
+		// This connection has no indicator of its own and is opened only once per project,
+		// so it has to get itself back after a disconnection.
+		val connector = WebsocketConnector(RealTimeServices.project, autoReconnect = true) { signaler, input, output ->
 
 			output.sendMessage(RealTimeC2S.ListenToProject(project.owner.id, project.projectId))
 
@@ -756,13 +758,30 @@ class ProjectJobsPanelHost(
 		this.connector = connector
 
 		AppScope.launch {
-			jobsById = HashMap(
-				Services.projects.getJobs(project.owner.id, project.projectId)
-					.map { JobData.deserialize(it) }
-					.associateBy { it.jobId }
-			)
 
-			connector.connect()
+			// Connect even if the blocks can't be loaded: the names are a nicety, the connection isn't.
+			// A failure here used to leave the panel with a connector that never connected and couldn't be retried.
+			try {
+				jobsById = HashMap(
+					Services.projects.getJobs(project.owner.id, project.projectId)
+						.mapNotNull { serialized ->
+							try {
+								JobData.deserialize(serialized)
+							} catch (t: Throwable) {
+								console.warn("Skipping a block that failed to deserialize", t)
+								null
+							}
+						}
+						.associateBy { it.jobId }
+				)
+			} catch (t: Throwable) {
+				t.reportError()
+			}
+
+			// close() may have run while the blocks were loading
+			if (this@ProjectJobsPanelHost.connector === connector) {
+				connector.connect()
+			}
 		}
 	}
 

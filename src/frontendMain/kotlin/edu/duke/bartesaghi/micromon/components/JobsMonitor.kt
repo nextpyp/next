@@ -362,24 +362,40 @@ class JobsMonitor(
 
 			// switch to the "stopping" state, but keep the button clickable so the
 			// user can re-issue the same cancel signal (eg, to nudge stuck jobs)
+			val wasStopping = elem.hasCssClass("stopping")
 			elem.addCssClass("stopping")
 			cancelButton.addCssClass("stopping")
 			cancelButton.text = "Stopping…"
 			cancelButton.title = "Click to send the stop signal again"
 
-			AppScope.launch {
-				Services.projects.cancelRun(project.owner.id, project.projectId, runId)
-			}
-
 			// Only refresh the inline Run/Stop chip when Parameters is actually open for
 			// one of this run's blocks — never force a parameters form onto the project page.
-			if (BlockArgsForm.inlineContainer != null) {
-				BlockArgsForm.currentNode?.jobId?.let { jobId ->
-					if (jobId in jobEntries) {
-						refreshInlineBlockFormActions()
+			fun refreshInlineChip() {
+				if (BlockArgsForm.inlineContainer != null) {
+					BlockArgsForm.currentNode?.jobId?.let { jobId ->
+						if (jobId in jobEntries) {
+							refreshInlineBlockFormActions()
+						}
 					}
 				}
 			}
+
+			AppScope.launch {
+				try {
+					Services.projects.cancelRun(project.owner.id, project.projectId, runId)
+				} catch (t: Throwable) {
+					t.reportError()
+					Toast.error("Failed to stop the run: " + (t.message ?: "(unknown)"))
+					// the server never got the stop signal from this click,
+					// so don't keep saying a stop is underway unless an earlier click did get through
+					if (!wasStopping) {
+						clearStoppingState()
+						refreshInlineChip()
+					}
+				}
+			}
+
+			refreshInlineChip()
 		}
 
 		fun jobDeleted(jobId: String): Boolean {
@@ -534,19 +550,35 @@ class JobsMonitor(
 
 				// switch to the "stopping" state, but keep the button clickable so the
 				// user can re-issue the same cancel signal (eg, to nudge stuck jobs)
+				val wasStopping = stopping
 				stopping = true
 				elem.addCssClass("stopping")
 				stopButton.addCssClass("stopping")
 				stopButton.text = "Stopping…"
 				stopButton.title = "Click to send the stop signal again"
 
-				AppScope.launch {
-					Services.projects.cancelJob(project.owner.id, project.projectId, runId, jobId)
+				fun refreshInlineChip() {
+					if (BlockArgsForm.inlineContainer != null && BlockArgsForm.currentNode?.jobId == jobId) {
+						refreshInlineBlockFormActions()
+					}
 				}
 
-				if (BlockArgsForm.inlineContainer != null && BlockArgsForm.currentNode?.jobId == jobId) {
-					refreshInlineBlockFormActions()
+				AppScope.launch {
+					try {
+						Services.projects.cancelJob(project.owner.id, project.projectId, runId, jobId)
+					} catch (t: Throwable) {
+						t.reportError()
+						Toast.error("Failed to stop the block: " + (t.message ?: "(unknown)"))
+						// the server never got the stop signal from this click,
+						// so don't keep saying a stop is underway unless an earlier click did get through
+						if (!wasStopping) {
+							clearStoppingState()
+							refreshInlineChip()
+						}
+					}
 				}
+
+				refreshInlineChip()
 			}
 
 			/**

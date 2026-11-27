@@ -496,7 +496,8 @@ class ProjectView(val project: ProjectData) : View {
 		diagram.onSelectionChanged(emptyList())
 
 		// implement the realtime connection protocol
-		val connector = WebsocketConnector(RealTimeServices.project) { signaler, input, output ->
+		// reconnect by itself: each connection starts with the project status, which rebuilds the runs
+		val connector = WebsocketConnector(RealTimeServices.project, autoReconnect = true) { signaler, input, output ->
 
 			// tell the server we want to listen to this project
 			output.sendMessage(RealTimeC2S.ListenToProject(project.owner.id, project.projectId))

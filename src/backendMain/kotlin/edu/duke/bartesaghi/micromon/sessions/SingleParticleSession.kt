@@ -80,7 +80,7 @@ class SingleParticleSession(
 			override val id: String get() = SingleParticleSessionData.ID + "-session"
 
 			override suspend fun ended(ownerId: String, resultType: ClusterJobResultType) {
-				events.sessionFinished(ownerId)
+				// nothing to do: pages hear about each daemon and job ending through SessionEvents
 			}
 		}
 
@@ -191,8 +191,6 @@ class SingleParticleSession(
 			// yup, don't start it again by sending the local flag to nextpyp
 			pypArgs.streamTransferLocal = true
 		}
-
-		events.sessionStarted(idOrThrow)
 
 		launch(pypArgs, "Single Particle Session")
 

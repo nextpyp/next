@@ -12,6 +12,7 @@ import edu.duke.bartesaghi.micromon.services.ClusterJobLaunchResultData
 import edu.duke.bartesaghi.micromon.services.ClusterJobLog
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.RunStatus
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import org.bson.Document
 import org.bson.types.ObjectId
@@ -20,6 +21,7 @@ import java.nio.file.Paths
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.NoSuchElementException
+import kotlin.coroutines.coroutineContext
 import kotlin.collections.ArrayList
 
 
@@ -843,6 +845,25 @@ class ClusterJob(
 
 		fun listeners(): Collection<Listener> =
 			listeners.values
+
+		/**
+		 * Calls [block] for every listener, and keeps going when one of them fails.
+		 *
+		 * One listener is one open page, more or less. A page that went away at the wrong moment
+		 * must not keep the other pages from hearing the event, nor keep the caller from
+		 * finishing its own bookkeeping, like telling a job's owner that the job ended.
+		 */
+		suspend fun notifyListeners(block: suspend (Listener) -> Unit) {
+			for (listener in listeners.values) {
+				try {
+					block(listener)
+				} catch (t: Throwable) {
+					// if the caller itself was cancelled, there's no point in going on
+					coroutineContext.ensureActive()
+					Backend.log.error("A cluster job listener failed, continuing with the others", t)
+				}
+			}
+		}
 
 		/**
 		 * Listen in on all the ClusterLog traffic, for curiosity's sake.

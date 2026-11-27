@@ -417,6 +417,14 @@ sealed class Session(
 	}
 
 	/**
+	 * Returns true iff the specified daemon was asked to cancel and hasn't been heard to end yet.
+	 * Such a daemon no longer counts as running, but its job may well still be alive on the cluster.
+	 */
+	fun isCanceling(daemon: SessionDaemon): Boolean =
+		findDaemonJobs(daemon)
+			.any { it.getLog()?.status() == ClusterJob.Status.Canceling }
+
+	/**
 	 * Non-daemon jobs that haven't finished yet: queued in Micromon or on the cluster, or running.
 	 * Finished jobs come from SessionsService.jobsLogs() instead, so queued jobs must be included here
 	 * or they vanish from the jobs panel on reload until the cluster starts them.

@@ -550,11 +550,20 @@ sealed class RealTimeS2C {
 	data class SessionStatus(
 		/** in order of SessionDaemon.values() */
 		val daemonsRunning: List<Boolean>,
-		val jobsRunning: List<SessionRunningJob>
+		val jobsRunning: List<SessionRunningJob>,
+		/**
+		 * Daemons that were asked to cancel and haven't been heard to end yet, in order of SessionDaemon.values().
+		 * These aren't counted in daemonsRunning.
+		 */
+		@ExportServiceProperty(default=DefaultValue.EmptyList)
+		val daemonsCanceling: List<Boolean> = emptyList()
 	) : RealTimeS2C() {
 
 		fun isRunning(daemon: SessionDaemon): Boolean
 			= daemonsRunning[daemon.ordinal]
+
+		fun isCanceling(daemon: SessionDaemon): Boolean
+			= daemonsCanceling.getOrNull(daemon.ordinal) ?: false
 	}
 
 	@Serializable

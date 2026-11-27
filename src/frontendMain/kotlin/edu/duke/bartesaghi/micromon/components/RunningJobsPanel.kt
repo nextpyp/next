@@ -81,7 +81,7 @@ class RunningJobsPanel : RunningSidebarPanel(
 
 	fun start(userId: String) {
 		closeConnector()
-		val connector = WebsocketConnector(RealTimeServices.runningProjects) { signaler, input, output ->
+		val connector = WebsocketConnector(RealTimeServices.runningProjects, autoReconnect = true) { signaler, input, output ->
 			output.sendMessage(RealTimeC2S.ListenToRunningProjects(userId))
 			val snapshot = input.receiveMessage<RealTimeS2C.RunningProjectsSnapshot>()
 			signaler.connected()

@@ -23,12 +23,15 @@ import io.ktor.routing.*
 import io.ktor.util.cio.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 
 object RealTimeService {
@@ -45,22 +48,10 @@ object RealTimeService {
 			// authenticate the user for this project
 			val project = user.authProjectOrThrow(ProjectPermission.Read, msg.userId, msg.projectId)
 
-			// respond with current status of jobs
-			val (olderRuns, recentRuns) = slowIOs {
-				project.getRunsPartition()
-			}
-			outgoing.sendMessage(RealTimeS2C.ProjectStatus(
-				recentRuns = recentRuns.map { it.toData() },
-				hasOlderRuns = olderRuns.isNotEmpty(),
-				blocks = Backend.instance.pypArgs.blocks
-			))
-			for (transfer in edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listForProject(msg.userId, msg.projectId)) {
-				if (transfer.isActive()) {
-					outgoing.sendMessage(RealTimeS2C.ProjectTransferUpdate(transfer.toData()))
-				}
-			}
-
 			// route job events to the client
+			// NOTE: start listening before reading the current status, so nothing that happens
+			//       while the status is on its way gets lost: see EventQueue
+			val events = EventQueue(this)
 			val listenerId = Backend.instance.projectEventListeners.add(
 				msg.userId,
 				msg.projectId,
@@ -69,50 +60,50 @@ object RealTimeService {
 					// translate job events into websocket messages
 
 					override suspend fun onRunInit(runId: Int, timestamp: Instant, jobIds: List<String>) {
-						outgoing.trySendMessage(RealTimeS2C.ProjectRunInit(runId, timestamp.toEpochMilli(), jobIds))
+						events.send(RealTimeS2C.ProjectRunInit(runId, timestamp.toEpochMilli(), jobIds))
 					}
 
 					override suspend fun onRunStart(runId: Int) {
-						outgoing.trySendMessage(RealTimeS2C.ProjectRunStart(runId))
+						events.send(RealTimeS2C.ProjectRunStart(runId))
 					}
 
 					override suspend fun onJobStart(runId: Int, jobId: String) {
-						outgoing.trySendMessage(RealTimeS2C.JobStart(runId, jobId))
+						events.send(RealTimeS2C.JobStart(runId, jobId))
 					}
 
 					override suspend fun onJobUpdate(job: JobData) {
-						outgoing.trySendMessage(RealTimeS2C.JobUpdate(job))
+						events.send(RealTimeS2C.JobUpdate(job))
 					}
 
 					override suspend fun onJobFinish(runId: Int, job: JobData, status: RunStatus, errorMessage: String?) {
-						outgoing.trySendMessage(RealTimeS2C.JobFinish(runId, job, status, errorMessage))
+						events.send(RealTimeS2C.JobFinish(runId, job, status, errorMessage))
 					}
 
 					override suspend fun onRunFinish(runId: Int, status: RunStatus) {
-						outgoing.trySendMessage(RealTimeS2C.ProjectRunFinish(runId, status))
+						events.send(RealTimeS2C.ProjectRunFinish(runId, status))
 					}
 
 
 					// translate cluster job events into websocket messages
 
 					override suspend fun onClusterJobSubmit(runId: Int, jobId: String, clusterJobId: String, clusterJobWebName: String?, arraySize: Int?) {
-						outgoing.trySendMessage(RealTimeS2C.ClusterJobSubmit(runId, jobId, clusterJobId, clusterJobWebName, arraySize))
+						events.send(RealTimeS2C.ClusterJobSubmit(runId, jobId, clusterJobId, clusterJobWebName, arraySize))
 					}
 
 					override suspend fun onClusterJobStart(runId: Int, jobId: String, clusterJobId: String) {
-						outgoing.trySendMessage(RealTimeS2C.ClusterJobStart(runId, jobId, clusterJobId))
+						events.send(RealTimeS2C.ClusterJobStart(runId, jobId, clusterJobId))
 					}
 
 					override suspend fun onClusterJobStartArray(runId: Int, jobId: String, clusterJobId: String, arrayIndex: Int, numStarted: Int) {
-						outgoing.trySendMessage(RealTimeS2C.ClusterJobArrayStart(runId, jobId, clusterJobId, arrayIndex, numStarted))
+						events.send(RealTimeS2C.ClusterJobArrayStart(runId, jobId, clusterJobId, arrayIndex, numStarted))
 					}
 
 					override suspend fun onClusterJobFinishArray(runId: Int, jobId: String, clusterJobId: String, arrayIndex: Int, numEnded: Int, numCanceled: Int, numFailed: Int) {
-						outgoing.trySendMessage(RealTimeS2C.ClusterJobArrayEnd(runId, jobId, clusterJobId, arrayIndex, numEnded, numCanceled, numFailed))
+						events.send(RealTimeS2C.ClusterJobArrayEnd(runId, jobId, clusterJobId, arrayIndex, numEnded, numCanceled, numFailed))
 					}
 
 					override suspend fun onClusterJobFinish(runId: Int, jobId: String, clusterJobId: String, resultType: ClusterJobResultType) {
-						outgoing.trySendMessage(RealTimeS2C.ClusterJobEnd(runId, jobId, clusterJobId, resultType))
+						events.send(RealTimeS2C.ClusterJobEnd(runId, jobId, clusterJobId, resultType))
 					}
 				}
 			)
@@ -121,15 +112,36 @@ object RealTimeService {
 				msg.userId,
 				msg.projectId
 			) { transfer ->
-				outgoing.trySendMessage(RealTimeS2C.ProjectTransferUpdate(transfer))
+				events.send(RealTimeS2C.ProjectTransferUpdate(transfer))
 			}
 
-			// wait for the connection to close, then cleanup the listeners
 			try {
+
+				// respond with current status of jobs
+				val (olderRuns, recentRuns) = slowIOs {
+					project.getRunsPartition()
+				}
+				outgoing.sendMessage(RealTimeS2C.ProjectStatus(
+					recentRuns = recentRuns.map { it.toData() },
+					hasOlderRuns = olderRuns.isNotEmpty(),
+					blocks = Backend.instance.pypArgs.blocks
+				))
+				for (transfer in edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listForProject(msg.userId, msg.projectId)) {
+					if (transfer.isActive()) {
+						outgoing.sendMessage(RealTimeS2C.ProjectTransferUpdate(transfer.toData()))
+					}
+				}
+
+				// the client has the current status now, so send it everything that happened since
+				events.start()
+
+				// wait for the connection to close, then cleanup the listeners
 				incoming.waitForClose(outgoing)
+
 			} finally {
 				Backend.instance.projectEventListeners.remove(listenerId)
 				edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.remove(transferListener)
+				events.close()
 			}
 		}
 
@@ -187,18 +199,9 @@ object RealTimeService {
 			fun jobName(jobId: String): String? =
 				Job.fromId(jobId)?.let { numberedJobName(it) }
 
-			val initial = slowIOs {
-				listRunningProjectsFor(user, listedUserId).map { project ->
-					known.add(projectKey(project.userId, project.projectId))
-					snapshotOf(project)
-				}
-			}
-			val activeTransfers = slowIOs {
-				edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listActive().filter { transfer ->
-					visible(transfer.userId, transfer.projectId)
-				}.map { it.toData() }
-			}
-			outgoing.sendMessage(RealTimeS2C.RunningProjectsSnapshot(initial, activeTransfers))
+			// NOTE: start listening before reading the current state, so nothing that happens
+			//       while the snapshot is on its way gets lost: see EventQueue
+			val events = EventQueue(this)
 
 			val runnerId = JobRunner.addListener(object : JobRunner.Listener {
 
@@ -213,11 +216,11 @@ object RealTimeService {
 							snapshotOf(project)
 						} ?: return
 						known.add(key)
-						outgoing.trySendMessage(RealTimeS2C.RunningProjectAdded(snapshot))
+						events.send(RealTimeS2C.RunningProjectAdded(snapshot))
 						return
 					}
 					val names = slowIOs { jobIds.mapNotNull { id -> jobName(id)?.let { RunningJobName(id, it) } } }
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunInit(
+					events.send(RealTimeS2C.RunningProjectRunInit(
 						userId, projectId, runId, timestamp.toEpochMilli(), jobIds, names
 					))
 				}
@@ -226,7 +229,7 @@ object RealTimeService {
 					if (!visible(userId, projectId)) {
 						return
 					}
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunStart(userId, projectId, runId))
+					events.send(RealTimeS2C.RunningProjectRunStart(userId, projectId, runId))
 				}
 
 				override suspend fun onStartJob(userId: String, projectId: String, runId: Int, jobId: String) {
@@ -234,35 +237,54 @@ object RealTimeService {
 						return
 					}
 					val name = slowIOs { jobName(jobId) }
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectJobStart(userId, projectId, runId, jobId, name))
+					events.send(RealTimeS2C.RunningProjectJobStart(userId, projectId, runId, jobId, name))
 				}
 
 				override suspend fun onFinishJob(userId: String, projectId: String, runId: Int, job: JobData, status: RunStatus, launchError: String?) {
 					if (!visible(userId, projectId)) {
 						return
 					}
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectJobFinish(userId, projectId, runId, job.jobId, status))
+					events.send(RealTimeS2C.RunningProjectJobFinish(userId, projectId, runId, job.jobId, status))
 				}
 
 				override suspend fun onFinish(userId: String, projectId: String, runId: Int, status: RunStatus) {
 					if (!visible(userId, projectId)) {
 						return
 					}
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectRunFinish(userId, projectId, runId, status))
+					events.send(RealTimeS2C.RunningProjectRunFinish(userId, projectId, runId, status))
 				}
 			})
 
 			val transferListener = edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.add(null, null) { transfer ->
 				if (visible(transfer.userId, transfer.projectId)) {
-					outgoing.trySendMessage(RealTimeS2C.RunningProjectTransfer(transfer))
+					events.send(RealTimeS2C.RunningProjectTransfer(transfer))
 				}
 			}
 
 			try {
+
+				val initial = slowIOs {
+					listRunningProjectsFor(user, listedUserId).map { project ->
+						known.add(projectKey(project.userId, project.projectId))
+						snapshotOf(project)
+					}
+				}
+				val activeTransfers = slowIOs {
+					edu.duke.bartesaghi.micromon.transfers.ProjectTransfer.listActive().filter { transfer ->
+						visible(transfer.userId, transfer.projectId)
+					}.map { it.toData() }
+				}
+				outgoing.sendMessage(RealTimeS2C.RunningProjectsSnapshot(initial, activeTransfers))
+
+				// the client has the current state now, so send it everything that happened since
+				events.start()
+
 				incoming.waitForClose(outgoing)
+
 			} finally {
 				JobRunner.removeListener(runnerId)
 				edu.duke.bartesaghi.micromon.transfers.ProjectTransferEvents.remove(transferListener)
+				events.close()
 			}
 		}
 
@@ -624,50 +646,66 @@ object RealTimeService {
 				?: return@handler
 			user.authSessionOrThrow(request.sessionId, SessionPermission.Read)
 
-			// report the current session status
 			val session = SingleParticleSession.fromIdOrThrow(request.sessionId)
-			outgoing.sendSessionStatus(session)
-
-			// send the large data (can take a while, so send it after the session status)
-			slowIOs {
-				outgoing.sendSessionLargeData(
-					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
-						classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
-					}
-				) { chunks ->
-					Micrograph.getAllAsync(session.idOrThrow) { cursor ->
-						for (micrograph in cursor) {
-							chunks.addMicrograph(micrograph.getMetadata())
-						}
-					}
-				}
-			}
 
 			// route all session events to the client
-			val listener = makeSessionListener(session, outgoing)
-			val filesystemListener = makeFilesystemListener(outgoing)
-			val transfers = makeTransferListener(session, outgoing)
+			// NOTE: start listening before reading the current status, so nothing that happens while
+			//       the status and the large data are on their way gets lost: see EventQueue
+			val events = EventQueue(this)
+			val listener = makeSessionListener(session, events)
 
 			// set up single-particle events
 			listener.onParams = { values ->
-				outgoing.trySendMessage(RealTimeS2C.UpdatedParameters(
+				events.send(RealTimeS2C.UpdatedParameters(
 					pypStats = PypStats.fromArgValues(values)
 				))
 			}
 			listener.onMicrograph = listener@{ micrographId ->
 				val micrograph = Micrograph.get(session.idOrThrow, micrographId) ?: return@listener
-				outgoing.trySendMessage(RealTimeS2C.SessionMicrograph(micrograph.getMetadata()))
+				events.send(RealTimeS2C.SessionMicrograph(micrograph.getMetadata()))
 			}
 			listener.onTwoDClasses = listener@{ twoDClasses ->
 				val shown = slowIOs {
 					twoDClasses.forSessionDisplay(TwoDClasses.imagePath(session, twoDClasses.twoDClassesId))
 				}
-				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(shown.toData()))
+				events.send(RealTimeS2C.SessionTwoDClasses(shown.toData()))
 			}
 			listener.onExport = listener@{ export ->
-				outgoing.trySendMessage(RealTimeS2C.SessionExport(export.toData()))
+				events.send(RealTimeS2C.SessionExport(export.toData()))
 			}
+
+			try {
+
+				// report the current session status
+				outgoing.sendSessionStatus(session)
+
+				// send the large data (can take a while, so send it after the session status)
+				slowIOs {
+					outgoing.sendSessionLargeData(
+						autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
+						twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
+							classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
+						}
+					) { chunks ->
+						Micrograph.getAllAsync(session.idOrThrow) { cursor ->
+							for (micrograph in cursor) {
+								chunks.addMicrograph(micrograph.getMetadata())
+							}
+						}
+					}
+				}
+
+			} catch (t: Throwable) {
+				attempt { listener.close() }
+				events.close()
+				throw t
+			}
+
+			// the client has the current state now, so send it everything that happened since
+			events.start()
+
+			val filesystemListener = makeFilesystemListener(outgoing)
+			val transfers = makeTransferListener(session, outgoing)
 
 			// start the transfer listener
 			outgoing.trySendMessage(RealTimeS2C.SessionTransferInit(
@@ -696,6 +734,7 @@ object RealTimeService {
 				// ie, if one step fails, still try to do the other steps
 				attempt { Backend.instance.filesystems.listeners.remove(filesystemListener) }
 				attempt { listener.close() }
+				attempt { events.close() }
 				slowIOs {
 					attempt { transfers.stopAndWait() }
 				}
@@ -711,42 +750,23 @@ object RealTimeService {
 				?: return@handler
 			user.authSessionOrThrow(request.sessionId, SessionPermission.Read)
 
-			// report the current session status
 			val session = TomographySession.fromIdOrThrow(request.sessionId)
-			outgoing.sendSessionStatus(session)
-
-			// send the large data (can take a while, so send it after the session status)
-			val sessionPypValues = session.pypParameters()
-			slowIOs {
-				outgoing.sendSessionLargeData(
-					autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
-					autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
-					twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
-						classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
-					}
-				) { chunks ->
-					TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
-						for (tiltSeries in cursor) {
-							chunks.addTiltSeries(tiltSeries.getMetadata(sessionPypValues))
-						}
-					}
-				}
-			}
 
 			// route all session events to the client
-			val listener = makeSessionListener(session, outgoing)
-			val filesystemListener = makeFilesystemListener(outgoing)
-			val transfers = makeTransferListener(session, outgoing)
+			// NOTE: start listening before reading the current status, so nothing that happens while
+			//       the status and the large data are on their way gets lost: see EventQueue
+			val events = EventQueue(this)
+			val listener = makeSessionListener(session, events)
 
 			// set up tomography events
 			listener.onParams = { values ->
-				outgoing.trySendMessage(RealTimeS2C.UpdatedParameters(
+				events.send(RealTimeS2C.UpdatedParameters(
 					pypStats = PypStats.fromArgValues(values)
 				))
 			}
 			listener.onTiltSeries = listener@{ tiltSeriesId ->
 				val tiltSeries = TiltSeries.get(session.idOrThrow, tiltSeriesId) ?: return@listener
-				outgoing.trySendMessage(RealTimeS2C.SessionTiltSeries(
+				events.send(RealTimeS2C.SessionTiltSeries(
 					tiltSeries = tiltSeries.getMetadata(session.pypParameters())
 				))
 			}
@@ -754,11 +774,46 @@ object RealTimeService {
 				val shown = slowIOs {
 					twoDClasses.forSessionDisplay(TwoDClasses.imagePath(session, twoDClasses.twoDClassesId))
 				}
-				outgoing.trySendMessage(RealTimeS2C.SessionTwoDClasses(shown.toData()))
+				events.send(RealTimeS2C.SessionTwoDClasses(shown.toData()))
 			}
 			listener.onExport = listener@{ export ->
-				outgoing.trySendMessage(RealTimeS2C.SessionExport(export.toData()))
+				events.send(RealTimeS2C.SessionExport(export.toData()))
 			}
+
+			try {
+
+				// report the current session status
+				outgoing.sendSessionStatus(session)
+
+				// send the large data (can take a while, so send it after the session status)
+				val sessionPypValues = session.pypParameters()
+				slowIOs {
+					outgoing.sendSessionLargeData(
+						autoVirionsCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoVirions),
+						autoParticlesCount = Database.instance.particles.countAllParticles(session.idOrThrow, ParticlesList.AutoParticles),
+						twoDClasses = TwoDClasses.getAll(session.idOrThrow).map { classes ->
+							classes.forSessionDisplay(TwoDClasses.imagePath(session, classes.twoDClassesId)).toData()
+						}
+					) { chunks ->
+						TiltSeries.getAllAsync(session.idOrThrow) { cursor ->
+							for (tiltSeries in cursor) {
+								chunks.addTiltSeries(tiltSeries.getMetadata(sessionPypValues))
+							}
+						}
+					}
+				}
+
+			} catch (t: Throwable) {
+				attempt { listener.close() }
+				events.close()
+				throw t
+			}
+
+			// the client has the current state now, so send it everything that happened since
+			events.start()
+
+			val filesystemListener = makeFilesystemListener(outgoing)
+			val transfers = makeTransferListener(session, outgoing)
 
 			// start the transfer listener
 			outgoing.trySendMessage(RealTimeS2C.SessionTransferInit(
@@ -787,6 +842,7 @@ object RealTimeService {
 				// ie, if one step fails, still try to do the other steps
 				attempt { Backend.instance.filesystems.listeners.remove(filesystemListener) }
 				attempt { listener.close() }
+				attempt { events.close() }
 				slowIOs {
 					attempt { transfers.stopAndWait() }
 				}
@@ -842,6 +898,9 @@ object RealTimeService {
 
 			daemonsRunning = SessionDaemon.values()
 				.map { daemon -> session.isRunning(daemon) },
+
+			daemonsCanceling = SessionDaemon.values()
+				.map { daemon -> session.isCanceling(daemon) },
 
 			jobsRunning = session.runningJobs()
 				.map { job ->
@@ -934,33 +993,33 @@ object RealTimeService {
 		}
 	}
 
-	private fun makeSessionListener(session: Session, outgoing: SendChannel<Frame>): SessionEvents.Listener {
+	private fun makeSessionListener(session: Session, events: EventQueue): SessionEvents.Listener {
 
 		val listener = session.type.events.addListener(session.idOrThrow)
 
 		listener.onDaemonSubmitted = { jobId, daemon ->
-			outgoing.trySendMessage(RealTimeS2C.SessionDaemonSubmitted(jobId, daemon))
+			events.send(RealTimeS2C.SessionDaemonSubmitted(jobId, daemon))
 		}
 		listener.onDaemonStarted = { jobId, daemon ->
-			outgoing.trySendMessage(RealTimeS2C.SessionDaemonStarted(jobId, daemon))
+			events.send(RealTimeS2C.SessionDaemonStarted(jobId, daemon))
 		}
 		listener.onDaemonFinished = { jobId, daemon ->
-			outgoing.trySendMessage(RealTimeS2C.SessionDaemonFinished(jobId, daemon))
+			events.send(RealTimeS2C.SessionDaemonFinished(jobId, daemon))
 		}
 		listener.onJobSubmitted = { jobId, name, size ->
-			outgoing.trySendMessage(RealTimeS2C.SessionJobSubmitted(jobId, name, size))
+			events.send(RealTimeS2C.SessionJobSubmitted(jobId, name, size))
 		}
 		listener.onJobStarted = { jobId ->
-			outgoing.trySendMessage(RealTimeS2C.SessionJobStarted(jobId))
+			events.send(RealTimeS2C.SessionJobStarted(jobId))
 		}
 		listener.onJobArrayStart = { jobId, numStarted ->
-			outgoing.trySendMessage(RealTimeS2C.SessionJobArrayStart(jobId, numStarted))
+			events.send(RealTimeS2C.SessionJobArrayStart(jobId, numStarted))
 		}
 		listener.onJobArrayEnd = { jobId, numEnded, numCanceled, numFailed ->
-			outgoing.trySendMessage(RealTimeS2C.SessionJobArrayEnd(jobId, numEnded, numCanceled, numFailed))
+			events.send(RealTimeS2C.SessionJobArrayEnd(jobId, numEnded, numCanceled, numFailed))
 		}
 		listener.onJobFinished = { jobId, resultType ->
-			outgoing.trySendMessage(RealTimeS2C.SessionJobFinished(jobId, resultType))
+			events.send(RealTimeS2C.SessionJobFinished(jobId, resultType))
 		}
 
 		return listener
@@ -1211,6 +1270,83 @@ private suspend fun ReceiveChannel<Frame>.waitForClose(outgoing: SendChannel<Fra
 
 private suspend inline fun <reified M:RealTimeS2C> SendChannel<Frame>.sendMessage(msg: M) {
 	send(Frame.Text(msg.toJson()))
+}
+
+/**
+ * The messages that event listeners want to send to one client, in the order the events happened.
+ *
+ * Listeners run inside whatever caused the event, like the request a cluster job makes when it ends.
+ * Sending straight to the websocket from there has two problems this queue avoids:
+ *
+ * A client that stops reading makes the send wait, which holds up the event for every other listener,
+ * and a client that just went away makes it throw. Queueing a message does neither.
+ *
+ * And a listener registered only after the client was sent the current state misses whatever happens
+ * in between, for good. So register listeners first, send the current state, then call start():
+ * anything that happened in the meantime is delivered right after the state it applies to.
+ * That can repeat an event the state already reflects, so clients must tolerate that.
+ */
+private class EventQueue(private val session: WebSocketSession) {
+
+	private val frames = Channel<Frame>(Channel.UNLIMITED)
+	private val backlog = AtomicInteger(0)
+	private val overflowed = AtomicBoolean(false)
+	// NOTE: spelled out, since plain `Job` means a project block in this file
+	private var pump: kotlinx.coroutines.Job? = null
+
+	/** Queues a message for the client. Never waits and never throws, so any listener can call it. */
+	fun send(msg: RealTimeS2C) {
+
+		if (overflowed.get()) {
+			return
+		}
+
+		// a client this far behind isn't reading anymore: stop holding messages for it and end the connection.
+		// If it's still there after all, it reconnects and gets the current state again.
+		if (backlog.incrementAndGet() > MAX_BACKLOG) {
+			if (overflowed.compareAndSet(false, true)) {
+				Backend.log.warn("A realtime client fell more than {} messages behind, closing its connection", MAX_BACKLOG)
+				frames.close()
+			}
+			return
+		}
+
+		try {
+			frames.trySend(Frame.Text(msg.toJson()))
+		} catch (t: Throwable) {
+			Backend.log.error("Failed to queue a realtime message", t)
+		}
+	}
+
+	/** Starts sending the queued messages to the client. Call once the client has been sent the current state. */
+	fun start() {
+		pump = session.launch {
+			try {
+				for (frame in frames) {
+					backlog.decrementAndGet()
+					session.outgoing.send(frame)
+				}
+				if (overflowed.get()) {
+					session.close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "too many pending messages"))
+				}
+			} catch (ex: ClosedSendChannelException) {
+				// user disconnected, nothing left to do
+			} catch (ex: CancellationException) {
+				throw ex
+			} catch (t: Throwable) {
+				Backend.log.error("Failed to send realtime messages", t)
+			}
+		}
+	}
+
+	fun close() {
+		frames.close()
+		pump?.cancel()
+	}
+
+	companion object {
+		const val MAX_BACKLOG = 5000
+	}
 }
 
 /** try to send the message, but don't throw an exception if no one's listening anymore */

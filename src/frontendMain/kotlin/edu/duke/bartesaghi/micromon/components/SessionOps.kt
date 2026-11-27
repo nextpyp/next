@@ -205,6 +205,8 @@ class SessionDaemonControls(
 	private val session: SessionData?,
 	private val onClear: (SessionDaemon) -> Unit = {},
 	var onRunningChanged: (Boolean) -> Unit = {},
+	/** Called when the server says a daemon is gone, but the message that it finished never arrived here. */
+	private val onDaemonGone: (SessionDaemon) -> Unit = {},
 ) {
 
 	private val canWrite = session?.let { SessionPermission.Write in it.permissions } ?: true
@@ -215,6 +217,8 @@ class SessionDaemonControls(
 	private val stoppingDaemons = mutableSetOf<SessionDaemon>()
 
 	private var canceling = false
+
+	private var cancelWatch: Job? = null
 
 	private var runButtonHost: Div? = null
 
@@ -306,10 +310,19 @@ class SessionDaemonControls(
 		for (daemon in SessionDaemon.values()) {
 			if (msg.isRunning(daemon)) {
 				runningDaemons.add(daemon)
+			} else if (msg.isCanceling(daemon)) {
+				// Asked to cancel, but not known to have ended yet, so its job may still be alive.
+				// Keep showing the cancel as underway, rather than offering to start the session again.
+				runningDaemons.add(daemon)
+				stoppingDaemons.add(daemon)
+				canceling = true
 			}
 		}
 		refreshArgsValid()
 		updateControls()
+		if (canceling) {
+			watchCancel()
+		}
 	}
 
 	fun daemonStarted(msg: RealTimeS2C.SessionDaemonStarted) {
@@ -432,21 +445,113 @@ class SessionDaemonControls(
 			return
 		}
 
-		if (!canceling) {
-			stoppingDaemons.addAll(runningDaemons)
+		val wasCanceling = canceling
+		val newlyStopping = if (wasCanceling) {
+			emptySet()
+		} else {
+			runningDaemons - stoppingDaemons
 		}
+		stoppingDaemons.addAll(newlyStopping)
 		canceling = true
 		updateControls()
 
+		// puts the controls back the way they were before this click
+		fun undo() {
+			if (!wasCanceling) {
+				canceling = false
+				stoppingDaemons.removeAll(newlyStopping)
+				updateControls()
+			}
+		}
+
 		AppScope.launch {
-			val sessionId = sessionIdOrWarn() ?: return@launch
+
+			val sessionId = sessionIdOrWarn()
+			if (sessionId == null) {
+				undo()
+				return@launch
+			}
+
 			try {
 				Services.sessions.cancel(sessionId)
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("Failed to cancel session: " + t.message)
+
+				// The cancel can fail after the server already marked the daemons as canceling,
+				// so ask it, rather than assume the click did nothing.
+				val status = try {
+					Services.sessions.daemonsStatus(sessionId)
+				} catch (t2: Throwable) {
+					null
+				}
+				val cancelUnderway = status != null && SessionDaemon.values().any { status.canceling.getOrNull(it.ordinal) == true }
+				if (!cancelUnderway) {
+					undo()
+					return@launch
+				}
+			}
+
+			watchCancel()
+		}
+	}
+
+	/**
+	 * While a cancel is underway, asks the server every few seconds which daemons are still around,
+	 * and drops the ones that aren't.
+	 *
+	 * The page normally hears about each daemon ending through the realtime connection, and that is
+	 * all it takes. But a cancel only completes here once every daemon has been heard from, so a single
+	 * missed message would leave the button on "Canceling…" for good. This check only ever removes
+	 * daemons, so an answer that arrives late can't undo anything newer.
+	 */
+	private fun watchCancel() {
+
+		if (cancelWatch != null) {
+			return
+		}
+		val sessionId = session?.sessionId
+			?: return
+
+		cancelWatch = AppScope.launch {
+			try {
+				while (canceling) {
+
+					val status = try {
+						Services.sessions.daemonsStatus(sessionId)
+					} catch (t: Throwable) {
+						// the server may be restarting: try again later
+						null
+					}
+
+					if (status != null && canceling) {
+						val gone = runningDaemons.filter { !status.isActive(it) }
+						if (gone.isNotEmpty()) {
+							runningDaemons.removeAll(gone)
+							stoppingDaemons.removeAll(gone)
+							if (!hasRunningDaemons) {
+								canceling = false
+							}
+							updateControls()
+							for (daemon in gone) {
+								onDaemonGone(daemon)
+							}
+						}
+					}
+
+					if (!canceling) {
+						break
+					}
+					delay(CANCEL_WATCH_INTERVAL_MS)
+				}
+			} finally {
+				cancelWatch = null
 			}
 		}
+	}
+
+	companion object {
+		private const val CANCEL_WATCH_INTERVAL_MS = 5000L
 	}
 
 	private fun startDaemon(daemon: SessionDaemon) {
@@ -629,6 +734,7 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		session,
 		onClear = { onClear(it) },
 		onRunningChanged = { onRunningChanged(it) },
+		onDaemonGone = { daemonGone(it) },
 	)
 
 	fun mountStatusBarRunButton(host: Div) {
@@ -1660,6 +1766,23 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			info.finishedAt = Date.now().toLong()
 			updateStats()
 		}
+	}
+
+	/**
+	 * The server says this daemon is gone, but the message that it finished never arrived,
+	 * so there's no job id to go by: finish whatever rows of the daemon are still open.
+	 */
+	private fun daemonGone(daemon: SessionDaemon) {
+		val category = SessionJobsCategory.forDaemon(daemon)
+		val open = infos.values.filter { it.category == category && it.status.isActive() }
+		if (open.isEmpty()) {
+			return
+		}
+		for (info in open) {
+			info.status = RunStatus.Succeeded
+			info.finishedAt = Date.now().toLong()
+		}
+		updateStats()
 	}
 
 	fun submitted(job: RealTimeS2C.SessionJobSubmitted) {

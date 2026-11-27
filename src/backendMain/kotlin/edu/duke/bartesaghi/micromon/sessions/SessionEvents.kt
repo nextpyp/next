@@ -37,29 +37,37 @@ class SessionEvents {
 		}
 	}
 
-	val activeSessionIds = HashSet<String>()
 	private val listeners = HashMap<String,MutableList<Listener>>()
 
 
 	init {
+		// NOTE: Every cluster job event comes through here, whoever owns the job.
+		//       The listeners are what pick out the ones to forward: a job whose owner has someone
+		//       listening is a job of a session that some page is showing.
+		//       There used to be an extra check against a set of "active" sessions, filled in when a
+		//       session started. That set lived in memory, so a website restart emptied it and running
+		//       sessions stopped getting events. And it was emptied as soon as the first of a session's
+		//       jobs noticed they'd all ended, which dropped the events of the jobs ending alongside it.
 		ClusterJob.addListener(object : ClusterJob.Listener {
 
 			override suspend fun onSubmit(clusterJob: ClusterJob) {
-				if (clusterJob.ownerId !in activeSessionIds) return
+				val targets = getListeners(clusterJob.ownerId)
+				if (targets.isEmpty()) return
 
 				// get the daemon, if any
 				val daemon = SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName)
 
 				// forward message to clients if needed
 				if (daemon != null) {
-					listeners[clusterJob.ownerId]?.forEach { it.onDaemonSubmitted?.invoke(clusterJob.idOrThrow, daemon) }
+					targets.forEach { it.onDaemonSubmitted?.invoke(clusterJob.idOrThrow, daemon) }
 				} else if (clusterJob.webName != null) {
-					listeners[clusterJob.ownerId]?.forEach { it.onJobSubmitted?.invoke(clusterJob.idOrThrow, clusterJob.webName, clusterJob.commands.numJobs) }
+					targets.forEach { it.onJobSubmitted?.invoke(clusterJob.idOrThrow, clusterJob.webName, clusterJob.commands.numJobs) }
 				}
 			}
 
 			override suspend fun onStart(ownerId: String?, dbid: String) {
-				if (ownerId !in activeSessionIds) return
+				val targets = getListeners(ownerId)
+				if (targets.isEmpty()) return
 
 				// get the daemon, if any
 				val clusterJob = ClusterJob.get(dbid) ?: return
@@ -67,32 +75,35 @@ class SessionEvents {
 
 				// forward message to clients if needed
 				if (daemon != null) {
-					listeners[ownerId]?.forEach { it.onDaemonStarted?.invoke(dbid, daemon) }
+					targets.forEach { it.onDaemonStarted?.invoke(dbid, daemon) }
 				} else {
-					listeners[ownerId]?.forEach { it.onJobStarted?.invoke(dbid) }
+					targets.forEach { it.onJobStarted?.invoke(dbid) }
 				}
 			}
 
 			override suspend fun onStartArray(ownerId: String?, dbid: String, arrayId: Int, numStarted: Int) {
-				if (ownerId !in activeSessionIds) return
+				val targets = getListeners(ownerId)
+				if (targets.isEmpty()) return
 
 				val clusterJob = ClusterJob.get(dbid) ?: return
 				if (SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName) != null) return
 
-				listeners[ownerId]?.forEach { it.onJobArrayStart?.invoke(dbid, numStarted) }
+				targets.forEach { it.onJobArrayStart?.invoke(dbid, numStarted) }
 			}
 
 			override suspend fun onEndArray(ownerId: String?, dbid: String, arrayId: Int, numEnded: Int, numCanceled: Int, numFailed: Int) {
-				if (ownerId !in activeSessionIds) return
+				val targets = getListeners(ownerId)
+				if (targets.isEmpty()) return
 
 				val clusterJob = ClusterJob.get(dbid) ?: return
 				if (SessionDaemon.getByClusterJobClusterName(clusterJob.clusterName) != null) return
 
-				listeners[ownerId]?.forEach { it.onJobArrayEnd?.invoke(dbid, numEnded, numCanceled, numFailed) }
+				targets.forEach { it.onJobArrayEnd?.invoke(dbid, numEnded, numCanceled, numFailed) }
 			}
 
 			override suspend fun onEnd(ownerId: String?, dbid: String, resultType: ClusterJobResultType) {
-				if (ownerId !in activeSessionIds) return
+				val targets = getListeners(ownerId)
+				if (targets.isEmpty()) return
 
 				// get the daemon, if any
 				val clusterJob = ClusterJob.get(dbid) ?: return
@@ -100,24 +111,12 @@ class SessionEvents {
 
 				// forward message to clients if needed
 				if (daemon != null) {
-					listeners[ownerId]?.forEach { it.onDaemonFinished?.invoke(dbid, daemon) }
+					targets.forEach { it.onDaemonFinished?.invoke(dbid, daemon) }
 				} else {
-					listeners[ownerId]?.forEach { it.onJobFinished?.invoke(dbid, resultType) }
+					targets.forEach { it.onJobFinished?.invoke(dbid, resultType) }
 				}
 			}
 		})
-	}
-
-	fun sessionStarted(sessionId: String) {
-		synchronized(this) {
-			activeSessionIds.add(sessionId)
-		}
-	}
-
-	fun sessionFinished(sessionId: String) {
-		synchronized(this) {
-			activeSessionIds.remove(sessionId)
-		}
 	}
 
 	fun addListener(sessionId: String): Listener {
@@ -128,8 +127,14 @@ class SessionEvents {
 		return listener
 	}
 
-	fun getListeners(sessionId: String): List<Listener> =
-		synchronized(this) {
-			listeners[sessionId] ?: emptyList()
+	/**
+	 * Returns a copy, since pages come and go while events are being sent,
+	 * and the list itself can't be iterated safely while it changes.
+	 */
+	fun getListeners(sessionId: String?): List<Listener> {
+		sessionId ?: return emptyList()
+		return synchronized(this) {
+			listeners[sessionId]?.toList() ?: emptyList()
 		}
+	}
 }

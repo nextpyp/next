@@ -213,7 +213,8 @@ class TomographySessionView(
 		page.showTab(SessionPageTab.View)
 
 		// open the websocket connection to listen for server-side updates
-		val connector = WebsocketConnector(RealTimeServices.tomographySession) { signaler, input, output ->
+		// reconnect by itself: each connection starts with the full session status, which resets the controls
+		val connector = WebsocketConnector(RealTimeServices.tomographySession, autoReconnect = true) { signaler, input, output ->
 
 			// tell the server we want to listen to this session
 			output.send(RealTimeC2S.ListenToSession(session.sessionId).toJson())
