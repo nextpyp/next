@@ -1,0 +1,41 @@
+# The pipeline of the pyp repository. It lives here, in next, beside the scripts it runs.
+# In the pyp project on GitLab, Settings > CI/CD > General pipelines > CI/CD configuration file:
+#
+#   scripts/ci/pyp.gitlab-ci.yml@nextpyp/next
+#
+# A push to pyp master brings the pyp checkout of the development website up to date. The test
+# release is the same job as in next: it builds the pyp container, because pyp changed.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "web"
+
+stages:
+  - deploy
+  - release
+
+variables:
+  GIT_STRATEGY: none
+  DEPLOY_DIR: /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next
+  # The pyp checkout the development website reads (pyp.sources in run/config.toml).
+  PYP_DEV_DIR: /nfs/bartesaghilab/ab690/nextpyp/pyp
+
+deploy-dev-pyp:
+  stage: deploy
+  tags: [dev-site]
+  resource_group: dev-site
+  script:
+    - $DEPLOY_DIR/scripts/ci/deploy-dev-pyp.sh
+
+release-test:
+  stage: release
+  tags: [release]
+  when: manual
+  resource_group: release
+  timeout: 8h
+  variables:
+    NIGHTLY: /nfs/bartesaghilab/www/files/pyp/test
+    INTEL_ROOT: /fastrs/bartesaghi/ab690/intel-2020
+  script:
+    - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version test

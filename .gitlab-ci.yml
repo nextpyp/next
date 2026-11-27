@@ -1,0 +1,59 @@
+# A push to master rebuilds the development website and checks it. The test release is a job
+# of the same pipeline that waits to be started, by hand or with: glab ci trigger release-test
+#
+# Nothing is built in a runner's own directory. The jobs work in the checkouts the website and
+# the release already use, so no job clones this repository (GIT_STRATEGY: none):
+#
+#   deploy-dev    research-bartesaghilab-03   fast-forward $DEPLOY_DIR, ./gradlew containerRerun
+#   smoke-dev     research-bartesaghilab-03   the website answers and serves the pushed commit
+#   release-test  research-bartesaghilab-02   scripts/release-version.sh, to the test channel
+#
+# The runners, and what each machine needs once, are described in scripts/ci/README.md.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "master" && $CI_PIPELINE_SOURCE == "web"
+
+stages:
+  - deploy
+  - verify
+  - release
+
+variables:
+  GIT_STRATEGY: none
+  # The checkout the development website runs from.
+  DEPLOY_DIR: /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next
+
+deploy-dev:
+  stage: deploy
+  tags: [dev-site]
+  resource_group: dev-site
+  script:
+    - cd "$DEPLOY_DIR"
+    - test "$(git rev-parse --abbrev-ref HEAD)" = master
+    # Fast-forward only. This checkout holds files of the site that git does not track:
+    # never reset or clean it.
+    - git pull --ff-only origin master
+    - scripts/ci/deploy-dev.sh
+
+smoke-dev:
+  stage: verify
+  tags: [dev-site]
+  resource_group: dev-site
+  script:
+    - $DEPLOY_DIR/scripts/ci/smoke-dev.sh
+
+release-test:
+  stage: release
+  tags: [release]
+  when: manual
+  resource_group: release
+  timeout: 8h
+  variables:
+    NIGHTLY: /nfs/bartesaghilab/www/files/pyp/test
+    INTEL_ROOT: /fastrs/bartesaghi/ab690/intel-2020
+  script:
+    # --from next: pull and build next. --pyp auto: build the pyp container only if what it
+    # is built from changed since its last build (hours), otherwise keep it.
+    - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version test

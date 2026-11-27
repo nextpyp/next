@@ -1,0 +1,85 @@
+# Push-to-deploy
+
+A push to `master` of `next` or `pyp` on gitlab.cs.duke.edu starts a pipeline. Nothing else
+does: other branches are not built.
+
+| Push to | Job | Machine | What it does |
+|---|---|---|---|
+| next | `deploy-dev` | research-bartesaghilab-03 | Fast-forwards the website's checkout and runs `./gradlew containerRerun`. |
+| next | `smoke-dev` | research-bartesaghilab-03 | Checks that the website answers and serves the pushed commit. |
+| pyp | `deploy-dev-pyp` | research-bartesaghilab-03 | Fast-forwards the pyp checkout the website reads. Rebuilds the website if `nextpyp.toml` or `config/pyp_config.toml` changed. |
+| both | `release-test` | research-bartesaghilab-02 | Publishes the `test` release. Waits to be started. |
+
+The pipelines are `.gitlab-ci.yml` (next) and `scripts/ci/pyp.gitlab-ci.yml` (pyp).
+
+## Day to day
+
+```
+git push origin master
+glab ci status --live          # follow the pipeline
+glab ci trace deploy-dev       # the log of one job
+glab ci trigger release-test   # publish the test release
+```
+
+A commit that does not compile fails `deploy-dev` and leaves the website running as it was.
+A job on research-bartesaghilab-03 also runs by hand: `scripts/ci/deploy-dev.sh`,
+`scripts/ci/smoke-dev.sh`.
+
+`release-test` builds next every time. It builds the pyp container, which takes hours, only
+when something that container is built from changed since its last build. The log names what
+changed. To force a build, run the release by hand with `--pyp always`; to accept a container
+built by hand, with `--pyp reuse` (see `scripts/release-version.sh --help`).
+
+## The two checkouts are deploy targets
+
+`/nfs/bartesaghilab/micromon/research-bartesaghilab-03/next` and
+`/nfs/bartesaghilab/ab690/nextpyp/pyp` are what the website runs from. The jobs only
+fast-forward them. They hold files of this site that git does not track, so never run
+`git reset --hard` or `git clean` there, and never force-push `master`: a checkout that
+cannot fast-forward fails every deploy until it is sorted out by hand.
+
+A commit made in one of those checkouts has to be pushed before the next push from elsewhere,
+for the same reason.
+
+## Setting it up, once
+
+1. **GitLab, group `nextpyp`**: create two group runners (Build > Runners > New group runner).
+   Tag one `dev-site` and the other `release`. For both: "Protected", and not "Run untagged
+   jobs". Keep the token each one shows.
+2. **GitLab, both projects**: protect `master` (Settings > Repository > Protected branches).
+3. **GitLab, project `pyp`**: Settings > CI/CD > General pipelines > CI/CD configuration
+   file: `scripts/ci/pyp.gitlab-ci.yml@nextpyp/next`.
+4. **research-bartesaghilab-03** (tag `dev-site`) and **research-bartesaghilab-02** (tag
+   `release`), as the account that owns the checkouts:
+   ```
+   /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next/scripts/ci/install-runner.sh
+   sudo loginctl enable-linger "$USER"
+   ```
+5. **research-bartesaghilab-02**, so the pyp build runs with no terminal: with `visudo -f
+   /etc/sudoers.d/nextpyp-release`, replacing `ACCOUNT`:
+   ```
+   ACCOUNT ALL=(root) NOPASSWD:SETENV: /nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh
+   ```
+6. **Check that nothing asks for a password.** Each of these must succeed as it stands:
+   ```
+   ssh -o BatchMode=yes -T git@gitlab.cs.duke.edu       # on both machines
+   ssh -o BatchMode=yes hpc-bartesaghi-xfer-01 true     # on research-bartesaghilab-02
+   VBoxManage list vms                                  # on research-bartesaghilab-02
+   sudo -n -l /nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh   # on research-bartesaghilab-02
+   ```
+   Where the first fails, give that machine a key without a passphrase and add it to the
+   projects as a read-only deploy key.
+7. **research-bartesaghilab-02**: record the pyp container there is as current, so the first
+   release does not build it again:
+   ```
+   NIGHTLY=/nfs/bartesaghilab/www/files/pyp/test INTEL_ROOT=/fastrs/bartesaghi/ab690/intel-2020 \
+     /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next/scripts/release-version.sh \
+     --from pyp --pyp reuse --version test
+   ```
+
+## Who can run what
+
+The runners run what is on `master` as the account that installed them, on both machines.
+With the sudoers rule, a push that changes `apptainer/build.sh` in pyp runs as root on
+research-bartesaghilab-02. Protected runners and a protected `master` limit that to the
+people allowed to push to `master`. Keep that list short.
