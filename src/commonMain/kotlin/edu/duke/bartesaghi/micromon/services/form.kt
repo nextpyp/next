@@ -117,7 +117,7 @@ data class FileBrowserFile(
 object FilePreview {
 
 	/** The MRC-format extensions, then the other formats a preview can be made from. */
-	val extensions = setOf("mrc", "mrcs", "map", "ccp4", "rec", "dm4", "tif", "tiff", "eer")
+	val extensions = setOf("mrc", "mrcs", "map", "ccp4", "rec", "ali", "dm4", "tif", "tiff", "eer")
 
 	/** The response header that carries a [FilePreviewInfo] as JSON alongside the image. */
 	const val INFO_HEADER = "X-File-Preview"
