@@ -23,8 +23,8 @@ class SessionTomoMultiPanel(
 	private var currentTiltFramesTab: Double? = null
 	private var currentTiltCTFTab: Double? = null
 
-	private val ctfMultiTiltPlot = CTFMultiTiltPlot("/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/2dCtfTiltMontage")
-	private val driftBarPlot = FrameMotionDriftPlot("/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/rawTiltSeriesMontage")
+	private val ctfMultiTiltPlot = CTFMultiTiltPlot("/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/2dCtfTiltMontage${tiltSeries.sessionUrlVersion}")
+	private val driftBarPlot = FrameMotionDriftPlot("/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/rawTiltSeriesMontage${tiltSeries.sessionUrlVersion}")
 
 	private val ctf1DPlot = CTF1DPlot(
 		loader = {
@@ -55,7 +55,7 @@ class SessionTomoMultiPanel(
 	val particlesImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries)
 
 	private val alignedTiltSeriesImage = PlayableSpritePanel(
-		"/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/alignedTiltSeriesMontage",
+		"/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/alignedTiltSeriesMontage${tiltSeries.sessionUrlVersion}",
 		"Aligned Tilt Series",
 		Storage::spriteAlignedTiltSeriesSize,
 		reserveAspectDims = tiltSeries.imageDims,
@@ -63,9 +63,9 @@ class SessionTomoMultiPanel(
 		measureDims = tiltSeries.imageDimsForMeasure()
 	)
 
-	val denoisedTomogramImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/denoisedTomogramMontage", placeholderOnError = true)
+	val denoisedTomogramImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/denoisedTomogramMontage${tiltSeries.sessionUrlVersion}", placeholderOnError = true)
 
-	val segmentedTomogramImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/segmentedTomogramMontage", placeholderOnError = true)
+	val segmentedTomogramImage = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/segmentedTomogramMontage${tiltSeries.sessionUrlVersion}", placeholderOnError = true)
 
 	private val ctf2dImage = SpritePanel(
 		ctfMultiTiltPlot.ctf2dImageSource,
@@ -126,9 +126,9 @@ class SessionTomoMultiPanel(
 		loader = { Services.tomographySessions.recDataHalf2(session.sessionId, tiltSeries.id) }
 	)
 
-	private val particlesImageHalf1 = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf1", placeholderOnError = true)
+	private val particlesImageHalf1 = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf1${tiltSeries.sessionUrlVersion}", placeholderOnError = true)
 
-	private val particlesImageHalf2 = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf2", placeholderOnError = true)
+	private val particlesImageHalf2 = TomoParticlesImage.forSession(session, tiltSerieses, tiltSeries, spriteUrl = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontageHalf2${tiltSeries.sessionUrlVersion}", placeholderOnError = true)
 
 	/**
 	 * Keeps the z-slice slider in sync across tomogram views (reconstruction, denoised,

@@ -154,14 +154,17 @@ data class TiltSeriesesData(
 		console.log("Updated tilt series data: particles=", particles)
 	}
 
-	fun update(tiltSeries: TiltSeriesData) {
+	/** Returns the index of the replaced entry, or null if [tiltSeries] was added. */
+	fun update(tiltSeries: TiltSeriesData): Int? {
 
 		// update the main tilt series list, if needed
 		val index = tiltSerieses.indexOfFirst { it.id == tiltSeries.id }
-		if (index >= 0) {
+		return if (index >= 0) {
 			tiltSerieses[index] = tiltSeries
+			index
 		} else {
 			tiltSerieses.add(tiltSeries)
+			null
 		}
 	}
 

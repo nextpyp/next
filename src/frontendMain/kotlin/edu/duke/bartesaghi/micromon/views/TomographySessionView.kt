@@ -282,10 +282,10 @@ class TomographySessionView(
 							is RealTimeS2C.SessionTransferFinished ->
 								opsTab?.transferMonitor?.finished(msg)
 							is RealTimeS2C.SessionTiltSeries -> {
-								tiltSeriesesData.update(msg.tiltSeries)
+								val replacedIndex = tiltSeriesesData.update(msg.tiltSeries)
 								tiltSeriesStats.increment(tiltSeriesesData, msg.tiltSeries)
 								updateStatistics()
-								tiltSeriesTab?.listNav?.newItem()
+								tiltSeriesTab?.onTiltSeries(replacedIndex)
 								plotsTab?.onTiltSeries(msg)
 								tableTab?.onTiltSeries(msg.tiltSeries)
 								scatterTab?.onTiltSeries(msg.tiltSeries)
@@ -898,6 +898,16 @@ class TomographySessionView(
 						tiltSeriesElem.div("No tilt series to show", classes = setOf("empty"))
 					}
 				}
+			}
+		}
+
+		/** [replacedIndex] is set when a reprocessed tilt series replaced an existing entry. */
+		fun onTiltSeries(replacedIndex: Int?) {
+			listNav.newItem()
+			// in follow mode newItem() re-renders the current item already;
+			// otherwise re-render it here if it's the one that was just reprocessed
+			if (replacedIndex != null && !listNav.live && listNav.currentIndex == replacedIndex) {
+				listNav.reshowLocal()
 			}
 		}
 

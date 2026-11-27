@@ -56,7 +56,7 @@ class TomoParticlesImage(
 			session: SessionData,
 			tiltSerieses: TiltSeriesesData,
 			tiltSeries: TiltSeriesData,
-			spriteUrl: String = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontage",
+			spriteUrl: String = "/kv/tomographySession/${session.sessionId}/${tiltSeries.id}/reconstructionTiltSeriesMontage${tiltSeries.sessionUrlVersion}",
 			placeholderOnError: Boolean = false
 		) =
 			TomoParticlesImage(
@@ -148,7 +148,8 @@ class TomoParticlesImage(
 		placeholderOnError = placeholderOnError,
         reserveAspectDims = tiltSeries.imageDims,
         aspectCacheKey = PanelLayoutCache.TOMOGRAM_SLICES,
-        previewSrc = "${spriteUrl}Mid"
+        // keep any ?query (eg, a session URL version) after the Mid suffix
+        previewSrc = spriteUrl.substringBefore('?') + "Mid" + spriteUrl.substring(spriteUrl.substringBefore('?').length)
     ).apply {
         onPreviewReady = {
             // Show the bar on the mid-frame still; the movie load callback moves it onto the sprite.

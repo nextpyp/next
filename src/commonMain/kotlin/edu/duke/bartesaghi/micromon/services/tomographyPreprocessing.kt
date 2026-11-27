@@ -81,8 +81,14 @@ data class TiltSeriesData(
 	fun imageUrl(job: JobData, imageSize: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/image/${imageSize.id}"
 
+	/**
+	 * Query string for session image URLs. A daemon restart reprocesses tilt series under the same id,
+	 * and browsers reuse an in-page image for an unchanged URL without revalidating it.
+	 */
+	val sessionUrlVersion: String get() = "?v=$timestamp"
+
 	fun imageUrl(session: SessionData, imageSize: ImageSize): String =
-		"/kv/sessions/${session.sessionId}/data/$id/image/${imageSize.id}"
+		"/kv/sessions/${session.sessionId}/data/$id/image/${imageSize.id}$sessionUrlVersion"
 
 	fun denoisedUrl(job: JobData, size: ImageSize): String =
 		denoisedUrl(job.jobId, size)
@@ -98,7 +104,7 @@ data class TiltSeriesData(
 		"/kv/jobs/${job.jobId}/data/$id/ctffind/${size.id}"
 
 	fun ctffindUrl(session: SessionData, size: ImageSize): String =
-		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}"
+		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}$sessionUrlVersion"
 }
 
 

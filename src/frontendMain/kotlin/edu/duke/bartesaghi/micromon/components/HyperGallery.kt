@@ -252,7 +252,9 @@ class HyperGallery<T:HasID>(
 	private fun visibleAt(displayIndex: Int): IndexedValue<T> {
 		val cached = visibleNewestFirst
 		return if (cached != null) {
-			cached[displayIndex]
+			// read the datum from [data]: an in-place replacement (eg, a reprocessed item) keeps the cache but not its value
+			val index = cached[displayIndex].index
+			IndexedValue(index, data[index])
 		} else {
 			val index = data.lastIndex - displayIndex
 			IndexedValue(index, data[index])

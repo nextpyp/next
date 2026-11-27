@@ -286,7 +286,7 @@ class SingleParticleSessionView(
 								}
 
 								updateStatistics()
-								micrographsTab?.listNav?.newItem()
+								micrographsTab?.onMicrograph(index.takeIf { it >= 0 })
 								plotsTab?.onMicrograph(msg)
 								tableTab?.onMicrograph(msg.micrograph)
 								scatterTab?.onMicrograph(msg.micrograph)
@@ -897,6 +897,16 @@ class SingleParticleSessionView(
 						micrographElem.div("No micrographs to show", classes = setOf("empty"))
 					}
 				}
+			}
+		}
+
+		/** [replacedIndex] is set when a reprocessed micrograph replaced an existing entry. */
+		fun onMicrograph(replacedIndex: Int?) {
+			listNav.newItem()
+			// in follow mode newItem() re-renders the current item already;
+			// otherwise re-render it here if it's the one that was just reprocessed
+			if (replacedIndex != null && !listNav.live && listNav.currentIndex == replacedIndex) {
+				listNav.reshowLocal()
 			}
 		}
 

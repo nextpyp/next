@@ -75,8 +75,10 @@ data class MicrographMetadata(
 	fun imageUrl(jobId: String, size: ImageSize): String =
 		"/kv/jobs/$jobId/data/$id/image/${size.id}"
 
+	// NOTE: session URLs carry ?v=timestamp: a daemon restart reprocesses micrographs under the same id,
+	//       and browsers reuse an in-page image for an unchanged URL without revalidating it
 	fun imageUrl(session: SessionData, size: ImageSize): String =
-		"/kv/sessions/${session.sessionId}/data/$id/image/${size.id}"
+		"/kv/sessions/${session.sessionId}/data/$id/image/${size.id}?v=$timestamp"
 
 	/** First half micrograph (`_half1.webp`), generated when `movie_generate_halves` is enabled. */
 	fun imageUrlHalf1(job: JobData, size: ImageSize): String =
@@ -97,7 +99,7 @@ data class MicrographMetadata(
 		"/kv/jobs/${job.jobId}/data/$id/ctffind/${size.id}"
 
 	fun ctffindUrl(session: SessionData, size: ImageSize): String =
-		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}"
+		"/kv/sessions/${session.sessionId}/data/$id/ctffind/${size.id}?v=$timestamp"
 
 	fun segmentedImageUrl(job: JobData, size: ImageSize): String =
 		"/kv/jobs/${job.jobId}/data/$id/segmented/${size.id}"
@@ -106,7 +108,7 @@ data class MicrographMetadata(
 		"/kv/jobs/${job.jobId}/data/$id/amyloid/${size.id}"
 
 	fun amyloidImageUrl(session: SessionData, size: ImageSize): String =
-		"/kv/sessions/${session.sessionId}/data/$id/amyloid/${size.id}"
+		"/kv/sessions/${session.sessionId}/data/$id/amyloid/${size.id}?v=$timestamp"
 }
 
 @Serializable
