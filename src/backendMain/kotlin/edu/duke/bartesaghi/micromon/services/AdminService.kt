@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.auth.auth
 import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.auth.generateLoginToken
 import edu.duke.bartesaghi.micromon.auth.lookupName
+import edu.duke.bartesaghi.micromon.auth.revokeAllLoginTokens
 import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.slurm.SlurmQueue
@@ -175,6 +176,22 @@ actual class AdminService : IAdminService {
 		val token = generateLoginToken(userId)
 
 		return "/auth/token/${userId.urlEncode()}/${token.base62Encode()}"
+	}
+
+	override suspend fun revokeUserLogins(userId: String) = sanitizeExceptions {
+
+		// authenticate the user as an admin
+		val me = call.authOrThrow()
+		me.adminOrThrow()
+		usersOnOrThrow()
+
+		// This signs the user out too, and an administrator who signs in
+		// only with links would have no way back in.
+		if (me.id == userId) {
+			throw ServiceException("can't revoke your own logins")
+		}
+
+		revokeAllLoginTokens(userId)
 	}
 
 	override suspend fun pypRpcPing(): Option<PingResponse> = sanitizeExceptions {

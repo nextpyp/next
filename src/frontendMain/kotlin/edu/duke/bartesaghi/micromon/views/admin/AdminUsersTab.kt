@@ -333,7 +333,7 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 			p("Create a one-time link anyone can use to log into this user's account.")
 			p("Make sure to only share this link with the intended recipient.")
 			p("After the link is used once, it can't be used again.")
-			p("Generating a new link will replace any old link.")
+			p("A link stays valid until it is used. Generating a new link does not cancel older ones.")
 
 			lateinit var generate: Button
 			lateinit var copyText: CopyText
@@ -342,7 +342,42 @@ class AdminUsersTab(val elem: Container, val info: AdminInfo) {
 				copyText = CopyText(toast = "Copied login link to the clipboard")
 					.also { add(it) }
 			}
+
+			lateinit var revoke: Button
+			div(classes = setOf("login-link-actions")) {
+				p("Revoking cancels every unused link for this user, and signs them out of all browsers.")
+				revoke = button("Revoke links", icon = "fas fa-ban", style = ButtonStyle.OUTLINEDANGER).apply {
+					if (user.id == myUserId) {
+						disabled = true
+						title = "Can't revoke your own logins"
+					}
+				}
+			}
 			show()
+
+			revoke.onClick {
+				Confirm.show(
+					"Revoke login links for user ${user.id}?",
+					"Every unused login link for this user will stop working,"
+						+ " and they will be signed out of all browsers."
+				) {
+					AppScope.launch {
+						try {
+							Services.admin.revokeUserLogins(user.id)
+						} catch (t: Throwable) {
+							t.alert()
+							return@launch
+						}
+
+						// the link on screen no longer works
+						copyText.valueText.value = null
+						Alert.show(
+							caption = "Success",
+							text = "The login links for user ${user.id} have been revoked"
+						)
+					}
+				}
+			}
 
 			generate.onClick {
 				AppScope.launch {

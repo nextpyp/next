@@ -88,6 +88,15 @@ fun revokeLoginToken(userId: String, token: ByteArray) {
 	}
 }
 
+/**
+ * Revokes every login token for the user.
+ * One-time login links and browser sessions share one token list,
+ * so this cancels all unused links and also signs the user out everywhere.
+ */
+fun revokeAllLoginTokens(userId: String) {
+	Database.instance.users.clearTokenHashes(userId)
+}
+
 
 /**
  * Creates a server session for the user and associates the session with a client cookie.

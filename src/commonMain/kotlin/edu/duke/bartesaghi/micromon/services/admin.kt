@@ -43,6 +43,10 @@ interface IAdminService {
 	@KVBindingRoute("admin/user/genlink")
 	suspend fun generateLoginLink(userId: String): String
 
+	/** Cancels every unused login link for the user. Also signs the user out of all browsers. */
+	@KVBindingRoute("admin/user/revokelogins")
+	suspend fun revokeUserLogins(userId: String)
+
 	@KVBindingRoute("admin/pypRpcPing")
 	suspend fun pypRpcPing(): Option<PingResponse>
 

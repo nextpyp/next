@@ -137,6 +137,12 @@ class Users(db: MongoDatabase) {
 		}
 	}
 
+	fun clearTokenHashes(userId: String) {
+		update(userId,
+			Updates.unset("tkhashes")
+		)
+	}
+
 	fun getProperties(userId: String): Map<String,String> =
 		get(userId)
 			?.getMap<String>("properties")
