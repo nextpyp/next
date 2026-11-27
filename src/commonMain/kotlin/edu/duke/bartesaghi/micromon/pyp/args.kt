@@ -219,6 +219,8 @@ class Arg(
 	val description: String,
 	val type: ArgType,
 	val required: Boolean = false,
+	/** When [required], the blocks that require it. Null means every block. */
+	val requiredBlockIds: List<String>? = null,
 	val default: ArgValue? = null,
 	val input: ArgInput? = null,
 	val hidden: ArgHidden = ArgHidden.none(),
@@ -290,12 +292,19 @@ class Arg(
 		)
 
 	/**
+	 * True when the argument is required in this block.
+	 * A form with no block (such as a session form) only counts arguments required in every block.
+	 */
+	fun isRequiredIn(blockId: String?): Boolean =
+		required && (requiredBlockIds == null || (blockId != null && blockId in requiredBlockIds))
+
+	/**
 	 * A required argument counts only when this block shows it.
 	 * A condition that is not met, such as impose-only fields during a search, leaves it optional.
 	 * An unset parent uses that argument's default, the same value the form shows.
 	 */
 	fun isActivelyRequired(values: ArgValues, blockId: String): Boolean {
-		if (!required || !hidden.isVisibleInBlock(blockId)) {
+		if (!isRequiredIn(blockId) || !hidden.isVisibleInBlock(blockId)) {
 			return false
 		}
 		return isConditionMet(values, blockId, mutableSetOf())

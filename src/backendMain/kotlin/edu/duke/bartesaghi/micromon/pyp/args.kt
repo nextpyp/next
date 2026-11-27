@@ -83,7 +83,8 @@ fun Args.Companion.fromToml(toml: String): Args {
 				name = argTable.getStringOrThrow("name", argPos),
 				description = argTable.getStringOrThrow("description", argPos),
 				type = type,
-				required = argTable.getBoolean("required") ?: false,
+				required = argTable.get("required").let { it != null && it != false },
+				requiredBlockIds = argTable.getRequiredBlockIds("required"),
 				default = try {
 					argTable.getValue("default", groupId, argId, type)
 				} catch (t: Throwable) {
@@ -252,6 +253,14 @@ fun TomlTable.getInput(key: String): ArgInput? {
 		else -> throw TomlParseException("unrecognized input type: $inputTypeId", pos)
 	}
 }
+
+/** `required` is either a boolean or a list of the blocks that require the argument. */
+fun TomlTable.getRequiredBlockIds(key: String): List<String>? =
+	when (val value = get(key)) {
+		null, is Boolean -> null
+		is TomlArray -> getBlockIds(key)
+		else -> throw TomlParseException("$key must be a boolean or a list of block names, but was: $value", inputPositionOf(key))
+	}
 
 fun TomlTable.getArgHidden(key: String, visibleKey: String): ArgHidden {
 

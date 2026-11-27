@@ -423,7 +423,7 @@ class SessionDaemonControls(
 			}
 			val argValues = session.newestArgs?.values?.toArgValues(args)
 			argsValid = argValues != null && args.args.none { arg ->
-				arg.required && argValues[arg] == null
+				arg.isRequiredIn(null) && argValues[arg] == null
 			}
 			updateStatusBarButton()
 		}
@@ -570,7 +570,7 @@ class SessionDaemonControls(
 			}
 			val argValues = session.newestArgs?.values?.toArgValues(args)
 			val argsValid = argValues != null && args.args.none { arg ->
-				arg.required && argValues[arg] == null
+				arg.isRequiredIn(null) && argValues[arg] == null
 			}
 			if (!argsValid) {
 				Toast.error("Can't start session, missing some required arguments")

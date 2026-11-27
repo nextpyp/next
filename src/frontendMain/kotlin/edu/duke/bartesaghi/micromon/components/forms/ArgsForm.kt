@@ -372,7 +372,7 @@ class ArgsForm(
 				.map { it.control.arg.name }
 
 		private fun Arg.isActiveRequired(): Boolean {
-			if (!required) {
+			if (!isRequiredIn(form.blockId)) {
 				return false
 			}
 			if (fullId in form.excludeArgFullIds) {
@@ -825,6 +825,7 @@ data class ControlInfo(
 	val control: ArgInputControl,
 	val icon: ArgIcon,
 	val row: Div,
+	val blockId: String? = null,
 ) {
 
 	fun isRowShown(): Boolean =
@@ -861,7 +862,7 @@ data class ControlInfo(
 
 	fun updateIcon() {
 		icon.state = if (control.isDefault()) {
-			if (control.arg.required) {
+			if (control.arg.isRequiredIn(blockId)) {
 				ArgIcon.State.Required
 			} else {
 				ArgIcon.State.Default
@@ -1222,7 +1223,7 @@ class ArgsInputs(
 				}
 			}
 
-			val info = ControlInfo(control, icon, row)
+			val info = ControlInfo(control, icon, row, blockId)
 			controls[arg] = info
 			if (implicit) {
 				continue

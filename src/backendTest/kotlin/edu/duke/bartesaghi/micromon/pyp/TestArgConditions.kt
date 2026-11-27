@@ -143,4 +143,36 @@ class TestArgConditions : FunSpec({
 		rise.isActivelyRequired(values, "toolbox") shouldBe false
 		riseMin.isActivelyRequired(values, "toolbox") shouldBe true
 	}
+
+	test("a field can be required in some blocks only") {
+		val args = Args.fromToml("""
+			|
+			|[blocks.coarse]
+			|name = "Coarse"
+			|description = "first refinement"
+			|tabs = [ "refine" ]
+			|
+			|[blocks.fine]
+			|name = "Fine"
+			|description = "later refinement"
+			|tabs = [ "refine" ]
+			|
+			|[tabs.refine]
+			|_name = "Refine"
+			|_description = "refine"
+			|
+			|[tabs.refine.model]
+			|name = "Model"
+			|description = "initial model"
+			|type = "str"
+			|required = [ "coarse" ]
+			|
+		""".trimMargin())
+		val values = ArgValues(args)
+		val model = args.argOrThrow("refine_model")
+
+		model.isActivelyRequired(values, "coarse") shouldBe true
+		model.isActivelyRequired(values, "fine") shouldBe false
+		model.isRequiredIn(null) shouldBe false
+	}
 })
