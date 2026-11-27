@@ -1515,6 +1515,17 @@ afterEvaluate {
 
 				genPath.parent.createFolderIfNeeded()
 
+				// the commit this build is made from, so a running website can say what it serves:
+				// "unknown" where git can't answer (no git, or not a checkout, as in the build VM)
+				val commit = runCatching {
+					val proc = ProcessBuilder("git", "rev-parse", "HEAD")
+						.directory(projectDir)
+						.redirectErrorStream(true)
+						.start()
+					val out = proc.inputStream.bufferedReader().readText().trim()
+					out.takeIf { proc.waitFor() == 0 && Regex("[0-9a-f]{40,64}").matches(it) }
+				}.getOrNull() ?: "unknown"
+
 				genPath.toFile().writeText("""
 					|package $packName
 					|
@@ -1523,6 +1534,7 @@ afterEvaluate {
 					|
 					|	const val version = "${project.version}"
 					|	const val apiVersion = "$apiVersion"
+					|	const val commit = "$commit"
 					|}
 					|
 				""".trimMargin())

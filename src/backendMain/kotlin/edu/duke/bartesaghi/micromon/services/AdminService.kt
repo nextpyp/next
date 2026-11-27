@@ -75,7 +75,8 @@ actual class AdminService : IAdminService {
 			clusterMode = Cluster.instance.clusterMode,
 			groups = user?.groups ?: emptySet(),
 			maintenance = MaintenanceNotice.read(),
-			containerNotice = ContainerFetch.notice()
+			containerNotice = ContainerFetch.notice(),
+			commit = BuildData.commit
 		)
 	}
 

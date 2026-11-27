@@ -199,7 +199,9 @@ data class AdminInfo(
 	/** Unused by getInfo; kept for wire compatibility. */
 	val retainedContainers: List<RetainedContainer> = emptyList(),
 	/** Unused by getInfo; use [IAdminService.databaseSnapshot] instead. */
-	val databaseSnapshot: DatabaseSnapshotReport? = null
+	val databaseSnapshot: DatabaseSnapshotReport? = null,
+	/** The git commit the running website was built from, or "unknown". */
+	val commit: String? = null
 )
 
 @Serializable
