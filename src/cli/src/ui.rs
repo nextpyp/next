@@ -32,6 +32,8 @@ pub enum Verbosity {
 struct State {
 	terminal: bool,
 	color: bool,
+	/// The choice as given (flag, NP_COLOR), for output that goes to stdout.
+	color_mode: Color,
 	verbosity: Verbosity,
 	transcript: Option<File>,
 	/// The status line now on the terminal, if any.
@@ -54,6 +56,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 		Mutex::new(State {
 			terminal: io::stderr().is_terminal(),
 			color: false,
+			color_mode: Color::Auto,
 			verbosity: Verbosity::Normal,
 			transcript: None,
 			status: None,
@@ -81,6 +84,7 @@ pub fn init(color: Color, verbosity: Verbosity) {
 		(Color::Auto, Some("0")) => Color::Never,
 		(c, _) => c,
 	};
+	s.color_mode = color;
 	s.color = match color {
 		Color::Always => true,
 		Color::Never => false,
@@ -98,6 +102,34 @@ pub fn transcript(path: &Path) -> io::Result<()> {
 	let file = OpenOptions::new().append(true).create(true).open(path)?;
 	state().transcript = Some(file);
 	Ok(())
+}
+
+/// How a value in a report on stdout reads: fine, worth a look, or wrong.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+	Good,
+	Caution,
+	Bad,
+}
+
+/// `text` coloured by `tone` when stdout shows colour: the same rules as stderr, but asked
+/// of stdout, so `status > file` or `| grep` stays plain while stderr is a terminal.
+pub fn tone(tone: Tone, text: &str) -> String {
+	let s = state();
+	let on = match s.color_mode {
+		Color::Always => true,
+		Color::Never => false,
+		Color::Auto => s.color && io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none(),
+	};
+	if !on {
+		return text.to_string();
+	}
+	let code = match tone {
+		Tone::Good => GREEN,
+		Tone::Caution => YELLOW,
+		Tone::Bad => BOLD_RED,
+	};
+	format!("{code}{text}{RESET}")
 }
 
 pub fn is_terminal() -> bool {
@@ -196,6 +228,34 @@ pub fn ok(text: &str) {
 	emit(&mut s, text, &styled);
 }
 
+/// Something found wrong, as the doctor reports it: "PROBLEM: ..." with a red head.
+pub fn problem(text: &str) {
+	let mut s = state();
+	let plain = format!("PROBLEM: {text}");
+	let styled = with_head(&s, "PROBLEM:", BOLD_RED, &format!(" {text}"));
+	emit(&mut s, &plain, &styled);
+}
+
+/// A verdict that something is wrong ("doctor: problems found"): bold red on a terminal.
+pub fn bad(text: &str) {
+	let mut s = state();
+	if s.verbosity == Verbosity::Quiet {
+		return;
+	}
+	let styled = format!("{BOLD_RED}{text}{RESET}");
+	emit(&mut s, text, &styled);
+}
+
+/// A line that needs attention but is not itself an error: yellow on a terminal.
+pub fn caution(text: &str) {
+	let mut s = state();
+	if s.verbosity == Verbosity::Quiet {
+		return;
+	}
+	let styled = format!("{YELLOW}{text}{RESET}");
+	emit(&mut s, text, &styled);
+}
+
 /// The command a person should run next.
 pub fn command(text: &str) {
 	let mut s = state();
@@ -221,6 +281,40 @@ pub fn error(what: &str, why: &str, fix: &str, docs: &str) {
 	for (plain, styled) in &lines {
 		emit(&mut s, plain, styled);
 	}
+}
+
+/// An error that was not foreseen: the head line, every cause, and the docs link, in the
+/// same form and colours as `error`.
+pub fn internal_error(what: &str, causes: &[String], docs: &str) {
+	let mut s = state();
+	clear_status(&mut s);
+	let head = (
+		format!("ERROR: {what}"),
+		with_head(&s, "ERROR:", BOLD_RED, &format!(" {what}")),
+	);
+	emit(&mut s, &head.0, &head.1);
+	for cause in causes {
+		let line = format!("       caused by: {cause}");
+		emit(&mut s, &line, &line);
+	}
+	let note = "       This is an internal error. Nothing else was changed by this step.";
+	emit(&mut s, note, note);
+	let plain = format!("       {docs}");
+	let styled = format!("       {DIM}{docs}{RESET}");
+	emit(&mut s, &plain, &styled);
+}
+
+/// A question that waits for an answer on stdin. Always shown, even with --quiet; yellow
+/// when `serious` (accepting it cannot be taken back).
+pub fn prompt(text: &str, serious: bool) {
+	let mut s = state();
+	clear_status(&mut s);
+	let styled = if serious {
+		format!("{YELLOW}{text}{RESET}")
+	} else {
+		text.to_string()
+	};
+	emit(&mut s, text, &styled);
 }
 
 #[allow(dead_code)] // repeated in the final summary of the upgrade (M4)

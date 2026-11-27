@@ -709,7 +709,7 @@ pub(crate) fn check_quietly(tree: &Tree) -> Result<()> {
 pub fn check_install(here: &Path) -> Result<u8> {
 	let tree = Tree::open(here)?;
 	check_quietly(&tree)?;
-	println!("nextPYP seems to be fine");
+	println!("{}", ui::tone(ui::Tone::Good, "nextPYP seems to be fine"));
 	println!("  Installation folder: {}", tree.here.display());
 	println!("  Local folder: {}", tree.local.look().display());
 	println!("  Shared data folder: {}", tree.shared.look().display());

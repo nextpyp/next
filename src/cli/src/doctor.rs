@@ -931,18 +931,17 @@ fn data_folder(tree: &Tree, dir: &Path, r: &mut Report) {
 }
 
 pub fn doctor(here: &Path, verbose: bool, extra: Extra) -> Result<u8> {
-	let tree =
-		match Tree::open(here) {
-			Ok(tree) => tree,
-			Err(err) => {
-				// A version record that cannot be read is a finding, not a reason to say nothing.
-				ui::say("doctor: problems found");
-				ui::say("PROBLEM: installed.toml could not be read or parsed. This install is treated as unknown.");
-				ui::say(&format!("  {err:#}"));
-				ui::say("  Bring it to a known state with: ./install --replace");
-				return Ok(exit::PREFLIGHT);
-			}
-		};
+	let tree = match Tree::open(here) {
+		Ok(tree) => tree,
+		Err(err) => {
+			// A version record that cannot be read is a finding, not a reason to say nothing.
+			ui::bad("doctor: problems found");
+			ui::problem("installed.toml could not be read or parsed. This install is treated as unknown.");
+			ui::say(&format!("  {err:#}"));
+			ui::say("  Bring it to a known state with: ./install --replace");
+			return Ok(exit::PREFLIGHT);
+		}
+	};
 	let mut r = report(&tree);
 	match &extra {
 		Extra::None => {}
@@ -953,19 +952,19 @@ pub fn doctor(here: &Path, verbose: bool, extra: Extra) -> Result<u8> {
 	if problems == 0 && r.skipped.is_empty() {
 		ui::ok("doctor: ok");
 	} else if problems == 0 {
-		ui::say("doctor: no problems found, but not everything could be checked");
+		ui::caution("doctor: no problems found, but not everything could be checked");
 	} else {
-		ui::say("doctor: problems found");
+		ui::bad("doctor: problems found");
 	}
 	for (problem, text) in &r.lines {
 		if *problem {
-			ui::say(&format!("PROBLEM: {text}"));
+			ui::problem(text);
 		} else if verbose {
 			ui::say(text);
 		}
 	}
 	if !r.skipped.is_empty() {
-		ui::say(&format!(
+		ui::caution(&format!(
 			"Not checked as {} (run sudo nextpyp doctor for these):",
 			tree::current_user()
 		));

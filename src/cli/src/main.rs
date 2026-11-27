@@ -206,12 +206,7 @@ fn limit_umask() {
 
 /// The three-line error, through the output module so a status line is cleared first.
 pub(crate) fn report(err: &anyhow::Error) -> u8 {
-	if let Some(f) = err.downcast_ref::<Failure>() {
-		ui::error(&f.what, &f.why, &f.fix, failure::docs());
-		f.code
-	} else {
-		failure::report(err)
-	}
+	failure::report(err)
 }
 
 struct Options {

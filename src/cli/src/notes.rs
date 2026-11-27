@@ -190,7 +190,7 @@ pub fn show(tree: &Tree, target: &str, yes: bool) -> Result<()> {
 		)
 		.into());
 	}
-	eprintln!("This upgrade includes a breaking change. Continue? [y/N]");
+	ui::prompt("This upgrade includes a breaking change. Continue? [y/N]", true);
 	let mut line = String::new();
 	let _ = std::io::stdin().read_line(&mut line);
 	if !matches!(line.trim(), "y" | "Y") {

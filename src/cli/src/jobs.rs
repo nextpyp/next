@@ -259,7 +259,7 @@ pub fn confirm(tree: &Tree, version: &str, choice: Choice, timeout: Option<Durat
 		ui::say("Pause new jobs and wait for running ones to finish [d]");
 		ui::say("Wait without pausing [w]");
 	}
-	eprintln!("Choice [{default}]:");
+	ui::prompt(&format!("Choice [{default}]:"), false);
 	let answer = read_answer();
 	match if answer.is_empty() {
 		default
@@ -283,7 +283,7 @@ pub fn confirm(tree: &Tree, version: &str, choice: Choice, timeout: Option<Durat
 		"p" | "P" => {
 			if need_drain {
 				ui::say(&format!("Type {version} to upgrade now."));
-				eprintln!("Version:");
+				ui::prompt("Version:", false);
 				if read_answer() != version {
 					return Err(Failure::new(
 						exit::REFUSED,
@@ -352,7 +352,7 @@ fn wait(tree: &Tree, timeout: Option<Duration>) -> Result<()> {
 		let ask = |heading: String| -> Result<bool> {
 			ui::say(&heading);
 			ui::say("Keep waiting [w] or upgrade now [p]?");
-			eprintln!("Choice [w]:");
+			ui::prompt("Choice [w]:", false);
 			match read_answer().as_str() {
 				"" | "w" | "W" => Ok(true),
 				"p" | "P" => Ok(false),

@@ -66,17 +66,10 @@ impl std::error::Error for Failure {}
 /// An error that is not a `Failure` is an internal one: every cause is shown.
 pub fn report(err: &anyhow::Error) -> u8 {
 	if let Some(failure) = err.downcast_ref::<Failure>() {
-		eprintln!("ERROR: {}", failure.what);
-		eprintln!("       {}", failure.why);
-		eprintln!("       {}", failure.fix);
-		eprintln!("       {}", docs());
+		crate::ui::error(&failure.what, &failure.why, &failure.fix, docs());
 		return failure.code;
 	}
-	eprintln!("ERROR: {err}");
-	for cause in err.chain().skip(1) {
-		eprintln!("       caused by: {cause}");
-	}
-	eprintln!("       This is an internal error. Nothing else was changed by this step.");
-	eprintln!("       {}", docs());
+	let causes: Vec<String> = err.chain().skip(1).map(|c| c.to_string()).collect();
+	crate::ui::internal_error(&err.to_string(), &causes, docs());
 	exit::FAILED
 }

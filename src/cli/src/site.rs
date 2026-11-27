@@ -1131,10 +1131,31 @@ pub fn status(here: &Path, json: bool) -> Result<u8> {
 		println!("{{\n{},\n  \"ok\": true\n}}", body.join(",\n"));
 	} else {
 		for (k, v) in rows {
-			println!("{k}: {v}");
+			match status_tone(k, &v) {
+				Some(tone) => println!("{k}: {}", ui::tone(tone, &v)),
+				None => println!("{k}: {v}"),
+			}
 		}
 	}
 	Ok(exit::OK)
+}
+
+/// Which status values stand out on a terminal: a healthy website, and states that need
+/// someone to look or act. Everything else is plain.
+fn status_tone(key: &str, value: &str) -> Option<ui::Tone> {
+	use ui::Tone::{Bad, Caution, Good};
+	match key {
+		"website" if value == "running and answering" => Some(Good),
+		"website" if value.starts_with("running, not answering") => Some(Bad),
+		"website" => Some(Caution),
+		"maintenance" if value == "on" => Some(Caution),
+		"compute container" if value == "not installed" || value.ends_with("(missing)") => Some(Bad),
+		"container download" if value.starts_with("failed") => Some(Bad),
+		"container download" => Some(Caution),
+		"pending configuration" | "release copies of files you edited" => Some(Caution),
+		"unfinished" => Some(Bad),
+		_ => None,
+	}
 }
 
 #[cfg(test)]
