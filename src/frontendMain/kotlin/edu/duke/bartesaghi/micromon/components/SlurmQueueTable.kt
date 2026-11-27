@@ -22,7 +22,8 @@ import kotlin.js.Date
 
 /**
  * Live nextPYP cluster queue: unfinished Mongo jobs joined with `squeue`.
- * [admin] adds user columns and a user filter.
+ * [admin] lists every user's jobs, and adds user columns and a user filter.
+ * Otherwise the listing is the signed-in user's own jobs.
  *
  * Refresh is manual only. The filter row holds search, filters, and Refresh
  * so the search box stays compact and the button sits with the other controls.
@@ -262,7 +263,11 @@ class SlurmQueueTable(
 		).also { proxy.tabulator = it })
 
 		emptyElem = div(
-			"No nextPYP jobs in the cluster queue. Jobs appear here while SLURM has them waiting or running.",
+			if (admin) {
+				"No nextPYP jobs in the cluster queue. Jobs appear here while SLURM has them waiting or running."
+			} else {
+				"None of your jobs are in the cluster queue. Your jobs appear here while SLURM has them waiting or running."
+			},
 			classes = setOf("empty")
 		)
 

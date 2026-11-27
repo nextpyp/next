@@ -29,7 +29,13 @@ object SlurmQueue {
 
 	/**
 	 * [user] null means an admin listing of every queued nextPYP cluster job.
-	 * Otherwise only jobs that user can already open (same as cluster job logs).
+	 * Otherwise only that user's own jobs: the ones in projects and sessions they own, and can
+	 * still open (same as cluster job logs).
+	 *
+	 * Being able to open a job is not enough to list it. An administrator can open everything, and
+	 * so can anyone allowed to edit sessions, so listing what a user may read showed them the whole
+	 * service account's queue. Jobs in projects shared with the user are left out for the same
+	 * reason: they are someone else's. Administrators have the full listing on its own tab.
 	 *
 	 * A log stays unfinished until something records an ending, and nothing reconciles the logs
 	 * against Slurm: a job whose end signal never arrived - a server restart mid-run, an scancel
@@ -44,7 +50,8 @@ object SlurmQueue {
 			val readable = if (user == null) {
 				enriched
 			} else {
-				filterReadable(enriched) { user.canRead(it.owner) }
+				filterOwned(enriched, user.id) { it.owner?.userId }
+					.filter { user.canRead(it.owner) }
 			}
 			val live = liveJobs(readable)
 			pairWithListed(readable, { item ->
@@ -73,8 +80,9 @@ object SlurmQueue {
 		}
 	}
 
-	internal fun <T> filterReadable(items: List<T>, canRead: (T) -> Boolean): List<T> =
-		items.filter(canRead)
+	/** Keeps the items [userId] owns. An item nobody is known to own belongs to no one's listing. */
+	internal fun <T> filterOwned(items: List<T>, userId: String, ownerOf: (T) -> String?): List<T> =
+		items.filter { ownerOf(it) == userId }
 
 	/** Pairs candidates with their `squeue` row, dropping the ones Slurm has no record of. */
 	internal fun <T, K> pairWithListed(
@@ -110,18 +118,26 @@ object SlurmQueue {
 	)
 
 	private sealed class QueueOwner {
+
+		/** The nextPYP user the job belongs to: whoever owns its project or session. */
+		abstract val userId: String?
+
 		class Job(
 			val jobId: String,
 			val jobName: String,
-			val userId: String,
+			override val userId: String,
 			val projectId: String,
 			val project: Project?
 		) : QueueOwner()
-		class Session(val session: edu.duke.bartesaghi.micromon.sessions.Session) : QueueOwner()
+		class Session(val session: edu.duke.bartesaghi.micromon.sessions.Session) : QueueOwner() {
+			override val userId: String get() = session.userId
+		}
 		class SessionExport(
 			val export: edu.duke.bartesaghi.micromon.sessions.SessionExport,
 			val session: edu.duke.bartesaghi.micromon.sessions.Session?
-		) : QueueOwner()
+		) : QueueOwner() {
+			override val userId: String? get() = session?.userId
+		}
 	}
 
 	private fun unfinishedJobs(): List<Pending> {
@@ -365,8 +381,8 @@ object SlurmQueue {
 				sessionId = owner.session.idOrThrow
 				sessionName = owner.session.newestArgs().name
 				sessionTypeId = owner.session.type.id
-				projectOwnerId = owner.session.userId
-				projectOwnerName = User.lookupName(owner.session.userId)
+				projectOwnerId = owner.userId
+				projectOwnerName = User.lookupName(owner.userId)
 			}
 			is QueueOwner.SessionExport -> {
 				val session = owner.session

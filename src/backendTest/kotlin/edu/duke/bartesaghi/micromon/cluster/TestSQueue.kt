@@ -87,14 +87,15 @@ class TestSQueue : FunSpec({
 
 class TestSlurmQueue : FunSpec({
 
-	test("user queue omits jobs the reader cannot access") {
-		val ids = listOf("mine", "theirs", "shared")
-		SlurmQueue.filterReadable(ids) { it != "theirs" } shouldBe listOf("mine", "shared")
+	test("user queue lists only the jobs that user owns") {
+		// job to the user who owns its project or session
+		val jobs = listOf("mine" to "alice", "theirs" to "bob", "shared with me" to "bob", "also mine" to "alice")
+		SlurmQueue.filterOwned(jobs, "alice") { it.second }.map { it.first } shouldBe listOf("mine", "also mine")
 	}
 
-	test("admin listing keeps every job") {
-		val ids = listOf("a", "b")
-		SlurmQueue.filterReadable(ids) { true } shouldBe ids
+	test("user queue omits jobs with no known owner") {
+		val jobs = listOf<Pair<String,String?>>("mine" to "alice", "orphan" to null)
+		SlurmQueue.filterOwned(jobs, "alice") { it.second }.map { it.first } shouldBe listOf("mine")
 	}
 
 	test("queue omits jobs slurm has no record of") {
