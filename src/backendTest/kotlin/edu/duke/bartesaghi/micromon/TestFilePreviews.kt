@@ -99,6 +99,8 @@ class TestFilePreviews : FunSpec({
 			cmd.program shouldBe "timeout"
 			cmd.args.shouldContainInOrder(
 				"-k", "2", FilePreviews.KILL_SECONDS.toString(),
+				"nice", "-n", FilePreviews.NICENESS.toString(),
+				"ionice", "-t", "-c", "2", "-n", "7",
 				"apptainer", "--quiet", "exec", "--no-home",
 				"--bind=/data:/data:ro",
 				"--bind=/nfs/lab:/nfs/lab:ro",
@@ -115,6 +117,15 @@ class TestFilePreviews : FunSpec({
 		test("the tool gives up before anything has to stop it") {
 			(FilePreviews.TOOL_SECONDS < FilePreviews.KILL_SECONDS) shouldBe true
 			(FilePreviews.KILL_SECONDS*1000L < FilePreviews.WAIT_MS) shouldBe true
+		}
+
+		test("runs on half the processors, but never fewer than one user may use, nor more than the cap") {
+			FilePreviews.maxRunning(1) shouldBe FilePreviews.MAX_PER_OWNER
+			FilePreviews.maxRunning(2) shouldBe 2
+			FilePreviews.maxRunning(4) shouldBe 2
+			FilePreviews.maxRunning(8) shouldBe 4
+			FilePreviews.maxRunning(12) shouldBe 6
+			FilePreviews.maxRunning(128) shouldBe FilePreviews.MAX_RUNNING
 		}
 
 		test("development sources replace the container's copy of pyp") {

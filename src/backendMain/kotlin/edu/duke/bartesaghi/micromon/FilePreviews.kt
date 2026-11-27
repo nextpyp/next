@@ -30,7 +30,8 @@ import java.nio.file.Paths
  *
  *  - the tool reads only what it shows and gives up by itself after [TOOL_SECONDS]
  *  - each user runs at most [MAX_PER_OWNER] previews; asking for another stops the oldest
- *  - at most [MAX_RUNNING] run at once across all users
+ *  - only so many run at once across all users, see [maxRunning]
+ *  - they run at low priority, so the website gets the processors and disks first
  *  - results are kept in memory, per user, for as long as the file is unchanged
  */
 object FilePreviews {
@@ -48,7 +49,22 @@ object FilePreviews {
 	const val WAIT_MS = (KILL_SECONDS + 5)*1000L
 
 	const val MAX_PER_OWNER = 2
+
+	/** the most previews that run at once, however large the host */
 	const val MAX_RUNNING = 6
+
+	/**
+	 * How many previews may run at once on a host with [cores] processors.
+	 *
+	 * Half of them: a preview is mostly one busy processor, but IMOD takes a
+	 * second one for EER files, and the website needs the rest. Never fewer than
+	 * a single user is allowed.
+	 */
+	fun maxRunning(cores: Int): Int =
+		(cores/2).coerceIn(MAX_PER_OWNER, MAX_RUNNING)
+
+	/** `nice` level of the tool: well below the website (0), above nothing that matters */
+	const val NICENESS = 10
 
 	/** previews are tens of KB; anything near this size is not one */
 	const val MAX_OUTPUT_BYTES = 2*1024*1024
@@ -89,6 +105,12 @@ object FilePreviews {
 		// The website's account can't signal a process running as another user,
 		// so the time limit has to be enforced from inside the user's command.
 		args.addAll(listOf("-k", "2", KILL_SECONDS.toString()))
+
+		// Behind the website for processor time, and for disk time where the
+		// disk's scheduler takes priorities (network filesystems don't).
+		// -t: run the tool anyway on a host that won't take a disk priority.
+		args.addAll(listOf("nice", "-n", NICENESS.toString()))
+		args.addAll(listOf("ionice", "-t", "-c", "2", "-n", "7"))
 
 		args.addAll(listOf("apptainer", "--quiet", "exec", "--no-home"))
 
@@ -332,7 +354,7 @@ object FilePreviews {
 
 
 	private val cache = Cache(maxBytes = 64L*1024*1024)
-	private val scheduler by lazy { Scheduler(Backend.instance.scope, MAX_PER_OWNER, MAX_RUNNING) }
+	private val scheduler by lazy { Scheduler(Backend.instance.scope, MAX_PER_OWNER, maxRunning(Runtime.getRuntime().availableProcessors())) }
 
 	/**
 	 * A preview of [path] for [user]. The caller has already checked that the
