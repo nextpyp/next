@@ -39,6 +39,26 @@ npt_out_has "The installer program does not match this installer."
 empty "an installer with the wrong program"
 cp "$DOWNLOAD/install.good" "$DOWNLOAD/install"
 
+# ---- the program of another release beside ./install is passed over -----------------------------
+# What a newer ./install finds when it is run in an install directory, where lib/ is the
+# library of the release that is installed, or beside a program an earlier download left.
+# That is not a mix of two releases: the program this ./install was stamped for is taken from
+# the local copy of the release, or from the release server.
+mkdir -p "$DOWNLOAD/lib"
+cp "$DIST/lib/nextpyp-core" "$DOWNLOAD/lib/nextpyp-core"
+printf 'x' >> "$DOWNLOAD/lib/nextpyp-core"
+npt_installer --check
+npt_rc 0 "./install --check beside the program of another release, with a local copy of this one"
+npt_out_lacks "The installer program does not match this installer."
+npt_httpd "$DIST"
+PYP_DIST='' PYP_MIRROR=$NPT_HTTPD_URL npt_installer --check
+npt_rc 0 "./install --check beside the program of another release, from the release server"
+npt_out_has "Downloading the nextPYP installer program (2.0.0)"
+npt_out_lacks "The installer program does not match this installer."
+empty "--check beside the program of another release"
+rm -f "${DOWNLOAD:?}/lib/nextpyp-core"
+rmdir "${DOWNLOAD:?}/lib"
+
 # ---- a release whose manifest lists another program than the one running -----------------------
 cp "$DIST/lib/nextpyp-core" "$NPT_W/core.good"
 printf 'x' >> "$DIST/lib/nextpyp-core"

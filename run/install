@@ -140,9 +140,32 @@ USAGE
 	trap 'cleanup; trap - INT; kill -INT $$' INT
 	trap 'cleanup; exit 143' TERM HUP
 
+	# The hash stamped into this script is what ties the program to this release.
+	core_stamped=1
+	case "$core_sha256" in
+		__CORE*) core_stamped=0 ;;
+	esac
+	if [ "$core_stamped" = 1 ] && [ "$(sha256_of /dev/null)" = none ]; then
+		stop "No SHA-256 tool is installed." \
+			"The installer program cannot be checked without sha256sum, shasum or openssl." \
+			"Install coreutils, then run ./install again."
+	fi
+
 	# The program of this release: beside this script, in PYP_DIST, or downloaded.
+	#
+	# The copy beside this script is used only when it is the program this script was stamped
+	# for. In an install directory, lib/ is the library of the release that is installed, so
+	# a newer ./install run there finds the older program; a download directory can hold one
+	# left by an earlier release in the same way. Neither is a mix of two releases: the right
+	# program is taken from PYP_DIST or the release server instead.
+	beside=""
 	if [ -f "$here/$core_name" ]; then
-		core="$here/$core_name"
+		if [ "$core_stamped" = 0 ] || [ "$(sha256_of "$here/$core_name")" = "$core_sha256" ]; then
+			beside="$here/$core_name"
+		fi
+	fi
+	if [ -n "$beside" ]; then
+		core="$beside"
 	elif [ -n "${PYP_DIST:-}" ] && [ -f "$PYP_DIST/$core_name" ]; then
 		core="$PYP_DIST/$core_name"
 	elif [ -n "${PYP_DIST:-}" ]; then
@@ -175,29 +198,21 @@ USAGE
 		fi
 	fi
 
-	# The hash stamped into this script is what ties the program to this release.
-	case "$core_sha256" in
-		__CORE*)
-			if [ -z "${PYP_DIST:-}" ]; then
-				stop "This copy of the installer carries no hash for its program." \
-					"It was not made by a release." \
-					"Download ./install again from the release server." 5
-			fi
-			;;
-		*)
-			have=$(sha256_of "$core")
-			if [ "$have" = none ]; then
-				stop "No SHA-256 tool is installed." \
-					"The installer program cannot be checked without sha256sum, shasum or openssl." \
-					"Install coreutils, then run ./install again."
-			fi
-			if [ "$have" != "$core_sha256" ]; then
-				stop "The installer program does not match this installer." \
-					"Expected SHA-256 $core_sha256, got $have." \
-					"Download ./install and its files again; do not mix files of two releases." 5
-			fi
-			;;
-	esac
+	# Whichever copy was taken, it is run only when it is the program of this release.
+	if [ "$core_stamped" = 0 ]; then
+		if [ -z "${PYP_DIST:-}" ]; then
+			stop "This copy of the installer carries no hash for its program." \
+				"It was not made by a release." \
+				"Download ./install again from the release server." 5
+		fi
+	else
+		have=$(sha256_of "$core")
+		if [ "$have" != "$core_sha256" ]; then
+			stop "The installer program does not match this installer." \
+				"Expected SHA-256 $core_sha256, got $have." \
+				"Download ./install and its files again; do not mix files of two releases." 5
+		fi
+	fi
 
 	# A copy outside the release directory may sit on a filesystem mounted noexec.
 	if [ ! -x "$core" ]; then
