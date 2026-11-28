@@ -1892,6 +1892,12 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 		val startMs: Double = Date.now()
 
+		/**
+		 * True once a progress message showed the file partly transferred. A file that finishes
+		 * without one (eg a symlink) took no measurable time, so it gives no speed sample.
+		 */
+		var sawProgress: Boolean = false
+
 		private val fill = Div(classes = setOf("xfer-fill"))
 		private val pctElem = Span("0%", classes = setOf("xfer-pct"))
 
@@ -2019,6 +2025,9 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 
 		val info = infos[msg.filename] ?: return
 		info.bytesTransferred = msg.bytesTransferred
+		if (msg.bytesTransferred < info.bytesTotal) {
+			info.sawProgress = true
+		}
 	}
 
 	fun finished(msg: RealTimeS2C.SessionTransferFinished) {
@@ -2028,7 +2037,7 @@ class SessionTransferMonitor : Div(classes = setOf("session-transfer-monitor")) 
 		info.bytesTransferred = info.bytesTotal
 
 		// measure throughput client-side (start -> finish), so speed charts can update live
-		if (info.measurable && info.bytesTotal > 0L) {
+		if (info.measurable && info.sawProgress && info.bytesTotal > 0L) {
 			val elapsedSec = (Date.now() - info.startMs)/1000.0
 			if (elapsedSec > 0.0) {
 				val gbps = info.bytesTotal.toDouble()*8.0/elapsedSec/1e9

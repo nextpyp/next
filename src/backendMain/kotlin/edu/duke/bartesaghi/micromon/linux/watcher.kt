@@ -92,6 +92,12 @@ class TransferWatcher {
 	private data class TransferTiming(
 		val startMs: Long,
 		val bytesTotal: Long,
+		/**
+		 * True when the destination file was first seen incomplete. A file that is already
+		 * complete when first seen (a symlink, a rename on the same filesystem, or a copy that
+		 * finished between two polls) has no measurable duration, so it gives no speed sample.
+		 */
+		val sawInFlight: Boolean,
 	)
 
 	private val timings = HashMap<Path, TransferTiming>()
@@ -139,12 +145,16 @@ class TransferWatcher {
 				if (dstPath.fileName in srcFilenames) {
 					val srcPath = srcDir.resolve(dstPath.fileName)
 					val bytesTotal = srcPath.fileSize()
+					val bytesTransferred = dstPath.fileSize()
 					// don't report a second start for a file we're already tracking
 					if (dstPath.fileName !in timings) {
-						timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
+						timings[dstPath.fileName] = TransferTiming(
+							System.currentTimeMillis(),
+							bytesTotal,
+							sawInFlight = bytesTransferred < bytesTotal
+						)
 						onStarted?.invoke(dstPath, bytesTotal)
 					}
-					val bytesTransferred = dstPath.fileSize()
 					if (bytesTransferred == bytesTotal) {
 						notifyFinished(dstPath)
 					} else {
@@ -162,7 +172,7 @@ class TransferWatcher {
 						notifyFinished(dstPath)
 					} else {
 						if (dstPath.fileName !in timings) {
-							timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal)
+							timings[dstPath.fileName] = TransferTiming(System.currentTimeMillis(), bytesTotal, sawInFlight = true)
 							onStarted?.invoke(dstPath, bytesTotal)
 						}
 						onProgress?.invoke(dstPath, dstPath.fileSize())
@@ -214,7 +224,7 @@ class TransferWatcher {
 
 		val timing = timings.remove(dstPath.fileName)
 			?: return
-		if (timing.bytesTotal <= 0L) {
+		if (!timing.sawInFlight || timing.bytesTotal <= 0L) {
 			return
 		}
 
