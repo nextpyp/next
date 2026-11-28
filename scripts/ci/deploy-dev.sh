@@ -2,7 +2,7 @@
 # Rebuild the development website from this checkout and restart it.
 #
 # Run by the deploy-dev job of .gitlab-ci.yml, right after the job has fast-forwarded this
-# checkout to master. It also runs by hand, from anywhere: scripts/ci/deploy-dev.sh
+# checkout to the pushed commit. It also runs by hand, from anywhere: scripts/ci/deploy-dev.sh
 #
 # This checkout is the directory the website runs from. It holds files of this one site that
 # git does not track (run/config.toml, the containers, cluster templates, workflows), so

@@ -20,6 +20,10 @@ stages:
   - verify
   - release
 
+# The jobs that share resource_group dev-site take turns on the website. That group is set to
+# process_mode oldest_first in GitLab (it cannot be set here), so one pipeline's smoke-dev runs
+# before a later pipeline's deploy-dev. See scripts/ci/README.md.
+
 variables:
   GIT_STRATEGY: none
   # The checkout the development website runs from.
@@ -33,8 +37,10 @@ deploy-dev:
     - cd "$DEPLOY_DIR"
     - test "$(git rev-parse --abbrev-ref HEAD)" = master
     # Fast-forward only. This checkout holds files of the site that git does not track:
-    # never reset or clean it.
-    - git pull --ff-only origin master
+    # never reset or clean it. Go to the pushed commit, not to whatever master is now, so a
+    # later push is deployed by its own pipeline and smoke-dev checks the commit it was run for.
+    - git fetch origin master
+    - git merge --ff-only "$CI_COMMIT_SHA"
     - scripts/ci/deploy-dev.sh
 
 smoke-dev:

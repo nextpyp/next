@@ -6,8 +6,9 @@
 #
 #   1. /kv/admin/info answers. That call counts the users, so the database answers too.
 #   2. /kv/apps/version answers with a version.
-#   3. The commit the website says it was built from is this checkout's HEAD. A website that
-#      did not restart (it was "already running") or restarted from an old build fails here.
+#   3. The commit the website says it was built from is the pipeline's commit ($CI_COMMIT_SHA),
+#      or this checkout's HEAD when run by hand. A website that did not restart (it was
+#      "already running") or restarted from an old build fails here.
 #
 #   SITE_URL       where the website listens (default: the development site)
 #   SMOKE_WAIT     seconds to wait for the first answer (default 300)
@@ -63,10 +64,17 @@ version=$(field "$version_answer" version)
 [ -n "$version" ] || fail "apps/version gave no version: $(printf '%s' "$version_answer" | cut -c 1-300)"
 printf 'smoke-dev: ok   version %s\n' "$version"
 
-want=$(git -C "$root" rev-parse HEAD)
 got=$(field "$info" commit)
 [ -n "$got" ] || fail "the website does not say which commit it was built from"
-if [ "$got" != "$want" ]; then
-	fail "the website serves commit $got, and the checkout is at $want. It did not restart, or it restarted from an older build."
+if [ -n "${CI_COMMIT_SHA:-}" ]; then
+	want=$CI_COMMIT_SHA
+	if [ "$got" != "$want" ]; then
+		fail "the website serves commit $got, and this pipeline is for $want. It did not restart, it restarted from an older build, or another deploy ran in between."
+	fi
+else
+	want=$(git -C "$root" rev-parse HEAD)
+	if [ "$got" != "$want" ]; then
+		fail "the website serves commit $got, and the checkout is at $want. It did not restart, or it restarted from an older build."
+	fi
 fi
 printf 'smoke-dev: ok   serving commit %s\n' "$got"

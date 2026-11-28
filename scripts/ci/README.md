@@ -5,7 +5,7 @@ does: other branches are not built.
 
 | Push to | Job | Machine | What it does |
 |---|---|---|---|
-| next | `deploy-dev` | research-bartesaghilab-03 | Fast-forwards the website's checkout and runs `./gradlew containerRerun`. |
+| next | `deploy-dev` | research-bartesaghilab-03 | Fast-forwards the website's checkout to the pushed commit and runs `./gradlew containerRerun`. |
 | next | `smoke-dev` | research-bartesaghilab-03 | Checks that the website answers and serves the pushed commit. |
 | pyp | `deploy-dev-pyp` | research-bartesaghilab-03 | Fast-forwards the pyp checkout the website reads. Rebuilds the website if `nextpyp.toml` or `config/pyp_config.toml` changed. |
 | both | `release-test` | research-bartesaghilab-02 | Publishes the `test` release. Waits to be started. |
@@ -69,7 +69,15 @@ for the same reason.
    ```
    Where the first fails, give that machine a key without a passphrase and add it to the
    projects as a read-only deploy key.
-7. **research-bartesaghilab-02**: record the pyp container there is as current, so the first
+7. **GitLab, project `next`**: make the jobs on the website take turns in the order of their
+   pipelines, so one push's `smoke-dev` runs before the next push's `deploy-dev`:
+   ```
+   glab api -X PUT projects/nextpyp%2Fnext/resource_groups/dev-site -f process_mode=oldest_first
+   glab api projects/nextpyp%2Fnext/resource_groups/dev-site     # shows "process_mode"
+   ```
+   The group exists once a pipeline has run. Without this, `smoke-dev` of an earlier push
+   can fail because the next push was deployed in between.
+8. **research-bartesaghilab-02**: record the pyp container there is as current, so the first
    release does not build it again:
    ```
    NIGHTLY=/nfs/bartesaghilab/www/files/pyp/test INTEL_ROOT=/fastrs/bartesaghi/ab690/intel-2020 \
