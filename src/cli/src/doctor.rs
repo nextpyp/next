@@ -284,6 +284,15 @@ fn database(tree: &Tree, r: &mut Report) {
 		fsx::Seen::Here(meta) if !meta.is_dir() => return,
 		fsx::Seen::Here(_) => {}
 	}
+	// One account must own every database file, or MongoDB stops on the first one it opens.
+	if let Some(account) = site::service_account(tree).and_then(|name| accounts::passwd(&name)) {
+		if let Some((path, owner)) = check::foreign_database_file(&db, account.uid) {
+			r.problem(site::database_owner_text(&path, &owner, &account.name, &db));
+		}
+	}
+	if let Some(text) = site::network_local_text(tree.local.look()) {
+		r.note(text);
+	}
 	let out = match proc::run("du", &["-sk", &db.to_string_lossy()], Duration::from_secs(120)) {
 		Ok(out) if out.success() => out,
 		_ => {
@@ -522,13 +531,22 @@ fn reach(tree: &Tree, r: &mut Report) {
 		("shared folder", tree.shared.look()),
 		("configuration", tree.config.as_path()),
 	] {
-		if let Some(blocked) = check::blocked_ancestor(crate::fsx::parent(path), &account, &groups) {
-			r.problem(format!(
-				"{name} cannot reach the {what} {}: it may not pass through {}. Fix it with: chmod o+x {}",
+		match check::blocked_for(crate::fsx::parent(path), &account, &groups) {
+			Some(blocked) if blocked.certain => r.problem(format!(
+				"{name} cannot reach the {what} {}: it may not pass through {}. To let it through, {}.",
 				path.display(),
-				blocked.display(),
-				blocked.display()
-			));
+				blocked.at.display(),
+				check::let_through_hint(&name, &blocked.at)
+			)),
+			// Read from the permission bits, without root, on storage where an
+			// access-control list or the file server can still let the account in: not a
+			// finding until the system has been asked.
+			Some(blocked) => r.skipped(format!(
+				"whether {name} can reach the {what} {}: the permission bits of {} say no, but an access-control list or the file server may allow it. sudo nextpyp doctor asks the system",
+				path.display(),
+				blocked.at.display()
+			)),
+			None => {}
 		}
 	}
 	for dir in [tree.here.join("logs"), tree.local.look().join("logs")] {
@@ -799,8 +817,11 @@ fn smoke(tree: &Tree, r: &mut Report) {
 			Ok(out) => {
 				failed = true;
 				r.problem(format!(
-					"The website container does not run: {}",
-					out.tail(2).replace('\n', " | ")
+					"The website container does not run: {}{}",
+					out.tail(2).replace('\n', " | "),
+					site::apptainer_trouble(&out.stderr_text())
+						.map(|fix| format!(". {fix}"))
+						.unwrap_or_default()
 				))
 			}
 			Err(err) => {
@@ -919,10 +940,15 @@ fn data_folder(tree: &Tree, dir: &Path, r: &mut Report) {
 						.collect()
 				})
 				.unwrap_or_default();
-			match check::blocked_ancestor(&real, &account, &groups) {
-				Some(blocked) => r.problem(format!(
-					"The website's account {name} cannot open {shown}: it may not pass through {}.",
-					blocked.display()
+			match check::blocked_for(&real, &account, &groups) {
+				Some(blocked) if blocked.certain => r.problem(format!(
+					"The website's account {name} cannot open {shown}: it may not pass through {}. To let it through, {}.",
+					blocked.at.display(),
+					check::let_through_hint(&name, &blocked.at)
+				)),
+				Some(blocked) => r.skipped(format!(
+					"whether {name} can open {shown}: the permission bits of {} say no, but an access-control list or the file server may allow it. sudo nextpyp doctor asks the system",
+					blocked.at.display()
 				)),
 				None => r.note(format!("{name} can reach {shown}.")),
 			}

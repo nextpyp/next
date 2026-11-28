@@ -27,6 +27,16 @@ pub struct Facts {
 	pub launcher: PathBuf,
 }
 
+impl Facts {
+	/// The service account's home as it is now. The plan is made before the installer
+	/// creates the account, so for a new account the home is only known when asked here.
+	pub fn home(&self) -> Option<PathBuf> {
+		self.service_home
+			.clone()
+			.or_else(|| crate::accounts::passwd(&self.service).map(|a| a.home))
+	}
+}
+
 fn toml_quote(value: &str) -> String {
 	// A literal string: no escapes. A value with a single quote uses a basic string.
 	if !value.contains('\'') {
@@ -195,7 +205,7 @@ pub fn config_toml(f: &Facts, s: &Settings, binds: &[PathBuf], host: Option<&str
 			t.push_str("# This machine submits with local sbatch. No login host is set.\n");
 		} else {
 			t.push_str(&format!("host = {}\n", toml_quote(s.get("PYP_SLURM_HOST"))));
-			if let Some(key) = f.service_home.as_deref().and_then(slurm_key) {
+			if let Some(key) = f.home().as_deref().and_then(slurm_key) {
 				t.push_str("# SSH key the website uses to reach the login host.\n");
 				t.push_str(&format!("key = {}\n", toml_quote(&key.display().to_string())));
 			}

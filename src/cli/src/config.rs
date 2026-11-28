@@ -538,6 +538,12 @@ impl Doc {
 		self.put(key, &render(key, value))
 	}
 
+	/// Write a folder the installer decides. web.localDir and its like are not settings of
+	/// `nextpyp config set`, because changing one there moves nothing.
+	pub fn put_path(&mut self, key: &str, path: &Path) -> Result<()> {
+		self.put(key, &quote(&path.display().to_string(), false))
+	}
+
 	/// Write an already rendered value for a key, known or not.
 	fn put(&mut self, key: &str, rendered: &str) -> Result<()> {
 		let (section, name) = split_key(key)?;
@@ -1367,6 +1373,23 @@ mod tests {
 		assert!(text.contains("auth = \"login\"\n"));
 		assert!(text.contains("localDir = '/data/local'\n"));
 		assert_eq!(doc.get("pyp.scratch").unwrap().unwrap(), "'/fast/scratch'");
+	}
+
+	#[test]
+	fn a_folder_the_installer_decides_is_written_without_being_a_setting() {
+		let mut doc = Doc::parse("[web]\nport = 8080\n\n[pyp]\nscratch = '/s'\n");
+		assert!(doc.set("web.sharedExecDir", "/x").is_err());
+		doc.put_path("web.sharedExecDir", Path::new("/data/sharedExec"))
+			.unwrap();
+		let text = doc.render();
+		assert!(
+			text.contains("port = 8080\nsharedExecDir = '/data/sharedExec'\n"),
+			"{text}"
+		);
+		assert_eq!(
+			doc.get("web.sharedExecDir").unwrap().unwrap(),
+			"'/data/sharedExec'"
+		);
 	}
 
 	#[test]

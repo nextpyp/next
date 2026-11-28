@@ -27,6 +27,7 @@ use anyhow::{anyhow, Context as _, Result};
 use crate::accounts::{self, Kind};
 use crate::actor::{self, Verb};
 use crate::check::{self, Role};
+use crate::config;
 use crate::container::{self, Store};
 use crate::failure::{exit, Failure};
 use crate::fsx;
@@ -1146,7 +1147,7 @@ fn ensure_dir(spec: &DirSpec, root: bool) -> Result<()> {
 /// when a login host is configured.
 fn slurm_key(plan: &Plan) -> Result<u8> {
 	let s = &plan.settings;
-	let Some(home) = plan.facts.service_home.clone() else {
+	let Some(home) = plan.facts.home() else {
 		return Ok(exit::OK);
 	};
 	let host = s.get("PYP_SLURM_HOST").to_string();
@@ -1237,7 +1238,7 @@ fn root_work(verb: Verb, plan: &Plan) -> Result<String> {
 			for spec in &plan.dirs {
 				ensure_dir(spec, true)?;
 			}
-			if let Some(home) = &plan.facts.service_home {
+			if let Some(home) = &plan.facts.home() {
 				// Apptainer needs a home with a .config in it.
 				if home.is_absolute() && home != Path::new("/") && !home.starts_with("/nonexistent") {
 					for path in [home.clone(), home.join(".config")] {
@@ -1278,6 +1279,9 @@ fn root_work(verb: Verb, plan: &Plan) -> Result<String> {
 				timings::get(Timing::HealthLimit),
 			)?;
 			if !out.success() {
+				// What nextpyp start said inside the unit is the reason; systemctl only
+				// says that there is one.
+				svc::show_unit_log(&[], svc::UNIT);
 				return Err(anyhow!("{}", out.tail(2)));
 			}
 		}
@@ -1425,6 +1429,57 @@ fn write_config(plan: &Plan) -> Result<()> {
 	Ok(())
 }
 
+/// An existing config.toml is kept as it is, with one exception: the three folders the
+/// website cannot start without. A file written by hand, or by a version from before
+/// web.sharedExecDir, may lack one, and the website then stops at "missing key". A folder
+/// the file does name is never changed here (a difference was refused when the plan was made).
+fn fill_missing_folders(plan: &Plan) {
+	let f = &plan.facts;
+	let Ok(text) = fs::read_to_string(&plan.config) else {
+		return;
+	};
+	let mut doc = config::Doc::parse(&text);
+	let mut added: Vec<String> = Vec::new();
+	for (key, folder) in [
+		("web.localDir", &f.local),
+		("web.sharedDir", &f.shared),
+		("web.sharedExecDir", &f.shared_exec),
+	] {
+		if matches!(doc.get(key), Ok(None)) && doc.put_path(key, folder).is_ok() {
+			added.push(format!("{key} = {}", folder.display()));
+		}
+	}
+	if added.is_empty() {
+		return;
+	}
+	use std::os::unix::fs::PermissionsExt;
+	let mode = fs::metadata(&plan.config)
+		.map(|m| m.permissions().mode() & 0o777)
+		.unwrap_or(0o664);
+	match fsx::write_atomic(&plan.config, doc.render().as_bytes(), mode) {
+		Ok(()) => {
+			if hooks::real_euid() == 0 {
+				use std::os::unix::fs::MetadataExt;
+				if let Ok(meta) = fs::metadata(&f.shared_exec) {
+					let _ = std::os::unix::fs::chown(&plan.config, Some(meta.uid()), Some(meta.gid()));
+				}
+			}
+			for line in &added {
+				ui::say(&format!(
+					"Added to the configuration, which did not have it: {line}"
+				));
+			}
+		}
+		Err(_) => {
+			ui::warn(&format!(
+				"{} lacks folders the website needs, and it could not be written. Add them as its owner: {}",
+				plan.config.display(),
+				added.join("; ")
+			));
+		}
+	}
+}
+
 fn configuration(plan: &Plan) -> Result<()> {
 	let f = &plan.facts;
 	let here_config = f.here.join("config.toml");
@@ -1450,6 +1505,7 @@ fn configuration(plan: &Plan) -> Result<()> {
 			"Using the existing configuration file: {}",
 			plan.config.display()
 		));
+		fill_missing_folders(plan);
 		let s = &plan.settings;
 		if [
 			"PYP_BINDS",

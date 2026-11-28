@@ -136,14 +136,14 @@ pub fn user_add(here: &Path, name: &str) -> Result<u8> {
 				.collect()
 		})
 		.unwrap_or_default();
-	if let Some(blocked) = check::blocked_ancestor(tree.shared.look(), &user, &groups) {
+	if let Some(blocked) = check::blocked_for(tree.shared.look(), &user, &groups) {
 		return Err(fail(
 			exit::PREFLIGHT,
 			format!("{name} cannot open {}.", tree.shared.look().display()),
-			format!("That account may not pass through {}.", blocked.display()),
+			format!("That account may not pass through {}.", blocked.at.display()),
 			format!(
-				"Let it through (chmod o+x {}), then run the command again.",
-				blocked.display()
+				"To let it through, {}. Then run the command again.",
+				check::let_through_hint(name, &blocked.at)
 			),
 		));
 	}

@@ -107,10 +107,46 @@ fn parse_old_binds(text: &str) -> Vec<PathBuf> {
 
 /// Ask the website container for everything `start` needs: one run of the JVM, or, for a
 /// container from before `start-settings`, one run per value as the shell did.
+/// What a failure of Apptainer itself means and what ends it, for the failures people have
+/// met. The quoted words are Apptainer's own.
+pub(crate) fn apptainer_trouble(said: &str) -> Option<&'static str> {
+	if said.contains("user namespace disabled") || said.contains("Failed to create user namespace") {
+		return Some("Unprivileged user namespaces are off on this machine, and Apptainer has no setuid starter to do without them. As root, install the apptainer-suid package, or turn user namespaces on: sysctl -w user.max_user_namespaces=15000 (on Debian also kernel.unprivileged_userns_clone=1), and put the setting in /etc/sysctl.d to keep it.");
+	}
+	if said.contains("Could not write info to setgroups")
+		|| said.contains("user namespace mappings: no event received")
+	{
+		return Some("AppArmor (Ubuntu 23.10 and later) keeps Apptainer from using user namespaces. As root, install Apptainer from its own package, which brings /etc/apparmor.d/apptainer, or write that profile and run systemctl reload apparmor. The troubleshooting page has the profile.");
+	}
+	None
+}
+
+/// The failure to report when a container command did not run because Apptainer could not
+/// start the container at all: not a matter of config.toml, whatever the command was for.
+fn apptainer_failure(out: &proc::Output) -> Option<Failure> {
+	let said = out.stderr_text();
+	let fix = match apptainer_trouble(&said) {
+		Some(fix) => fix.to_string(),
+		None if said.lines().any(|l| l.starts_with("FATAL:")) => {
+			"This is Apptainer failing, not the configuration. Run nextpyp doctor --smoke as the account that runs nextPYP; it runs each container once and says what stops it.".to_string()
+		}
+		None => return None,
+	};
+	Some(Failure::new(
+		exit::PREFLIGHT,
+		"Apptainer could not run the website container.",
+		format!("It said: {}", out.tail(3).replace('\n', " | ")),
+		fix,
+	))
+}
+
 fn read_settings(container: &Path, config: &Path) -> Result<Settings> {
 	let out = cli(container, config, "start-settings")?;
 	if out.success() {
 		return Ok(parse_settings(&out.stdout_text()));
+	}
+	if let Some(failure) = apptainer_failure(&out) {
+		return Err(failure.into());
 	}
 	if !out.stderr_text().contains("unrecognized command") {
 		return Err(Failure::new(
@@ -259,6 +295,9 @@ fn route_to_unit(tree: &Tree, action: &str) -> Result<Option<u8>> {
 		proc::run("systemctl", &args, limit)?
 	};
 	if !out.success() {
+		if action != "stop" {
+			crate::svc::show_unit_log(user_flag, unit);
+		}
 		return Err(Failure::new(
 			exit::REFUSED,
 			format!("systemd did not {action} nextPYP."),
@@ -399,9 +438,79 @@ net:
     pathPrefix: $NEXTPYP_LOCAL/db
 ";
 
-fn mongo_listening() -> bool {
-	let addr: SocketAddr = "127.0.0.1:27017".parse().expect("a literal address");
-	TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok()
+/// What to say about a database file that belongs to another account.
+pub(crate) fn database_owner_text(path: &Path, owner: &str, service: &str, db: &Path) -> String {
+	format!(
+		"{} belongs to {owner}, and the website runs as {service}. MongoDB opens its files in a way only their owner may, so it stops with \"Operation not permitted\" even when {service} may write there. One account must own the database: sudo chown -R {service} {}",
+		path.display(),
+		db.display()
+	)
+}
+
+/// Why the database may not have started when it is on a network filesystem.
+pub(crate) fn network_local_text(local: &Path) -> Option<String> {
+	let kind = crate::check::fstype(local).filter(|t| crate::check::network_fs(t))?;
+	Some(format!(
+		"{} is on a network filesystem ({kind}). MongoDB needs file locking and owner-only file flags that some network filesystems refuse, and it is slower there. If logs/mongod.log shows \"Operation not permitted\" or lock errors, put the local folder on a disk of this machine: stop the website, copy the folder there as its owner, set web.localDir in config.toml to the new place, and run ./install --replace with PYP_LOCAL set to it.",
+		local.display()
+	))
+}
+
+const MONGO_PORT: u16 = 27017;
+
+fn listening(host: &str, port: u16) -> bool {
+	format!("{host}:{port}")
+		.parse::<SocketAddr>()
+		.map(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok())
+		.unwrap_or(false)
+}
+
+/// The website's port and the database's port must be free before the instance starts.
+/// This is called when no instance of this account is running, so whatever answers there is
+/// somebody else's: another program, or a nextPYP started by another account. Without this
+/// the instance starts, the website or MongoDB fails to bind inside it, and the only trace
+/// is "Address already in use" in a log; worse, the website would talk to the other database.
+fn ports_free(tree: &Tree) -> Result<()> {
+	let web_port: u16 = tree
+		.config_get("port")
+		.and_then(|p| p.trim().parse().ok())
+		.unwrap_or(8080);
+	let web_host = match tree.config_get("host").unwrap_or_default().as_str() {
+		"" | "0.0.0.0" | "::" | "localhost" | "::1" => "127.0.0.1".to_string(),
+		host => host.to_string(),
+	};
+	// On the test machine the database port belongs to the host, not to the fake system.
+	let real_machine = SysPaths::load()?.sysroot().is_none();
+	// An instance that was just stopped may hold its ports for a moment longer.
+	let taken = |host: &str, port: u16| -> bool {
+		let started = Instant::now();
+		while listening(host, port) {
+			if started.elapsed() > Duration::from_secs(5) {
+				return true;
+			}
+			std::thread::sleep(Duration::from_millis(250));
+		}
+		false
+	};
+	if taken(&web_host, web_port) {
+		return Err(Failure::new(
+			exit::REFUSED,
+			format!("Port {web_port} is already in use on this machine."),
+			format!("Another program answers at {web_host}:{web_port}, where this website would listen. It is not this account's nextPYP; it may be one that another account started."),
+			format!("Find it with: ss -ltnp | grep :{web_port}. Stop it, or give this website another port: nextpyp config set web.port <port>"),
+		)
+		.into());
+	}
+	if real_machine && taken("127.0.0.1", MONGO_PORT) {
+		return Err(Failure::new(
+			exit::REFUSED,
+			format!("Port {MONGO_PORT} is already in use on this machine."),
+			"A MongoDB answers there: a database server of this machine, or a nextPYP that another account started. nextPYP's own database needs that port, so a machine runs one nextPYP at a time.",
+			format!("Find it with: ss -ltnp | grep :{MONGO_PORT}. Stop it (another nextPYP: nextpyp stop, as its account), then run nextpyp start."),
+		)
+		.into());
+	}
+	Ok(())
 }
 
 fn refuse_unfinished(tree: &Tree) -> Result<()> {
@@ -603,6 +712,18 @@ fn start_with(here: &Path, dev: Option<&Dev>) -> Result<u8> {
 	let sockdir = settings.local.join("sock");
 	fsx::ensure_dir(&sockdir)?;
 	fsx::ensure_dir(&settings.local.join("logs"))?;
+	// Said before the start and not as a refusal: it is a prediction, and the database's
+	// own log is shown when the website does not come up.
+	if let Some((path, owner)) =
+		crate::check::foreign_database_file(&settings.local.join("db"), crate::hooks::real_euid())
+	{
+		ui::warn(&database_owner_text(
+			&path,
+			&owner,
+			&tree::current_user(),
+			&settings.local.join("db"),
+		));
+	}
 
 	// A socket whose process is gone would make this start look already running.
 	for (sock, pid, _) in processor_sockets(&sockdir) {
@@ -745,28 +866,6 @@ fn start_instance(
 	// Socket paths are limited to 108 bytes, so the socket folder gets a short name inside.
 	binds.push(format!("{}:/run/nextpyp/sock", sockdir.display()));
 
-	// MongoDB: a socket left in /tmp by a crashed run keeps the next one from starting.
-	let mongo_sock = Path::new("/tmp/mongodb-27017.sock");
-	if mongo_sock.exists() {
-		if mongo_listening() {
-			ui::warn(&format!(
-				"MongoDB is already listening on port 27017. Its socket was left in place: {}",
-				mongo_sock.display()
-			));
-		} else {
-			ui::say(&format!(
-				"Removing a leftover MongoDB socket: {}",
-				mongo_sock.display()
-			));
-			if fs::remove_file(mongo_sock).is_err() {
-				ui::warn(&format!(
-					"{} belongs to another account and was not removed. Run: sudo rm -f {}",
-					mongo_sock.display(),
-					mongo_sock.display()
-				));
-			}
-		}
-	}
 	let template = settings.local.join("db/mongod.conf.template");
 	fsx::ensure_dir(&settings.local.join("db"))?;
 	fsx::write_atomic(&template, MONGO_TEMPLATE.as_bytes(), 0o644)?;
@@ -834,6 +933,7 @@ fn start_instance(
 		return Ok(Started::Now);
 	}
 
+	ports_free(tree)?;
 	ui::say("Starting the website container.");
 	let run = |env: &[(String, String)]| -> Result<proc::Output> {
 		let mut cmd: Vec<&str> = vec!["instance", "start"];
@@ -866,7 +966,10 @@ fn start_instance(
 			exit::FAILED,
 			"The nextPYP instance did not start.",
 			format!("Apptainer said: {}", out.tail(3).replace('\n', " | ")),
-			"Run nextpyp stop, then nextpyp start. The website log is in the local folder under logs/.",
+			match apptainer_trouble(&out.stderr_text()) {
+				Some(fix) => fix.to_string(),
+				None => "Run nextpyp stop, then nextpyp start. The website log is in the local folder under logs/.".to_string(),
+			},
 		)
 		.into());
 	}
@@ -883,6 +986,9 @@ fn start_instance(
 						ui::detail(line, true);
 					}
 				}
+			}
+			if let Some(text) = network_local_text(&settings.local) {
+				ui::warn(&text);
 			}
 			return Err(Failure::new(
 				exit::FAILED,
@@ -1148,6 +1254,52 @@ fn status_tone(key: &str, value: &str) -> Option<ui::Tone> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_port_that_is_taken_is_seen() {
+		let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+		let port = listener.local_addr().unwrap().port();
+		assert!(listening("127.0.0.1", port));
+		drop(listener);
+		assert!(!listening("127.0.0.1", port));
+		// A name is not probed: only an address says where the website will listen.
+		assert!(!listening("not an address", port));
+	}
+
+	#[test]
+	fn the_failures_people_met_with_apptainer_are_explained() {
+		// Discussions 39 and 125, 113: the words are Apptainer's.
+		let off =
+			apptainer_trouble("ERROR  : Failed to create user namespace: user namespace disabled").unwrap();
+		assert!(
+			off.contains("apptainer-suid") && off.contains("user.max_user_namespaces"),
+			"{off}"
+		);
+		let apparmor =
+			apptainer_trouble("ERROR  : Could not write info to setgroups: Permission denied").unwrap();
+		assert!(apparmor.contains("/etc/apparmor.d/apptainer"), "{apparmor}");
+		assert!(apptainer_trouble(
+			"ERROR  : Error while waiting event for user namespace mappings: no event received"
+		)
+		.is_some());
+		assert!(apptainer_trouble("Exception in thread \"main\" TomlParseException: missing key").is_none());
+	}
+
+	#[test]
+	fn the_database_owner_message_names_the_file_the_accounts_and_the_fix() {
+		let text = database_owner_text(
+			Path::new("/data/local/db/mongod.lock"),
+			"daniel",
+			"yang",
+			Path::new("/data/local/db"),
+		);
+		assert!(
+			text.contains("/data/local/db/mongod.lock belongs to daniel"),
+			"{text}"
+		);
+		assert!(text.contains("Operation not permitted"), "{text}");
+		assert!(text.ends_with("sudo chown -R yang /data/local/db"), "{text}");
+	}
 
 	#[test]
 	fn start_settings_are_read_in_one_answer() {

@@ -29,6 +29,25 @@ npt_install_on 1.0.0 running
 npt_eq "$(npt_site_label)" web-1.0.0 "the website after a refused upgrade"
 printf '#!/bin/bash\necho "openjdk version 17"\n' > "$NPT_MACHINE/apptainer/exec/java"
 
+# ---- the new version cannot read this install's config.toml -----------------------------------
+# (A release that needs a setting the file lacks: it used to show only after the switch.)
+cat > "$NPT_MACHINE/apptainer/exec/java" << 'EOF'
+#!/bin/bash
+case "${!#}" in
+	start-settings) echo "TomlParseException: missing key: slurm.templatesDir" >&2; exit 1 ;;
+	*) echo "openjdk version 17" ;;
+esac
+EOF
+npt_core upgrade 2.0.0
+npt_rc 6 "upgrade when the new version cannot read config.toml"
+npt_out_has "Version 2.0.0 cannot read this install's config.toml."
+npt_out_has "missing key: slurm.templatesDir"
+npt_out_has "Nothing was changed"
+npt_eq "$(stops)" 0 "times the website was stopped"
+npt_install_on 1.0.0 running
+npt_eq "$(npt_site_label)" web-1.0.0 "the website after an upgrade refused for its configuration"
+printf '#!/bin/bash\necho "openjdk version 17"\n' > "$NPT_MACHINE/apptainer/exec/java"
+
 # ---- the website cannot be stopped ------------------------------------------------------------
 rm "$NPT_MACHINE/sudo/policy.$me"
 npt_core upgrade 2.0.0

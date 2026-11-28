@@ -235,7 +235,132 @@ pub fn network_fs(fstype: &str) -> bool {
 	) || fstype.starts_with("fuse.gluster")
 }
 
+/// A file of the database folder that does not belong to `uid`, with its owner's name.
+/// MongoDB opens its files in a way only their owner may (O_NOATIME), so one file left by
+/// another account stops it with "Operation not permitted", whatever the permission bits
+/// and access-control lists allow. Only the folder and what is directly in it are looked at:
+/// that is where the lock file and the storage engine's files are.
+pub fn foreign_database_file(db: &Path, uid: u32) -> Option<(PathBuf, String)> {
+	let foreign = |path: &Path| -> Option<(PathBuf, String)> {
+		let meta = fs::symlink_metadata(path).ok()?;
+		(meta.uid() != uid).then(|| {
+			let owner = crate::tree::user_name(meta.uid()).unwrap_or_else(|| format!("uid {}", meta.uid()));
+			(path.to_path_buf(), owner)
+		})
+	};
+	if let Some(found) = foreign(db) {
+		return Some(found);
+	}
+	fs::read_dir(db)
+		.ok()?
+		.flatten()
+		.take(5000)
+		.find_map(|entry| foreign(&entry.path()))
+}
+
+/// A directory an account cannot pass through, and how sure that is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+	pub at: PathBuf,
+	/// True when the system itself refused the account, or when the permission bits are all
+	/// that applies there. False when the bits say no on storage where an access-control
+	/// list or the file server's account mapping may still say yes.
+	pub certain: bool,
+}
+
+/// The first directory on the way to `path` that this process is refused at. The kernel
+/// answers, so access-control lists, group membership as the system resolves it and a file
+/// server's account mapping all count. `access` judges the real ids, which are the effective
+/// ones here and after `actor` has become an account.
+fn first_refusal(path: &Path) -> Option<PathBuf> {
+	let mut walked = PathBuf::new();
+	for part in path.components() {
+		walked.push(part);
+		let c = CString::new(walked.as_os_str().as_encoded_bytes()).ok()?;
+		// SAFETY: access with a valid, NUL-terminated path.
+		if unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0 {
+			continue;
+		}
+		let refused = std::io::Error::last_os_error().raw_os_error() == Some(libc::EACCES);
+		// Every directory before this one let the account through, so it can be looked at:
+		// a directory here is the one that refuses. Anything else (not there yet, a file)
+		// ends the walk with nothing to report.
+		return (refused && fs::metadata(&walked).map(|m| m.is_dir()).unwrap_or(false)).then_some(walked);
+	}
+	None
+}
+
+/// Whether more than the permission bits decides access to `dir`: a network filesystem (the
+/// server may hold access-control lists and map accounts) or a POSIX access-control list.
+fn bits_are_not_all(dir: &Path) -> bool {
+	if fstype(dir).is_some_and(|t| network_fs(&t)) {
+		return true;
+	}
+	let Ok(c) = CString::new(dir.as_os_str().as_encoded_bytes()) else {
+		return false;
+	};
+	// SAFETY: getxattr with valid, NUL-terminated strings and no buffer: it returns the size.
+	unsafe {
+		libc::getxattr(
+			c.as_ptr(),
+			c"system.posix_acl_access".as_ptr(),
+			std::ptr::null_mut(),
+			0,
+		) > 0
+	}
+}
+
 /// The first directory on the way to `path` that `account` cannot pass through.
+///
+/// The system is asked wherever it can be: directly when this process is the account, and as
+/// root by becoming the account in a child process. A check of the permission bits alone
+/// refused installs on storage that grants access through access-control lists, and passed
+/// folders that a root-squashing file server hides from root. Only when neither is possible
+/// (another account, without root) are the bits read, and the answer says so.
+pub fn blocked_for(path: &Path, account: &Passwd, groups: &[u32]) -> Option<Blocked> {
+	if account.uid == 0 {
+		return None;
+	}
+	let real = crate::hooks::real_euid();
+	if real == account.uid {
+		return first_refusal(path).map(|at| Blocked { at, certain: true });
+	}
+	if real == 0 && accounts::passwd(&account.name).is_some_and(|known| known.uid == account.uid) {
+		let asked = crate::actor::run_as_answer(&account.name, Path::new("/"), || {
+			Ok(first_refusal(path)
+				.map(|at| at.display().to_string())
+				.unwrap_or_default())
+		});
+		match asked {
+			Ok(at) if at.is_empty() => return None,
+			Ok(at) => {
+				return Some(Blocked {
+					at: PathBuf::from(at),
+					certain: true,
+				})
+			}
+			// The account could not be become: the bits are what is left.
+			Err(_) => {}
+		}
+	}
+	blocked_ancestor(path, account, groups).map(|at| {
+		let certain = !bits_are_not_all(&at);
+		Blocked { at, certain }
+	})
+}
+
+/// How to let an account through a directory, for messages. Opening the directory to
+/// everyone is one way and not the only one: sites that keep a lab's folder closed add the
+/// account to the folder's group or to its access-control list.
+pub fn let_through_hint(account: &str, dir: &Path) -> String {
+	format!(
+		"add {account} to the group of {dir} (or to its access-control list: setfacl -m u:{account}:x {dir}), or open it to every account with chmod o+x {dir}",
+		dir = dir.display()
+	)
+}
+
+/// The first directory on the way to `path` that `account` cannot pass through, judged by
+/// the permission bits alone. `blocked_for` asks the system first and is what callers use.
 pub fn blocked_ancestor(path: &Path, account: &Passwd, groups: &[u32]) -> Option<PathBuf> {
 	if account.uid == 0 {
 		return None;
@@ -362,11 +487,12 @@ pub fn directory(role: Role, raw: &str, ctx: &Context) -> Result<PathBuf, String
 	}
 	if matches!(role, Role::Local | Role::SharedData | Role::Storage) {
 		if let Some(service) = &ctx.service {
-			if let Some(blocked) = blocked_ancestor(fsx_parent(&path), service, &ctx.service_groups) {
+			if let Some(blocked) = blocked_for(fsx_parent(&path), service, &ctx.service_groups) {
 				return Err(format!(
-					"the account {} cannot reach {text}: it may not pass through {}",
+					"the account {} cannot reach {text}: it may not pass through {}. To let it through, {}",
 					service.name,
-					blocked.display()
+					blocked.at.display(),
+					let_through_hint(&service.name, &blocked.at)
 				));
 			}
 		}
@@ -618,6 +744,48 @@ mod tests {
 		.unwrap_err();
 		assert!(err.contains("cannot reach"), "{err}");
 		crate::fsx::set_mode(&private, 0o755).unwrap();
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn the_system_is_asked_when_this_process_is_the_account() {
+		// Reported by sites whose lab folder is closed to others (mode 770, or an
+		// access-control list): what counts is whether the account gets through, and the
+		// kernel is the one that knows.
+		let dir = scratch("asked");
+		let closed = dir.join("closed");
+		fs::create_dir_all(closed.join("inner")).unwrap();
+		let me = accounts::passwd(&accounts::me()).expect("the test account exists");
+		assert_eq!(blocked_for(&closed.join("inner"), &me, &[]), None);
+		// A folder that does not exist yet is not a refusal: it will be made for the account.
+		assert_eq!(blocked_for(&closed.join("inner/not-yet/deeper"), &me, &[]), None);
+		crate::fsx::set_mode(&closed, 0o600).unwrap();
+		let blocked =
+			blocked_for(&closed.join("inner"), &me, &[]).expect("a folder without x stops its owner too");
+		assert_eq!(blocked.at, closed);
+		assert!(blocked.certain);
+		crate::fsx::set_mode(&closed, 0o755).unwrap();
+		let hint = let_through_hint("svc", &closed);
+		assert!(
+			hint.contains("setfacl -m u:svc:x") && hint.contains("chmod o+x"),
+			"{hint}"
+		);
+		fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
+	fn a_database_file_of_another_account_is_found() {
+		let dir = scratch("dbowner");
+		let db = dir.join("db");
+		fs::create_dir_all(&db).unwrap();
+		fs::write(db.join("WiredTiger.wt"), b"x").unwrap();
+		let mine = fs::metadata(&db).unwrap().uid();
+		assert_eq!(foreign_database_file(&db, mine), None);
+		// Seen from any other account, the folder itself is the first thing that is not its own.
+		let (path, owner) = foreign_database_file(&db, mine + 1).unwrap();
+		assert_eq!(path, db);
+		assert!(!owner.is_empty());
+		assert_eq!(foreign_database_file(&dir.join("no-db-yet"), mine), None);
 		fs::remove_dir_all(dir).unwrap();
 	}
 

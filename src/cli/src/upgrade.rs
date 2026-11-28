@@ -483,10 +483,35 @@ fn smoke(tree: &Tree, relid: &str, version: &str) -> Result<()> {
 		return Err(Failure::new(
 			exit::ACTIVATE,
 			"The new website container did not run.",
-			format!("java -version in {web} said: {}", out.tail(2).replace('\n', " | ")),
-			"Nothing was changed: the website is still running the installed version. Fix the problem above, or report it.",
+			format!(
+				"java -version in {web} said: {}",
+				out.tail(2).replace('\n', " | ")
+			),
+			format!(
+				"Nothing was changed: the website is still running the installed version. {}",
+				crate::site::apptainer_trouble(&out.stderr_text())
+					.unwrap_or("Fix the problem above, or report it.")
+			),
 		)
 		.into());
+	}
+	// The new version reads the configuration this install has, while the website is still
+	// up. A release that needs a setting the file lacks (0.7.0 and slurm.templatesDir) used
+	// to show only after the switch, as a website that did not start.
+	if fs::read_to_string(&tree.config).is_ok() {
+		let out = crate::site::cli(Path::new(web.as_ref()), &tree.config, "start-settings")?;
+		if !out.success() && !out.stderr_text().contains("unrecognized command") {
+			return Err(Failure::new(
+				exit::ACTIVATE,
+				format!("Version {} cannot read this install's config.toml.", shown(version)),
+				format!("It said: {}", out.tail(3).replace('\n', " | ")),
+				format!(
+					"Nothing was changed: the website is still running the installed version. Read the release notes for settings that changed, correct {} (nextpyp config edit), then run the upgrade again.",
+					tree.config.display()
+				),
+			)
+			.into());
+		}
 	}
 	let pyp = release_container(tree, relid, version)
 		.map(|name| tree.containers.join(name))

@@ -105,8 +105,14 @@ npt_exists "$STORAGE/sharedExec/config.toml"
 grep -q '^nextpyp-users:' "$NPT_MACHINE/groups" || npt_fail "uninstall removed a group"
 
 # ---- install again: the data is adopted, with no --replace ------------------------------------------------
+# The kept config.toml lacks a folder the website cannot start without, as a file written by
+# hand or by a version from before sharedExecDir does: the installer adds it and nothing else.
+sed -i '/^sharedExecDir = /d' "$STORAGE/sharedExec/config.toml"
 as_root
 npt_rc 0 "./install after an uninstall"
+npt_out_has "Added to the configuration, which did not have it: web.sharedExecDir = $STORAGE/sharedExec"
+grep -qx "sharedExecDir = '$STORAGE/sharedExec'" "$STORAGE/sharedExec/config.toml" || npt_fail "the missing folder was not added to config.toml"
+npt_eq "$(grep -c '^localDir = ' "$STORAGE/sharedExec/config.toml")" 1 "localDir lines in the kept config.toml"
 npt_out_has "Adopting the existing local and shared folders."
 npt_out_has "Using the existing configuration file"
 npt_out_has "Finished installing nextPYP 2.0.0."

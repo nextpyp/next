@@ -124,6 +124,25 @@ sleep 0.5
 npt_eq "$(processors)" 0 "host processors after a failed start"
 rm "$NPT_MACHINE/apptainer/start-fails"
 
+# ---- the website's port is taken by another program: said before anything starts ----------
+# (Two accounts starting one install, a second nextPYP on a login node: the instance used to
+# start and the only trace was "Address already in use" in a log.)
+/usr/bin/python3 -I -c 'import socket, sys, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); time.sleep(600)' "$port" &
+squatter=$!
+tries=50
+while ! (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null && [ "$tries" -gt 0 ]; do sleep 0.1; tries=$((tries - 1)); done
+starts_before=$(npt_calls apptainer | grep -c "instance start" || true)
+core start
+npt_rc 8 "nextpyp start when another program has the website's port"
+npt_out_has "Port $port is already in use on this machine."
+npt_out_has "nextpyp config set web.port"
+npt_eq "$(npt_calls apptainer | grep -c "instance start" || true)" "$starts_before" "instance starts while the port was taken"
+sleep 0.5
+npt_eq "$(processors)" 0 "host processors after a start refused for its port"
+kill "$squatter"; wait "$squatter" 2> /dev/null || true
+
 # ---- a website container from before start-settings is asked the old way -------------------
 : > "$NPT_MACHINE/old-cli"
 : > "$NPT_MACHINE/java.calls"

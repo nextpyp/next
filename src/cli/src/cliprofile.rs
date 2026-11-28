@@ -227,16 +227,16 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 			config.display()
 		));
 	} else {
-		fsx::write_atomic(
-			&config,
-			format!(
-				"[pyp]\ncontainer = '{}'\nscratch = '/tmp/pyp'\n",
-				here.join(container::FILE).display()
-			)
-			.as_bytes(),
-			0o644,
+		let text = fresh_config(
+			&here.join(container::FILE),
+			&std::env::var("PYP_BINDS").unwrap_or_default(),
+			&std::env::var("PYP_SLURM_HOST").unwrap_or_default(),
 		)?;
+		fsx::write_atomic(&config, text.as_bytes(), 0o644)?;
 		ui::say(&format!("Created the configuration file: {}", config.display()));
+		if !text.contains("\nbinds = ") {
+			ui::say("The commands see your home directory and the folders listed as pyp.binds in that file. Add the folders that hold your data and your projects before the first run.");
+		}
 	}
 	if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
 		// The pyp launcher binds these three into the container, and Apptainer stops when
@@ -244,6 +244,52 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 		home_folders(Path::new(&home));
 	}
 	Ok(config)
+}
+
+/// A first config.toml for the command-line tools. The two things people ran into are said
+/// in the file itself: a folder that is not in `binds` is not there inside the container
+/// (pyp then stops at ".pyp_history: Read-only file system"), and without `slurm.host` the
+/// commands run on this machine and submit nothing.
+fn fresh_config(container: &Path, binds: &str, slurm_host: &str) -> Result<String> {
+	let quote = |v: &str| format!("'{v}'");
+	let mut text = format!(
+		"[pyp]\ncontainer = {}\nscratch = '/tmp/pyp'\n",
+		quote(&container.display().to_string())
+	);
+	text.push_str("# Folders the commands may read and write, besides your home directory. A command\n");
+	text.push_str("# started in a folder that is not listed cannot write there.\n");
+	let folders = crate::check::binds(binds).map_err(|why| {
+		fail(
+			exit::USAGE,
+			"PYP_BINDS names a folder that cannot be a data folder.",
+			crate::wizard::sentence(&why),
+			"Set PYP_BINDS to the folders that hold your data, separated by colons.",
+		)
+	})?;
+	if folders.is_empty() {
+		text.push_str("# binds = ['/data']\n");
+	} else {
+		let list: Vec<String> = folders.iter().map(|f| quote(&f.display().to_string())).collect();
+		text.push_str(&format!("binds = [{}]\n", list.join(", ")));
+	}
+	text.push('\n');
+	if slurm_host.trim().is_empty() {
+		text.push_str(
+			"# Without a [slurm] section the commands run on this machine. To submit to SLURM, name\n",
+		);
+		text.push_str("# the login host:\n# [slurm]\n# host = 'login.example.org'\n");
+	} else {
+		let host = crate::check::host(slurm_host).map_err(|why| {
+			fail(
+				exit::USAGE,
+				"PYP_SLURM_HOST is not a host name.",
+				crate::wizard::sentence(&why),
+				"Set PYP_SLURM_HOST to the name of the SLURM login host.",
+			)
+		})?;
+		text.push_str(&format!("[slurm]\nhost = {}\n", quote(&host)));
+	}
+	Ok(text)
 }
 
 /// The folders of the home directory that the pyp launcher binds into the container. A new
@@ -500,6 +546,23 @@ mod tests {
 		dir
 	}
 
+	#[test]
+	fn the_first_configuration_says_what_people_ran_into() {
+		let plain = fresh_config(Path::new("/apps/pyp/pyp.sif"), "", "").unwrap();
+		assert!(
+			plain.starts_with("[pyp]\ncontainer = '/apps/pyp/pyp.sif'\nscratch = '/tmp/pyp'\n"),
+			"{plain}"
+		);
+		// Nothing is switched on that was not asked for: both are comments.
+		assert!(plain.contains("\n# binds = ['/data']\n"), "{plain}");
+		assert!(plain.contains("\n# [slurm]\n# host = "), "{plain}");
+		assert!(!plain.contains("\n[slurm]"), "{plain}");
+		let set = fresh_config(Path::new("/apps/pyp/pyp.sif"), "/data:/scratch/lab", "login01").unwrap();
+		assert!(set.contains("\nbinds = ['/data', '/scratch/lab']\n"), "{set}");
+		assert!(set.ends_with("[slurm]\nhost = 'login01'\n"), "{set}");
+		assert!(fresh_config(Path::new("/a/pyp.sif"), "/etc", "").is_err());
+		assert!(fresh_config(Path::new("/a/pyp.sif"), "", "bad host").is_err());
+	}
 	#[test]
 	fn a_web_install_is_recognised() {
 		let dir = scratch("web");

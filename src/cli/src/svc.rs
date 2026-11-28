@@ -75,6 +75,40 @@ pub fn clear_start_limit(prefix: &[&str], user_flag: &[&str], unit: &str) {
 	let _ = proc::run(argv[0], &argv[1..], SHORT);
 }
 
+/// Show the last lines the unit logged. systemctl only says that a start failed and where
+/// to look; what `nextpyp start` said inside the unit (what happened, why, what to do) is in
+/// the journal, and a person should not have to know that. Best effort: nothing is shown
+/// when the journal cannot be read.
+pub fn show_unit_log(user_flag: &[&str], unit: &str) {
+	if !proc::available("journalctl") {
+		return;
+	}
+	let mut args: Vec<&str> = user_flag.to_vec();
+	args.extend_from_slice(&["-u", unit, "-n", "15", "--no-pager", "-o", "cat"]);
+	let read = |program: &str, argv: &[&str]| -> Option<String> {
+		proc::run(program, argv, SHORT)
+			.ok()
+			.filter(|o| o.success())
+			.map(|o| o.stdout_text())
+			.filter(|t| !t.trim().is_empty())
+	};
+	let mut text = read("journalctl", &args);
+	if text.is_none() && user_flag.is_empty() && !crate::who::is_root() && proc::available("sudo") {
+		let mut argv = vec!["-n", "journalctl"];
+		argv.extend_from_slice(&args);
+		text = read("sudo", &argv);
+	}
+	let Some(text) = text else {
+		return;
+	};
+	ui::say(&format!(
+		"Last lines of the service's log (journalctl -u {unit}):"
+	));
+	for line in text.lines().filter(|l| !l.trim().is_empty()) {
+		ui::detail(line, true);
+	}
+}
+
 fn system_unit(action: &str, limit: Duration) -> Result<std::result::Result<(), String>> {
 	if crate::who::is_split() {
 		let verb = if action == "stop" {
