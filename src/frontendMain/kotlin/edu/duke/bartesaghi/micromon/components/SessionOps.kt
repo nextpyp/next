@@ -2272,25 +2272,31 @@ class SessionSpeedsMonitor(val session: SessionData?) : Div(classes = setOf("ses
 		drawPlot(speeds)
 	}
 
-	private fun updateStats(speeds: List<Double>) {
-		val gbpsMax = (speeds.median() ?: 1.0) * 4
-		val outliers = speeds.filter { it > gbpsMax }
-		val avgGbps = speeds.average()
+	/** Speeds above 4x the median are outliers (e.g. near-zero transfer times); they are left out of the plot and the average. */
+	private fun outlierCutoff(speeds: List<Double>): Double =
+		(speeds.median() ?: 1.0) * 4
 
-		val statMsgs = mutableListOf("Average speed = ${avgGbps.toFixed(1)} Gbps")
+	private fun updateStats(speeds: List<Double>) {
+		val gbpsMax = outlierCutoff(speeds)
+		val (values, outliers) = speeds.partition { it <= gbpsMax }
+
+		val statMsgs = mutableListOf<String>()
+		if (values.isNotEmpty()) {
+			statMsgs.add("Average speed = ${values.average().toFixed(1)} Gbps")
+		}
 		if (outliers.isNotEmpty()) {
-			statMsgs.add("${outliers.size} outliers above ${gbpsMax.toFixed(1)} Gbps")
+			statMsgs.add("${outliers.size} outliers above ${gbpsMax.toFixed(1)} Gbps (excluded)")
 		}
 		statsElem.content = statMsgs.joinToString(", ")
 	}
 
 	private fun drawPlot(speeds: List<Double>) {
-		val gbpsMax = (speeds.median() ?: 1.0) * 4
-		val values = speeds.filter { it <= gbpsMax }
+		val values = speeds.filter { it <= outlierCutoff(speeds) }
 		if (values.isEmpty()) {
 			return
 		}
-		val avgGbps = speeds.average()
+		// average of the plotted points only: an outlier-inflated average stretches the y-axis
+		val avgGbps = values.average()
 
 		val trace = jsObject<Data> {
 			y = values.toTypedArray()
