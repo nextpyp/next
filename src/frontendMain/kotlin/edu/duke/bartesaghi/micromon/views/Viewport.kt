@@ -31,7 +31,7 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	val userElem = Div(classes = setOf("user-chrome"))
 	/** The version under the logo; hovering it shows the next and pyp commits. */
 	private val versionElem = Span("v${BuildData.version}", classes = setOf("version")).apply {
-		title = commitsTitle(null)
+		title = this@Viewport.commitsTitle(null)
 	}
 	val navbarElem = NavbarEx().apply {
 		// add the blab logo to the nav bar
