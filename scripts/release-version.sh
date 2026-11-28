@@ -99,8 +99,9 @@ A bare run starts at next and runs every stage.
 
 Run on the build host, inside tmux. A dropped session stops a build.
 The pyp build asks for a sudo password when it starts, unless sudo runs build.sh
-without one. For a run with no terminal, give the account this rule in sudoers:
-  <account> ALL=(root) NOPASSWD:SETENV: <PYP_BUILD>
+without one. For a run with no terminal, give the account these rules in sudoers:
+  Defaults!<PYP_BUILD> env_keep += "INTEL_ROOT"
+  <account> ALL=(root) NOPASSWD: <PYP_BUILD>
 SSH to the signing host must succeed without a password.
 
 Environment:
@@ -246,7 +247,7 @@ ensure_sudo() {
 		return 0
 	fi
 	if [ ! -t 0 ]; then
-		die "sudo needs a password, and this session has no terminal. Run sudo -v here, then re-run with --from pyp. For runs with no terminal, add this rule to sudoers: $(id -un) ALL=(root) NOPASSWD:SETENV: $PYP_BUILD"
+		die "sudo needs a password, and this session has no terminal. Run sudo -v here, then re-run with --from pyp. For runs with no terminal, add these rules to sudoers: Defaults!$PYP_BUILD env_keep += \"INTEL_ROOT\"  and  $(id -un) ALL=(root) NOPASSWD: $PYP_BUILD"
 	fi
 	printf 'Enter the sudo password for the pyp build.\n'
 	sudo -v

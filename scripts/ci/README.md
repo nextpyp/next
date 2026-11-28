@@ -55,11 +55,20 @@ for the same reason.
    /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next/scripts/ci/install-runner.sh
    sudo loginctl enable-linger "$USER"
    ```
-5. **research-bartesaghilab-02**, so the pyp build runs with no terminal: with `visudo -f
-   /etc/sudoers.d/nextpyp-release`, replacing `ACCOUNT`:
+5. **research-bartesaghilab-02**, so the pyp build runs with no terminal: these sudoers rules,
+   replacing `ACCOUNT`. The machine is managed by OIT's Puppet, which deletes files in
+   `/etc/sudoers.d` that it does not manage, every 4 hours, so ask OIT to install them.
+   Added by hand with `visudo -f /etc/sudoers.d/nextpyp-release`, they last until the next
+   Puppet run.
    ```
-   ACCOUNT ALL=(root) NOPASSWD:SETENV: /nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh
+   Defaults!/nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh env_keep += "INTEL_ROOT"
+   ACCOUNT ALL=(root) NOPASSWD: /nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh
    ```
+   The rule leaves out `SETENV`, which would let the account give the script any environment,
+   `LD_PRELOAD` included. The script needs only `INTEL_ROOT`, which `env_keep` lets through
+   `sudo --preserve-env=INTEL_ROOT`. Whoever can rename the folders on the script's path
+   chooses what runs as root, so `/fastrs/bartesaghi`, which the group `bartesaghilab` can
+   write, needs the sticky bit: `chmod +t /fastrs/bartesaghi`.
 6. **Check that nothing asks for a password.** Each of these must succeed as it stands:
    ```
    ssh -o BatchMode=yes -T git@gitlab.cs.duke.edu       # on both machines
