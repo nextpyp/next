@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.cluster
 
 import edu.duke.bartesaghi.micromon.RuntimeEnvironment
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
+import edu.duke.bartesaghi.micromon.services.RunStatus
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
@@ -48,6 +49,37 @@ class TestClusterJobResult : DescribeSpec({
 		it("ignores empty output") {
 			success(null).applyOutputSignals().type shouldBe ClusterJobResultType.Success
 			success("").applyOutputSignals().type shouldBe ClusterJobResultType.Success
+		}
+	}
+
+	describe("Log.runStatus") {
+
+		fun endedArray(started: Int, ended: Int, canceled: Int, failed: Int, vararg history: ClusterJob.Status) =
+			ClusterJob.Log(
+				clusterJobId = "job",
+				arrayProgress = ClusterJob.ArrayProgress(started, ended, canceled, failed),
+				history = history.map { ClusterJob.HistoryEntry(it) }.toMutableList()
+			)
+
+		it("reads an ended array job without a result of its own from its element counts") {
+			endedArray(20, 20, 0, 0, ClusterJob.Status.Submitted, ClusterJob.Status.Started, ClusterJob.Status.Ended)
+				.runStatus() shouldBe RunStatus.Succeeded
+			endedArray(20, 20, 0, 1, ClusterJob.Status.Submitted, ClusterJob.Status.Started, ClusterJob.Status.Ended)
+				.runStatus() shouldBe RunStatus.Failed
+			endedArray(20, 20, 2, 0, ClusterJob.Status.Submitted, ClusterJob.Status.Started, ClusterJob.Status.Ended)
+				.runStatus() shouldBe RunStatus.Canceled
+		}
+
+		it("reads an array canceled before all its elements started as canceled") {
+			endedArray(5, 5, 0, 0, ClusterJob.Status.Submitted, ClusterJob.Status.Started, ClusterJob.Status.Canceling, ClusterJob.Status.Ended)
+				.runStatus() shouldBe RunStatus.Canceled
+		}
+
+		it("still reads a job that ended with no result and no elements as failed") {
+			ClusterJob.Log(clusterJobId = "job", history = mutableListOf(ClusterJob.HistoryEntry(ClusterJob.Status.Ended)))
+				.runStatus() shouldBe RunStatus.Failed
+			endedArray(0, 0, 0, 0, ClusterJob.Status.Submitted, ClusterJob.Status.Ended)
+				.runStatus() shouldBe RunStatus.Failed
 		}
 	}
 })

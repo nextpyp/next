@@ -265,7 +265,18 @@ class ClusterJob(
 					ClusterJobResultType.Success -> RunStatus.Succeeded
 					ClusterJobResultType.Failure -> RunStatus.Failed
 					ClusterJobResultType.Canceled -> RunStatus.Canceled
-					null -> RunStatus.Failed
+					// the results of an array job are on its elements, the job itself has none:
+					// read its ending from the element counts instead
+					null -> arrayProgress
+						?.takeIf { it.numEnded > 0 }
+						?.let { progress ->
+							when {
+								progress.numFailed > 0 -> RunStatus.Failed
+								progress.numCanceled > 0 || wasCanceled() -> RunStatus.Canceled
+								else -> RunStatus.Succeeded
+							}
+						}
+						?: RunStatus.Failed
 				}
 				Status.Abandoned -> RunStatus.Failed
 				Status.Canceling -> RunStatus.Canceled
