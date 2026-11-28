@@ -342,7 +342,7 @@ actual class SessionsService : ISessionsService, Service {
 		val session = auth(sessionId, SessionPermission.Write).session
 		val id = session.idOrThrow
 		if (deleteSessionFiles && daemon == SessionDaemon.Pypd) {
-			session.deleteDataFilesExceptRaw()
+			session.wipeDataFilesExceptRaw()
 			session.deleteLogs()
 		}
 		when {

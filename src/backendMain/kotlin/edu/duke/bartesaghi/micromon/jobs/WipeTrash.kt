@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.linux.Command
 import edu.duke.bartesaghi.micromon.linux.hostprocessor.UnavailableError
 import edu.duke.bartesaghi.micromon.linux.userprocessor.deleteDirRecursivelyAs
 import edu.duke.bartesaghi.micromon.listDirs
+import edu.duke.bartesaghi.micromon.sessions.Session
 import edu.duke.bartesaghi.micromon.slowIOs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -18,7 +19,7 @@ import kotlin.io.path.div
 
 
 /**
- * Restart-safe cleanup for sidelined `.wipe-*` job and project folders.
+ * Restart-safe cleanup for sidelined `.wipe-*` job, project and session folders.
  *
  * Prefer a host-processor `rm -rf` so deletion keeps running if the website JVM
  * restarts. Fall back to the in-process/user-processor delete, and also scan for
@@ -131,6 +132,19 @@ object WipeTrash {
 							found.add(child)
 						}
 					}
+				}
+			}
+		}
+		// Session wipe leftovers inside each session folder, wherever the session keeps its files.
+		for (session in Session.all()) {
+			val sessionDir = try {
+				session.dir
+			} catch (t: Throwable) {
+				continue
+			}
+			for (child in sessionDir.listDirs()) {
+				if (isWipeTrashName(child.fileName.toString())) {
+					found.add(child)
 				}
 			}
 		}

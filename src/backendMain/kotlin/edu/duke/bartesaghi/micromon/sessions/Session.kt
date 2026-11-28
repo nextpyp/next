@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.cluster.slurm.toSbatchArgs
 import edu.duke.bartesaghi.micromon.files.Speeds
+import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.linux.userprocessor.writeStringAs
 import edu.duke.bartesaghi.micromon.mongo.Database
@@ -20,8 +21,12 @@ import com.mongodb.client.model.Updates.set
 import com.mongodb.client.model.Updates.unset
 import org.bson.Document
 import org.bson.conversions.Bson
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.ArrayList
 import java.util.NoSuchElementException
@@ -106,6 +111,22 @@ sealed class Session(
 
 		fun fromIdOrThrow(sessionId: String): Session =
 			fromId(sessionId) ?: throw NoSuchElementException("no session with id=$sessionId")
+
+		/** every session of every type, skipping any whose database entry can't be read */
+		fun all(): List<Session> =
+			types.flatMap { type ->
+				Database.instance.sessions.getAllByType(type.id) { docs ->
+					docs
+						.mapNotNull { doc ->
+							try {
+								fromDoc(doc)
+							} catch (t: Throwable) {
+								null
+							}
+						}
+						.toList()
+				}
+			}
 
 		fun fromDoc(doc: Document): Session {
 			val typeId = doc.getString("type")
@@ -460,18 +481,83 @@ sealed class Session(
 		writeSignalFile(daemon, "restart", params = true)
 	}
 
-	/** delete session files on disk, leaving only the raw data folder */
-	suspend fun deleteDataFilesExceptRaw() {
-		slowIOs {
-			if (!dir.exists()) {
-				return@slowIOs
-			}
-			val rawDir = newestArgs().pypNames()
-				?.let { pypDir(it) / "raw" }
-				?: dir / "raw"
-			dir.deleteDirRecursivelyExcept(rawDir.takeIf { it.exists() })
+	/**
+	 * Clear the session's files on disk, leaving only the raw data folder, without deleting in place.
+	 *
+	 * Everything except raw/ (and the folders leading down to it) is moved into a
+	 * `.wipe-<sessionId>-<millis>` folder inside the session folder. Those are renames on one
+	 * filesystem, so this returns quickly, and [WipeTrash] deletes the wipe folder in the background.
+	 * A daemon restarted right away writes into a clean folder that the delete never touches.
+	 *
+	 * @return the wipe folder's name, or null when there was nothing to move
+	 */
+	suspend fun wipeDataFilesExceptRaw(): String? = slowIOs {
+
+		val dir = dir
+		if (!Files.isDirectory(dir)) {
+			return@slowIOs null
 		}
+
+		// raw/ sits at the session folder, or under group/session/ for newer pyp versions
+		val rawDir = (newestArgs().pypNames()
+			?.let { pypDir(it) / "raw" }
+			?: dir / "raw")
+			.takeIf { it.exists() && it.startsWith(dir) && it != dir }
+		val rawPath = rawDir?.let { dir.relativize(it) }
+
+		// finish any wipe folders an earlier clear left behind
+		for (entry in dir.listEntries()) {
+			if (WipeTrash.isWipeTrashName(entry.fileName.toString())) {
+				WipeTrash.deleteAsync(entry, null)
+			}
+		}
+
+		val trashName = ".wipe-${idOrThrow}-${System.currentTimeMillis()}"
+		val trashDir = dir / trashName
+		var moved = 0
+
+		// walk down from the session folder towards raw/, moving aside everything off that path
+		var level = dir
+		var depth = 0
+		while (true) {
+			val keepName = rawPath?.takeIf { depth < it.nameCount }?.getName(depth)?.toString()
+			for (entry in level.listEntries()) {
+				val name = entry.fileName.toString()
+				if (name == keepName || (depth == 0 && WipeTrash.isWipeTrashName(name))) {
+					continue
+				}
+				val target = trashDir.resolve(dir.relativize(entry).toString())
+				try {
+					Files.createDirectories(target.parent)
+					Files.move(entry, target, StandardCopyOption.ATOMIC_MOVE)
+					moved += 1
+				} catch (t: IOException) {
+					// a rename can't cross filesystems (e.g. a mounted sub-folder): delete it in place instead
+					Backend.log.warn("Can't move {} aside, deleting it in place", entry, t)
+					if (Files.isDirectory(entry, LinkOption.NOFOLLOW_LINKS)) {
+						entry.deleteDirRecursively()
+					} else {
+						entry.delete(followSymlinks = false)
+					}
+				}
+			}
+			if (keepName == null || rawPath == null || depth + 1 >= rawPath.nameCount) {
+				break
+			}
+			level = level / keepName
+			depth += 1
+		}
+
+		if (!Files.isDirectory(trashDir, LinkOption.NOFOLLOW_LINKS)) {
+			return@slowIOs null
+		}
+		Backend.log.info("Moved {} entries of session {} aside into {}", moved, idOrThrow, trashDir)
+		WipeTrash.deleteAsync(trashDir, null)
+		trashName
 	}
+
+	private fun Path.listEntries(): List<Path> =
+		Files.list(this).use { it.toList() }
 
 	/** delete cluster jobs and logs produced by this session */
 	fun deleteLogs() {
