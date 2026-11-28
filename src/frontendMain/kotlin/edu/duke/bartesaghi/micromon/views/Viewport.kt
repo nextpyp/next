@@ -29,13 +29,17 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	val bodyElem = document.getElementsByTagName("body")[0]
 
 	val userElem = Div(classes = setOf("user-chrome"))
+	/** The version under the logo; hovering it shows the next and pyp commits. */
+	private val versionElem = Span("v${BuildData.version}", classes = setOf("version")).apply {
+		title = commitsTitle(null)
+	}
 	val navbarElem = NavbarEx().apply {
 		// add the blab logo to the nav bar
 		// clicking it sends you to the homepage
 		brand.link("", "#/") {
 			image("nextPYP_logo.svg", classes = setOf("logo"), alt = "nextPYP")
 		}
-		brand.span("v${BuildData.version}", classes = setOf("version"))
+		brand.add(versionElem)
 	}
 
 	val headerElem = div(classes = setOf("viewport-header")) {
@@ -95,6 +99,9 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 			if (generation != maintenanceGeneration) {
 				return@launch
 			}
+			if (info != null) {
+				versionElem.title = commitsTitle(info.pypCommit)
+			}
 			showNotice(maintenanceElem, info?.maintenance, failed = false)
 			var notice = info?.containerNotice
 			while (generation == maintenanceGeneration) {
@@ -114,6 +121,12 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 			}
 		}
 	}
+
+	private fun commitsTitle(pypCommit: String?): String =
+		listOfNotNull(
+			BuildData.commit.takeIf { it != "unknown" }?.let { "next ${it.take(8)}" },
+			pypCommit?.let { "pyp ${it.take(8)}" }
+		).joinToString(" · ").ifEmpty { "v${BuildData.version}" }
 
 	private fun showContainer(notice: ContainerNotice?) {
 		containerElem.removeAll()

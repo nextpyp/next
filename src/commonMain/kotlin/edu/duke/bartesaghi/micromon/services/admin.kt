@@ -201,7 +201,9 @@ data class AdminInfo(
 	/** Unused by getInfo; use [IAdminService.databaseSnapshot] instead. */
 	val databaseSnapshot: DatabaseSnapshotReport? = null,
 	/** The git commit the running website was built from, or "unknown". */
-	val commit: String? = null
+	val commit: String? = null,
+	/** The git commit of the pyp sources the website runs jobs from, or null when it has none. */
+	val pypCommit: String? = null
 )
 
 @Serializable

@@ -76,7 +76,9 @@ actual class AdminService : IAdminService {
 			groups = user?.groups ?: emptySet(),
 			maintenance = MaintenanceNotice.read(),
 			containerNotice = ContainerFetch.notice(),
-			commit = BuildData.commit
+			commit = BuildData.commit,
+			// read on each call: the pyp checkout moves forward without restarting the website
+			pypCommit = Config.instance.pyp.sources?.let { GitCommit.read(it) }
 		)
 	}
 
