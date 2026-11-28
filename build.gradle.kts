@@ -573,6 +573,11 @@ afterEvaluate {
 						project.tasks["backendProcessResources"].outputs.files
 			workingDir = layout.buildDirectory.toFile()
 		}
+		// Every Kotlin compile reads build/generated-src/common (the metadata compiles too),
+		// so none may run before the file is written.
+		withType<org.jetbrains.kotlin.gradle.tasks.AbstractKotlinCompile<*>>().configureEach {
+			dependsOn("generateBuildSources")
+		}
 		getByName("compileKotlinBackend") {
 			dependsOn("compileKotlinMetadata", "allMetadataJar", "generateBuildSources")
 		}
@@ -1504,27 +1509,37 @@ afterEvaluate {
 		create("generateBuildSources") {
 			group = "build"
 			description = "generates source files derived from build data"
+
+			// make the version number available to common code
+			val srcDir = layout.buildDirectory.toPath().resolve("generated-src/common")
+			val packName = "${project.group}.micromon"
+			val genPath = srcDir
+				.resolve(packName.replace('.', '/'))
+				.resolve("buildData.kt")
+
+			// the commit this build is made from, so a running website can say what it serves:
+			// "unknown" where git can't answer (no git, or not a checkout, as in the build VM)
+			val commit = runCatching {
+				val proc = ProcessBuilder("git", "rev-parse", "HEAD")
+					.directory(projectDir)
+					.redirectErrorStream(true)
+					.start()
+				val out = proc.inputStream.bufferedReader().readText().trim()
+				out.takeIf { proc.waitFor() == 0 && Regex("[0-9a-f]{40,64}").matches(it) }
+			}.getOrNull() ?: "unknown"
+
+			// Declare what goes in and what comes out. Without the output, Gradle does not know
+			// this task rewrites the file: a compile that read it earlier in the same build
+			// leaves Gradle with the old contents, and the next compile skips the file
+			// (the website then reported the commit of an older build).
+			inputs.property("version", project.version.toString())
+			inputs.property("apiVersion", apiVersion)
+			inputs.property("commit", commit)
+			outputs.file(genPath.toFile())
+
 			doLast {
 
-				// make the version number available to common code
-				val srcDir = layout.buildDirectory.toPath().resolve("generated-src/common")
-				val packName = "${project.group}.micromon"
-				val genPath = srcDir
-					.resolve(packName.replace('.', '/'))
-					.resolve("buildData.kt")
-
 				genPath.parent.createFolderIfNeeded()
-
-				// the commit this build is made from, so a running website can say what it serves:
-				// "unknown" where git can't answer (no git, or not a checkout, as in the build VM)
-				val commit = runCatching {
-					val proc = ProcessBuilder("git", "rev-parse", "HEAD")
-						.directory(projectDir)
-						.redirectErrorStream(true)
-						.start()
-					val out = proc.inputStream.bufferedReader().readText().trim()
-					out.takeIf { proc.waitFor() == 0 && Regex("[0-9a-f]{40,64}").matches(it) }
-				}.getOrNull() ?: "unknown"
 
 				genPath.toFile().writeText("""
 					|package $packName
