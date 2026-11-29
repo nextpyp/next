@@ -130,8 +130,9 @@ case "$action" in
 		# code it binds. Built here, not taken from the binary committed in pyp, which only
 		# changes when someone remembers to rebuild it.
 		pyp=$(pyp_repo)
-		[ -n "$pyp" ] && [ -f "$pyp/src/launcher/Cargo.toml" ] \
-			|| die "No pyp launcher source found." "Looked for src/launcher in PYP_DIR, pypDir in local.properties and ../pyp."
+		if [ -z "$pyp" ] || [ ! -f "$pyp/src/launcher/Cargo.toml" ]; then
+			die "No pyp launcher source found." "Looked for src/launcher in PYP_DIR, pypDir in local.properties and ../pyp."
+		fi
 		crate=$pyp/src/launcher
 		target=$root/build/pypLauncher
 		mkdir -p "$target"
