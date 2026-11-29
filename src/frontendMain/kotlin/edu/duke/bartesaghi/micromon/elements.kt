@@ -663,15 +663,20 @@ fun NodeList.elements(): List<HTMLElement> =
 fun HTMLImageElement.revalidate() {
 	// A missing preview swaps this image to a placeholder. Keep the real URL so a
 	// later refresh (the file copy finishing) does not reload the placeholder.
-	// Once revalidated, src is a blob: URL, so the server URL has to be kept here.
-	val saved = getAttribute("data-image-src")?.takeIf { it.isNotBlank() }
-	val url = saved
-		?: getAttribute("src")?.takeIf { it.isNotBlank() }
+	val elem = this
+	val current = getAttribute("src")?.takeIf { it.isNotBlank() }
+	// After a refresh, src is a blob: URL (see below) and the server's URL is on the object the
+	// blob came from. That only counts while the blob is still what is shown: a view that has
+	// since pointed the image somewhere else wants the new URL refreshed, not the old one back.
+	val shown = elem.asDynamic().fetchedUrl.unsafeCast<FetchImage.FetchedUrl?>()
+		?.takeIf { it.blobUrl == current }
+	val url = shown?.url
+		?: getAttribute("data-image-src")?.takeIf { it.isNotBlank() }
+		?: current
 		?: return // no image yet: nothing to refresh
 	if (url.startsWith("blob:")) {
 		return // no server URL to ask
 	}
-	setAttribute("data-image-src", url)
 
 	// Browsers keep an in-memory image cache that ignores cache-control headers, so setting
 	// src to the URL it already has never asks the server again. fetch() is not subject to
@@ -683,7 +688,6 @@ fun HTMLImageElement.revalidate() {
 	// sometimes cancelling the probe before it fired load or error. The image then never
 	// updated and the iframe stayed in the page: a block that had just finished went on
 	// showing the blank placeholder until the page was reloaded.
-	val elem = this
 	val seq = ((elem.asDynamic().revalidateSeq as? Int) ?: 0) + 1
 	elem.asDynamic().revalidateSeq = seq
 	AppScope.launch {
@@ -707,6 +711,11 @@ fun HTMLImageElement.revalidate() {
 			// longer exists
 			val imageSize = ImageSize[url.substringBefore('?').substringAfterLast('/')] ?: ImageSize.Small
 			elem.asDynamic().fetchedUrl = null
+			// as the error handlers of these images do, so the next refresh asks for the image
+			// again and not for the placeholder
+			if (elem.getAttribute("data-image-src").isNullOrBlank()) {
+				elem.setAttribute("data-image-src", url)
+			}
 			elem.src = "/img/placeholder/${imageSize.id}"
 			return@launch
 		}
@@ -722,7 +731,9 @@ fun HTMLImageElement.revalidate() {
 
 		// FetchedUrl revokes its blob once nothing references it, so the image holds on to it
 		elem.asDynamic().fetchedUrl = fetched
-		elem.src = fetched.blobUrl
+		if (elem.getAttribute("src") != fetched.blobUrl) {
+			elem.src = fetched.blobUrl
+		}
 	}
 }
 
