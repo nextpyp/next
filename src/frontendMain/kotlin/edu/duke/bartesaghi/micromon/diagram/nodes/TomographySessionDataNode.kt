@@ -41,25 +41,25 @@ class TomographySessionDataNode(
 			AppScope.launch {
 			showBlockArgsForm(config.name) { host ->
 
+			val sessionSelect = SelectRemote(
+				serviceManager = SessionsServiceManager,
+				function = ISessionsService::sessionOptions,
+				stateFunction = { TomographySessionData.ID },
+				label = "Session"
+			)
+
+			// NOTE: add the fields before the buttons, the buttons listen to the fields that exist then
 			val form = host.formPanel<TomographySessionDataArgs>(type = FormType.HORIZONTAL) {
-				AppScope.launch {
-
-					add(TomographySessionDataArgs::sessionId, SelectRemote(
-						serviceManager = SessionsServiceManager,
-						function = ISessionsService::sessionOptions,
-						stateFunction = { TomographySessionData.ID },
-						label = "Session"
-					))
-
-					add(TomographySessionDataArgs::values, HiddenString(""))
-				}
+				add(TomographySessionDataArgs::sessionId, sessionSelect)
+				add(TomographySessionDataArgs::values, HiddenString(""))
 			}
 
 			host.addSaveResetButtons(
 				form,
 				null,
 				saveAndRun = true,
-				extraValid = { !form.getData().sessionId.isNullOrBlank() },
+				// NOTE: don't call form.getData() here: without a session, it throws MissingFieldException
+				extraValid = { !sessionSelect.value.isNullOrBlank() },
 			) { args, runAfterSave ->
 				AppScope.launch {
 					val job = Services.tomographySessionData.import(project.owner.id, project.projectId, args.sessionId)

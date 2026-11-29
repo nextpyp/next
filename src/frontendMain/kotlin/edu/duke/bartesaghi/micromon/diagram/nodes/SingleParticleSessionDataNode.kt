@@ -41,25 +41,25 @@ class SingleParticleSessionDataNode(
 			AppScope.launch {
 			showBlockArgsForm(config.name) { host ->
 
+			val sessionSelect = SelectRemote(
+				serviceManager = SessionsServiceManager,
+				function = ISessionsService::sessionOptions,
+				stateFunction = { SingleParticleSessionData.ID },
+				label = "Session"
+			)
+
+			// NOTE: add the fields before the buttons, the buttons listen to the fields that exist then
 			val form = host.formPanel<SingleParticleSessionDataArgs>(type = FormType.HORIZONTAL) {
-				AppScope.launch {
-
-					add(SingleParticleSessionDataArgs::sessionId, SelectRemote(
-						serviceManager = SessionsServiceManager,
-						function = ISessionsService::sessionOptions,
-						stateFunction = { SingleParticleSessionData.ID },
-						label = "Session"
-					))
-
-					add(SingleParticleSessionDataArgs::values, HiddenString(""))
-				}
+				add(SingleParticleSessionDataArgs::sessionId, sessionSelect)
+				add(SingleParticleSessionDataArgs::values, HiddenString(""))
 			}
 
 			host.addSaveResetButtons(
 				form,
 				null,
 				saveAndRun = true,
-				extraValid = { !form.getData().sessionId.isNullOrBlank() },
+				// NOTE: don't call form.getData() here: without a session, it throws MissingFieldException
+				extraValid = { !sessionSelect.value.isNullOrBlank() },
 			) { args, runAfterSave ->
 				AppScope.launch {
 					val job = Services.singleParticleSessionData.import(project.owner.id, project.projectId, args.sessionId)
