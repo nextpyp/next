@@ -30,7 +30,7 @@ object ImportDataOptions {
 		),
 		"sp-merge" to ImportDataOptionInfo(
 			title = "From nextPYP",
-			description = "Import from exisitng nextPYP sessions or projects.",
+			description = "Import from existing nextPYP sessions or projects.",
 			icon = "fas fa-object-group"
 		),
 		"sp-merge-particles" to ImportDataOptionInfo(
