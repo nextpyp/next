@@ -128,7 +128,7 @@ class ArgsForm(
 
 		private val searchInput = TextInput(classes = setOf("args-form-search-input")).apply {
 			placeholder = "Search parameters"
-			title = "Show only parameters whose name, description or id contain these words"
+			title = "Show only parameters whose name or description contain these words. Words like ctf_min_res also match parameter ids."
 			setAttribute("aria-label", "Search parameters")
 			setAttribute("autocomplete", "off")
 		}
@@ -175,7 +175,7 @@ class ArgsForm(
 			tabGroupList.isNotEmpty()
 
 		/** Words of the parameter search, lower case; empty when not searching. */
-		private fun searchTerms(): List<String> =
+		private fun searchTerms(): List<ArgSearchTerm> =
 			parseArgSearchTerms(searchInput.value)
 
 		private fun isSearching(): Boolean =
@@ -1102,7 +1102,7 @@ class ArgsInputs(
 	val showAdvanced: () -> Boolean,
 	val showOnlySpecified: () -> Boolean,
 	/** Words of the parameter search (see [parseArgSearchTerms]); empty when not searching. */
-	val searchTerms: () -> List<String> = { emptyList() },
+	val searchTerms: () -> List<ArgSearchTerm> = { emptyList() },
 	val excludeArgFullIds: Set<String> = emptySet(),
 	/** See [ArgsForm.externalConditionArgFullIds]. */
 	val externalConditionArgFullIds: Set<String> = emptySet(),
@@ -1128,8 +1128,8 @@ class ArgsInputs(
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 	private val tabControlInfos = ArrayList<ControlInfo>()
 	private val sectionHeaders = ArrayList<ResourcesSectionHeader>()
-	/** Lower-case text the parameter search matches, by arg full id. */
-	private val searchTextByFullId = HashMap<String, String>()
+	/** What the parameter search matches, by arg full id. */
+	private val searchTextByFullId = HashMap<String, ArgSearchText>()
 	/** Rows this row is nested under in this tab, outermost first, by arg full id. */
 	private val ancestorFullIdsByFullId: Map<String, List<String>> =
 		rowLayouts.associate { layout ->
@@ -1461,7 +1461,7 @@ class ArgsInputs(
 			val fullId = info.control.arg.fullId
 			val text = searchTextByFullId[fullId]
 				?: continue
-			if (terms.all { it in text }) {
+			if (terms.all { text.matches(it) }) {
 				hits.add(fullId)
 			}
 		}
@@ -1647,26 +1647,50 @@ class ArgsInputs(
 
 
 /**
- * The words of a parameter search: lower case, split on white space. Leading dashes are
- * dropped, so a pyp flag like `-ctf_min_res` finds the parameter too.
+ * One word of a parameter search, in lower case and without leading dashes.
+ * [idLike] when the word looks like an id or a flag, so it is matched against those too.
  */
-internal fun parseArgSearchTerms(query: String?): List<String> =
+internal data class ArgSearchTerm(val text: String, val idLike: Boolean)
+
+/**
+ * The words of a parameter search, split on white space. A word with `_` or `.`, or typed with
+ * a leading `-`, looks like an id or flag (`ctf_min_res`, `ctf.min_res`, `-ctf_min_res`).
+ * Other words match only what the form shows, since ids are not shown: `mode` should not find
+ * "Input type" through its id `detect_milo_mode`.
+ */
+internal fun parseArgSearchTerms(query: String?): List<ArgSearchTerm> =
 	(query ?: "")
 		.lowercase()
 		.split(Regex("\\s+"))
-		.map { it.trimStart('-') }
-		.filter { it.isNotEmpty() }
+		.mapNotNull { word ->
+			val text = word.trimStart('-')
+			if (text.isEmpty()) {
+				null
+			} else {
+				ArgSearchTerm(text, idLike = word.startsWith('-') || '_' in text || '.' in text)
+			}
+		}
 
-/** What the parameter search matches for [arg], in lower case: its names, ids and description. */
-internal fun argSearchText(arg: Arg, displayName: String = arg.name): String =
-	listOfNotNull(
-		displayName,
-		arg.name,
-		arg.fullId,
-		"${arg.groupId}.${arg.argId}",
-		arg.description,
-		arg.relionFlag,
-	).joinToString("\n").lowercase()
+/** What the parameter search matches for one arg, in lower case. */
+internal class ArgSearchText(
+	/** The names and description the form shows. */
+	val shown: String,
+	/** Ids and flags, matched only by id-like words. */
+	val ids: String,
+) {
+	fun matches(term: ArgSearchTerm): Boolean =
+		term.text in shown || (term.idLike && term.text in ids)
+}
+
+internal fun argSearchText(arg: Arg, displayName: String = arg.name): ArgSearchText =
+	ArgSearchText(
+		shown = listOf(displayName, arg.name, arg.description).joinToString("\n").lowercase(),
+		ids = listOfNotNull(
+			arg.fullId,
+			"${arg.groupId}.${arg.argId}",
+			arg.relionFlag,
+		).joinToString("\n").lowercase(),
+	)
 
 
 /**
