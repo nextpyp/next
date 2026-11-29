@@ -47,6 +47,17 @@ npt_eq "$(stat -c %a "$code/src/pyp/__init__.py")" 444 "a file of the unpacked c
 npt_eq "$(stat -c %a "$code/bin/pyp")" 555 "a program of the unpacked code"
 ls -d "$CONTAINERS"/.pyp-code-* > /dev/null 2>&1 && npt_fail "an unpack left its folder behind"
 
+# ---- a switch made by a program from before code shipped is repaired ---------------------------
+# That program moved current and pyp.sif but made no code link. Running the upgrade again, with
+# nothing left to switch, puts the code in place.
+chmod -R u+w "$code"
+rm -rf "$code" "$CONTAINERS/pyp-code"
+npt_core upgrade 2.0.0
+npt_rc 0 "upgrade to the release already installed"
+npt_out_has "nothing to do"
+npt_eq "$(readlink "$CONTAINERS/pyp-code")" "pyp-code-$relid" "the code link after the repeated upgrade"
+npt_exists "$code/BUNDLE"
+
 # ---- a rollback to a release without code removes the link -----------------------------------
 npt_core rollback
 npt_rc 0 "rollback to a release without code"

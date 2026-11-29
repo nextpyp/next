@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 
 use crate::actor;
+use crate::code;
 use crate::failure::{exit, Failure};
 use crate::fsx;
 use crate::layout;
@@ -664,6 +665,17 @@ fn start_with(here: &Path, dev: Option<&Dev>) -> Result<u8> {
 			return Ok(code);
 		}
 		become_service(&tree)?;
+		// pyp's code of the release that starts. An upgrade done by a program from before
+		// code shipped beside the container switched the release without it; this program
+		// is the first of the new release to run.
+		if let Some(relid) = layout::current(&tree.here) {
+			if let Err(err) = code::converge(&tree.here, &tree.containers, &relid) {
+				ui::warn(&format!(
+					"pyp's code of {relid} is not in place ({err:#}); jobs run the code in the container. Run as the install owner: nextpyp upgrade {}",
+					tree.version()
+				));
+			}
+		}
 	}
 	let dev_binds = match dev {
 		Some(dev) => dev.binds()?,

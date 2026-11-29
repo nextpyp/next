@@ -403,6 +403,9 @@ pub(crate) fn upgrade_locked(opts: &Options) -> Result<u8> {
 	if layout::current(&tree.here).as_deref() == Some(relid.as_str())
 		&& container_in_place(&tree, &relid, &opts.version)
 	{
+		// The code is put in place even so: a program from before code shipped beside the
+		// container switched this release without it.
+		code::converge(&tree.here, &tree.containers, &relid)?;
 		ui::ok(&format!(
 			"nextPYP {} ({relid}) is already installed and verified; nothing to do.",
 			opts.version
@@ -593,6 +596,7 @@ fn activate(tree: &Tree, relid: &str, version: &str, yes: bool, drained: bool) -
 	};
 	let new_container = release_container(tree, relid, version);
 	if from == relid && container_in_place(tree, relid, version) {
+		code::converge(&tree.here, &tree.containers, relid)?;
 		ui::step_done();
 		ui::ok(&format!(
 			"nextPYP {version} ({relid}) is already installed and verified; nothing to do."
