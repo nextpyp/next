@@ -8,8 +8,12 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
 import edu.duke.bartesaghi.micromon.diagram.nodes.clientInfo
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass3dSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRawDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleRelionDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographyClass3dSelectionNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRawDataNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyRelionDataNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaClassifyNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.TomographySvaMraNodeConfig
 import edu.duke.bartesaghi.micromon.services.*
@@ -687,7 +691,14 @@ class ProjectJobsPanelHost(
 								|| focusNode?.config?.id == SingleParticleClass3dSelectionNodeConfig.ID
 								|| focusNode?.config?.id == TomographyClassSelectionNodeConfig.ID
 								|| focusNode?.config?.id == TomographyClass3dSelectionNodeConfig.ID
-								|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID)
+								|| focusNode?.config?.id == TomographySvaClassifyNodeConfig.ID
+								// The data import views have no live connection of their own: they are
+								// built once, from the block as it was when the page opened, so one
+								// opened before the run goes on saying there is nothing to show.
+								|| focusNode?.config?.id == SingleParticleRawDataNodeConfig.ID
+								|| focusNode?.config?.id == SingleParticleRelionDataNodeConfig.ID
+								|| focusNode?.config?.id == TomographyRawDataNodeConfig.ID
+								|| focusNode?.config?.id == TomographyRelionDataNodeConfig.ID)
 						) {
 							refreshFocusBlockView(focusNode)
 						}
