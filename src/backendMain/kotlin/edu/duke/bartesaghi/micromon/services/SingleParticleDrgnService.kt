@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleDrgnNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.cryodrgnKsample
 import edu.duke.bartesaghi.micromon.pyp.cryodrgnPc
@@ -209,6 +210,17 @@ actual class SingleParticleDrgnService : ISingleParticleDrgnService, Service {
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		val upstreamJob = Job.fromIdOrThrow(inData.jobId)
+		val outData = upstreamJob.baseConfig.findOutput(inData.dataId)
+			?: throw BadRequestException("unknown upstream output ${inData.dataId}")
+		if (!NodeConfigs.isCompatibleConnection(
+				upstreamJob.baseConfig, outData,
+				SingleParticleDrgnNodeConfig, SingleParticleDrgnNodeConfig.inRefinements
+			)
+		) {
+			throw BadRequestException("Continuous Heterogeneity (cryoDRGN) can only follow Particle Extraction")
+		}
 
 		// make the job
 		val job = SingleParticleDrgnJob(userId, projectId)

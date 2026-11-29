@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeCon
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleCoarseRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.SingleParticleDrgnNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleFlexibleRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleHelixInimodel2dNodeConfig
@@ -375,6 +376,26 @@ class TestSvaFamily : FunSpec({
 		feeds(SingleParticleClass3dSelectionNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleRelionCtfRefineNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
 		feeds(SingleParticleRelionPolishNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe false
+	}
+
+	test("SPA Particle Extraction follows native refinements") {
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleRelionExtractNodeConfig) shouldBe true
+		// native refinements still feed each other
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleCoarseRefinementNodeConfig) shouldBe true
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleFineRefinementNodeConfig) shouldBe true
+	}
+
+	test("cryoDRGN only follows SPA Particle Extraction") {
+		feeds(SingleParticleRelionExtractNodeConfig, SingleParticleDrgnNodeConfig) shouldBe true
+		feeds(SingleParticleCoarseRefinementNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticleFineRefinementNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticleFlexibleRefinementNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticleRelionRefinementNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticleRelionClass3dNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticleClassSelectionNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
+		feeds(SingleParticlePickingNodeConfig, SingleParticleDrgnNodeConfig) shouldBe false
 	}
 
 	test("3D Class Selection follows Relion 3D classification and feeds refinement, classification, or extraction") {

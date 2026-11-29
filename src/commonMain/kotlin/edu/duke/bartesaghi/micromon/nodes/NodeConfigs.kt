@@ -167,9 +167,11 @@ object NodeConfigs {
 	 *   Particle Extraction, but not 2D Classification or Relion 3D initial reference /
 	 *   classification / refinement
 	 * - SPA Particle Extraction after a particle source, Class Selection, Stack operations,
-	 *   Relion refinement,
-	 *   Relion 3D classification, 3D Class Selection, or Relion CTF refinement.
-	 *   It feeds 2D Classification and Relion 3D initial reference / classification / refinement.
+	 *   Relion refinement, Relion 3D classification, 3D Class Selection, Relion CTF refinement,
+	 *   or a native refinement (Particle refinement, Particle filtering, Movie refinement).
+	 *   It feeds 2D Classification, Relion 3D initial reference / classification / refinement,
+	 *   and cryoDRGN (Continuous Heterogeneity).
+	 * - cryoDRGN (Continuous Heterogeneity) only follows Particle Extraction
 	 * - Particle Stack Extraction also accepts Relion refinement, Relion 3D classification,
 	 *   and 3D Class Selection (RelionMovieRefinements → MovieRefinements)
 	 * - Tomography Class Selection does not feed Particle Stack Extraction or
@@ -197,6 +199,12 @@ object NodeConfigs {
 		nodeConfig.id == SingleParticlePickingNodeConfig.ID
 			|| nodeConfig.id == SingleParticleMergeParticlesNodeConfig.ID
 
+	/** SPA native nextPYP 3D refinements (poses in pyp parfiles, not Relion STARs). */
+	private fun isSpNativeRefinement(nodeConfig: NodeConfig): Boolean =
+		nodeConfig.id == SingleParticleCoarseRefinementNodeConfig.ID
+			|| nodeConfig.id == SingleParticleFineRefinementNodeConfig.ID
+			|| nodeConfig.id == SingleParticleFlexibleRefinementNodeConfig.ID
+
 	fun isCompatibleConnection(
 		outNodeConfig: NodeConfig,
 		outData: NodeConfig.Data,
@@ -223,6 +231,12 @@ object NodeConfigs {
 		// tomoDRGN (train-vae) reads the particle stacks of Particle Stack Extraction
 		if (inNodeConfig.id == TomographyDrgnTrainNodeConfig.ID
 			&& outNodeConfig.id != TomographyStackExtractNodeConfig.ID
+		) {
+			return false
+		}
+		// cryoDRGN reads the particle stacks (with poses) of Particle Extraction
+		if (inNodeConfig.id == SingleParticleDrgnNodeConfig.ID
+			&& outNodeConfig.id != SingleParticleRelionExtractNodeConfig.ID
 		) {
 			return false
 		}
@@ -299,9 +313,12 @@ object NodeConfigs {
 			}
 		}
 		// Particle Extraction after picking (or imported particles), 2D Class Selection, Stack
-		// operations, or a Relion 3D parent (refinement, classification, 3D class selection, CTF refinement).
+		// operations, a Relion 3D parent (refinement, classification, 3D class selection, CTF refinement),
+		// or a native refinement (Particle refinement, Particle filtering, Movie refinement), whose
+		// poses it keeps.
 		if (inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
 			if (!isSpParticleSource(outNodeConfig)
+				&& !isSpNativeRefinement(outNodeConfig)
 				&& outNodeConfig.id != SingleParticleClassSelectionNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleStackHandlerNodeConfig.ID
 				&& outNodeConfig.id != SingleParticleRelionRefinementNodeConfig.ID
@@ -323,13 +340,14 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Particle Extraction feeds 2D Classification and Relion 3D initial reference,
-		// classification, and refinement. Relion inputs are RelionRefinements.
+		// Particle Extraction feeds 2D Classification, Relion 3D initial reference,
+		// classification, and refinement, and cryoDRGN. Relion inputs are RelionRefinements.
 		if (outNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID) {
 			val allowedConsumer = inNodeConfig.id == SingleParticleClass2dRefinementNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleInitialRefineRelionNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionClass3dNodeConfig.ID
 				|| inNodeConfig.id == SingleParticleRelionRefinementNodeConfig.ID
+				|| inNodeConfig.id == SingleParticleDrgnNodeConfig.ID
 			if (!allowedConsumer) {
 				return false
 			}
@@ -608,6 +626,15 @@ object NodeConfigs {
 			&& inNodeConfig.id == TomographyStackExtractNodeConfig.ID
 			&& outData.type == NodeConfig.Data.Type.RelionMovieRefinements
 			&& inData.type == NodeConfig.Data.Type.MovieRefinements
+		) {
+			return true
+		}
+		// Movie refinement writes MovieFrameRefinements. Particle Extraction re-extracts its
+		// particles from the frame averages, with the poses averaged over the frames.
+		if (outNodeConfig.id == SingleParticleFlexibleRefinementNodeConfig.ID
+			&& inNodeConfig.id == SingleParticleRelionExtractNodeConfig.ID
+			&& outData.type == NodeConfig.Data.Type.MovieFrameRefinements
+			&& inData.type == NodeConfig.Data.Type.Refinements
 		) {
 			return true
 		}
