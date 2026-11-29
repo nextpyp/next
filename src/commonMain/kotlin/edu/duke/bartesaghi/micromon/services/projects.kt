@@ -679,6 +679,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is SingleParticleClass2dRefinementData -> args
 	is SingleParticleRelionExtractData -> args
 	is SingleParticleClassSelectionData -> args
+	is SingleParticleClass3dSelectionData -> args
 	is SingleParticleHelixInimodel2dData -> args
 	is SingleParticleInitialRefineRelionData -> args
 	is SingleParticleRelionClass3dData -> args
@@ -698,6 +699,7 @@ fun JobData.jobArgs(): JobArgs<*>? = when (this) {
 	is TomographySvaRefineData -> args
 	is TomographySvaMraData -> args
 	is TomographyClassSelectionData -> args
+	is TomographyClass3dSelectionData -> args
 	is TomographyRawDataData -> args
 	is TomographyRelionDataData -> args
 	is TomographyImportDataData -> args
