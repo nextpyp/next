@@ -85,7 +85,7 @@ object ImportDataOptions {
 		),
 		"tomo-session" to ImportDataOptionInfo(
 			title = "From Session (legacy)",
-			description = "Legacy import from a nextPYP ession. Prefer From nextPYP for new projects.",
+			description = "Legacy import from a nextPYP session. Prefer From nextPYP for new projects.",
 			icon = "fas fa-satellite-dish"
 		)
 	)

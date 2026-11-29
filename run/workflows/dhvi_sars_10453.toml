@@ -59,7 +59,7 @@ slurm_tasks = 11
 
 [blocks.denoising_isonet2_eval_only]
 blockId = "tomo-denoising-eval"
-name = "Isonet2 denosing (eval)"
+name = "Isonet2 denoising (eval)"
 parent = "preprocessing"
 
 [blocks.denoising_isonet2_eval_only.args]
@@ -70,7 +70,7 @@ slurm_tasks = 11
 
 [blocks.denoising_isonet2_train]
 blockId = "tomo-denoising-train"
-name = "Isonet2 denosing (train)"
+name = "Isonet2 denoising (train)"
 parent = "preprocessing"
 
 [blocks.denoising_isonet2_train.args]
@@ -88,7 +88,7 @@ slurm_tasks = 11
 
 [blocks.denoising_isonet2_eval]
 blockId = "tomo-denoising-eval"
-name = "Isonet2 denosing (eval)"
+name = "Isonet2 denoising (eval)"
 parent = "denoising_isonet2_train"
 
 [blocks.denoising_isonet2_eval.args]
