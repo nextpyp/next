@@ -46,7 +46,8 @@ NIGHTLY=$RELEASE_ROOT/$CHANNEL
 BUILDS=$RELEASE_ROOT/.builds
 # Builds kept per channel: the published one and the ones before it.
 RELEASE_KEEP=${RELEASE_KEEP:-3}
-# The pyp launcher that install-cli downloads as cli/launcher (Gradle task vmBuildPypLauncher).
+# The pyp launcher that install-cli downloads as cli/launcher (scripts/build-cli.sh launcher,
+# which the next stage runs).
 LAUNCHER=${LAUNCHER:-$NEXT_DIR/build/pypLauncher/release/launcher}
 INTEL_ROOT=${INTEL_ROOT:-/nfs/bartesaghilab/ab690/intel-2020}
 VMID=${VMID:-nextPYP}
@@ -340,6 +341,8 @@ build_next() {
 		# The nextpyp binary, built with cargo inside rustc.sif (no VM needed). It reports the
 		# version in nextpyp.toml of the pyp repository this release is made from.
 		PYP_DIR=$PYP_DIR stamped scripts/build-cli.sh build
+		# The command-line launcher, from the pyp commit of this release.
+		PYP_DIR=$PYP_DIR stamped scripts/build-cli.sh launcher
 	)
 	[ -s "$NEXT_DIR/build/cli/nextpyp" ] || die "the nextpyp binary build did not write $NEXT_DIR/build/cli/nextpyp"
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "next build did not write $NEXT_DIR/run/nextPYP.sif"
@@ -907,7 +910,7 @@ publish_tree() {
 	launcher=$LAUNCHER
 	if [ ! -f "$launcher" ]; then
 		[ -f "$NIGHTLY/cli/launcher" ] \
-			|| die "no pyp launcher at $LAUNCHER and none published in $NIGHTLY/cli to carry over. Build it with the Gradle task vmBuildPypLauncher, or set LAUNCHER."
+			|| die "no pyp launcher at $LAUNCHER and none published in $NIGHTLY/cli to carry over. Build it with: PYP_DIR=$PYP_DIR scripts/build-cli.sh launcher, or set LAUNCHER."
 		launcher=$NIGHTLY/cli/launcher
 		warn "$(printf 'no pyp launcher at %s; carrying over the published cli/launcher (%s)' \
 			"$LAUNCHER" "$(date -u -r "$launcher" +%Y-%m-%d)")"

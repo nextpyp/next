@@ -5,8 +5,10 @@
 # the binary runs on EL8, EL9 and Ubuntu 20.04 and later. Never build with a
 # cargo that links against the build machine's own glibc.
 #
-# Usage: scripts/build-cli.sh [build | test | clippy | fmt | fmt-check | cargo <args...>]
+# Usage: scripts/build-cli.sh [build | launcher | test | clippy | fmt | fmt-check | cargo <args...>]
 #   build      release build, copied to build/cli/nextpyp   (default)
+#   launcher   pyp's command-line launcher (src/launcher in the pyp repository), built to
+#              build/pypLauncher/release/launcher, which a release publishes as cli/launcher
 #   test       cargo test
 #   clippy     cargo clippy, warnings are errors
 #   fmt        rewrite the sources with rustfmt
@@ -55,6 +57,23 @@ sif=$(find_sif) || die "The Rust build image rustc.sif was not found." \
 	"Build it with the Gradle task vmBuildRustc, or set NP_RUSTC_SIF to its path."
 
 mkdir -p "$registry" "$out"
+
+# The pyp repository: PYP_DIR, else pypDir in local.properties, else ../pyp. Prints nothing
+# when none of them is there.
+pyp_repo() {
+	pyp=$(sed -n 's/^pypDir[ 	]*=[ 	]*//p' "$root/local.properties" 2>/dev/null | head -n 1)
+	case $pyp in
+		'') ;;
+		/*) ;;
+		*) pyp=$root/$pyp ;;
+	esac
+	for dir in ${PYP_DIR:+"$PYP_DIR"} ${pyp:+"$pyp"} "$root/../pyp"; do
+		if [ -f "$dir/nextpyp.toml" ]; then
+			printf '%s\n' "$dir"
+			return 0
+		fi
+	done
+}
 
 # The version in the first nextpyp.toml found. Prints nothing when there is none.
 nextpyp_version() {
@@ -106,6 +125,28 @@ in_image() {
 action=${1:-build}
 [ $# -gt 0 ] && shift
 case "$action" in
+	launcher)
+		# From the pyp checkout the release is made from, so the launcher always matches the
+		# code it binds. Built here, not taken from the binary committed in pyp, which only
+		# changes when someone remembers to rebuild it.
+		pyp=$(pyp_repo)
+		[ -n "$pyp" ] && [ -f "$pyp/src/launcher/Cargo.toml" ] \
+			|| die "No pyp launcher source found." "Looked for src/launcher in PYP_DIR, pypDir in local.properties and ../pyp."
+		crate=$pyp/src/launcher
+		target=$root/build/pypLauncher
+		mkdir -p "$target"
+		(
+			cd /
+			apptainer exec --no-home \
+				--bind "$registry:/usr/local/cargo/registry" \
+				--bind "$crate:$crate" \
+				--bind "$target:$target" \
+				--env "CARGO_TARGET_DIR=$target" \
+				--pwd "$crate" \
+				"$sif" cargo build --release --locked
+		)
+		echo "Built $target/release/launcher from $crate"
+		;;
 	build)
 		# --locked once a lock file exists, so a release never picks up a
 		# dependency version nobody tested.
@@ -139,7 +180,7 @@ case "$action" in
 		in_image cargo "$@"
 		;;
 	*)
-		echo "Usage: scripts/build-cli.sh [build | test | clippy | fmt | fmt-check | cargo <args...>]" >&2
+		echo "Usage: scripts/build-cli.sh [build | launcher | test | clippy | fmt | fmt-check | cargo <args...>]" >&2
 		exit 2
 		;;
 esac
