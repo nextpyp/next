@@ -140,8 +140,11 @@ object JobScopedCollections {
 	 *    without those the first query returned. This finds the documents
 	 *    that have no block field.
 	 *
-	 * The hints keep MongoDB from choosing another plan. The indexes they name
-	 * are created when the website starts.
+	 * The hints keep MongoDB from choosing another plan, and they keep the order
+	 * of the results: several collections also have a compound index that starts
+	 * with the same field, and that index would return the documents in another
+	 * order (pipeline logs are imported in the order read). Do not drop them.
+	 * The indexes they name are created when the website starts.
 	 */
 	private fun queries(collectionName: String, jobId: String): List<FindIterable<Document>> {
 		val collection = collection(collectionName)
