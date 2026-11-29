@@ -50,6 +50,28 @@ npt_release_world() {
 	for name in pyp_clean.sh pyp_csp.sh pyp_export.sh pyp_gain.sh pyp_mask.sh pyp_prl.sh pyp_rlp.sh; do
 		printf '#!/bin/bash\n# %s\n' "$name" > "$REL_PYP/src/$name"
 	done
+	# pyp's build scripts live in another checkout, as in the real layout. The stand-in for
+	# bundle.sh writes the commit and the image the release asked for, so a test can read
+	# which code a build carries.
+	REL_PYP_BUILD=$NPT_W/pypdev/apptainer
+	mkdir -p "$REL_PYP_BUILD"
+	printf '#!/bin/bash\necho "stand-in for build.sh: not expected here" >&2\nexit 1\n' > "$REL_PYP_BUILD/build.sh"
+	cat > "$REL_PYP_BUILD/bundle.sh" <<'BUNDLE'
+#!/bin/bash
+# stand-in for apptainer/bundle.sh
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--repo) repo=$2; shift 2 ;;
+		--commit) commit=$2; shift 2 ;;
+		--image-sha256) image=$2; shift 2 ;;
+		--out) out=$2; shift 2 ;;
+		*) echo "unexpected argument: $1" >&2; exit 2 ;;
+	esac
+done
+[[ "$image" =~ ^[0-9a-f]{64}$ ]] || { echo "not a sha256: $image" >&2; exit 2; }
+printf 'NPT-BUNDLE commit=%s image=%s\n' "$(git -C "$repo" rev-parse "$commit")" "$image" > "$out"
+BUNDLE
+	chmod +x "$REL_PYP_BUILD/build.sh" "$REL_PYP_BUILD/bundle.sh"
 	for name in "$REL_NEXT" "$REL_PYP"; do
 		git -C "$name" init --quiet
 		git -C "$name" add -A
@@ -66,6 +88,7 @@ npt_release_world() {
 	host=$(hostname -s)
 	export BUILD_HOST=$host SIGN_HOST=$host
 	export NEXT_DIR=$REL_NEXT PYP_DIR=$REL_PYP SCRATCH_SIF=$NPT_W/scratch-pyp.sif
+	export PYP_BUILD=$REL_PYP_BUILD/build.sh
 	export RELEASE_ROOT=$REL_ROOT CHANNEL=test
 	export NEXTPYP_GPG_HOME=$REL_GPG NEXTPYP_GPG_KEY=$REL_KEY
 	export RELEASE_LOG=$NPT_W/release.log

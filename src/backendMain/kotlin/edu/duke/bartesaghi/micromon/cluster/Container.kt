@@ -5,6 +5,7 @@ import edu.duke.bartesaghi.micromon.linux.Posix
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.div
+import kotlin.io.path.isDirectory
 
 
 sealed interface Container {
@@ -12,6 +13,8 @@ sealed interface Container {
 	val id: String
 	val sifPath: Path
 	val binds: List<String>
+	/** The link to the installed release's code folder, or null for a container without one. */
+	val codeLink: Path? get() = null
 
 	fun prelaunchCommands(): List<String> = emptyList()
 
@@ -37,6 +40,47 @@ sealed interface Container {
 			} catch (t: Throwable) {
 				container.sifPath.toString()
 			}
+		}
+
+		/**
+		 * Real path of the code folder a new job should keep using, or null when there is none:
+		 * a release from before code shipped beside the container, or a development install
+		 * that binds its sources instead. Pinned and inherited like the container path, so a
+		 * chain keeps the code that was made for its container.
+		 */
+		fun pinnedCode(id: String?): String? {
+			val link = fromId(id)?.codeLink ?: return null
+			return try {
+				link.takeIf { (it / "src").isDirectory() }?.toRealPath()?.toString()
+			} catch (t: Throwable) {
+				null
+			}
+		}
+
+		/** The parts of a release's code, each bound over the same path under /opt/pyp. */
+		val codeParts = listOf("src", "bin", "config", "nextpyp.toml")
+
+		fun codeBinds(code: String): List<String> =
+			codeParts.map { "$code/$it:/opt/pyp/$it:ro" }
+
+		/**
+		 * The launch script's lines that bind the code: the folder the job pinned (--code), or
+		 * else the one the link names when the job starts. Without either, the container's own
+		 * code runs.
+		 */
+		private fun codeScript(container: Container, d: String): String {
+			val link = container.codeLink ?: return ":"
+			val parts = codeParts.joinToString(" ")
+			return listOf(
+				"if [ -z \"${d}code_path\" ] && [ -d \"$link/src\" ]; then",
+				"\tcode_path=${d}(readlink -f \"$link\")",
+				"fi",
+				"if [ -n \"${d}code_path\" ]; then",
+				"\tfor part in $parts; do",
+				"\t\textra_apptainer_args=\"${d}extra_apptainer_args --bind=${d}code_path/${d}part:/opt/pyp/${d}part:ro\"",
+				"\tdone",
+				"fi"
+			).joinToString("\n\t")
 		}
 
 		const val canonicalConfigPath = "/var/pyp/config.toml"
@@ -87,6 +131,7 @@ sealed interface Container {
 					|	if [ -z "${d}sif_path" ]; then
 					|		sif_path="${container.sifPath}"
 					|	fi
+					|	${codeScript(container, d)}
 					|	${launchCommand(container)} --pwd="${d}pwd_path" ${d}extra_apptainer_args "${d}sif_path" "$@"
 					|	;;
 				""".trimMargin()
@@ -121,6 +166,7 @@ sealed interface Container {
 				|# set defaults
 				|id=${defaultContainer.id}
 				|sif_path=
+				|code_path=
 				|pwd_path=/tmp
 				|use_nv=0
 				|use_rocm=0
@@ -155,6 +201,16 @@ sealed interface Container {
 				|			fi
 				|			;;
 				|			
+				|		--code)
+				|			if [ -n "${d}2" ]; then
+				|				code_path=$2
+				|				shift
+				|			else
+				|				echo "ERROR: missing <code_path>"
+				|				exit 1
+				|			fi
+				|			;;
+				|
 				|		--pwd)
 				|			if [ -n "${d}2" ]; then
 				|				pwd_path=$2
@@ -359,6 +415,9 @@ sealed interface Container {
 
 			override val id = "pyp"
 			override val sifPath = Config.instance.pyp.container
+			// A development install binds a whole checkout over /opt/pyp instead.
+			override val codeLink: Path? =
+				Config.instance.pyp.code.takeIf { Config.instance.pyp.sources == null }
 
 			val devBind: String? =
 				Config.instance.pyp.sources?.let {
@@ -429,6 +488,11 @@ sealed interface Container {
 					add("--no-home")
 					devBind?.let {
 						add("--bind=\"$it\"")
+					}
+					pinnedCode(id)?.let { code ->
+						for (bind in codeBinds(code)) {
+							add("--bind=\"$bind\"")
+						}
 					}
 					add("\"${Config.instance.pyp.container}\"")
 					add(run("webrpc"))

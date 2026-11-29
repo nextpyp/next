@@ -60,7 +60,7 @@ release-test:
     NIGHTLY: /nfs/bartesaghilab/www/files/pyp/test
     INTEL_ROOT: /fastrs/bartesaghi/ab690/intel-2020
   script:
-    # --from next: pull and build next. --pyp auto: build each of the two pyp images (the base,
-    # hours, and pyp's code on top of it) only if what it is built from changed since its
-    # last build, otherwise keep it.
+    # --from next: pull and build next. --pyp auto: build the pyp container (hours) only if
+    # what it is built from changed since its last build, otherwise keep it. pyp's own code
+    # ships beside it in every release (pyp-code.tar.gz) and does not need it built.
     - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version test

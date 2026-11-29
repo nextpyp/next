@@ -25,13 +25,16 @@ A commit that does not compile fails `deploy-dev` and leaves the website running
 A job on research-bartesaghilab-03 also runs by hand: `scripts/ci/deploy-dev.sh`,
 `scripts/ci/smoke-dev.sh`.
 
-`release-test` builds next every time. The pyp container is built in two images: a base
-(`apptainer/pyp-base.def` in pyp: system packages, the programs pyp runs and their
-environments; hours) and pyp's code on top of it (`apptainer/pyp.def`). The release builds
-each only when something it is built from changed since its last build, and the log names
-what changed. A commit to pyp's code rebuilds only the second; a change to the base, such as
-`externals.sh`, rebuilds both. To force a build, run the release by hand with `--pyp always`;
-to accept images built by hand, with `--pyp reuse` (see `scripts/release-version.sh --help`).
+`release-test` builds next every time. pyp's own code ships in every release as
+`pyp-code.tar.gz`, made in seconds from the pyp checkout's commit (`apptainer/bundle.sh` in
+pyp), and installs bind it over the code in the pyp container. The container itself
+(`apptainer/pyp.def`: system packages, the programs pyp runs and their environments; hours)
+is built only when something it is built from changed since its last build, such as
+`externals.sh`, `requirements.txt` or the cryoluge and csp2 checkouts; the log names what
+changed. A commit to pyp's code builds nothing, and the release links the image of the build
+before instead of copying 57 GB. To force a build, run the release by hand with
+`--pyp always`; to accept a container built by hand, with `--pyp reuse` (see
+`scripts/release-version.sh --help`).
 
 ## The two checkouts are deploy targets
 
@@ -89,10 +92,8 @@ for the same reason.
    ```
    The group exists once a pipeline has run. Without this, `smoke-dev` of an earlier push
    can fail because the next push was deployed in between.
-8. **research-bartesaghilab-02**: record the pyp images there are as current, so the first
-   release does not build them again. Both must exist: `/scratch/pyp-base.sif` and
-   `/scratch/pyp.sif` (`apptainer/build.sh` in pyp builds them). Without a base image, the
-   first release builds both.
+8. **research-bartesaghilab-02**: record the pyp container there is as current, so the first
+   release does not build it again:
    ```
    NIGHTLY=/nfs/bartesaghilab/www/files/pyp/test INTEL_ROOT=/fastrs/bartesaghi/ab690/intel-2020 \
      /nfs/bartesaghilab/micromon/research-bartesaghilab-03/next/scripts/release-version.sh \

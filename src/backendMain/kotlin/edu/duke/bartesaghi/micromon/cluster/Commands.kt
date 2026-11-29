@@ -408,6 +408,11 @@ private fun apptainerWrapper(job: ClusterJob, container: Container): (String) ->
 		prefix.add("--sif")
 		prefix.add(Posix.quote(path))
 	}
+	// and to the code made for that container
+	job.codePath?.let { path ->
+		prefix.add("--code")
+		prefix.add(Posix.quote(path))
+	}
 	prefix.add("--pwd")
 	prefix.add("\"${job.dir}\"")
 

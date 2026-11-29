@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 
+use crate::code;
 use crate::container::{self, Store};
 use crate::failure::{exit, Failure};
 use crate::fsx;
@@ -151,6 +152,7 @@ fn rollback(here: &Path) -> Result<u8> {
 	let _lock = InstallLock::take(here)?;
 	let old_version = installed.get("previousVersion").to_string();
 	layout::set_current(here, &previous)?;
+	code_step(here, &previous, installed.get("container"))?;
 	if installed.get("container") == "owned" {
 		let store = Store::new(&here.join("containers"), &old_version);
 		let old = container::name_in_release(&layout::release_dir(here, &previous), &old_version)
@@ -219,6 +221,38 @@ fn container_step(here: &Path, version: &str, pin: Option<&str>) -> Result<(Path
 	))
 }
 
+/// pyp's code for the container pyp.sif points at, behind `here/pyp-code`: this release's own
+/// code with a container of its own, the code of the web install whose container is shared,
+/// or none (the container's own code runs) for a container named with PYP_CONTAINER_SOURCE.
+fn code_step(here: &Path, relid: &str, container_mode: &str) -> Result<()> {
+	let at = here.join(code::LINK);
+	let target = if container_mode == "owned" {
+		let containers = here.join("containers");
+		code::converge(here, &containers, relid)?;
+		Some(PathBuf::from("containers").join(code::LINK))
+	} else {
+		container_mode
+			.strip_prefix("shared:")
+			.map(PathBuf::from)
+			.filter(|root| root.is_dir())
+			.and_then(|root| Tree::open(&root).ok())
+			.map(|tree| tree.containers.join(code::LINK))
+			.filter(|link| link.exists())
+	};
+	match target {
+		Some(target) => link(&target, &at),
+		None => {
+			if fs::symlink_metadata(&at)
+				.map(|m| m.file_type().is_symlink())
+				.unwrap_or(false)
+			{
+				fs::remove_file(&at).with_context(|| format!("could not remove {}", at.display()))?;
+			}
+			Ok(())
+		}
+	}
+}
+
 fn write_config(here: &Path) -> Result<PathBuf> {
 	let config = here.join("config.toml");
 	if config.is_file() {
@@ -229,6 +263,7 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 	} else {
 		let text = fresh_config(
 			&here.join(container::FILE),
+			&here.join(code::LINK),
 			&std::env::var("PYP_BINDS").unwrap_or_default(),
 			&std::env::var("PYP_SLURM_HOST").unwrap_or_default(),
 		)?;
@@ -250,11 +285,12 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 /// in the file itself: a folder that is not in `binds` is not there inside the container
 /// (pyp then stops at ".pyp_history: Read-only file system"), and without `slurm.host` the
 /// commands run on this machine and submit nothing.
-fn fresh_config(container: &Path, binds: &str, slurm_host: &str) -> Result<String> {
+fn fresh_config(container: &Path, code: &Path, binds: &str, slurm_host: &str) -> Result<String> {
 	let quote = |v: &str| format!("'{v}'");
 	let mut text = format!(
-		"[pyp]\ncontainer = {}\nscratch = '/tmp/pyp'\n",
-		quote(&container.display().to_string())
+		"[pyp]\ncontainer = {}\n# pyp's code of this release, bound over the container's (skipped when absent)\ncode = {}\nscratch = '/tmp/pyp'\n",
+		quote(&container.display().to_string()),
+		quote(&code.display().to_string())
 	);
 	text.push_str("# Folders the commands may read and write, besides your home directory. A command\n");
 	text.push_str("# started in a folder that is not listed cannot write there.\n");
@@ -421,6 +457,7 @@ pub fn install(opts: &Options) -> Result<u8> {
 	layout::set_current(here, &relid)?;
 	link(Path::new("current/cli"), &here.join("cli"))?;
 	link(&container_target, &live)?;
+	code_step(here, &relid, &container_mode)?;
 	for (command, file) in COMMANDS {
 		if release.join("cli").join(file).is_file() {
 			link(&PathBuf::from("cli").join(file), &here.join(command))?;
@@ -548,20 +585,32 @@ mod tests {
 
 	#[test]
 	fn the_first_configuration_says_what_people_ran_into() {
-		let plain = fresh_config(Path::new("/apps/pyp/pyp.sif"), "", "").unwrap();
+		let plain = fresh_config(
+			Path::new("/apps/pyp/pyp.sif"),
+			Path::new("/apps/pyp/pyp-code"),
+			"",
+			"",
+		)
+		.unwrap();
 		assert!(
-			plain.starts_with("[pyp]\ncontainer = '/apps/pyp/pyp.sif'\nscratch = '/tmp/pyp'\n"),
+			plain.starts_with("[pyp]\ncontainer = '/apps/pyp/pyp.sif'\n# pyp's code of this release, bound over the container's (skipped when absent)\ncode = '/apps/pyp/pyp-code'\nscratch = '/tmp/pyp'\n"),
 			"{plain}"
 		);
 		// Nothing is switched on that was not asked for: both are comments.
 		assert!(plain.contains("\n# binds = ['/data']\n"), "{plain}");
 		assert!(plain.contains("\n# [slurm]\n# host = "), "{plain}");
 		assert!(!plain.contains("\n[slurm]"), "{plain}");
-		let set = fresh_config(Path::new("/apps/pyp/pyp.sif"), "/data:/scratch/lab", "login01").unwrap();
+		let set = fresh_config(
+			Path::new("/apps/pyp/pyp.sif"),
+			Path::new("/apps/pyp/pyp-code"),
+			"/data:/scratch/lab",
+			"login01",
+		)
+		.unwrap();
 		assert!(set.contains("\nbinds = ['/data', '/scratch/lab']\n"), "{set}");
 		assert!(set.ends_with("[slurm]\nhost = 'login01'\n"), "{set}");
-		assert!(fresh_config(Path::new("/a/pyp.sif"), "/etc", "").is_err());
-		assert!(fresh_config(Path::new("/a/pyp.sif"), "", "bad host").is_err());
+		assert!(fresh_config(Path::new("/a/pyp.sif"), Path::new("/a/pyp-code"), "/etc", "").is_err());
+		assert!(fresh_config(Path::new("/a/pyp.sif"), Path::new("/a/pyp-code"), "", "bad host").is_err());
 	}
 	#[test]
 	fn a_web_install_is_recognised() {

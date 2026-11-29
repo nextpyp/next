@@ -46,6 +46,8 @@ class Config(toml: String) {
 	data class Pyp(
 		val container: Path,
 		val sources: Path?,
+		/** pyp's code of the installed release, bound over the container's (see Container.Pyp.codeLink) */
+		val code: Path,
 		val scratch: Path,
 		val binds: List<Path>,
 		val cudaLibs: List<Path>,
@@ -336,6 +338,8 @@ class Config(toml: String) {
 				container = getString("container")?.toPath()
 					?: (web.sharedExecDir / "containers" / "pyp.sif"),
 				sources = getString("sources")?.toPath(),
+				code = getString("code")?.toPath()
+					?: (web.sharedExecDir / "containers" / "pyp-code"),
 				scratch = getStringOrThrow("scratch").toPath(),
 				binds = getArray("binds")?.run {
 					indices.map { i ->
@@ -374,6 +378,7 @@ class Config(toml: String) {
 			|[pyp]
 			|        container:  ${pyp.container}
 			|          sources:  ${pyp.sources}
+			|             code:  ${pyp.code}
 			|          scratch:  ${pyp.scratch}
 			|            binds:  ${pyp.binds.joinToString("\n$indent")}
 			|         cudaLibs:  ${pyp.cudaLibs.joinToString("\n$indent")}

@@ -10,6 +10,7 @@ mod actor;
 mod admin;
 mod check;
 mod cliprofile;
+mod code;
 mod config;
 mod container;
 mod doctor;

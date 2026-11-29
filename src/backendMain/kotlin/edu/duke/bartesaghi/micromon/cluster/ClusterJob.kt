@@ -62,7 +62,13 @@ class ClusterJob(
 	 * Resolved once from the live symlink at launch. Null on jobs from before pinning existed;
 	 * those follow the live symlink, which is why the first upgrade after this change still recommends a drain.
 	 */
-	val containerPath: String? = Container.pinnedPath(containerId)
+	val containerPath: String? = Container.pinnedPath(containerId),
+	/**
+	 * Real path of pyp's code folder this job, and its follow-ups, bind over the container's.
+	 * Resolved with containerPath, so a chain keeps the code made for its container. Null when
+	 * the release has no code folder, and on jobs from before: those bind the live link.
+	 */
+	val codePath: String? = Container.pinnedCode(containerId)
 ) {
 
 	/**
@@ -379,6 +385,7 @@ class ClusterJob(
 			set("listener", ownerListener?.id)
 			loginId?.let { set("loginId", it) }
 			containerPath?.let { set("containerPath", it) }
+			codePath?.let { set("codePath", it) }
 		}
 		this.id = dbid
 		return dbid
@@ -839,7 +846,8 @@ class ClusterJob(
 				type = doc.getString("type"),
 				template = doc.getString("template"),
 				loginId = doc.getString("loginId"),
-				containerPath = doc.getString("containerPath")
+				containerPath = doc.getString("containerPath"),
+				codePath = doc.getString("codePath")
 			).apply {
 				id = doc.getObjectId("_id").toStringId()
 			}

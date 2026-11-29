@@ -31,9 +31,8 @@ PYP_BUILD=${PYP_BUILD:-/nfs/bartesaghilab/ab690/nextpyp/pyp/apptainer/build.sh}
 SCRATCH_SIF=${SCRATCH_SIF:-/scratch/pyp.sif}
 # What the pyp image was built from, written after each build of it (see pyp_inputs).
 PYP_STAMP=${PYP_STAMP:-$SCRATCH_SIF.inputs}
-# The base image the pyp image is built on (apptainer/pyp-base.def), and its record.
-PYP_BASE_SIF=${PYP_BASE_SIF:-$(dirname "$SCRATCH_SIF")/pyp-base.sif}
-PYP_BASE_STAMP=${PYP_BASE_STAMP:-$PYP_BASE_SIF.inputs}
+# The sha256 of the pyp image, with the size and time it was taken for: hashing 57 GB takes minutes.
+PYP_SIF_SHA256=${PYP_SIF_SHA256:-$SCRATCH_SIF.sha256}
 # The published channel is $RELEASE_ROOT/$CHANNEL. NIGHTLY, the older way to name it, still works.
 NIGHTLY=${NIGHTLY:-/nfs/bartesaghilab/www/files/pyp/nightly}
 RELEASE_ROOT=${RELEASE_ROOT:-$(dirname "$NIGHTLY")}
@@ -83,22 +82,21 @@ A bare run starts at next and runs every stage.
             with PYPI_UPLOAD=true (needs twine, and a token in TWINE_PASSWORD or ~/.pypirc).
 
 --version <name>  text written into install, install-cli, and install-rprox
---pyp <mode>      what the pyp stage does with the pyp container. It is built in two
-                  images: a base (hours) and pyp's code on top of it (the pyp image).
-                    always  build both (the default)
-                    auto    build each only if something it is built from changed since
-                            its last build. The base: pyp-base.def, externals.sh,
-                            pixi-envs.sh and build.sh (uncommitted edits included), pyp's
-                            requirements.txt and the files git tracks under external/,
-                            the checkouts the definition file copies from (relion,
-                            AreTomo2, AreTomo3, MotionCor3, MMM, ResMap), or INTEL_ROOT.
-                            The pyp image: the pyp checkout, the folder of build.sh, the
-                            cryoluge, csp2 and mojit checkouts, or a new base. Warp's
-                            commit, the models and other files the definition files copy
-                            are not watched: after changing one of those, run with
+--pyp <mode>      what the pyp stage does with the pyp container (hours to build). pyp's
+                  own code does not need it built: every release ships it beside the
+                  image as pyp-code.tar.gz, made from the pyp checkout's commit.
+                    always  build it (the default)
+                    auto    build it only if something it is built from changed since its
+                            last build: pyp.def, externals.sh, pixi-envs.sh and build.sh
+                            (uncommitted edits included), pyp's requirements.txt and the
+                            files git tracks under external/, the checkouts the definition
+                            file copies from (relion, AreTomo2, AreTomo3, MotionCor3, MMM,
+                            ResMap), the cryoluge, csp2 and mojit checkouts, or INTEL_ROOT.
+                            Warp's commit, the models and other files the definition file
+                            copies are not watched: after changing one of those, run with
                             --pyp always.
-                    reuse   do not build. Keep the images there are, and record them as
-                            built from the files as they are now.
+                    reuse   do not build. Keep the image there is, and record it as built
+                            from the files as they are now.
 --republish       allow a numbered version (1.2.3) that this channel already published
                   to be published again with different files
 --convert         one time per channel: turn the channel directory into a link to a
@@ -125,8 +123,7 @@ Environment:
   PYP_BUILD        pyp build.sh (definition file lives next to this script)
   SCRATCH_SIF      pyp.sif written by build.sh
   PYP_STAMP        record of what pyp.sif was built from (default SCRATCH_SIF.inputs)
-  PYP_BASE_SIF     base image pyp.sif is built on (default pyp-base.sif beside SCRATCH_SIF)
-  PYP_BASE_STAMP   record of what the base was built from (default PYP_BASE_SIF.inputs)
+  PYP_SIF_SHA256   pyp.sif's sha256 with its size and time (default SCRATCH_SIF.sha256)
   RELEASE_ROOT     directory that holds the channels and .builds/
   CHANNEL          channel name: nightly, test
   NIGHTLY          the channel as one path; sets RELEASE_ROOT and CHANNEL when they are not set
@@ -145,8 +142,7 @@ EOF
 	printf 'PYP_BUILD=%s\n' "$PYP_BUILD"
 	printf 'SCRATCH_SIF=%s\n' "$SCRATCH_SIF"
 	printf 'PYP_STAMP=%s\n' "$PYP_STAMP"
-	printf 'PYP_BASE_SIF=%s\n' "$PYP_BASE_SIF"
-	printf 'PYP_BASE_STAMP=%s\n' "$PYP_BASE_STAMP"
+	printf 'PYP_SIF_SHA256=%s\n' "$PYP_SIF_SHA256"
 	printf 'RELEASE_ROOT=%s\n' "$RELEASE_ROOT"
 	printf 'CHANNEL=%s\n' "$CHANNEL"
 	printf 'RELEASE_KEEP=%s\n' "$RELEASE_KEEP"
@@ -367,42 +363,22 @@ files_digest() { # directory, file...
 	) | sha256sum | cut -d ' ' -f 1
 }
 
-# What the base image is built from, one line per input. Its build scripts are read as files from
-# the directory of build.sh, which may be another checkout with edits that are not committed. Of
-# the pyp checkout, the base copies requirements.txt and external/: the files git tracks there
-# count. The checkouts beside pyp that the definition file copies count by their commit.
-pyp_base_inputs() {
+# What the pyp image is built from, one line per input. pyp's own code is not: it ships beside
+# the image (pyp-code.tar.gz). The build scripts are read as files from the directory of build.sh,
+# which may be another checkout with edits that are not committed. Of the pyp checkout, the image
+# copies requirements.txt and external/: the files git tracks there count. The checkouts beside
+# pyp that the definition file copies or clones count by their commit.
+pyp_inputs() {
 	local name dir rev
-	printf 'base %s\n' "$(files_digest "$(dirname "$PYP_BUILD")" pyp-base.def externals.sh pixi-envs.sh build.sh)"
+	printf 'build %s\n' "$(files_digest "$(dirname "$PYP_BUILD")" pyp.def externals.sh pixi-envs.sh build.sh)"
 	printf 'requirements %s\n' "$(files_digest "$PYP_DIR" requirements.txt)"
 	printf 'external %s\n' "$(git -C "$PYP_DIR" rev-parse HEAD:external 2>/dev/null || echo absent)"
-	for name in relion AreTomo2 AreTomo3 MotionCor3 MMM ResMap; do
+	for name in relion AreTomo2 AreTomo3 MotionCor3 MMM ResMap cryoluge csp2 mojit; do
 		dir=$(dirname "$PYP_DIR")/$name
 		rev=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || rev=absent
 		printf '%s %s\n' "$name" "$rev"
 	done
 	printf 'intel %s\n' "$INTEL_ROOT"
-}
-
-# What the pyp image is built from, one line per input, but the base: that line is added when the
-# image is checked, once the base there is is known. The definition file clones the pyp checkout
-# and the three checkouts beside it, so their commits are what counts. build.sh, the definition
-# file and the scripts it copies in are read as files, from the directory of build.sh.
-pyp_inputs() {
-	local name dir rev
-	printf 'pyp %s\n' "$(git -C "$PYP_DIR" rev-parse HEAD)"
-	for name in cryoluge csp2 mojit; do
-		dir=$(dirname "$PYP_DIR")/$name
-		rev=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || rev=absent
-		printf '%s %s\n' "$name" "$rev"
-	done
-	printf 'build %s\n' "$(dir_digest "$(dirname "$PYP_BUILD")")"
-}
-
-# The pyp image is built on the base there is: a new base makes a new pyp image.
-pyp_layer_inputs() { # inputs from pyp_inputs
-	printf '%s\n' "$1"
-	printf 'base-image %s\n' "$(stat -c '%s %Y' "$PYP_BASE_SIF" 2>/dev/null || echo absent)"
 }
 
 # The record: the inputs, and which image file they made. An image that was replaced by a build
@@ -451,19 +427,19 @@ built_on() { # image
 	date -d "@$(stat -c %Y "$1")" '+built %Y-%m-%d %H:%M'
 }
 
-# One stage of apptainer/build.sh, as root. The image paths go as arguments: sudo keeps only
-# INTEL_ROOT of the environment.
-run_pyp_build() { # base|pyp
+# apptainer/build.sh, as root. The image path goes as an argument: sudo keeps only INTEL_ROOT
+# of the environment.
+run_pyp_build() {
 	ensure_sudo
 	(
 		cd "$PYP_DIR"
-		time sudo --preserve-env=INTEL_ROOT "$PYP_BUILD" --base-sif "$PYP_BASE_SIF" --sif "$SCRATCH_SIF" "$1"
-	) || die "pyp build ($1) failed"
+		time sudo --preserve-env=INTEL_ROOT "$PYP_BUILD" --sif "$SCRATCH_SIF"
+	) || die "pyp build failed"
 }
 
 build_pyp() {
 	local vars=$INTEL_ROOT/compilers_and_libraries/linux/bin/compilervars.sh
-	local base_inputs inputs layer reason build_base=1
+	local inputs reason
 	require_clean "$PYP_DIR"
 	[ -f "$PYP_BUILD" ] || die "pyp build script not found: $PYP_BUILD"
 	[ -f "$vars" ] || die "Intel compiler script not found: $vars"
@@ -473,47 +449,73 @@ build_pyp() {
 	require_pyp_inputs
 	# Read before the build starts: a file that changes during the hours it takes must make
 	# the next run build again.
-	base_inputs=$(pyp_base_inputs)
 	inputs=$(pyp_inputs)
-	printf '%s\n' "$base_inputs" | sed 's/^/pyp base input: /'
 	printf '%s\n' "$inputs" | sed 's/^/pyp input: /'
 
 	if [ "$PYP_MODE" = reuse ]; then
-		[ -s "$PYP_BASE_SIF" ] || die "--pyp reuse: there is no base image at $PYP_BASE_SIF"
 		[ -s "$SCRATCH_SIF" ] || die "--pyp reuse: there is no image at $SCRATCH_SIF"
-		write_pyp_stamp "$PYP_BASE_STAMP" "$PYP_BASE_SIF" "$base_inputs"
-		write_pyp_stamp "$PYP_STAMP" "$SCRATCH_SIF" "$(pyp_layer_inputs "$inputs")"
-		printf 'pyp: keeping %s and %s and recording them as built from the inputs above (--pyp reuse)\n' \
-			"$PYP_BASE_SIF" "$SCRATCH_SIF"
+		write_pyp_stamp "$PYP_STAMP" "$SCRATCH_SIF" "$inputs"
+		printf 'pyp: keeping %s and recording it as built from the inputs above (--pyp reuse)\n' "$SCRATCH_SIF"
 		return 0
 	fi
 
 	if [ "$PYP_MODE" = auto ]; then
-		if reason=$(pyp_is_current "$PYP_BASE_STAMP" "$PYP_BASE_SIF" "$base_inputs"); then
-			printf 'pyp base: nothing it is built from changed; keeping %s (%s)\n' "$PYP_BASE_SIF" "$(built_on "$PYP_BASE_SIF")"
-			build_base=0
-		else
-			printf 'pyp base: building the base image: %s\n' "$reason"
-		fi
-	fi
-	printf 'pyp build INTEL_ROOT=%s\n' "$INTEL_ROOT"
-	if [ "$build_base" = 1 ]; then
-		run_pyp_build base
-		[ -s "$PYP_BASE_SIF" ] || die "pyp build did not write $PYP_BASE_SIF"
-		record_pyp_build "$PYP_BASE_STAMP" "$PYP_BASE_SIF" "$base_inputs"
-	fi
-
-	layer=$(pyp_layer_inputs "$inputs")
-	if [ "$PYP_MODE" = auto ]; then
-		if reason=$(pyp_is_current "$PYP_STAMP" "$SCRATCH_SIF" "$layer"); then
+		if reason=$(pyp_is_current "$PYP_STAMP" "$SCRATCH_SIF" "$inputs"); then
 			printf 'pyp: nothing it is built from changed; keeping %s (%s)\n' "$SCRATCH_SIF" "$(built_on "$SCRATCH_SIF")"
 			return 0
 		fi
 		printf 'pyp: building the container: %s\n' "$reason"
 	fi
-	run_pyp_build pyp
+	printf 'pyp build INTEL_ROOT=%s\n' "$INTEL_ROOT"
+	run_pyp_build
 	[ -s "$SCRATCH_SIF" ] || die "pyp build did not write $SCRATCH_SIF"
-	record_pyp_build "$PYP_STAMP" "$SCRATCH_SIF" "$layer"
+	record_pyp_build "$PYP_STAMP" "$SCRATCH_SIF" "$inputs"
+}
+
+# The sha256 of the pyp image. It is kept with the image's size and time, and taken again
+# only when the image changed.
+pyp_image_sha256() {
+	local key size mtime hash
+	key=$(stat -c '%s %Y' "$SCRATCH_SIF") || die "missing $SCRATCH_SIF"
+	if [ -f "$PYP_SIF_SHA256" ] && read -r size mtime hash < "$PYP_SIF_SHA256"; then
+		if [ "$size $mtime" = "$key" ] && [ "${#hash}" -eq 64 ]; then
+			printf '%s\n' "$hash"
+			return 0
+		fi
+	fi
+	printf 'hashing %s\n' "$SCRATCH_SIF" >&2
+	hash=$(sha256sum "$SCRATCH_SIF" | cut -d ' ' -f 1)
+	[ "${#hash}" -eq 64 ] || die "could not hash $SCRATCH_SIF"
+	if [ -w "$(dirname "$PYP_SIF_SHA256")" ]; then
+		write_file "$PYP_SIF_SHA256" "$key $hash"
+	fi
+	printf '%s\n' "$hash"
+}
+
+# pyp.sif into the staging tree. When the channel's build already has this very image, link it
+# instead of copying 57 GB: published builds are never changed, only removed.
+stage_pyp_image() { # sha256 of SCRATCH_SIF
+	local cur old
+	cur=$(current_build)
+	if [ -n "$cur" ] && [ -f "$BUILDS/$cur/pyp.sif" ] && [ -f "$BUILDS/$cur/SHA256SUMS" ]; then
+		old=$(awk '$2 == "pyp.sif" { print $1 }' "$BUILDS/$cur/SHA256SUMS")
+		if [ "$old" = "$1" ] && ln "$BUILDS/$cur/pyp.sif" "$incoming/pyp.sif" 2>/dev/null; then
+			printf '%s\n' pyp.sif >> "$incoming_files"
+			printf 'linked pyp.sif from %s: the image did not change\n' "$cur"
+			return 0
+		fi
+	fi
+	stage_file "$SCRATCH_SIF" pyp.sif
+}
+
+# pyp's code at the pyp checkout's commit, for this image (apptainer/bundle.sh beside build.sh).
+stage_pyp_code() { # sha256 of SCRATCH_SIF
+	local bundle
+	bundle=$(dirname "$PYP_BUILD")/bundle.sh
+	[ -f "$bundle" ] || die "missing $bundle: the pyp checkout of PYP_BUILD has no bundle script"
+	printf '%s\n' pyp-code.tar.gz >> "$incoming_files"
+	bash "$bundle" --repo "$PYP_DIR" --commit HEAD --image-sha256 "$1" --out "$incoming/pyp-code.tar.gz" \
+		|| die "could not make pyp-code.tar.gz"
 }
 
 # What the build stages make. Checked when publishing starts, never before the builds run.
@@ -837,7 +839,7 @@ refuse_silent_republish() {
 }
 
 publish_tree() {
-	local name build old launcher count
+	local name build old launcher count image_sha256
 	require_converted
 	refuse_silent_republish
 	# A build staged by an earlier run and never exposed is replaced by this one.
@@ -878,7 +880,9 @@ publish_tree() {
 	stage_file "$NEXT_DIR/run/workflows/class_tutorial.toml" workflows/class_tutorial.toml
 	stage_file "$NEXT_DIR/run/cluster-templates/default.peb" templates/default.peb
 	stage_file "$NEXT_DIR/run/nextPYP.sif" nextPYP.sif
-	stage_file "$SCRATCH_SIF" pyp.sif
+	image_sha256=$(pyp_image_sha256)
+	stage_pyp_image "$image_sha256"
+	stage_pyp_code "$image_sha256"
 
 	for name in pyp_clean.sh pyp_csp.sh pyp_export.sh pyp_gain.sh pyp_mask.sh pyp_prl.sh pyp_rlp.sh; do
 		stage_file "$PYP_DIR/src/$name" "cli/$name"
@@ -980,7 +984,7 @@ pypi_release() {
 # their file list from the signed manifest; this is the floor below which a build is refused.
 required_names() {
 	printf '%s\n' install install-cli uninstall nextpyp lib/nextpyp-core \
-		nextPYP.sif pyp.sif reverse-proxy.sif host-processor user-processor \
+		nextPYP.sif pyp.sif pyp-code.tar.gz reverse-proxy.sif host-processor user-processor \
 		workflows/spr_tutorial.toml workflows/tomo_tutorial.toml workflows/class_tutorial.toml \
 		templates/default.peb cli/launcher \
 		cli/pyp_clean.sh cli/pyp_csp.sh cli/pyp_export.sh cli/pyp_gain.sh cli/pyp_mask.sh \
@@ -1321,8 +1325,6 @@ if reaches pyp; then
 	if [ "$PYP_MODE" != always ]; then
 		[ -w "$(dirname "$PYP_STAMP")" ] \
 			|| die "--pyp $PYP_MODE keeps its record in $PYP_STAMP, and that directory is not writable. Set PYP_STAMP to a file that is."
-		[ -w "$(dirname "$PYP_BASE_STAMP")" ] \
-			|| die "--pyp $PYP_MODE keeps its record of the base in $PYP_BASE_STAMP, and that directory is not writable. Set PYP_BASE_STAMP to a file that is."
 	fi
 	if [ -z "${TMUX:-}" ]; then
 		warn 'not inside tmux. A dropped session stops the build.'

@@ -15,6 +15,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 
 use crate::actor;
+use crate::code;
 use crate::container::{self, Store};
 use crate::failure::{exit, Failure};
 use crate::faults;
@@ -816,6 +817,9 @@ pub(crate) fn converge(tree: &Tree, record: &Record, forward: bool) -> Result<()
 	if !target.is_empty() {
 		layout::set_current(&tree.here, target)?;
 		layout::converge_links(&tree.here)?;
+		// pyp's code follows current, back and forth: jobs started from now on bind the
+		// code of this release over its container's.
+		code::converge(&tree.here, &tree.containers, target)?;
 		let old_dir = if other.is_empty() {
 			None
 		} else {
