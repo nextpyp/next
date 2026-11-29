@@ -22,6 +22,11 @@
 #   RELEASE_LOG      log file; default $HOME/release-nightly-<utc>.log
 set -euo pipefail
 
+# The whole script is one block, which bash reads in full before it runs any of it. A push to
+# master fast-forwards the checkout this script runs from; without the block, bash would go on
+# reading the changed file at the offset it had reached, hours into a release.
+{
+
 BUILD_HOST=${BUILD_HOST:-research-bartesaghilab-02}
 SIGN_HOST=${SIGN_HOST:-hpc-bartesaghi-xfer-01}
 SIGN_USER=${SIGN_USER:-$(id -un)}
@@ -292,6 +297,14 @@ wait_for_vm() {
 	printf 'VM %s is ready\n' "$VMID"
 }
 
+# Run a command with the time in front of every line it prints, so the log shows where the
+# minutes of a step go. Its exit status is the command's (pipefail).
+stamped() { # command...
+	"$@" 2>&1 | while IFS= read -r line; do
+		printf '%(%H:%M:%S)T %s\n' -1 "$line"
+	done
+}
+
 build_next() {
 	local java_home
 	require_clean "$NEXT_DIR"
@@ -315,18 +328,18 @@ build_next() {
 	require_next_inputs
 	(
 		cd "$NEXT_DIR"
-		./gradlew --stop --console=plain
+		stamped ./gradlew --stop --console=plain
 		if vm_is_running; then
 			printf 'VM %s is already running\n' "$VMID"
 		else
-			./gradlew vmStart --console=plain
+			stamped ./gradlew vmStart --console=plain
 		fi
 		wait_for_vm
-		./gradlew vmBuildNextPyp --console=plain
-		./gradlew vmBuildReverseProxy --console=plain
+		stamped ./gradlew vmBuildNextPyp --console=plain
+		stamped ./gradlew vmBuildReverseProxy --console=plain
 		# The nextpyp binary, built with cargo inside rustc.sif (no VM needed). It reports the
 		# version in nextpyp.toml of the pyp repository this release is made from.
-		PYP_DIR=$PYP_DIR scripts/build-cli.sh build
+		PYP_DIR=$PYP_DIR stamped scripts/build-cli.sh build
 	)
 	[ -s "$NEXT_DIR/build/cli/nextpyp" ] || die "the nextpyp binary build did not write $NEXT_DIR/build/cli/nextpyp"
 	[ -s "$NEXT_DIR/run/nextPYP.sif" ] || die "next build did not write $NEXT_DIR/run/nextPYP.sif"
@@ -1372,3 +1385,6 @@ if reaches pypi; then
 fi
 
 printf '\n%srelease-nightly: done %s%s\n' "$C_OK" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$C_OFF"
+
+exit 0
+}
