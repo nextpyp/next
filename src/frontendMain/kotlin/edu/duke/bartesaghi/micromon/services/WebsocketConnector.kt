@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.AppScope
+import edu.duke.bartesaghi.micromon.PerfProbe
 import edu.duke.bartesaghi.micromon.reportError
 import edu.duke.bartesaghi.micromon.sendMessage
 import io.kvision.remote.*
@@ -175,6 +176,7 @@ class WebsocketConnector(
 						while (true) {
 							val str = socket.receive()
 							keeper.received(str)
+							PerfProbe.message(str)
 							input.send(str)
 						}
 					} catch (ex: SocketClosedException) {

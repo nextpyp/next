@@ -117,6 +117,9 @@ class App : Application() {
 
 	override fun start(state: Map<String,Any>) {
 
+		// measures how busy the page is, when asked to
+		PerfProbe.start()
+
 		// get the root element from the HTML
 		// I AM ROOT!
         val root = Root("mmapp", ContainerType.FIXED)
