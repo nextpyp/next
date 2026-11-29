@@ -21,10 +21,13 @@ import js.getHTMLElementOrThrow
 import kotlinext.js.jsObject
 import kotlinx.browser.document
 import kotlinx.browser.window as browserWindow
+import edu.duke.bartesaghi.micromon.components.FetchImage
+import kotlinx.coroutines.await
 import kotlinx.coroutines.delay
-import kotlinx.html.dom.create
-import kotlinx.html.js.iframe
 import org.w3c.dom.*
+import org.w3c.fetch.RequestCache
+import org.w3c.fetch.RequestInit
+import org.w3c.fetch.NO_CACHE
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.MouseEvent
 import kotlin.reflect.KProperty
@@ -660,65 +663,66 @@ fun NodeList.elements(): List<HTMLElement> =
 fun HTMLImageElement.revalidate() {
 	// A missing preview swaps this image to a placeholder. Keep the real URL so a
 	// later refresh (the file copy finishing) does not reload the placeholder.
+	// Once revalidated, src is a blob: URL, so the server URL has to be kept here.
 	val saved = getAttribute("data-image-src")?.takeIf { it.isNotBlank() }
-	val url = saved ?: src
-	// All dynamic images use cache-control headers now,
-	// so we just need to get the browser to send a revalidation request.
-	// HOWEVER: browsers seem to have some kind of extra in-memory cache,
-	//          so if the browser thinks the image url is already in memory,
-	//          it will *never* revalidate the image.
-	//          So we need to bypass the in-memory cache using fancy hacks.
-	// This hack works by using a nested iframe to force a revalidation.
-	// Somehow having a different document context evokes different behavior from the in-memory cache.
-	// The only downside to this approach is the iframe image makes one request,
-	// and the outer document image makes another request. So that's two requests: one more than we need. =(
-	// The silver lining here is if the image never actually changed,
-	// the server will return 304 not modified for both responses.
-	// If the image did change, the server will return 200 (with the image body) only for the
-	// first iframe image request, but the second outer document image request will return a 304 without an image in the body.
-	// So the new image, if there is one, is still only downloaded once.
-	// At least in Firefox. Who knows what all the other browsers do ...
+	val url = saved
+		?: getAttribute("src")?.takeIf { it.isNotBlank() }
+		?: return // no image yet: nothing to refresh
+	if (url.startsWith("blob:")) {
+		return // no server URL to ask
+	}
+	setAttribute("data-image-src", url)
+
+	// Browsers keep an in-memory image cache that ignores cache-control headers, so setting
+	// src to the URL it already has never asks the server again. fetch() is not subject to
+	// that cache: with no-cache it always revalidates (one request, a 304 when nothing changed),
+	// and the image is then shown from a blob: URL of the response, as FetchImage does.
+	//
+	// This used to probe the URL from a hidden iframe and set src once the probe loaded. The
+	// probe ran in the iframe's initial blank document, which the srcdoc then replaced,
+	// sometimes cancelling the probe before it fired load or error. The image then never
+	// updated and the iframe stayed in the page: a block that had just finished went on
+	// showing the blank placeholder until the page was reloaded.
+	val elem = this
+	val seq = ((elem.asDynamic().revalidateSeq as? Int) ?: 0) + 1
+	elem.asDynamic().revalidateSeq = seq
 	AppScope.launch {
 
-		// get the body. if there's no body, then there's also no image to reload, so we're done here
-		val body = document.body
-			?: return@launch
-
-		// make a hidden iframe so we can have a separate document context,
-		// and hence, a different way to poke the in-memory cache
-		val iframe = document.create.iframe {} as? HTMLIFrameElement
-			?: throw Error("not an iframe")
-		iframe.style.display = "none"
-		body.appendChild(iframe)
-
-		// load a blank HTML page into the iframe
-		iframe.srcdoc = """
-			|<!DOCTYPE html>
-			|<html>
-			|	<body></body>
-			|</html>
-			|""".trimMargin()
-		val subdoc = iframe.contentDocument
-			?: throw Error("no sub doc")
-
-		// load the image into the iframe
-		// NOTE: need raw JS here: can't use Kotlin multiplatform inside the iframe doc for some reason
-		val subimg = subdoc.createElement("img")
-		val finish = { _: Event ->
-
-			body.removeChild(iframe)
-
-			// finally, update the original image
-			// NOTE: this will generate an extra (and unecessary) revalidation request,
-			// but the server should return 304, so it should at least be fast
-			src = url
+		val response = try {
+			browserWindow.fetch(url, jsObject<RequestInit> {
+				cache = RequestCache.NO_CACHE
+			}).await()
+		} catch (t: Throwable) {
+			// network trouble: keep showing what we have, the next refresh will try again
+			return@launch
 		}
-		// An image whose file is gone, eg after deleting a block's files and data, answers with an
-		// error instead of a load. That still has to reach the outer image, or it goes on showing
-		// a picture that no longer exists until something else knocks it out of the cache.
-		subimg.addEventListener("load", finish)
-		subimg.addEventListener("error", finish)
-		subimg.setAttribute("src", url)
+
+		// a newer refresh of this image has started, and its answer is the one to show
+		if (elem.asDynamic().revalidateSeq != seq) {
+			return@launch
+		}
+
+		if (!response.ok) {
+			// eg the block was deleted: show the placeholder rather than a picture that no
+			// longer exists
+			val imageSize = ImageSize[url.substringBefore('?').substringAfterLast('/')] ?: ImageSize.Small
+			elem.asDynamic().fetchedUrl = null
+			elem.src = "/img/placeholder/${imageSize.id}"
+			return@launch
+		}
+
+		val etag = response.headers.get("etag")
+		val fetched = etag
+			?.let { e -> FetchImage.FetchedUrl.get(url)?.takeIf { it.etag == e } }
+			?: FetchImage.FetchedUrl.make(url, response, etag ?: "")
+
+		if (elem.asDynamic().revalidateSeq != seq) {
+			return@launch
+		}
+
+		// FetchedUrl revokes its blob once nothing references it, so the image holds on to it
+		elem.asDynamic().fetchedUrl = fetched
+		elem.src = fetched.blobUrl
 	}
 }
 
