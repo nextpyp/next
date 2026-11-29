@@ -334,12 +334,14 @@ class Config(toml: String) {
 		}
 
 		pyp = doc.getTableOrThrow("pyp").run {
+			val container = getString("container")?.toPath()
+				?: (web.sharedExecDir / "containers" / "pyp.sif")
 			Pyp(
-				container = getString("container")?.toPath()
-					?: (web.sharedExecDir / "containers" / "pyp.sif"),
+				container = container,
 				sources = getString("sources")?.toPath(),
+				// beside the container, where the installer puts it
 				code = getString("code")?.toPath()
-					?: (web.sharedExecDir / "containers" / "pyp-code"),
+					?: ((container.parent ?: web.sharedExecDir) / "pyp-code"),
 				scratch = getStringOrThrow("scratch").toPath(),
 				binds = getArray("binds")?.run {
 					indices.map { i ->

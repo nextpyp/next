@@ -263,7 +263,6 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 	} else {
 		let text = fresh_config(
 			&here.join(container::FILE),
-			&here.join(code::LINK),
 			&std::env::var("PYP_BINDS").unwrap_or_default(),
 			&std::env::var("PYP_SLURM_HOST").unwrap_or_default(),
 		)?;
@@ -285,12 +284,12 @@ fn write_config(here: &Path) -> Result<PathBuf> {
 /// in the file itself: a folder that is not in `binds` is not there inside the container
 /// (pyp then stops at ".pyp_history: Read-only file system"), and without `slurm.host` the
 /// commands run on this machine and submit nothing.
-fn fresh_config(container: &Path, code: &Path, binds: &str, slurm_host: &str) -> Result<String> {
+// pyp's code is not named: the launcher binds the pyp-code link beside the container.
+fn fresh_config(container: &Path, binds: &str, slurm_host: &str) -> Result<String> {
 	let quote = |v: &str| format!("'{v}'");
 	let mut text = format!(
-		"[pyp]\ncontainer = {}\n# pyp's code of this release, bound over the container's (skipped when absent)\ncode = {}\nscratch = '/tmp/pyp'\n",
-		quote(&container.display().to_string()),
-		quote(&code.display().to_string())
+		"[pyp]\ncontainer = {}\nscratch = '/tmp/pyp'\n",
+		quote(&container.display().to_string())
 	);
 	text.push_str("# Folders the commands may read and write, besides your home directory. A command\n");
 	text.push_str("# started in a folder that is not listed cannot write there.\n");
@@ -585,32 +584,20 @@ mod tests {
 
 	#[test]
 	fn the_first_configuration_says_what_people_ran_into() {
-		let plain = fresh_config(
-			Path::new("/apps/pyp/pyp.sif"),
-			Path::new("/apps/pyp/pyp-code"),
-			"",
-			"",
-		)
-		.unwrap();
+		let plain = fresh_config(Path::new("/apps/pyp/pyp.sif"), "", "").unwrap();
 		assert!(
-			plain.starts_with("[pyp]\ncontainer = '/apps/pyp/pyp.sif'\n# pyp's code of this release, bound over the container's (skipped when absent)\ncode = '/apps/pyp/pyp-code'\nscratch = '/tmp/pyp'\n"),
+			plain.starts_with("[pyp]\ncontainer = '/apps/pyp/pyp.sif'\nscratch = '/tmp/pyp'\n"),
 			"{plain}"
 		);
 		// Nothing is switched on that was not asked for: both are comments.
 		assert!(plain.contains("\n# binds = ['/data']\n"), "{plain}");
 		assert!(plain.contains("\n# [slurm]\n# host = "), "{plain}");
 		assert!(!plain.contains("\n[slurm]"), "{plain}");
-		let set = fresh_config(
-			Path::new("/apps/pyp/pyp.sif"),
-			Path::new("/apps/pyp/pyp-code"),
-			"/data:/scratch/lab",
-			"login01",
-		)
-		.unwrap();
+		let set = fresh_config(Path::new("/apps/pyp/pyp.sif"), "/data:/scratch/lab", "login01").unwrap();
 		assert!(set.contains("\nbinds = ['/data', '/scratch/lab']\n"), "{set}");
 		assert!(set.ends_with("[slurm]\nhost = 'login01'\n"), "{set}");
-		assert!(fresh_config(Path::new("/a/pyp.sif"), Path::new("/a/pyp-code"), "/etc", "").is_err());
-		assert!(fresh_config(Path::new("/a/pyp.sif"), Path::new("/a/pyp-code"), "", "bad host").is_err());
+		assert!(fresh_config(Path::new("/a/pyp.sif"), "/etc", "").is_err());
+		assert!(fresh_config(Path::new("/a/pyp.sif"), "", "bad host").is_err());
 	}
 	#[test]
 	fn a_web_install_is_recognised() {
