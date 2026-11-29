@@ -1650,7 +1650,7 @@ class ArgsInputs(
  * One word of a parameter search, in lower case and without leading dashes.
  * [idLike] when the word looks like an id or a flag, so it is matched against those too.
  */
-internal data class ArgSearchTerm(val text: String, val idLike: Boolean)
+data class ArgSearchTerm(val text: String, val idLike: Boolean)
 
 /**
  * The words of a parameter search, split on white space. A word with `_` or `.`, or typed with
