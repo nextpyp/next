@@ -65,7 +65,7 @@ old_release=$(basename "$(ls -d "$INSTALL"/releases/1.0.0-*)")
 
 npt_core prune
 npt_rc 0 "prune, reporting"
-npt_out_has "previous container kept: pyp-1.0.0.sif"
+npt_out_has "old container kept: pyp-1.0.0.sif"
 npt_exists "$CONTAINERS/pyp-1.0.0.sif"
 
 # A job is still running: nothing goes.
@@ -94,17 +94,32 @@ npt_out_has "Jobs cannot be seen, so this install is treated as not idle."
 npt_exists "$CONTAINERS/pyp-1.0.0.sif"
 echo ok > "$NPT_MACHINE/slurm/mode"
 
-# Idle: the previous container goes; the container in use and the rollback release stay.
+# Idle: every old container goes, with an unfinished download and the code of a release that is
+# gone; the container in use and the rollback release stay.
 npt_site_jobs < /dev/null
 : > "$CONTAINERS/pyp-0.5.0.sif"
+: > "$CONTAINERS/pyp-testing.sif"
+mkdir -p "$CONTAINERS/.staging/0.9.0"
+: > "$CONTAINERS/.staging/0.9.0/pyp.sif.partial"
+mkdir -p "$CONTAINERS/pyp-code-0.5.0-000000000000/src"
+chmod -R a-w "$CONTAINERS/pyp-code-0.5.0-000000000000"
+npt_core prune
+npt_out_has "old container kept: pyp-testing.sif"
+npt_out_has "unfinished download kept: .staging"
+npt_exists "$CONTAINERS/pyp-testing.sif"
 npt_core prune --when-idle
 npt_rc 0 "prune --when-idle with no jobs"
 npt_out_has "deleted pyp-1.0.0.sif"
-npt_out_has "left in place: pyp-0.5.0.sif"
+npt_out_has "deleted pyp-0.5.0.sif"
+npt_out_has "deleted pyp-testing.sif"
+npt_out_has "deleted .staging, an unfinished download"
 npt_absent "$CONTAINERS/pyp-1.0.0.sif"
 npt_absent "$CONTAINERS/pyp-1.0.0.sif.sha256"
+npt_absent "$CONTAINERS/pyp-0.5.0.sif"
+npt_absent "$CONTAINERS/pyp-testing.sif"
+npt_absent "$CONTAINERS/.staging"
+npt_absent "$CONTAINERS/pyp-code-0.5.0-000000000000"
 npt_exists "$CONTAINERS/$(npt_container_two)"
-npt_exists "$CONTAINERS/pyp-0.5.0.sif"
 npt_eq "$(readlink "$CONTAINERS/pyp.sif")" "$(npt_container_two)" "the compute container link after a prune"
 npt_exists "$INSTALL/releases/$old_release/nextPYP.sif"
 npt_install_on 2.0.0 running

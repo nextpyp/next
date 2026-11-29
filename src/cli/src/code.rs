@@ -201,7 +201,7 @@ fn remove_tree(dir: &Path) -> Result<()> {
 
 /// Remove the code of releases that are no longer installed. Never the one `keep` names, and
 /// never on error: a folder left behind costs a few MB.
-fn prune(here: &Path, containers: &Path, keep: &str) {
+pub(crate) fn prune(here: &Path, containers: &Path, keep: &str) {
 	let installed = layout::list_releases(here);
 	let Ok(entries) = fs::read_dir(containers) else {
 		return;

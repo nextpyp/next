@@ -250,9 +250,6 @@ fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
 	let installed = Tree::open(&tree.here)
 		.map(|t| t.installed)
 		.unwrap_or_else(|_| tree.installed.clone());
-	let current_version = installed.get("version").to_string();
-	let previous_version = installed.get("previousVersion").to_string();
-	let previous_container = installed.get("previousContainer").to_string();
 	let live_target = fs::read_link(tree.containers.join(container::FILE))
 		.map(|t| t.to_string_lossy().into_owned())
 		.unwrap_or_default();
@@ -264,6 +261,8 @@ fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
 		})
 		.unwrap_or_default();
 	names.sort();
+	// Every container but the one in use: earlier builds, the previous release's, test images.
+	// Jobs pin the container they started with, so they go only when no job is running.
 	for name in names {
 		if !(name.starts_with("pyp-") && name.ends_with(".sif")) {
 			continue;
@@ -281,20 +280,8 @@ fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
 			}
 			continue;
 		}
-		let is_previous = if previous_container.is_empty() {
-			!previous_version.is_empty()
-				&& previous_version != current_version
-				&& container::version_of_name(&name) == Some(previous_version.as_str())
-		} else {
-			name == previous_container
-		};
-		if !is_previous {
-			ui::say(&format!("left in place: {name} (not the previous version's container; delete it by hand once no job uses it)"));
-			continue;
-		}
 		if !delete {
-			ui::say(&format!("previous container kept: {name}"));
-			ui::say("Delete it with: nextpyp prune --force, or nextpyp prune --when-idle");
+			ui::say(&format!("old container kept: {name}"));
 			continue;
 		}
 		if forced {
@@ -313,6 +300,25 @@ fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
 			}
 		}
 	}
+	// A download that stopped half way leaves its file in .staging. One that is running holds
+	// the fetch lock.
+	let staging = tree.containers.join(".staging");
+	if staging.is_dir() {
+		let store = container::Store::new(&tree.containers, installed.get("version"));
+		if container::holder(&store).is_some_and(|h| !h.is_gone()) {
+			ui::say("left in place: .staging (a container download is running)");
+		} else if !delete {
+			ui::say("unfinished download kept: .staging");
+		} else {
+			match remove_release(&staging) {
+				Ok(()) => ui::say("deleted .staging, an unfinished download"),
+				Err(err) => ui::warn(&format!("Could not delete .staging: {err}.")),
+			}
+		}
+	}
+	if !delete {
+		ui::say("Delete them with: nextpyp prune --when-idle, or nextpyp prune --force");
+	}
 	// Releases: the one in use and the one a rollback returns to stay.
 	let current = layout::current(&tree.here).unwrap_or_default();
 	let previous = installed.get("previousRelease").to_string();
@@ -329,6 +335,10 @@ fn remove_leftovers(tree: &Tree, delete: bool, forced: bool) {
 			Ok(()) => ui::say(&format!("deleted release {release}")),
 			Err(err) => ui::warn(&format!("Could not delete release {release}: {err}.")),
 		}
+	}
+	// pyp's code of the releases that are gone.
+	if delete && !current.is_empty() {
+		crate::code::prune(&tree.here, &tree.containers, &current);
 	}
 }
 
