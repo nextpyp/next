@@ -81,7 +81,6 @@ particle_rad = 150
 extract_box = 64
 extract_bin = 4
 extract_gold = false
-extract_stacks = true
 extract_ctf_handedness = true
 refine_skip = true
 metric_rhref = "22.0"
@@ -91,10 +90,21 @@ metric_UseImagesForRefinementMax = 25
 reconstruct_mintilt = -50
 reconstruct_maxtilt = 50
 
+[blocks.stack_extraction]
+blockId = "tomo-stack-extract"
+name = "Particle Stack Extraction"
+parent = "reference_refinement"
+
+[blocks.stack_extraction.args]
+extract_box = 64
+extract_bin = 4
+extract_ctf_handedness = true
+slurm_tasks = 11
+
 [blocks.tomodrgn_train]
 blockId = "tomo-drgn-train"
 name = "Heterogeneity analsyis (tomodrgn train-vae)"
-parent = "reference_refinement"
+parent = "stack_extraction"
 
 [blocks.tomodrgn_train.args]
 tomodrgn_vae_train_input_star = "auto"

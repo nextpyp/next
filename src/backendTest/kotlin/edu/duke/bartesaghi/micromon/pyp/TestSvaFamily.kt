@@ -2,6 +2,10 @@ package edu.duke.bartesaghi.micromon.pyp
 
 import edu.duke.bartesaghi.micromon.nodes.NodeConfig
 import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
+import edu.duke.bartesaghi.micromon.nodes.TomographyFlexibleRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyFineRefinementNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyDrgnFilteringNodeConfig
+import edu.duke.bartesaghi.micromon.nodes.TomographyDrgnTrainNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass2dRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClass3dSelectionNodeConfig
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleClassSelectionNodeConfig
@@ -298,7 +302,20 @@ class TestSvaFamily : FunSpec({
 		)
 	}
 
-	test("Particle Stack Extraction only feeds tomography Relion blocks") {
+	test("tomoDRGN (train-vae) only follows Particle Stack Extraction") {
+		feeds(TomographyStackExtractNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe true
+		feeds(TomographyReferenceFreeRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyNewCoarseRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyInitialRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyReferenceBasedRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyFineRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyFlexibleRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyCoarseRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyRelionRefinementNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+		feeds(TomographyDrgnFilteringNodeConfig, TomographyDrgnTrainNodeConfig) shouldBe false
+	}
+
+	test("Particle Stack Extraction only feeds tomography Relion blocks and tomoDRGN") {
 		feeds(TomographyStackExtractNodeConfig, TomographyInitialRefineRelionNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyRelionClass3dNodeConfig) shouldBe true
 		feeds(TomographyStackExtractNodeConfig, TomographyRelionRefinementNodeConfig) shouldBe true

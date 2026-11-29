@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.auth.authOrThrow
 import edu.duke.bartesaghi.micromon.jobs.*
 import edu.duke.bartesaghi.micromon.linux.userprocessor.WebCacheDir
 import edu.duke.bartesaghi.micromon.mongo.authProjectOrThrow
+import edu.duke.bartesaghi.micromon.nodes.NodeConfigs
 import edu.duke.bartesaghi.micromon.nodes.TomographyDrgnTrainNodeConfig
 import io.ktor.application.*
 import io.ktor.features.*
@@ -169,6 +170,17 @@ actual class TomographyDrgnTrainService : ITomographyDrgnTrainService, Service {
 
 		val user = call.authOrThrow()
 		user.authProjectOrThrow(ProjectPermission.Write, userId, projectId)
+
+		val upstreamJob = Job.fromIdOrThrow(inData.jobId)
+		val outData = upstreamJob.baseConfig.findOutput(inData.dataId)
+			?: throw BadRequestException("unknown upstream output ${inData.dataId}")
+		if (!NodeConfigs.isCompatibleConnection(
+				upstreamJob.baseConfig, outData,
+				TomographyDrgnTrainNodeConfig, TomographyDrgnTrainNodeConfig.inMovieRefinements
+			)
+		) {
+			throw BadRequestException("tomoDRGN (train-vae) can only follow Particle Stack Extraction")
+		}
 
 		// make the job
 		val job = TomographyDrgnTrainJob(userId, projectId)
