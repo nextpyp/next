@@ -78,7 +78,7 @@ actual class AdminService : IAdminService {
 			containerNotice = ContainerFetch.notice(),
 			commit = BuildData.commit,
 			// read on each call: the pyp checkout moves forward without restarting the website
-			pypCommit = Config.instance.pyp.sources?.let { GitCommit.read(it) }
+			pypCommit = GitCommit.read(Config.instance.pyp.sources)
 		)
 	}
 

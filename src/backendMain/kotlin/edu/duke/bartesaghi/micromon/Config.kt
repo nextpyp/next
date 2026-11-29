@@ -45,9 +45,18 @@ class Config(toml: String) {
 
 	data class Pyp(
 		val container: Path,
-		val sources: Path?,
-		/** pyp's code of the installed release, bound over the container's (see Container.Pyp.codeLink) */
-		val code: Path,
+		/**
+		 * The folder with pyp's code, bound part by part over the container's (see
+		 * Container.codeBinds): the one config.toml names, a checkout for development, or
+		 * else the pyp-code link beside the container, where the installer puts a release's.
+		 */
+		val sources: Path,
+		/**
+		 * True when config.toml names the folder. Jobs then stop when it is not there: code
+		 * other than the one asked for must not run in its place. The default folder may be
+		 * missing (a release from before code shipped beside the container).
+		 */
+		val sourcesNamed: Boolean,
 		val scratch: Path,
 		val binds: List<Path>,
 		val cudaLibs: List<Path>,
@@ -338,10 +347,10 @@ class Config(toml: String) {
 				?: (web.sharedExecDir / "containers" / "pyp.sif")
 			Pyp(
 				container = container,
-				sources = getString("sources")?.toPath(),
 				// beside the container, where the installer puts it
-				code = getString("code")?.toPath()
+				sources = getString("sources")?.toPath()
 					?: ((container.parent ?: web.sharedExecDir) / "pyp-code"),
+				sourcesNamed = getString("sources") != null,
 				scratch = getStringOrThrow("scratch").toPath(),
 				binds = getArray("binds")?.run {
 					indices.map { i ->
@@ -380,7 +389,6 @@ class Config(toml: String) {
 			|[pyp]
 			|        container:  ${pyp.container}
 			|          sources:  ${pyp.sources}
-			|             code:  ${pyp.code}
 			|          scratch:  ${pyp.scratch}
 			|            binds:  ${pyp.binds.joinToString("\n$indent")}
 			|         cudaLibs:  ${pyp.cudaLibs.joinToString("\n$indent")}

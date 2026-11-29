@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.services.FilePreview
 import edu.duke.bartesaghi.micromon.services.FilePreviewInfo
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
@@ -146,10 +147,21 @@ class TestFilePreviews : FunSpec({
 			FilePreviews.maxRunning(128) shouldBe FilePreviews.MAX_RUNNING
 		}
 
-		test("development sources replace the container's copy of pyp") {
-			val cmd = FilePreviews.command(path, binds, null, container, Paths.get("/home/dev/pyp"))
-			cmd.args shouldContain "--bind=/home/dev/pyp:/opt/pyp:ro"
+		test("pyp's code goes over the container's copy, and its programs stay") {
+			val cmd = FilePreviews.command(path, binds, null, container, "/home/dev/pyp")
+			cmd.args.shouldContainAll(
+				"--bind=/home/dev/pyp/src:/opt/pyp/src:ro",
+				"--bind=/home/dev/pyp/bin:/opt/pyp/bin:ro",
+				"--bind=/home/dev/pyp/config:/opt/pyp/config:ro",
+				"--bind=/home/dev/pyp/nextpyp.toml:/opt/pyp/nextpyp.toml:ro"
+			)
+			cmd.args.none { it.endsWith(":/opt/pyp:ro") || "/opt/pyp/external" in it } shouldBe true
 			cmd.args.none { it.startsWith("--bind=/shared/os-users") } shouldBe true
+		}
+
+		test("without a code folder the container's own tool runs") {
+			val cmd = FilePreviews.command(path, binds, null, container, null)
+			cmd.args.none { "/opt/pyp" in it && it.startsWith("--bind=") } shouldBe true
 		}
 
 		test("a folder the bind syntax can't express is left out rather than misread") {

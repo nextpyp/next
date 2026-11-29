@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon
 
 import edu.duke.bartesaghi.micromon.auth.dir
+import edu.duke.bartesaghi.micromon.cluster.Container
 import edu.duke.bartesaghi.micromon.linux.Command
 import edu.duke.bartesaghi.micromon.linux.hostprocessor.HostProcessor
 import edu.duke.bartesaghi.micromon.linux.hostprocessor.Response
@@ -97,8 +98,11 @@ object FilePreviews {
 	/**
 	 * The command that makes a preview of [path], before any switch to the user's account.
 	 * Runs without a shell: the path is one argument, after the end of the options.
+	 *
+	 * [code] is the folder with pyp's code that jobs run, bound over the container's as it
+	 * is for them. Without it, the tool is the one built into the container.
 	 */
-	fun command(path: Path, binds: List<Path>, userDir: Path?, container: Path, sources: Path?): Command {
+	fun command(path: Path, binds: List<Path>, userDir: Path?, container: Path, code: String?): Command {
 
 		val args = ArrayList<String>()
 
@@ -124,8 +128,10 @@ object FilePreviews {
 			}
 			args.add("--bind=$folder:$folder:ro")
 		}
-		if (sources != null) {
-			args.add("--bind=$sources:/opt/pyp:ro")
+		if (code != null) {
+			for (bind in Container.codeBinds(code)) {
+				args.add("--bind=$bind")
+			}
 		}
 
 		args.add(container.toString())
@@ -378,7 +384,8 @@ object FilePreviews {
 		val binds = pyp.binds.filter { it.exists() }
 		val userDir = user.dir().takeIf { it.exists() }
 		val outcome = scheduler.get(key) { stop ->
-			var cmd = command(path, binds, userDir, pyp.container, pyp.sources)
+			// the code a job starting now would run
+			var cmd = command(path, binds, userDir, pyp.container, Container.liveCode(Container.Pyp.id))
 			user.osUsername?.let { username ->
 				cmd = Backend.instance.userProcessors.get(username).wrap(cmd, quiet = true)
 			}

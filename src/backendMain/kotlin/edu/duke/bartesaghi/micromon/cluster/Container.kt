@@ -13,8 +13,13 @@ sealed interface Container {
 	val id: String
 	val sifPath: Path
 	val binds: List<String>
-	/** The link to the installed release's code folder, or null for a container without one. */
+	/**
+	 * The folder with the code this container runs, bound over its own: the link to the
+	 * installed release's, or a checkout. Null for a container without one.
+	 */
 	val codeLink: Path? get() = null
+	/** True when a job must stop if that folder is not there, false to run the container's own code. */
+	val codeRequired: Boolean get() = false
 
 	fun prelaunchCommands(): List<String> = emptyList()
 
@@ -43,10 +48,10 @@ sealed interface Container {
 		}
 
 		/**
-		 * Real path of the code folder a new job should keep using, or null when there is none:
-		 * a release from before code shipped beside the container, or a development install
-		 * that binds its sources instead. Pinned and inherited like the container path, so a
-		 * chain keeps the code that was made for its container.
+		 * Real path of the code folder a new job should keep using, or null when there is none
+		 * (a release from before code shipped beside the container). Pinned and inherited like
+		 * the container path, so a chain keeps the code that was made for its container. A
+		 * checkout has no link to follow, so its jobs run whatever it holds when they start.
 		 */
 		fun pinnedCode(id: String?): String? {
 			val link = fromId(id)?.codeLink ?: return null
@@ -57,40 +62,86 @@ sealed interface Container {
 			}
 		}
 
-		/** The parts of a release's code, each bound over the same path under /opt/pyp. */
+		/**
+		 * The code folder for a command the website runs now (webrpc, previews): the one a
+		 * new job would pin. A folder that config.toml names is used even when the website
+		 * does not see it, so the command fails when it is not there rather than run other code.
+		 */
+		fun liveCode(id: String?): String? {
+			val container = fromId(id) ?: return null
+			return pinnedCode(id)
+				?: container.codeLink?.takeIf { container.codeRequired }?.toString()
+		}
+
+		/**
+		 * The parts of pyp's code, each bound over the same path under /opt/pyp. The rest of
+		 * the container's /opt/pyp, the programs and models in external above all, stays
+		 * (but see codeExtras).
+		 */
 		val codeParts = listOf("src", "bin", "config", "nextpyp.toml")
 
+		/**
+		 * The packages developed alongside pyp, bound the same way when the folder has them.
+		 * A checkout does; a release's code does not, and the container's copies run.
+		 */
+		val codeExtras = listOf("cet_pick", "postprocessing", "prismpyp", "spr_pick")
+			.map { "external/$it" }
+
+		/** The binds of pyp's own code. What runs with them (webrpc, previews) uses no extras. */
 		fun codeBinds(code: String): List<String> =
 			codeParts.map { "$code/$it:/opt/pyp/$it:ro" }
 
 		/**
 		 * The launch script's lines that bind the code: the folder the job pinned (--code), or
 		 * else the one the link names when the job starts. Without either, the container's own
-		 * code runs.
+		 * code runs, unless the folder is [required]: then the job stops.
+		 *
+		 * pyp looks for the folder at its own path too, when it starts a container itself. The
+		 * [shared] folders are bound already; a folder anywhere else, a checkout, is bound here.
 		 */
-		private fun codeScript(container: Container, d: String): String {
-			val link = container.codeLink ?: return ":"
+		fun codeScript(link: Path?, shared: List<Path>, required: Boolean = false, d: String = "$"): String {
+			link ?: return ":"
 			val parts = codeParts.joinToString(" ")
-			return listOf(
-				"if [ -z \"${d}code_path\" ] && [ -d \"$link/src\" ]; then",
-				"\tcode_path=${d}(readlink -f \"$link\")",
-				"fi",
-				"if [ -n \"${d}code_path\" ]; then",
-				"\tfor part in $parts; do",
-				"\t\textra_apptainer_args=\"${d}extra_apptainer_args --bind=${d}code_path/${d}part:/opt/pyp/${d}part:ro\"",
-				"\tdone",
-				"fi"
-			).joinToString("\n\t")
+			val extras = codeExtras.joinToString(" ")
+			return ArrayList<String>().apply {
+				if (required) {
+					add("if [ ! -d \"$link/src\" ]; then")
+					add("\techo \"ERROR: pyp.sources in config.toml is not a folder with pyp's code: $link\" >&2")
+					add("\texit 1")
+					add("fi")
+				}
+				add("if [ -z \"${d}code_path\" ] && [ -d \"$link/src\" ]; then")
+				add("\tcode_path=${d}(readlink -f \"$link\")")
+				add("fi")
+				add("if [ -n \"${d}code_path\" ]; then")
+				add("\tfor part in $parts; do")
+				add("\t\textra_apptainer_args=\"${d}extra_apptainer_args --bind=${d}code_path/${d}part:/opt/pyp/${d}part:ro\"")
+				add("\tdone")
+				add("\tfor part in $extras; do")
+				add("\t\tif [ -d \"${d}code_path/${d}part\" ]; then")
+				add("\t\t\textra_apptainer_args=\"${d}extra_apptainer_args --bind=${d}code_path/${d}part:/opt/pyp/${d}part:ro\"")
+				add("\t\tfi")
+				add("\tdone")
+				add("fi")
+				if (shared.none { link.startsWith(it) }) {
+					add("if [ -d \"$link\" ]; then")
+					add("\tadd_host_bind \"$link\"")
+					add("fi")
+				}
+			}.joinToString("\n\t")
 		}
 
 		const val canonicalConfigPath = "/var/pyp/config.toml"
 
-		val all: List<Container> = when (Config.instance.pyp.mock) {
-			null -> listOf(
-				Pyp
-				// TODO: someday: more containers here?
-			)
-			else -> listOf(MockPyp)
+		// lazy, so what needs no configuration (codeBinds) works without one
+		val all: List<Container> by lazy {
+			when (Config.instance.pyp.mock) {
+				null -> listOf(
+					Pyp
+					// TODO: someday: more containers here?
+				)
+				else -> listOf(MockPyp)
+			}
 		}
 
 		fun launchCommand(container: Container): String {
@@ -131,7 +182,7 @@ sealed interface Container {
 					|	if [ -z "${d}sif_path" ]; then
 					|		sif_path="${container.sifPath}"
 					|	fi
-					|	${codeScript(container, d)}
+					|	${codeScript(container.codeLink, Config.instance.web.run { listOf(sharedDir, sharedExecDir) }, container.codeRequired, d)}
 					|	${launchCommand(container)} --pwd="${d}pwd_path" ${d}extra_apptainer_args "${d}sif_path" "$@"
 					|	;;
 				""".trimMargin()
@@ -415,14 +466,8 @@ sealed interface Container {
 
 			override val id = "pyp"
 			override val sifPath = Config.instance.pyp.container
-			// A development install binds a whole checkout over /opt/pyp instead.
-			override val codeLink: Path? =
-				Config.instance.pyp.code.takeIf { Config.instance.pyp.sources == null }
-
-			val devBind: String? =
-				Config.instance.pyp.sources?.let {
-					"$it:/opt/pyp"
-				}
+			override val codeLink: Path? = Config.instance.pyp.sources
+			override val codeRequired = Config.instance.pyp.sourcesNamed
 
 			override val binds = Config.instance.pyp.run {
 				ArrayList<String>().apply {
@@ -438,13 +483,10 @@ sealed interface Container {
 					// add the scratch bind
 					add(scratch.toString())
 
-					// add the pyp sources bind if needed
-					devBind?.let { add(it) }
-
 					// and add extra binds to allow nesting
 					// (ie, the host side of the asymmetrical binds)
+					// pyp's code is bound by the launch script, which knows if it is there
 					add(Config.hostPath())
-					Config.instance.pyp.sources?.let { add("$it") }
 				}
 			}
 
@@ -486,10 +528,7 @@ sealed interface Container {
 					add("--quiet")
 					add("exec")
 					add("--no-home")
-					devBind?.let {
-						add("--bind=\"$it\"")
-					}
-					pinnedCode(id)?.let { code ->
+					liveCode(id)?.let { code ->
 						for (bind in codeBinds(code)) {
 							add("--bind=\"$bind\"")
 						}
