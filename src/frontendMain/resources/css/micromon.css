@@ -16099,6 +16099,92 @@ div.args-form-popup form:has(.args-form) {
 	flex-shrink: 0;
 }
 
+/* The toolbar holds the parameter search and the option toggles, in one left-aligned row. */
+.args-form .args-form-toolbar {
+	justify-content: flex-start;
+	flex-wrap: wrap;
+	row-gap: 10px;
+}
+
+.args-form .args-form-search {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex: 0 1 320px;
+	min-width: 180px;
+}
+
+.args-form .args-form-search .args-form-search-input {
+	width: 100%;
+	height: 32px;
+	border-radius: 7px;
+	border: 1px solid #d0d5dd;
+	background: #fff;
+	box-shadow: none;
+	padding: 0 30px 0 32px;
+	font-size: var(--args-secondary-font-size);
+}
+
+.args-form .args-form-search .args-form-search-input:focus {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
+	outline: none;
+}
+
+.args-form .args-form-search .args-form-search-icon {
+	position: absolute;
+	left: 11px;
+	top: 50%;
+	transform: translateY(-50%);
+	color: #98a2b3;
+	pointer-events: none;
+	z-index: 1;
+}
+
+.args-form .args-form-search .args-form-search-clear {
+	position: absolute;
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+	padding: 2px 7px;
+	color: #98a2b3;
+	cursor: pointer;
+	z-index: 1;
+}
+
+.args-form .args-form-search .args-form-search-clear:hover {
+	color: #475467;
+}
+
+.args-form .args-form-search-empty {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	color: #666666;
+	font-style: italic;
+	flex: 0 0 auto;
+}
+
+.args-form .args-form-search-empty > span.icon {
+	font-size: 18px;
+	opacity: 0.45;
+	font-style: normal;
+}
+
+/* nothing matches: hide the empty tab strip and group bar, the message says so instead */
+.args-form .args-form-body.args-form-search-no-hits > .tabs,
+.args-form .args-form-body.args-form-search-no-hits > .args-form-tab-groups,
+.args-form .args-form-body.args-form-search-no-hits > .args-inputs {
+	display: none;
+}
+
+/* rows shown only because a search match is nested under them */
+.args-form .args-form-row.args-form-row-search-context > .param-label,
+.args-form .args-form-row.args-form-row-search-context > .param-description {
+	opacity: 0.6;
+}
+
 .args-form-option {
 	display: inline-flex;
 	align-items: center;

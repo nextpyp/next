@@ -23,7 +23,9 @@ import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.pyp.dedupeFlatTomlKeys
 import edu.duke.bartesaghi.micromon.pyp.toArgValues
 import io.kvision.core.Container
+import io.kvision.core.onEvent
 import io.kvision.form.*
+import io.kvision.form.text.TextInput
 import io.kvision.html.*
 import io.kvision.panel.tabPanel
 import js.getHTMLElement
@@ -124,6 +126,25 @@ class ArgsForm(
 			classes = setOf("args-form-option-toggle"),
 		)
 
+		private val searchInput = TextInput(classes = setOf("args-form-search-input")).apply {
+			placeholder = "Search parameters"
+			title = "Show only parameters whose name, description or id contain these words"
+			setAttribute("aria-label", "Search parameters")
+			setAttribute("autocomplete", "off")
+		}
+		private val searchClearButton = Span(classes = setOf("args-form-search-clear")) {
+			iconStyled("fas fa-times")
+			title = "Clear search"
+			setAttribute("role", "button")
+		}
+		private val searchNoHitsText = Span()
+		private val searchNoHitsMessage = Div(classes = setOf("args-form-search-empty", "empty")) {
+			iconStyled("fas fa-search", classes = setOf("icon"))
+			add(this@Input.searchNoHitsText)
+		}
+		/** Inserts placed inside parameter tabs ([GroupTabExtra]); hidden while searching. */
+		private val groupTabExtraElems = ArrayList<io.kvision.core.Widget>()
+
 		private val tabs = HashMap<String?, ArgsInputs>()
 		private var tabsPanel: TabPanel? = null
 		private var tabCount = 0
@@ -153,26 +174,40 @@ class ArgsForm(
 		private fun usesTabGroups(): Boolean =
 			tabGroupList.isNotEmpty()
 
-		/** True when every row in this parameter tab is inactive due to conditions. */
-		private fun isTabConditionHidden(tabIndex: Int): Boolean {
+		/** Words of the parameter search, lower case; empty when not searching. */
+		private fun searchTerms(): List<String> =
+			parseArgSearchTerms(searchInput.value)
+
+		private fun isSearching(): Boolean =
+			searchTerms().isNotEmpty()
+
+		/**
+		 * True when this tab is left out of the tab strip: a parameter tab whose every row is
+		 * inactive due to conditions, or, while searching, any tab without a matching parameter
+		 * (tabs that are not parameter groups have nothing to match).
+		 */
+		private fun isTabHidden(tabIndex: Int): Boolean {
 			val info = parameterTabInfos.firstOrNull { it.tabIndex == tabIndex }
-				?: return false
+				?: return isSearching()
 			val tab = tabs[info.groupId]
-				?: return false
-			return !tab.hasConditionEligibleRows()
+				?: return isSearching()
+			if (!tab.hasConditionEligibleRows()) {
+				return true
+			}
+			return isSearching() && !tab.hasVisibleRows()
 		}
 
 		private fun tabsInGroup(groupIndex: Int): List<Int> =
 			tabGroupOfTab.indices.filter { tabGroupOfTab[it] == groupIndex }
 
 		private fun visibleTabsInGroup(groupIndex: Int): List<Int> =
-			tabsInGroup(groupIndex).filter { !isTabConditionHidden(it) }
+			tabsInGroup(groupIndex).filter { !isTabHidden(it) }
 
 		private fun selectTabGroup(groupIndex: Int) {
 			val panel = tabsPanel ?: return
 			activeTabGroup = groupIndex
 			val active = panel.activeIndex
-			if (tabGroupOfTab.getOrNull(active) != groupIndex || isTabConditionHidden(active)) {
+			if (tabGroupOfTab.getOrNull(active) != groupIndex || isTabHidden(active)) {
 				visibleTabsInGroup(groupIndex).firstOrNull()?.let { panel.activeIndex = it }
 			}
 			scheduleTabGroups()
@@ -303,13 +338,47 @@ class ArgsForm(
 			for (tab in tabs.values) {
 				tab.updateVisibility(animate)
 			}
+			refreshSearchState()
 			refreshConditionallyEmptyTabs()
 		}
 
+		/** Show the no-hits message, and hide what can't match, while searching. */
+		private fun refreshSearchState() {
+			val searching = isSearching()
+			searchClearButton.visible = !searchInput.value.isNullOrEmpty()
+			for (elem in groupTabExtraElems) {
+				if (elem.visible == searching) {
+					elem.visible = !searching
+				}
+			}
+			val noHits = searching && tabs.values.none { it.hasVisibleRows() }
+			// a class rather than visible=false, so the tab strip stays in the DOM for the tab styles
+			setCssClass("args-form-search-no-hits", noHits)
+			searchNoHitsMessage.visible = noHits
+			if (noHits) {
+				searchNoHitsText.content = buildString {
+					append("No parameters match \u201c")
+					append(searchInput.value?.trim() ?: "")
+					append("\u201d.")
+					if (showOnlySpecified()) {
+						append(" Turn off Non-default only to search all parameters.")
+					}
+				}
+			}
+		}
+
+		private fun clearSearch() {
+			if (searchInput.value.isNullOrEmpty()) {
+				return
+			}
+			searchInput.value = null
+			refreshAllTabs()
+		}
+
 		/**
-		 * Hide parameter-group tabs whose every row is inactive due to conditions
-		 * (e.g. Frame alignment when movie.no_frames is true). Filter toggles alone
-		 * do not hide tabs.
+		 * Hide tabs that have nothing to show: parameter-group tabs whose every row is
+		 * inactive due to conditions (e.g. Frame alignment when movie.no_frames is true),
+		 * and, while searching, tabs without a match. Filter toggles alone do not hide tabs.
 		 */
 		private fun refreshConditionallyEmptyTabs() {
 			val panel = tabsPanel ?: return
@@ -321,13 +390,15 @@ class ArgsForm(
 			var activeHidden = false
 			val active = panel.activeIndex
 
-			for (info in parameterTabInfos) {
-				val tab = tabs[info.groupId] ?: continue
-				val item = root.querySelector("ul.nav-tabs > li:nth-child(${info.tabIndex + 1})") as? HTMLElement
+			for (tabIndex in 0 until tabCount) {
+				val item = root.querySelector("ul.nav-tabs > li:nth-child(${tabIndex + 1})") as? HTMLElement
 					?: continue
-				val show = tab.hasConditionEligibleRows()
-				item.style.display = if (show) "" else "none"
-				if (!show && info.tabIndex == active) {
+				val show = !isTabHidden(tabIndex)
+				val display = if (show) "" else "none"
+				if (item.style.display != display) {
+					item.style.display = display
+				}
+				if (!show && tabIndex == active) {
 					activeHidden = true
 				}
 			}
@@ -466,6 +537,7 @@ class ArgsForm(
 			if (extras.isEmpty()) {
 				return tab
 			}
+			groupTabExtraElems.addAll(extras.map { it.elem })
 			return Div(classes = setOf("args-form-group-tab")).apply {
 				for (extra in extras.filter { it.position == GroupTabExtra.Position.Before }) {
 					add(extra.elem)
@@ -500,6 +572,7 @@ class ArgsForm(
 				enabled = form.enabled,
 				showAdvanced = ::showAdvanced,
 				showOnlySpecified = ::showOnlySpecified,
+				searchTerms = ::searchTerms,
 				excludeArgFullIds = form.excludeArgFullIds,
 				externalConditionArgFullIds = form.externalConditionArgFullIds,
 				implicitArgFullIds = implicitArgFullIds,
@@ -523,11 +596,20 @@ class ArgsForm(
 			val me = this@Input
 
 			me.div(classes = setOf("args-form-toolbar")) {
-				me.div(classes = setOf("args-form-options")) {
+				div(classes = setOf("args-form-search")) {
+					iconStyled("fas fa-search", classes = setOf("args-form-search-icon"))
+					add(me.searchInput)
+					add(me.searchClearButton)
+				}
+				div(classes = setOf("args-form-options")) {
 					me.addOption(this, "Advanced options", me.advancedToggle)
 					me.addOption(this, "Non-default only", me.specifiedToggle)
 				}
 			}
+
+			me.add(me.searchNoHitsMessage)
+			me.searchNoHitsMessage.visible = false
+			me.searchClearButton.visible = false
 
 			val useTabPanel = me.form.args.groups.isNotEmpty() || me.form.extraTabs.isNotEmpty()
 
@@ -665,6 +747,20 @@ class ArgsForm(
 			me.specifiedToggle.onChange = { value ->
 				Storage.showOnlySpecifiedArgs = value
 				me.refreshAllTabs(animate = true)
+			}
+			me.searchInput.onEvent {
+				input = { me.refreshAllTabs() }
+				keydown = { event ->
+					if (event.key == "Escape" && !me.searchInput.value.isNullOrEmpty()) {
+						event.preventDefault()
+						event.stopPropagation()
+						me.clearSearch()
+					}
+				}
+			}
+			me.searchClearButton.onClick {
+				me.clearSearch()
+				me.searchInput.focus()
 			}
 		}
 	}
@@ -1005,6 +1101,8 @@ class ArgsInputs(
 	val enabled: Boolean,
 	val showAdvanced: () -> Boolean,
 	val showOnlySpecified: () -> Boolean,
+	/** Words of the parameter search (see [parseArgSearchTerms]); empty when not searching. */
+	val searchTerms: () -> List<String> = { emptyList() },
 	val excludeArgFullIds: Set<String> = emptySet(),
 	/** See [ArgsForm.externalConditionArgFullIds]. */
 	val externalConditionArgFullIds: Set<String> = emptySet(),
@@ -1030,6 +1128,13 @@ class ArgsInputs(
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 	private val tabControlInfos = ArrayList<ControlInfo>()
 	private val sectionHeaders = ArrayList<ResourcesSectionHeader>()
+	/** Lower-case text the parameter search matches, by arg full id. */
+	private val searchTextByFullId = HashMap<String, String>()
+	/** Rows this row is nested under in this tab, outermost first, by arg full id. */
+	private val ancestorFullIdsByFullId: Map<String, List<String>> =
+		rowLayouts.associate { layout ->
+			layout.arg.fullId to layout.ancestorArgIds.map { Arg.fullId(layout.arg.groupId, it) }
+		}
 
 	init {
 		add(filteredEmptyMessage)
@@ -1198,6 +1303,8 @@ class ArgsInputs(
 				arg.name
 			}
 
+			searchTextByFullId[arg.fullId] = argSearchText(arg, displayName)
+
 			val rowClasses = buildSet {
 				add("args-form-row")
 				if (arg.advanced) add("advanced")
@@ -1294,6 +1401,7 @@ class ArgsInputs(
 
 		val showAdvanced = showAdvanced()
 		val showOnlySpecified = showOnlySpecified()
+		val search = rowSearch(showOnlySpecified)
 
 		batch {
 			for (info in tabControlInfos) {
@@ -1302,8 +1410,13 @@ class ArgsInputs(
 					info,
 					showAdvanced,
 					showOnlySpecified,
+					search,
 				)
 				info.setRowVisible(visible, animate)
+				info.row.setCssClass(
+					"args-form-row-search-context",
+					search != null && info.control.arg.fullId in search.context,
+				)
 			}
 
 			for (sectionHeader in sectionHeaders) {
@@ -1313,6 +1426,7 @@ class ArgsInputs(
 						info,
 						showAdvanced,
 						showOnlySpecified,
+						search,
 					)
 				}
 				if (anyVisible) {
@@ -1323,17 +1437,63 @@ class ArgsInputs(
 			}
 		}
 
-		updateFilteredEmptyMessage(showAdvanced, showOnlySpecified)
+		updateFilteredEmptyMessage(showAdvanced, showOnlySpecified, search)
 	}
+
+	/**
+	 * Rows the parameter search shows, by arg full id, or null when not searching.
+	 *
+	 * A row matches when its text contains every search word. Matching ignores the Advanced
+	 * options toggle, so a search finds every parameter, but honors Non-default only.
+	 * The rows a match is nested under are shown too ([context]), so the match keeps its place
+	 * in the tree, including when its parent switch is off and the match itself stays hidden.
+	 */
+	private fun rowSearch(showOnlySpecified: Boolean): RowSearch? {
+		val terms = searchTerms()
+		if (terms.isEmpty()) {
+			return null
+		}
+		val hits = HashSet<String>()
+		for (info in tabControlInfos) {
+			if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
+				continue
+			}
+			val fullId = info.control.arg.fullId
+			val text = searchTextByFullId[fullId]
+				?: continue
+			if (terms.all { it in text }) {
+				hits.add(fullId)
+			}
+		}
+		val context = HashSet<String>()
+		for (fullId in hits) {
+			for (ancestor in ancestorFullIdsByFullId[fullId].orEmpty()) {
+				if (ancestor !in hits) {
+					context.add(ancestor)
+				}
+			}
+		}
+		return RowSearch(hits, context)
+	}
+
+	private class RowSearch(
+		val hits: Set<String>,
+		/** Rows shown only because a match is nested under them. */
+		val context: Set<String>,
+	)
 
 	private fun isRowLogicallyVisible(
 		arg: Arg,
 		info: ControlInfo,
 		showAdvanced: Boolean,
 		showOnlySpecified: Boolean,
+		search: RowSearch?,
 	): Boolean {
 		if (!isEligibleByCondition(arg)) {
 			return false
+		}
+		if (search != null) {
+			return arg.fullId in search.hits || arg.fullId in search.context
 		}
 		if (isHiddenByFilters(arg, info, showAdvanced, showOnlySpecified)) {
 			return false
@@ -1341,15 +1501,22 @@ class ArgsInputs(
 		return true
 	}
 
-	private fun hasVisibleRowsInTab(showAdvanced: Boolean, showOnlySpecified: Boolean): Boolean =
+	private fun hasVisibleRowsInTab(showAdvanced: Boolean, showOnlySpecified: Boolean, search: RowSearch?): Boolean =
 		tabControlInfos.any { info ->
 			isRowLogicallyVisible(
 				info.control.arg,
 				info,
 				showAdvanced,
 				showOnlySpecified,
+				search,
 			)
 		}
+
+	/** True when this tab shows at least one row under the current filters and search. */
+	fun hasVisibleRows(): Boolean {
+		val showOnlySpecified = showOnlySpecified()
+		return hasVisibleRowsInTab(showAdvanced(), showOnlySpecified, rowSearch(showOnlySpecified))
+	}
 
 	/** True when at least one non-implicit row can show given current condition values. */
 	fun hasConditionEligibleRows(): Boolean =
@@ -1404,8 +1571,9 @@ class ArgsInputs(
 		return false
 	}
 
-	private fun updateFilteredEmptyMessage(showAdvanced: Boolean, showOnlySpecified: Boolean) {
-		if (hasVisibleRowsInTab(showAdvanced, showOnlySpecified)) {
+	private fun updateFilteredEmptyMessage(showAdvanced: Boolean, showOnlySpecified: Boolean, search: RowSearch?) {
+		// while searching, tabs without a match leave the strip and the form says when nothing matches
+		if (search != null || hasVisibleRowsInTab(showAdvanced, showOnlySpecified, null)) {
 			filteredEmptyMessage.visible = false
 			return
 		}
@@ -1476,6 +1644,29 @@ class ArgsInputs(
 		return met
 	}
 }
+
+
+/**
+ * The words of a parameter search: lower case, split on white space. Leading dashes are
+ * dropped, so a pyp flag like `-ctf_min_res` finds the parameter too.
+ */
+internal fun parseArgSearchTerms(query: String?): List<String> =
+	(query ?: "")
+		.lowercase()
+		.split(Regex("\\s+"))
+		.map { it.trimStart('-') }
+		.filter { it.isNotEmpty() }
+
+/** What the parameter search matches for [arg], in lower case: its names, ids and description. */
+internal fun argSearchText(arg: Arg, displayName: String = arg.name): String =
+	listOfNotNull(
+		displayName,
+		arg.name,
+		arg.fullId,
+		"${arg.groupId}.${arg.argId}",
+		arg.description,
+		arg.relionFlag,
+	).joinToString("\n").lowercase()
 
 
 /**
