@@ -1137,6 +1137,8 @@ class ArgsInputs(
 	private val treeContainerStack = ArgsTreeContainerStack(paramGrid)
 	private val tabControlInfos = ArrayList<ControlInfo>()
 	private val sectionHeaders = ArrayList<ResourcesSectionHeader>()
+	/** The live "search size" line of Reference-based refinement and Relion 3D classification, when this tab has one. */
+	private var searchCost: SearchCostRow? = null
 	/** What the parameter search matches, by arg full id. */
 	private val searchTextByFullId = HashMap<String, ArgSearchText>()
 	/** Rows this row is nested under in this tab, outermost first, by arg full id. */
@@ -1348,6 +1350,11 @@ class ArgsInputs(
 			tabControlInfos.add(info)
 			sectionHeaders.lastOrNull()?.members?.add(info)
 			treeContainerStack.parentForDepth(depth).add(row)
+			searchCostKindAfter(arg)?.let { kind ->
+				val hintRow = SearchCostRow(kind)
+				searchCost = hintRow
+				treeContainerStack.parentForDepth(depth).add(hintRow.row)
+			}
 
 			if (condition != null && depth > 0) {
 				conditionTargetStack.add(info)
@@ -1366,6 +1373,10 @@ class ArgsInputs(
 
 					values[arg] = control.argValue
 						.takeIf { it != arg.default }
+
+					if (searchCost?.kind?.fullIds?.contains(arg.fullId) == true) {
+						updateSearchCost()
+					}
 
 					val destControl = control.destControl
 					if (destControl != null) {
@@ -1454,7 +1465,79 @@ class ArgsInputs(
 			}
 		}
 
+		searchCost?.let { hint ->
+			// shown while any of the rows it sums up is shown
+			hint.row.visible = tabControlInfos.any { info ->
+				info.control.arg.fullId in hint.kind.fullIds
+					&& isRowLogicallyVisible(info.control.arg, info, showAdvanced, showOnlySpecified, search)
+			}
+		}
+		updateSearchCost()
+
 		updateFilteredEmptyMessage(showAdvanced, showOnlySpecified, search)
+	}
+
+	private enum class SearchCostKind(val fullIds: Set<String>) {
+		Reference(SearchCost.referenceFullIds.toSet()),
+		Relion(setOf(SearchCost.relionSamplingFullId, SearchCost.relionLocalSearchesFullId)),
+	}
+
+	private class SearchCostRow(val kind: SearchCostKind) {
+		val text = Span(classes = setOf("search-cost"))
+		val row = Div(classes = setOf("args-form-row", "search-cost-row")).apply {
+			div(classes = setOf("param-label"))
+			add(text)
+		}
+	}
+
+	/** The hint goes right after the last search field it sums up, when this tab has them all. */
+	private fun searchCostKindAfter(arg: Arg): SearchCostKind? {
+		val ids = args.map { it.fullId }.toSet()
+		return when {
+			arg.fullId == SearchCost.referenceShiftStepFullId
+				&& SearchCost.referenceFullIds.all { it in ids } -> SearchCostKind.Reference
+			arg.fullId == SearchCost.relionSamplingFullId -> SearchCostKind.Relion
+			else -> null
+		}
+	}
+
+	private fun liveValue(fullId: String): ArgValue? {
+		val control = controls[fullId]?.control
+			?: return null
+		return control.argValue ?: control.arg.default
+	}
+
+	private fun liveDouble(fullId: String): Double =
+		when (val v = liveValue(fullId)) {
+			is ArgValue.VFloat -> v.value
+			is ArgValue.VInt -> v.value.toDouble()
+			else -> 0.0
+		}
+
+	private fun updateSearchCost() {
+		val hint = searchCost
+			?: return
+		val cost = when (hint.kind) {
+			SearchCostKind.Reference -> SearchCost.referenceHint(SearchCost.referencePoses(
+				phi = liveDouble(SearchCost.referencePhiFullId),
+				psi = liveDouble(SearchCost.referencePsiFullId),
+				theta = liveDouble(SearchCost.referenceThetaFullId),
+				angleStep = liveDouble(SearchCost.referenceAngleStepFullId),
+				shiftRange = liveDouble(SearchCost.referenceShiftsFullId),
+				shiftStep = liveDouble(SearchCost.referenceShiftStepFullId),
+			))
+			SearchCostKind.Relion -> {
+				val sampling = (liveValue(SearchCost.relionSamplingFullId) as? ArgValue.VEnum)?.value
+					?.let { SearchCost.relionSamplingDegrees(it) }
+				val local = (liveValue(SearchCost.relionLocalSearchesFullId) as? ArgValue.VBool)?.value == true
+				sampling?.let { SearchCost.relionHint(it, local) }
+			}
+		}
+		hint.text.content = cost?.text
+		hint.text.setCssClass("warn", cost?.warn == true)
+		if (cost == null) {
+			hint.row.visible = false
+		}
 	}
 
 	/**

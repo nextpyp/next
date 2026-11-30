@@ -25373,3 +25373,22 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	font-size: 0.85rem;
 	color: #a94442;
 }
+
+/* live "search size" line under the search fields of Reference-based refinement and Relion 3D classification */
+.args-form .args-form-row.search-cost-row {
+	max-height: none;
+}
+
+.args-form .search-cost-row .search-cost {
+	grid-column: 2 / span 2;
+	font-size: 0.85rem;
+	color: #5a6b7b;
+}
+
+.args-form .search-cost-row .search-cost.warn {
+	color: #7a5a00;
+	background-color: #fff6d6;
+	border: 1px solid #f0d77a;
+	border-radius: 4px;
+	padding: 2px 6px;
+}
