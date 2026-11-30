@@ -529,6 +529,11 @@ interface Cluster {
 				.applyExitCode(exitCode)
 				.applyOutputSignals()
 				.applyFailures(clusterJob, arrayId)
+				// Stop pushes Canceling onto the base job, also for array jobs
+				.applyCancelRequest(
+					clusterJob.getLog()?.wasCanceled() == true
+						|| (arrayId != null && clusterJob.getLog(arrayId)?.wasCanceled() == true)
+				)
 
 			// save the result to the database
 			Database.instance.cluster.log.update(clusterJobId, arrayId,

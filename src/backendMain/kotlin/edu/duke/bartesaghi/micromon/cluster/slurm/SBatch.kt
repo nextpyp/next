@@ -383,26 +383,38 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		}
 
 		// determine the job result
-		// NOTE: when SLURM terminates a job, a line like this gets written to the output:
-		//slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 DUE TO TIME LIMIT ***
-		//slurmstepd-mathpad: error: *** JOB 17 ON mathpad CANCELLED AT 2020-07-16T16:56:04 ***
-		//slurmstepd: error: *** JOB 937 ON localhost CANCELLED AT 2022-11-17T14:56:35 ***
-		val cancelPattern = Regex("slurmstepd(-\\w+)?: error: \\*\\*\\* JOB \\d+ ON \\w+ CANCELLED AT [0-9-:T]+ (.*) ?\\*\\*\\*")
-		val cancelMatch = out
-			?.lines()
-			?.firstNotNullOfOrNull { cancelPattern.matchEntire(it) }
-			// there wouldn't be more than one cancel line in the output, right?
+		val cancelReason = findSlurmCancel(out)
 
-		return if (cancelMatch != null) {
-			val reason = cancelMatch
-				.groupValues
-				.getOrNull(2)
-			ClusterJob.Result(ClusterJobResultType.Canceled, out, reason)
+		return if (cancelReason != null) {
+			ClusterJob.Result(ClusterJobResultType.Canceled, out, cancelReason.takeIf { it.isNotBlank() })
 		} else {
 			ClusterJob.Result(ClusterJobResultType.Success, out)
 		}
 	}
 }
+
+
+/**
+ * When SLURM terminates a job, it writes a line like one of these to the output:
+ *
+ *     slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 DUE TO TIME LIMIT ***
+ *     slurmstepd: error: *** JOB 937 ON localhost CANCELLED AT 2022-11-17T14:56:35 ***
+ *     [2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE to SIGNAL Terminated ***
+ *
+ * The prefix differs between SLURM versions (a timestamp on this cluster) and host names have dashes,
+ * so only the part between the asterisks is matched, anywhere in the line.
+ *
+ * Returns the reason after the time ("" when there is none), or null when the output has no cancel line.
+ */
+fun findSlurmCancel(out: String?): String? =
+	out
+		?.lines()
+		?.firstNotNullOfOrNull { slurmCancelPattern.find(it) }
+		?.groupValues
+		?.getOrNull(1)
+		?.trim()
+
+private val slurmCancelPattern = Regex("""\*\*\* JOB \d+ ON \S+ CANCELLED AT \S+ ?(.*?) ?\*\*\*""")
 
 
 fun ArgValues.toSbatchArgs(): List<String> =

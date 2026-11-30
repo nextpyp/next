@@ -1,6 +1,7 @@
 package edu.duke.bartesaghi.micromon.cluster
 
 import edu.duke.bartesaghi.micromon.RuntimeEnvironment
+import edu.duke.bartesaghi.micromon.cluster.slurm.findSlurmCancel
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import io.kotest.core.annotation.EnabledIf
@@ -49,6 +50,45 @@ class TestClusterJobResult : DescribeSpec({
 		it("ignores empty output") {
 			success(null).applyOutputSignals().type shouldBe ClusterJobResultType.Success
 			success("").applyOutputSignals().type shouldBe ClusterJobResultType.Success
+		}
+	}
+
+	describe("findSlurmCancel") {
+
+		it("finds the cancel line of this cluster, with its timestamp prefix and dashed host name") {
+			val out = """
+				|Running tomo_swarm
+				|[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE to SIGNAL Terminated ***
+				|
+			""".trimMargin()
+			findSlurmCancel(out) shouldBe "DUE to SIGNAL Terminated"
+		}
+
+		it("still finds the older slurmstepd lines") {
+			findSlurmCancel("slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 DUE TO TIME LIMIT ***") shouldBe "DUE TO TIME LIMIT"
+			findSlurmCancel("slurmstepd: error: *** JOB 937 ON localhost CANCELLED AT 2022-11-17T14:56:35 ***") shouldBe ""
+		}
+
+		it("finds nothing in a log without a cancel line") {
+			findSlurmCancel(null) shouldBe null
+			findSlurmCancel("nextPYP (tomo_swarm) finished successfully") shouldBe null
+		}
+	}
+
+	describe("applyCancelRequest") {
+
+		it("turns a clean end after a stop request into a cancel") {
+			success("").applyCancelRequest(true).type shouldBe ClusterJobResultType.Canceled
+		}
+
+		it("keeps a failure that happened before the stop request") {
+			ClusterJob.Result(type = ClusterJobResultType.Failure, out = "")
+				.applyCancelRequest(true)
+				.type shouldBe ClusterJobResultType.Failure
+		}
+
+		it("leaves a job nobody stopped alone") {
+			success("").applyCancelRequest(false).type shouldBe ClusterJobResultType.Success
 		}
 	}
 

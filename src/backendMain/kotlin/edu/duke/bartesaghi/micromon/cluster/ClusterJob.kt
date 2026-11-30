@@ -550,6 +550,17 @@ class ClusterJob(
 			}
 		}
 
+		/**
+		 * A job that ended after someone asked to stop it was canceled, even when nothing in its output says so
+		 * and it exited cleanly. A failure recorded before stays a failure.
+		 */
+		fun applyCancelRequest(cancelRequested: Boolean): Result =
+			if (cancelRequested && type == ClusterJobResultType.Success) {
+				copy(type = ClusterJobResultType.Canceled)
+			} else {
+				this
+			}
+
 		fun applyFailures(clusterJob: ClusterJob, arrayId: Int?): Result {
 
 			val log = clusterJob.getLog(arrayId)
