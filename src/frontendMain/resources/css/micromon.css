@@ -8295,6 +8295,30 @@ div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left 
 	align-self: center;
 }
 
+/* Issue 100: in a narrow column (Jobs panel open) the actions overlapped the Parameters / View
+   / Notes tabs, because the left group shrank below the tabs. The left group now keeps the
+   tabs' width (the stats text gives way instead), and the actions wrap to a second row
+   right-aligned when they don't fit. A wide bar keeps its single row. */
+div.project-view div.project-main-left .block-view-bar:has(> .block-page-bar-left) {
+	flex-wrap: wrap;
+	row-gap: 4px;
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left {
+	min-width: min-content;
+}
+
+div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left > .block-page-meta-host {
+	flex: 1 1 0;
+	width: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+
+div.project-view div.project-main-left .block-view-bar:has(> .block-page-bar-left) > .block-view-bar-right {
+	margin-left: auto;
+}
+
 div.project-view div.project-main-left .block-view-bar-left.block-page-bar-left .block-page-tab-buttons .btn.btn-primary.btn-primary-chip:not(.active) {
 	background: #e9f1fc;
 	color: var(--primary);
