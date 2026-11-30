@@ -3,6 +3,7 @@ package edu.duke.bartesaghi.micromon.jobs
 import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.mongo.getListOfDocuments
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import java.time.Instant
 
@@ -147,4 +148,22 @@ fun busyJobIds(runs: List<ProjectRun>, jobIds: Collection<String>): Set<String> 
 		.flatMap { it.jobs }
 		.filter { it.jobId in jobIds && it.status in active }
 		.mapTo(LinkedHashSet()) { it.jobId }
+}
+
+
+/**
+ * Throws a [ServiceException] for the user, naming the blocks with [nameOf], when any block of
+ * [jobIds] is already waiting or running in an active run of [runs] (issue 166).
+ */
+fun refuseIfBusy(runs: List<ProjectRun>, jobIds: Collection<String>, nameOf: (String) -> String) {
+	val busy = busyJobIds(runs, jobIds)
+	if (busy.isEmpty()) {
+		return
+	}
+	val names = busy.map(nameOf)
+	val verb = if (names.size == 1) "is" else "are"
+	throw ServiceException(
+		"${names.joinToString(", ")} $verb already waiting or running;" +
+			" stop that run in the jobs panel to run it again."
+	)
 }

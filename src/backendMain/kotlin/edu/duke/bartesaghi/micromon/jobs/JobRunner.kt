@@ -114,7 +114,7 @@ class JobRunner(val project: Project) {
 			},
 			status = RunStatus.Waiting
 		)
-		// leaves out blocks that are already in an active run, and throws if none is left
+		// throws if any of the blocks is already in an active run
 		val pushed = project.pushRun(run)
 
 		// notify listeners

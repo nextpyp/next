@@ -297,8 +297,16 @@ abstract class Node(
 		Ended
 	}
 
+	/**
+	 * Counts every write to [status], even one that doesn't change it, so a caller can tell
+	 * whether newer news about this block (a run init, a start, a finish) came in meanwhile.
+	 */
+	var statusWrites = 0
+		private set
+
 	var status = Status.Unknown
 		set(value) {
+			statusWrites += 1
 			if (field == value) {
 				return
 			}
@@ -926,10 +934,15 @@ suspend fun runProjectJobs(project: ProjectData, jobIds: List<String>) {
 
 suspend fun runProjectJob(project: ProjectData, jobId: String) {
 	try {
+		val node = BlockArgsForm.currentNode?.takeIf { it.jobId == jobId }
+		val writesBefore = node?.statusWrites
 		runProjectJobs(project, listOf(jobId))
 		// the run exists now; on a slow site its websocket message can come seconds later,
-		// and until then the Run button would offer a second run of the block (issue 166)
-		BlockArgsForm.currentNode?.takeIf { it.jobId == jobId }?.status = Node.Status.Waiting
+		// and until then the Run button would offer a second run of the block (issue 166).
+		// Only if nothing newer came in meanwhile, eg a launch that already failed
+		if (node != null && node.statusWrites == writesBefore) {
+			node.status = Node.Status.Waiting
+		}
 		BlockArgsForm.saveAndRunJobId = jobId
 		BlockArgsForm.onSaveAndRun?.invoke()
 	} catch (t: Throwable) {

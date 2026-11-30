@@ -260,11 +260,16 @@ actual class ProjectsService : IProjectsService {
 
 		// make the runner and wait for the result, so the jobs monitor populates with the run
 		val runner = JobRunner(project)
-		runner.init(jobIds)
-
-		// then start the first job, but don't wait for the result so the UI stays responsive
-		Backend.instance.scope.launch {
-			runner.startFistJobIfIdle()
+		try {
+			runner.init(jobIds)
+		} finally {
+			// then start the first job, but don't wait for the result so the UI stays responsive.
+			// Also when init refused the run because a block is already waiting or running: the
+			// scheduler pass then starts a run left waiting by a restart (117/122), so a Run click
+			// still gets such a block going
+			Backend.instance.scope.launch {
+				runner.startFistJobIfIdle()
+			}
 		}
 
 		Unit
