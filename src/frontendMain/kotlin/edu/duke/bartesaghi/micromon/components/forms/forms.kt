@@ -282,28 +282,15 @@ fun List<String>.firstProblemText(): String? =
 		else -> "${first()} (+${size - 1} more)"
 	}
 
-private const val BLOCK_PAGE_RUN_REASON_CLASS = "block-page-run-reason"
-
 /**
- * Sets the line next to the block-page Run button that says why Run is off; null clears it.
- *
- * The label stays visible and is hidden by CSS while empty: a KVision widget added with
- * `visible = false` is never rendered, and turning it visible later did not bring it into
- * the page, so the reason never showed. The label is added on first use, after the button,
- * so the button stays the host's first child.
+ * Shows why Run is off in the Parameters tab's footer, left of its buttons, where there is
+ * room for it; null clears it. The block-page bar has none: with the Jobs panel open, text
+ * next to Run pushed the actions over the Parameters / View / Notes tabs (issue 096).
+ * The Run button's title carries the same text, which is all the View tab shows.
  */
-private val runReasonLabels = HashMap<Container, Span>()
-
-private fun setRunReason(button: Button, reason: String?) {
-	val host = button.parent as? Container
+private fun setRunReason(reason: String?) {
+	val label = BlockArgsForm.inlineRunReason
 		?: return
-	// one label per host: looking it up among the children found none on the site, so each
-	// refresh appended another one
-	val label = runReasonLabels[host]?.takeIf { host.getChildren().contains(it) }
-		?: Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).also {
-			host.add(it)
-			runReasonLabels[host] = it
-		}
 	if (label.content != reason) {
 		label.content = reason
 		label.title = reason
@@ -546,7 +533,7 @@ internal fun updateBlockPageRunButton(
 		button.icon = "fas fa-stop"
 		button.addCssClass(BLOCK_PAGE_RUN_BTN_STOP_CLASS)
 		button.enabled = node.project.canWrite()
-		setRunReason(button, null)
+		setRunReason(null)
 		button.title = if (stopping) {
 			"Click to send the stop signal again"
 		} else {
@@ -568,7 +555,7 @@ internal fun updateBlockPageRunButton(
 			problem != null -> problem
 			else -> "Run this block with the current parameters"
 		}
-		setRunReason(button, problem.takeIf { !blocked })
+		setRunReason(problem.takeIf { !blocked })
 	} else {
 		val blocked = isInlineRunBlocked(node, form = null)
 		val loading = BlockArgsForm.refreshRunButtonHost != null
@@ -586,7 +573,8 @@ internal fun updateBlockPageRunButton(
 			problem != null -> problem
 			else -> "Run this block with the current parameters"
 		}
-		setRunReason(button, problem)
+		// the footer belongs to a Parameters form that isn't open: the title says it here
+		setRunReason(null)
 	}
 }
 

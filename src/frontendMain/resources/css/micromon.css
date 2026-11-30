@@ -25362,11 +25362,11 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 .missalign-training-table table.missalign-loss td { padding: 2px 10px; }
 .missalign-training-table table.missalign-loss tr.header td { font-weight: bold; }
 
-/* why Run is off, left of the block-page Run button */
-.block-page-run-button-host .block-page-run-reason {
-	order: -1;
-	margin-right: 0.5rem;
-	max-width: 32ch;
+/* why Run is off, in the Parameters tab footer left of its buttons (issue 096) */
+.block-page-parameters > .block-args-footer .block-args-run-reason {
+	flex: 1 1 0;
+	min-width: 0;
+	align-self: center;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -25374,13 +25374,7 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	color: #a94442;
 }
 
-.block-page-run-button-host .block-page-run-reason:empty {
-	display: none;
-}
-
-/* The block-page bar has no room for the text: with the Jobs panel open it pushed the tabs
-   under the Continue with button. The reason stays in the Run button's title for now. */
-.block-page-run-button-host .block-page-run-reason {
+.block-page-parameters > .block-args-footer .block-args-run-reason:empty {
 	display: none;
 }
 

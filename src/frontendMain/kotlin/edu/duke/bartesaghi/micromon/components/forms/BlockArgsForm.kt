@@ -35,6 +35,9 @@ object BlockArgsForm {
 	/** Host for the inline Parameters-tab run button in the block status bar. */
 	var runButtonHost: Div? = null
 
+	/** Why Run is off, in the inline Parameters form's footer (empty when it isn't). */
+	var inlineRunReason: Span? = null
+
 	internal var currentHost: BlockArgsFormHost? = null
 
 	/** Block being edited, when the parameters form is opened from an existing block. */
@@ -279,6 +282,10 @@ suspend fun showBlockArgsForm(blockName: String, configure: suspend (BlockArgsFo
 		inlineContainer.removeAll()
 		val body = Div(classes = setOf("block-args-body"))
 		val footer = Div(classes = setOf("block-args-footer"))
+		// kept rendered and hidden by CSS while empty: a KVision widget added hidden never renders
+		val runReason = Span(classes = setOf("block-args-run-reason"))
+		footer.add(runReason)
+		BlockArgsForm.inlineRunReason = runReason
 
 		val host = BlockArgsFormHost(
 			modal = null,
