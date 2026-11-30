@@ -37,6 +37,14 @@ class ArgInputFloat(override val arg: Arg) : ArgInputControl, Text(
 
 	init {
 		onEvent {
+			input = {
+				// Keep the form model in sync while a complete number is being typed.
+				// In particular, a negative number starts with the temporarily-invalid
+				// value "-"; wait until it becomes parseable before notifying the form.
+				if (isCompleteFloatInput(value)) {
+					onChange?.invoke()
+				}
+			}
 			change = {
 				sanitize()
 				onChange?.invoke()
@@ -81,3 +89,7 @@ class ArgInputFloat(override val arg: Arg) : ArgInputControl, Text(
 		return f
 	}
 }
+
+
+internal fun isCompleteFloatInput(value: String?): Boolean =
+	value?.toDoubleOrNull() != null
