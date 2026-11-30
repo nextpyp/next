@@ -91,6 +91,9 @@ data class LightRules(
 	val includeNames: List<String> = listOf(
 		"notes.md", "notes.updated", "notes.pdf", ".pyp_config.toml", "pyp_params.toml"
 	),
+	/** Kept whatever their size: STA classification's _averages.bin is the class membership state
+	 * that Class Selection reads next to _classes.txt, and is often larger than [maxFileBytes]. */
+	val includeNameSuffixes: List<String> = listOf("_averages.bin"),
 	val maxFileBytes: Long = 64L * 1024L * 1024L
 )
 

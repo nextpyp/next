@@ -112,6 +112,9 @@ class BundleTests(unittest.TestCase):
         write(os.path.join(src, ".pyp_config.toml"), 'data_set = "job-old"\n')
         write(os.path.join(src, "notes.md"), "hello")
         write(os.path.join(src, "scratch.bin"), "x" * 80)
+        # STA class membership state: kept even above the size limit
+        os.makedirs(os.path.join(src, "3DAVG"))
+        write(os.path.join(src, "3DAVG", "job-old_iteration_002_averages.bin"), "x" * 100)
         os.makedirs(os.path.join(src, "frealign", "scratch"))
         write(os.path.join(src, "frealign", "scratch", "tmp.mrc"), "nope")
 
@@ -126,6 +129,7 @@ class BundleTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(dst, "mrc")))
         self.assertFalse(os.path.exists(os.path.join(dst, "frealign", "scratch")))
         self.assertFalse(os.path.exists(os.path.join(dst, "scratch.bin")))
+        self.assertTrue(any(name.endswith("_iteration_002_averages.bin") for name in os.listdir(os.path.join(dst, "3DAVG"))))
         self.assertTrue(os.path.isfile(os.path.join(dst, "webp", "preview.webp")))
         self.assertTrue(os.path.isfile(os.path.join(dst, "notes.md")))
         with open(os.path.join(dst, ".pyp_config.toml"), encoding="utf-8") as handle:

@@ -563,6 +563,7 @@ def light_rules(plan):
         "include_names": set(rules.get("includeNames") or [
             "notes.md", "notes.updated", "notes.pdf", ".pyp_config.toml", "pyp_params.toml",
         ]),
+        "include_name_suffixes": tuple(rules.get("includeNameSuffixes") or ["_averages.bin"]),
         "max_bytes": int(rules.get("maxFileBytes") or 64 * 1024 * 1024),
     }
 
@@ -587,6 +588,8 @@ def include_file(rel, size, rules):
     if suffix in rules["skip_suffixes"]:
         return False
     if name in rules["include_names"] or suffix in rules["include_suffixes"]:
+        return True
+    if name.endswith(rules["include_name_suffixes"]):
         return True
     parents = rel.split("/")[:-1]
     if any(part in rules["include_dirs"] for part in parents):
