@@ -149,6 +149,9 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographySvaClassifyNodeConfig, TomographyClassSelectionNodeConfig) shouldBe true
 		SvaFamily.isClassifyDownstream(TomographyClassSelectionNodeConfig.ID) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
+		// only classification feeds Class Selection; refinement and MRA do not
+		compatible(TomographySvaRefineNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
+		compatible(TomographySvaMraNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
 	}
 
 	test("legacy SVA only feeds class selection, reconstruction, itself, and native refinements") {
