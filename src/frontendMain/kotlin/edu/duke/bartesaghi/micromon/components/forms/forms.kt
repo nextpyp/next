@@ -284,11 +284,59 @@ fun List<String>.firstProblemText(): String? =
 
 private const val BLOCK_PAGE_RUN_REASON_CLASS = "block-page-run-reason"
 
-/** The line next to the block-page Run button that says why Run is off. */
-private fun runReasonLabel(button: Button): Span? =
-	(button.parent as? Container)
-		?.getChildren()
-		?.firstOrNull { it is Span && it.hasCssClass(BLOCK_PAGE_RUN_REASON_CLASS) } as? Span
+/**
+ * Sets the line next to the block-page Run button that says why Run is off; null clears it.
+ *
+ * The label stays visible and is hidden by CSS while empty: a KVision widget added with
+ * `visible = false` is never rendered, and turning it visible later did not bring it into
+ * the page, so the reason never showed. The label is added on first use, after the button,
+ * so the button stays the host's first child.
+ */
+private fun setRunReason(button: Button, reason: String?) {
+	val host = button.parent as? Container
+		?: return
+	val label = host.getChildren()
+		.firstOrNull { it is Span && it.hasCssClass(BLOCK_PAGE_RUN_REASON_CLASS) } as? Span
+		?: Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).also { host.add(it) }
+	if (label.content != reason) {
+		label.content = reason
+		label.title = reason
+	}
+}
+
+/**
+ * Required fields a block's saved values leave empty, by job id, with the values they were
+ * checked against, for the Run button while the Parameters form isn't loaded.
+ */
+private val savedMissingRequired = HashMap<String, Pair<String?, List<String>>>()
+private val savedMissingRequiredChecking = HashSet<String>()
+
+/**
+ * The names [Node.missingRequiredArgs] finds in the block's saved values, or null while
+ * they are being checked (the button refreshes when the check ends).
+ */
+private fun savedMissingRequiredNames(node: Node): List<String>? {
+	val values = node.newestArgValues()
+	val cached = savedMissingRequired[node.jobId]
+	if (cached != null && cached.first == values) {
+		return cached.second
+	}
+	if (savedMissingRequiredChecking.add(node.jobId)) {
+		AppScope.launch {
+			val names = try {
+				node.missingRequiredArgs().map { it.name }.distinct()
+			} catch (t: Throwable) {
+				// a schema that won't load isn't the block's fault: leave Run as it was
+				console.warn("failed to check required arguments for block ${node.jobId}", t)
+				emptyList()
+			}
+			savedMissingRequired[node.jobId] = values to names
+			savedMissingRequiredChecking.remove(node.jobId)
+			syncBlockPageRunButton()
+		}
+	}
+	return null
+}
 
 fun refreshArgIcon(icon: ArgIcon, isSpecified: Boolean, required: Boolean = true) {
 	icon.state = when {
@@ -492,7 +540,7 @@ internal fun updateBlockPageRunButton(
 		button.icon = "fas fa-stop"
 		button.addCssClass(BLOCK_PAGE_RUN_BTN_STOP_CLASS)
 		button.enabled = node.project.canWrite()
-		runReasonLabel(button)?.visible = false
+		setRunReason(button, null)
 		button.title = if (stopping) {
 			"Click to send the stop signal again"
 		} else {
@@ -514,22 +562,25 @@ internal fun updateBlockPageRunButton(
 			problem != null -> problem
 			else -> "Run this block with the current parameters"
 		}
-		runReasonLabel(button)?.let { label ->
-			label.content = problem.takeIf { !blocked }
-			label.title = label.content
-			label.visible = label.content != null
-		}
+		setRunReason(button, problem.takeIf { !blocked })
 	} else {
-		runReasonLabel(button)?.visible = false
 		val blocked = isInlineRunBlocked(node, form = null)
 		val loading = BlockArgsForm.refreshRunButtonHost != null
 		val canWrite = node?.project?.canWrite() == true
-		button.enabled = node != null && canWrite && !blocked && !loading
+		// no form here (View tab), so check the saved values the way the graph's badge does
+		val missing = if (node != null && !loading && !blocked) savedMissingRequiredNames(node) else emptyList()
+		val problem = missing
+			?.takeIf { it.isNotEmpty() }
+			?.let { "Missing: ${it.joinToString(", ")}" }
+		button.enabled = node != null && canWrite && !blocked && !loading && missing != null && problem == null
 		button.title = when {
 			loading || node == null -> "Loading parameters..."
 			blocked -> "Block is already up to date"
+			missing == null -> "Checking required parameters..."
+			problem != null -> problem
 			else -> "Run this block with the current parameters"
 		}
+		setRunReason(button, problem)
 	}
 }
 
@@ -1381,7 +1432,6 @@ fun <T:Any> registerInlineParametersRun(
 	host.removeAll()
 	// the button stays the host's first child, which other code looks up
 	host.add(inlineRunActionButton(form, mapper, onDone, extraValid, validityWatchers))
-	host.add(Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).apply { visible = false })
 	host.visible = true
 	// the button's first refresh ran before it had a parent, so fill in the reason now
 	refreshFormActions(form)

@@ -25374,6 +25374,10 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	color: #a94442;
 }
 
+.block-page-run-button-host .block-page-run-reason:empty {
+	display: none;
+}
+
 /* live "search size" line under the search fields of Reference-based refinement and Relion 3D classification */
 .args-form .args-form-row.search-cost-row {
 	max-height: none;
