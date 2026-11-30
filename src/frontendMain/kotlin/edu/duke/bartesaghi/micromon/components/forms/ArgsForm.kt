@@ -924,6 +924,9 @@ data class ControlInfo(
 	val blockId: String? = null,
 ) {
 
+	/** False while the row's condition hides it, so its R badge follows the condition. */
+	var isConditionMet: () -> Boolean = { true }
+
 	fun isRowShown(): Boolean =
 		!row.hasCssClass("args-form-row-hidden")
 
@@ -958,7 +961,7 @@ data class ControlInfo(
 
 	fun updateIcon() {
 		icon.state = if (control.isDefault()) {
-			if (control.arg.isRequiredIn(blockId)) {
+			if (control.arg.isRequiredIn(blockId) && isConditionMet()) {
 				ArgIcon.State.Required
 			} else {
 				ArgIcon.State.Default
@@ -1331,6 +1334,7 @@ class ArgsInputs(
 			}
 
 			val info = ControlInfo(control, icon, row, blockId)
+			info.isConditionMet = { isEligibleByCondition(arg) }
 			controls[arg] = info
 			if (implicit) {
 				continue
@@ -1401,6 +1405,13 @@ class ArgsInputs(
 
 		val showAdvanced = showAdvanced()
 		val showOnlySpecified = showOnlySpecified()
+
+		// a condition parent may have changed, and with it whether a row is required,
+		// which Non-default only and the search read from the badge
+		for (info in tabControlInfos) {
+			info.updateIcon()
+		}
+
 		val search = rowSearch(showOnlySpecified)
 
 		batch {
@@ -1455,7 +1466,8 @@ class ArgsInputs(
 		}
 		val hits = HashSet<String>()
 		for (info in tabControlInfos) {
-			if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
+			// Non-default only keeps required rows, which still need a value
+			if (showOnlySpecified && info.icon.state == ArgIcon.State.Default) {
 				continue
 			}
 			val fullId = info.control.arg.fullId
@@ -1565,7 +1577,8 @@ class ArgsInputs(
 		if (arg.advanced && !showAdvanced) {
 			return true
 		}
-		if (showOnlySpecified && info.icon.state != ArgIcon.State.Specified) {
+		// Non-default only keeps required rows, which still need a value
+		if (showOnlySpecified && info.icon.state == ArgIcon.State.Default) {
 			return true
 		}
 		return false
