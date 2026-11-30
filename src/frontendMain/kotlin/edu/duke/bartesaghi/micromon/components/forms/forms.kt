@@ -292,12 +292,18 @@ private const val BLOCK_PAGE_RUN_REASON_CLASS = "block-page-run-reason"
  * the page, so the reason never showed. The label is added on first use, after the button,
  * so the button stays the host's first child.
  */
+private val runReasonLabels = HashMap<Container, Span>()
+
 private fun setRunReason(button: Button, reason: String?) {
 	val host = button.parent as? Container
 		?: return
-	val label = host.getChildren()
-		.firstOrNull { it is Span && it.hasCssClass(BLOCK_PAGE_RUN_REASON_CLASS) } as? Span
-		?: Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).also { host.add(it) }
+	// one label per host: looking it up among the children found none on the site, so each
+	// refresh appended another one
+	val label = runReasonLabels[host]?.takeIf { host.getChildren().contains(it) }
+		?: Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).also {
+			host.add(it)
+			runReasonLabels[host] = it
+		}
 	if (label.content != reason) {
 		label.content = reason
 		label.title = reason

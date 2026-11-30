@@ -25378,6 +25378,12 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	display: none;
 }
 
+/* The block-page bar has no room for the text: with the Jobs panel open it pushed the tabs
+   under the Continue with button. The reason stays in the Run button's title for now. */
+.block-page-run-button-host .block-page-run-reason {
+	display: none;
+}
+
 /* live "search size" line under the search fields of Reference-based refinement and Relion 3D classification */
 .args-form .args-form-row.search-cost-row {
 	max-height: none;
