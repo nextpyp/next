@@ -8,6 +8,7 @@ does: other branches are not built.
 | next | `deploy-dev` | research-bartesaghilab-03 | Fast-forwards the website's checkout to the pushed commit and runs `./gradlew containerRerun`. |
 | next | `smoke-dev` | research-bartesaghilab-03 | Checks that the website answers and serves the pushed commit. |
 | pyp | `deploy-dev-pyp` | research-bartesaghilab-03 | Fast-forwards the pyp checkout the website reads. Rebuilds the website if `nextpyp.toml` or `config/pyp_config.toml` changed. |
+| pyp | `docs` | a shared runner | Builds the Sphinx docs with `docs/requirements_docs_minimal.txt` and keeps the HTML as the `public` artifact. |
 | both | `release-test` | research-bartesaghilab-02 | Publishes the `test` release. Waits to be started. |
 
 The pipelines are `.gitlab-ci.yml` (next) and `scripts/ci/pyp.gitlab-ci.yml` (pyp).

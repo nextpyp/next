@@ -3,8 +3,9 @@
 #
 #   scripts/ci/pyp.gitlab-ci.yml@nextpyp/next
 #
-# A push to pyp master brings the pyp checkout of the development website up to date. The test
-# release is the same job as in next: it builds the pyp container, because pyp changed.
+# A push to pyp master brings the pyp checkout of the development website up to date, and builds
+# the docs. The test release is the same job as in next: it builds the pyp container, because
+# pyp changed.
 
 workflow:
   rules:
@@ -39,3 +40,24 @@ release-test:
     INTEL_ROOT: /fastrs/bartesaghi/ab690/intel-2020
   script:
     - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version test
+
+# The same docs build the repository's .gitlab-ci.yml used to run. Untagged on purpose: it needs
+# the python:3.11 image, so a shared Docker runner runs it. The dev-site and release runners are
+# shell executors and do not run untagged jobs. GIT_STRATEGY is clone for this job only, because
+# the jobs above work in the checkouts the website already has and do not clone the repository.
+docs:
+  stage: deploy
+  image: python:3.11
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - python3 -m pip install --upgrade build
+    - pip install -r docs/requirements_docs_minimal.txt
+    # - sphinx-apidoc src/ -f -o docs/
+    - cd docs/
+    - sphinx-build -d _build/doctrees . _build/html
+    - cd ..
+    - mv docs/_build/html public
+  artifacts:
+    paths:
+      - public
