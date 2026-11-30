@@ -667,16 +667,20 @@ interface Cluster {
 			}) ?: log.resultTypeFromHistory()
 		}
 
-		/**
-		 * The ending of an owner (a block run, say) from all its ended cluster jobs, not the last one only:
-		 * a split whose tasks all failed fails the run, even when the merge after it ended cleanly or was stopped.
-		 */
+		/** The ending of an owner (a block run, say) from all its ended cluster jobs, see [rollUpAttempts]. */
 		private fun ownerResultType(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): ClusterJobResultType =
-			worstResultType(
+			rollUpAttempts(
 				jobs.mapNotNull { job ->
 					logs[job]
 						?.takeIf { isTerminalClusterJob(it) }
-						?.let { clusterJobResultType(job, it) }
+						?.let { log ->
+							ClusterJobAttempt(
+								// pyp names a retry like the attempt it replaces ("pyp_<jobtype>", "Split"/"Merge")
+								kind = "${job.clusterName}|${job.webName}|${job.commands.isArray}",
+								submittedAt = log.submittedTimestamp() ?: Instant.EPOCH.toEpochMilli(),
+								resultType = clusterJobResultType(job, log)
+							)
+						}
 				}
 			) ?: ClusterJobResultType.Failure
 

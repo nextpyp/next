@@ -963,3 +963,26 @@ fun worstResultType(types: Collection<ClusterJobResultType>): ClusterJobResultTy
 		else -> ClusterJobResultType.Success
 	}
 
+
+/** One cluster job of an owner, as far as rolling up the owner's ending goes. */
+data class ClusterJobAttempt(
+	/** what the job does, e.g. its cluster name: a later job of the same kind is a retry of an earlier one */
+	val kind: String?,
+	val submittedAt: Long,
+	val resultType: ClusterJobResultType
+)
+
+/**
+ * The ending of an owner (a block run, say) over all its cluster jobs, not the one that ended last:
+ * a split whose tasks all failed fails the run even when the merge after it ended cleanly.
+ *
+ * When pyp's merge finds missing outputs it submits a new split and merge (slurm_merge_retries),
+ * so only the newest job of each kind counts: a retry that succeeded supersedes the failed attempt.
+ */
+fun rollUpAttempts(attempts: List<ClusterJobAttempt>): ClusterJobResultType? =
+	worstResultType(
+		attempts
+			.groupBy { it.kind }
+			.values
+			.map { sameKind -> sameKind.maxByOrNull { it.submittedAt }!!.resultType }
+	)

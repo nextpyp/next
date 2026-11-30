@@ -139,6 +139,40 @@ class TestClusterJobResult : DescribeSpec({
 		}
 	}
 
+	describe("rollUpAttempts") {
+
+		val S = ClusterJobResultType.Success
+		val F = ClusterJobResultType.Failure
+		val C = ClusterJobResultType.Canceled
+
+		it("fails a run whose split tasks all failed and whose merge was then stopped") {
+			rollUpAttempts(listOf(
+				ClusterJobAttempt("pyp_launch", 1, S),
+				ClusterJobAttempt("pyp_split", 2, F),
+				ClusterJobAttempt("pyp_merge", 3, C)
+			)) shouldBe F
+		}
+
+		it("succeeds when pyp's merge retried the failed split tasks and the retry succeeded") {
+			rollUpAttempts(listOf(
+				ClusterJobAttempt("pyp_launch", 1, S),
+				ClusterJobAttempt("pyp_split", 2, F),
+				ClusterJobAttempt("pyp_merge", 3, S),
+				ClusterJobAttempt("pyp_split", 4, S),
+				ClusterJobAttempt("pyp_merge", 5, S)
+			)) shouldBe S
+		}
+
+		it("fails when the retry failed too") {
+			rollUpAttempts(listOf(
+				ClusterJobAttempt("pyp_split", 2, F),
+				ClusterJobAttempt("pyp_merge", 3, S),
+				ClusterJobAttempt("pyp_split", 4, F),
+				ClusterJobAttempt("pyp_merge", 5, F)
+			)) shouldBe F
+		}
+	}
+
 	describe("Log.runStatus") {
 
 		fun endedArray(started: Int, ended: Int, canceled: Int, failed: Int, vararg history: ClusterJob.Status) =
