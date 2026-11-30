@@ -555,7 +555,11 @@ internal fun updateBlockPageRunButton(
 			problem != null -> problem
 			else -> "Run this block with the current parameters"
 		}
-		setRunReason(problem.takeIf { !blocked })
+		// a late refresh of a form that is no longer shown (e.g. a file listing that returns
+		// after switching blocks) must not write its reason into the new block's footer
+		if (form === BlockArgsForm.currentInlineForm) {
+			setRunReason(problem.takeIf { !blocked })
+		}
 	} else {
 		val blocked = isInlineRunBlocked(node, form = null)
 		val loading = BlockArgsForm.refreshRunButtonHost != null
