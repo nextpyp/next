@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.views
 
 import edu.duke.bartesaghi.micromon.*
 import edu.duke.bartesaghi.micromon.components.BlockPaths
+import edu.duke.bartesaghi.micromon.components.ConnectionBanner
 import edu.duke.bartesaghi.micromon.components.ProjectJobsLayout
 import edu.duke.bartesaghi.micromon.components.ProjectJobsPanelHost
 import edu.duke.bartesaghi.micromon.components.makeJobsPanelResizable
@@ -62,11 +63,16 @@ class Viewport(val rootElem: Root) : Div(classes = setOf("viewport")) {
 	val containerElem = div(classes = setOf("container-banner")).apply {
 		visible = false
 	}
+	/** Says when the page lost its live connection to the server, with a button to reconnect. */
+	val connectionElem = div(classes = setOf("connection-banner"))
 
 	init {
-		// Keep the download notice under the header, ahead of the page.
+		// Keep the connection and download notices under the header, ahead of the page.
 		remove(containerElem)
 		add(1, containerElem)
+		remove(connectionElem)
+		add(1, connectionElem)
+		ConnectionBanner.attach(connectionElem)
 	}
 
 	private var currentView: View? = null

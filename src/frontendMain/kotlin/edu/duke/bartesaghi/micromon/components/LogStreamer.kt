@@ -1125,9 +1125,8 @@ class LogStreamer(
 
 		websocketControl = WebsocketControl(connector)
 
-		// The control reports the connection as an icon at the end of the controls row, which is easy
-		// to miss above a pane that is simply empty - and a pane that never filled is exactly where a
-		// failed connection shows up. When there is nothing else on screen to read, it is the only
+		// The control reports the connection in the banner under the page header, away from this
+		// pane - and a pane that never filled is exactly where a failed connection shows up. When there is nothing else on screen to read, it is the only
 		// thing this view has to say, so it is said in the pane.
 		val controlStateChange = connector.onStateChange
 		connector.onStateChange = { state, t ->

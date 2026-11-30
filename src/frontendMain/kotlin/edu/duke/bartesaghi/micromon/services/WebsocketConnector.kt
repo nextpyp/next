@@ -73,8 +73,15 @@ class WebsocketConnector(
 
 	/** Counts connection attempts, so a connection that was already replaced can't change the state when it ends. */
 	private var epoch = 0
-	private var closedByCaller = false
-	private var closedForIdle = false
+	/** True once disconnect() was called, until the next connect(): nobody is waiting on this connection any more. */
+	var closedByCaller = false
+		private set
+	/** True when the last connection was closed because the tab sat idle for [TIMEOUT_SECONDS]. */
+	var closedForIdle = false
+		private set
+	/** When the next automatic attempt to connect starts (Date.now() milliseconds), while one is scheduled. */
+	var nextAttemptAt: Double? = null
+		private set
 	private var reconnectTimer: Int? = null
 	private var reconnectDelayMs = RECONNECT_MIN_MS
 	private var connectedAt: Double? = null
@@ -264,8 +271,10 @@ class WebsocketConnector(
 
 		// NOTE: use a browser timer rather than a coroutine delay:
 		//       the coroutine that just ended may have been cancelled, and a cancelled coroutine can't wait
+		nextAttemptAt = Date.now() + delayMs
 		reconnectTimer = window.setTimeout({
 			reconnectTimer = null
+			nextAttemptAt = null
 			reconnectNow()
 		}, delayMs)
 	}
@@ -273,6 +282,7 @@ class WebsocketConnector(
 	private fun cancelReconnectTimer() {
 		reconnectTimer?.let { window.clearTimeout(it) }
 		reconnectTimer = null
+		nextAttemptAt = null
 	}
 
 	private fun reconnectNow() {
@@ -317,11 +327,10 @@ class WebsocketConnector(
 		// A close before the first connect used to leave the connector in Disconnecting, so later
 		// start() calls saw a live-looking state and never opened the socket.
 		if (state == State.Disconnected) {
-			if (reconnecting) {
-				// we were waiting to reconnect, and now we aren't: let the listener know
-				reconnecting = false
-				changeState(State.Disconnected)
-			}
+			// let the listener know nobody waits on this connection any more,
+			// so it stops offering to reconnect it
+			reconnecting = false
+			changeState(State.Disconnected)
 			return
 		}
 

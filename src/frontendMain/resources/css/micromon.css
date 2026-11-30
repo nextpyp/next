@@ -400,6 +400,62 @@ form,
 	border-top-color: #c4a85a;
 }
 
+/* lost live connection: under the header, like the container download bar */
+.viewport .connection-banner {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	padding: 0.6rem 1rem;
+	border-top: 1px solid #b7cbe4;
+	background: #e7f0fa;
+	color: #16324f;
+}
+
+.viewport .connection-banner.stopped {
+	background: #f4e4b3;
+	color: #3a2f00;
+	border-top-color: #c4a85a;
+}
+
+.viewport .connection-banner.restored {
+	background: #e3f4e6;
+	color: #1d4425;
+	border-top-color: #a9d3b1;
+}
+
+.viewport .connection-banner-icon {
+	flex: 0 0 auto;
+	font-size: 1.1em;
+}
+
+.viewport .connection-banner-message {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.viewport .connection-banner-title {
+	font-weight: 600;
+}
+
+.viewport .connection-banner-status {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 40em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.85em;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.85;
+}
+
+.viewport .connection-banner-button {
+	flex: 0 0 auto;
+	margin-left: auto;
+}
+
 .setup-banner {
 	display: flex;
 	flex-direction: row;
@@ -17259,12 +17315,10 @@ div.file-browser .file-browser-bottom .file-browser-controls .file-browser-glob 
 
 /* WEBSOCKET CONTROL */
 
-.websocket-control .popover-body .error-message {
-	display: block;
-}
-
-.websocket-control .popover-body .error-type {
-	display: inline;
+/* The control only follows its connection: a lost connection shows in the
+   connection banner under the header, so the control takes no room in the bars. */
+.websocket-control {
+	display: none !important;
 }
 
 
