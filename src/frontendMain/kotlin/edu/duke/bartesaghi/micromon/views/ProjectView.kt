@@ -2151,7 +2151,7 @@ class ProjectView(val project: ProjectData) : View {
 				// Same compatibility rules as BlockActionsMenu / workflow import.
 				// One row per block: train blocks can match both an exact-type input and a
 				// MiLoPYP→MovieRefinement bridge input; prefer the exact type (as before).
-				NodeConfigs.findCompatibleConsumers(node.config, data)
+				NodeConfigs.findOfferedConsumers(node.config, data)
 					.sortedByDescending { (_, inData) -> inData.type == data.type }
 					.distinctBy { it.first.id }
 

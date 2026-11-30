@@ -166,6 +166,20 @@ class TestSvaFamily : FunSpec({
 		compatible(Tomography3DAVGNodeConfig, TomographyPickingNodeConfig) shouldBe false
 	}
 
+	test("Continue with no longer offers the legacy SVA block, but its connections stay valid") {
+		val offered = TomographyPickingNodeConfig.outputs.flatMap { outData ->
+			NodeConfigs.findOfferedConsumers(TomographyPickingNodeConfig, outData).map { it.first.id }
+		}
+		val compatible = TomographyPickingNodeConfig.outputs.flatMap { outData ->
+			NodeConfigs.findCompatibleConsumers(TomographyPickingNodeConfig, outData).map { it.first.id }
+		}
+		(Tomography3DAVGNodeConfig.ID in compatible) shouldBe true
+		(Tomography3DAVGNodeConfig.ID in offered) shouldBe false
+		compatible(Tomography3DAVGNodeConfig, TomographyClassSelectionNodeConfig) shouldBe true
+		NodeConfigs.findOfferedConsumers(TomographySvaClassifyNodeConfig, TomographySvaClassifyNodeConfig.outputs.first())
+			.any { it.first.id == TomographyClassSelectionNodeConfig.ID } shouldBe true
+	}
+
 	test("Class Selection only feeds the reconstruction family") {
 		compatible(TomographyClassSelectionNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
 		compatible(TomographyClassSelectionNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true

@@ -156,7 +156,7 @@ object BlockActionsMenu {
 
 	/**
 	 * Downstream blocks that can consume [node]'s outputs — same set as the gallery / status-bar
-	 * "Continue with" dropdown (via [NodeConfigs.findCompatibleConsumers]).
+	 * "Continue with" dropdown (via [NodeConfigs.findOfferedConsumers]).
 	 */
 	fun listAddBlockEntries(node: Node): List<AddBlockEntry> {
 		val outputDatas = node.config.outputs
@@ -167,7 +167,7 @@ object BlockActionsMenu {
 		val entries = mutableListOf<AddBlockEntry>()
 		for (data in outputDatas) {
 			entries.addAll(
-				NodeConfigs.findCompatibleConsumers(node.config, data)
+				NodeConfigs.findOfferedConsumers(node.config, data)
 					.map { (cfg, input) -> AddBlockEntry(data, input, cfg) }
 			)
 		}

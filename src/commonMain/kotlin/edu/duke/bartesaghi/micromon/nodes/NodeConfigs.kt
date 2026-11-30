@@ -664,6 +664,23 @@ object NodeConfigs {
 				.map { inData -> inNodeConfig to inData }
 		}
 
+	/**
+	 * Retired blocks that "Continue with" no longer offers. Existing blocks of these
+	 * types stay valid: [isCompatibleConnection] still accepts them, so they open and run.
+	 */
+	val notOfferedForNewBlocks: Set<String> = setOf(
+		// Sub-tomogram averaging (legacy): replaced by the STA chain (issue 085).
+		Tomography3DAVGNodeConfig.ID
+	)
+
+	/** [findCompatibleConsumers] without the [notOfferedForNewBlocks]: what "Continue with" lists. */
+	fun findOfferedConsumers(
+		outNodeConfig: NodeConfig,
+		outData: NodeConfig.Data
+	): List<Pair<NodeConfig, NodeConfig.Data>> =
+		findCompatibleConsumers(outNodeConfig, outData)
+			.filter { (inNodeConfig, _) -> inNodeConfig.id !in notOfferedForNewBlocks }
+
 	fun findByConfigId(configId: String): NodeConfig? =
 		nodes.find { it.configId == configId }
 }
