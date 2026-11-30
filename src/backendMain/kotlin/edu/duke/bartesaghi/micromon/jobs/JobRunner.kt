@@ -114,11 +114,12 @@ class JobRunner(val project: Project) {
 			},
 			status = RunStatus.Waiting
 		)
-		val runId = project.pushRun(run)
+		// leaves out blocks that are already in an active run, and throws if none is left
+		val pushed = project.pushRun(run)
 
 		// notify listeners
 		notifyListeners { listener ->
-			listener.onInit(project.userId, project.projectId, runId, run.timestamp, jobs.map { it.idOrThrow })
+			listener.onInit(project.userId, project.projectId, pushed.idOrThrow, pushed.timestamp, pushed.jobs.map { it.jobId })
 		}
 	}
 

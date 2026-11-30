@@ -7,6 +7,7 @@ import edu.duke.bartesaghi.micromon.cluster.Cluster
 import edu.duke.bartesaghi.micromon.jobs.Job
 import edu.duke.bartesaghi.micromon.jobs.JobOwner
 import edu.duke.bartesaghi.micromon.jobs.ProjectRun
+import edu.duke.bartesaghi.micromon.jobs.busyJobIds
 import edu.duke.bartesaghi.micromon.jobs.WipeTrash
 import edu.duke.bartesaghi.micromon.LinkTree
 import edu.duke.bartesaghi.micromon.linux.userprocessor.Response.Stat
@@ -17,6 +18,7 @@ import edu.duke.bartesaghi.micromon.linux.userprocessor.statAs
 import edu.duke.bartesaghi.micromon.mongo.*
 import edu.duke.bartesaghi.micromon.services.ProjectData
 import edu.duke.bartesaghi.micromon.services.UserData
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -352,21 +354,41 @@ class Project(
 			?.get(runId)
 			?.let { doc -> ProjectRun.fromDoc(runId, doc) }
 
-	fun pushRun(run: ProjectRun): Int {
+	/**
+	 * Saves [run] and returns it with its id. Blocks already waiting or running in another
+	 * active run are left out of it, since they will produce their outputs anyway, and a second
+	 * copy would share their folder (issue 166). Throws when no block is left to run.
+	 */
+	fun pushRun(run: ProjectRun): ProjectRun {
 
 		// try to make these database operations atomic,
 		// so we can reliably get the id of the run we're creating
 		// this *should* work as long as the web server is the only process pushing runs to the database
+		// the busy check is inside the lock too, so two Run clicks at once can't both pass it
 		synchronized(pushLock) {
 
+			val busy = busyJobIds(getRuns(), run.jobs.map { it.jobId })
+			val toPush = run.copy(jobs = run.jobs.filter { it.jobId !in busy })
+			if (toPush.jobs.isEmpty()) {
+				val names = busy.map { id ->
+					Job.fromId(id)?.jobNumber?.let { "B$it" } ?: id
+				}
+				val verb = if (names.size == 1) "is" else "are"
+				throw ServiceException(
+					"${names.joinToString(", ")} $verb already waiting or running." +
+						" Wait for that run to finish, or stop it first."
+				)
+			}
+
 			Database.instance.projects.update(userId, projectId,
-				push("running", run.toDoc())
+				push("running", toPush.toDoc())
 			)
 
 			// get the index of the run we just pushed
-			return Database.instance.projects.getWithOnlyRunning(userId, projectId)!!
+			toPush.id = Database.instance.projects.getWithOnlyRunning(userId, projectId)!!
 				.getListOfNullables<Document>("running")!!
 				.size - 1
+			return toPush
 		}
 	}
 

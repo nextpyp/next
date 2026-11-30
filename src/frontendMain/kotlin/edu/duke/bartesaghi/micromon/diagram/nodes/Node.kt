@@ -927,6 +927,9 @@ suspend fun runProjectJobs(project: ProjectData, jobIds: List<String>) {
 suspend fun runProjectJob(project: ProjectData, jobId: String) {
 	try {
 		runProjectJobs(project, listOf(jobId))
+		// the run exists now; on a slow site its websocket message can come seconds later,
+		// and until then the Run button would offer a second run of the block (issue 166)
+		BlockArgsForm.currentNode?.takeIf { it.jobId == jobId }?.status = Node.Status.Waiting
 		BlockArgsForm.saveAndRunJobId = jobId
 		BlockArgsForm.onSaveAndRun?.invoke()
 	} catch (t: Throwable) {

@@ -133,3 +133,18 @@ data class ProjectRun(
 			jobs.map { it.toData(idOrThrow) }
 		)
 }
+
+
+/**
+ * The blocks of [jobIds] that are already waiting or running in a run of [runs] that is
+ * still active. A block must not be in two active runs: both runs write to the block's
+ * one folder, and pyp's merge then counts the files of both (issue 166).
+ */
+fun busyJobIds(runs: List<ProjectRun>, jobIds: Collection<String>): Set<String> {
+	val active = listOf(RunStatus.Waiting, RunStatus.Running)
+	return runs
+		.filter { it.status in active }
+		.flatMap { it.jobs }
+		.filter { it.jobId in jobIds && it.status in active }
+		.mapTo(LinkedHashSet()) { it.jobId }
+}
