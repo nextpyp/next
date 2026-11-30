@@ -12,7 +12,8 @@ import kotlinx.coroutines.launch
 /**
  * Reads microscope parameters (and, for tomography, tilts per series) from the mdoc files of a
  * session and offers to apply them to the session settings, one field at a time, like the
- * Microscope-tab banner of the raw data import blocks.
+ * Microscope-tab banner of the tomography raw data import block. The single-particle import
+ * block uses it as well, since it has no Grouping tab to read the mdocs.
  *
  * mdocs come from `data.path_mdoc` when set, otherwise from `*.mdoc` next to `data.path`.
  * Nothing is changed until the user clicks Apply (and confirms when it would replace a value).

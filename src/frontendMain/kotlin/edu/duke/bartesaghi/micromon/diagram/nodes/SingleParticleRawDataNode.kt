@@ -90,6 +90,9 @@ class SingleParticleRawDataNode(
 				this.enabled = enabled
 			}
 
+			// the session form's "From mdoc files" panel, atop the Microscope tab
+			val mdocScope = SessionMdocScope(pypArgs, enabled = enabled, tomography = false)
+
 			val sourcesTab = ArgsForm.ExtraTab(
 				"Sources",
 				ArgsForm.ExtraTab.Position.Before,
@@ -107,6 +110,7 @@ class SingleParticleRawDataNode(
 						enabled,
 						config.configId,
 						extraTabs = listOf(sourcesTab),
+						groupTabExtras = listOf(mdocScope.scopeTabExtra),
 						excludeArgFullIds = buildSet {
 							add(pypArgs.dataPath.fullId)
 							gainReferenceArg?.let { add(it.fullId) }
@@ -118,6 +122,7 @@ class SingleParticleRawDataNode(
 
 			form.init(args)
 			val argsForm = form.form.fields.values.filterIsInstance<ArgsForm>().single()
+			mdocScope.attach(argsForm)
 
 			// Mirror the Sources tab paths into the (hidden) data-path args so that
 			// adding/editing/removing a path is treated like any other parameter change:
