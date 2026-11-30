@@ -16,6 +16,11 @@ plan.json
     tarRoot: top-level directory name inside the archive
     removeAfterTar: path to delete after a successful archive (usually the bundle dir)
 
+TOML files and small Relion STAR files under relion/ get the same path rewrites
+and renames as the folder and file names, because they name those files. pyp's
+JSON attempt records are left alone: pyp treats a record written for another
+folder as absent.
+
 Symlinks that point inside one of the source trees are retargeted at the matching
 destination. Every other symlink is rewritten to an absolute path so a change in
 directory depth cannot dangle it. Link targets are never copied.
@@ -43,6 +48,9 @@ import urllib.request
 
 CHUNK = 1024 * 1024
 TOML_NAMES = {".pyp_config.toml", "pyp_params.toml"}
+# Optimisation sets and optimisers are a few KB. Particle tables can be large and
+# name no block folders, so they are copied as they are.
+STAR_REWRITE_MAX = 4 * 1024 * 1024
 # Same numeric levels the website's log streamer uses.
 LOG_INFO = 20
 LOG_WARNING = 30
@@ -491,6 +499,11 @@ def rewrites_of(plan):
         new = item.get("new") or ""
         if old:
             pairs.append((old, new))
+            # pyp writes resolved paths: /fastrs/... where the website says
+            # /nfs/bartesaghilab/... (a symlink tree). Rewrite both forms.
+            real = os.path.realpath(old) if os.path.exists(old) else old
+            if real != old and all(real != pair[0] for pair in pairs):
+                pairs.append((real, new))
     pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
     return pairs
 
@@ -597,9 +610,15 @@ def include_file(rel, size, rules):
     return size <= rules["max_bytes"]
 
 
-def should_rewrite(path):
-    name = os.path.basename(path)
-    return name in TOML_NAMES or name.endswith(".toml")
+def should_rewrite(rel, size=0):
+    """rel is the path inside the block folder."""
+    name = os.path.basename(rel)
+    if name in TOML_NAMES or name.endswith(".toml"):
+        return True
+    # Relion metadata names our files by block folder name (matching_optimisation_set.star,
+    # run_optimisation_set.star: ../../<block>/relion/<block>_tomograms.star).
+    parts = rel.replace(os.sep, "/").split("/")
+    return name.endswith(".star") and "relion" in parts[:-1] and size <= STAR_REWRITE_MAX
 
 
 def copy_regular(src, dst, progress):
@@ -756,8 +775,8 @@ def copy_tree(src, dst, rules, sources, path_rewrites, renames, progress):
             continue
         copy_regular(abs_path, dest, progress)
         progress.advance(files=1, message=os.path.basename(dest))
-        if should_rewrite(dest):
-            rewrite_toml(dest, path_rewrites, renames)
+        if should_rewrite(dest_rel, size):
+            rewrite_text(dest, path_rewrites, renames)
     # www/ is a generated thumbnail cache. A copy of it can be newer than the
     # real preview and hide it, or be a placeholder from before the files arrived.
     www = os.path.join(dst, "www")
@@ -765,7 +784,7 @@ def copy_tree(src, dst, rules, sources, path_rewrites, renames, progress):
         shutil.rmtree(www, ignore_errors=True)
 
 
-def rewrite_toml(path, path_rewrites, renames):
+def rewrite_text(path, path_rewrites, renames):
     try:
         with open(path, "r", encoding="utf-8", errors="surrogateescape") as handle:
             text = handle.read()

@@ -103,6 +103,75 @@ class BundleTests(unittest.TestCase):
         # the copy did not dereference the movie
         self.assertTrue(stat.S_ISLNK(os.lstat(os.path.join(new_raw, "raw", "movie.tif")).st_mode))
 
+    def test_relion_star_files_follow_the_renames(self):
+        # The real layout: a stack extraction and a Refine3D child (issue 151).
+        proj = os.path.join(self.tmp, "project")
+        old_x, new_x = "tomo-stack-extract-OLDx", "tomo-stack-extract-NEWx"
+        old_r, new_r = "tomo-relion-refinement-OLDr", "tomo-relion-refinement-NEWr"
+        ext = os.path.join(proj, old_x)
+        ref = os.path.join(proj, old_r)
+        write(os.path.join(ext, "relion", "matching_optimisation_set.star"),
+              "data_\n\n_rlnTomoParticlesFile   %s_particles_with_priors.star\n"
+              "_rlnTomoTomogramsFile   %s_tomograms.star\n" % (old_x, old_x))
+        write(os.path.join(ext, "relion", old_x + "_tomograms.star"), "data_global\n")
+        job = os.path.join(ref, "relion", "Refine3D", "job001")
+        write(os.path.join(job, "run_optimisation_set.star"),
+              "data_\n\n_rlnTomoParticlesFile   Refine3D/job001/run_data.star\n"
+              "_rlnTomoTomogramsFile   ../../%s/relion/%s_tomograms.star\n" % (old_x, old_x))
+        write(os.path.join(job, "run_it001_optimiser.star"),
+              "_rlnTomoTomogramsFile %s/relion/%s_tomograms.star\n" % (os.path.realpath(ext), old_x))
+        record = '{"path": "%s/run_class001.mrc", "inode": 1}\n' % os.path.realpath(job)
+        write(os.path.join(job, "refinement_state.json"), record)
+        # A big particle table is copied as it is.
+        big = "# %s\n" % old_x + "x" * (bundle.STAR_REWRITE_MAX + 1)
+        write(os.path.join(job, "run_data.star"), big)
+        # A STAR file outside relion/ is not Relion metadata.
+        write(os.path.join(ext, "other", "list.star"), old_x + "\n")
+
+        copy = os.path.join(self.tmp, "copy")
+        new_ext, new_ref = os.path.join(copy, new_x), os.path.join(copy, new_r)
+        run({
+            "mode": "full",
+            "jobs": [
+                {"src": ext, "dst": new_ext, "oldDirName": old_x, "newDirName": new_x},
+                {"src": ref, "dst": new_ref, "oldDirName": old_r, "newDirName": new_r},
+            ],
+            "pathRewrites": [
+                {"old": ext, "new": new_ext},
+                {"old": ref, "new": new_ref},
+                {"old": proj, "new": copy},
+            ],
+        }, os.path.join(self.tmp, "progress.json"))
+
+        def read(*parts):
+            with open(os.path.join(*parts), encoding="utf-8") as handle:
+                return handle.read()
+
+        matching = read(new_ext, "relion", "matching_optimisation_set.star")
+        self.assertIn(new_x + "_particles_with_priors.star", matching)
+        self.assertNotIn(old_x, matching)
+        new_job = os.path.join(new_ref, "relion", "Refine3D", "job001")
+        ios = read(new_job, "run_optimisation_set.star")
+        self.assertIn("../../%s/relion/%s_tomograms.star" % (new_x, new_x), ios)
+        # an absolute member written through the resolved path (/fastrs) follows too
+        optimiser = read(new_job, "run_it001_optimiser.star")
+        self.assertIn("%s/relion/%s_tomograms.star" % (new_ext, new_x), optimiser)
+        self.assertNotIn(old_x, optimiser)
+        self.assertEqual(read(new_job, "refinement_state.json"), record)
+        self.assertEqual(read(new_job, "run_data.star"), big)
+        self.assertEqual(read(new_ext, "other", "list.star"), old_x + "\n")
+
+    def test_realpath_of_a_rewrite_is_rewritten_too(self):
+        real = os.path.join(self.tmp, "real", "project")
+        os.makedirs(real)
+        alias = os.path.join(self.tmp, "alias")
+        os.symlink(os.path.join(self.tmp, "real"), alias)
+        pairs = bundle.rewrites_of({"pathRewrites": [
+            {"old": os.path.join(alias, "project"), "new": "/new/project"},
+        ]})
+        self.assertIn((os.path.join(alias, "project"), "/new/project"), pairs)
+        self.assertIn((os.path.realpath(real), "/new/project"), pairs)
+
     def test_light_mode_skips_volumes_and_keeps_previews(self):
         src = os.path.join(self.tmp, "job-old")
         os.makedirs(os.path.join(src, "mrc"))
