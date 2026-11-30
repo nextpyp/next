@@ -100,7 +100,11 @@ class TomographyRelionClass3dNode(
 				)
 				add(TomographyRelionClass3dArgs::filterCombo, HiddenString())
 
-				add(TomographyRelionClass3dArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
+				add(TomographyRelionClass3dArgs::values, RelionReference.install(
+					ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir),
+					pypArgs,
+					upstreamNode
+				))
 			}
 
 			val mapper = ArgsMapper<TomographyRelionClass3dArgs>(

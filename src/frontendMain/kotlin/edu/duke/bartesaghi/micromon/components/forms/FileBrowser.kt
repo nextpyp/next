@@ -190,6 +190,8 @@ open class FileBrowser(
 					loadMetadata(it, null)
 				}
 				clearPreview()
+				// a link still resolving is no longer the one wanted
+				lastClicked = null
 				onEmptyClick(currentFolder)
 			}
 			location.onEnter {
@@ -419,8 +421,9 @@ open class FileBrowser(
 					val wasFile = entry.type == FileBrowserType.File
 					entry.file = file
 
-					// a link only says what it points to now: if that's a file, and still the one wanted, show it
+					// a link only says what it points to now: if that's a file, and still the one wanted, pick and show it
 					if (!wasFile && entry.type == FileBrowserType.File && lastClicked === entry && currentFolder === folder) {
+						onLinkResolved(entry)
 						showPreview(entry)
 					}
 
@@ -491,6 +494,8 @@ open class FileBrowser(
 		open fun onEmptyClick(folder: Folder?) {}
 		open fun onEntryClick(elem: EntryElement) {}
 		open fun onEntryDblClick(elem: EntryElement) {}
+		/** A clicked link turned out to point to a file. Links are listed as links, so the click itself couldn't pick it. */
+		open fun onLinkResolved(elem: EntryElement) {}
 	}
 
 	private inner class FileUI(
@@ -592,6 +597,17 @@ open class FileBrowser(
 		// the preview follows the selection: clicking the selected file again clears both
 		override fun previewOnClick(entry: EntryElement): Boolean =
 			entry.selected
+
+		// Relion maps in frealign/maps are links: select one once it is known to be a file (issue 152)
+		override fun onLinkResolved(elem: EntryElement) {
+			(win as Component).batch {
+				for (e in elem.folder.entries) {
+					e.selected = e === elem
+				}
+			}
+			task.file = elem.path
+			okButton.enabled = true
+		}
 	}
 
 	private inner class FolderUI(

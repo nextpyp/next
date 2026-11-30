@@ -103,7 +103,11 @@ class TomographyRelionRefinementNode(
 				)
 				add(TomographyRelionRefinementArgs::filterCombo, HiddenString())
 
-				add(TomographyRelionRefinementArgs::values, ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir))
+				add(TomographyRelionRefinementArgs::values, RelionReference.install(
+					ArgsForm(pypArgs, listOf(upstreamNode), enabled, config.configId, currentJobDir = currentJobDir),
+					pypArgs,
+					upstreamNode
+				))
 			}
 
 			// use the none filter option for the particles name in the form,
