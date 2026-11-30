@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleParticlesEvalNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import org.bson.conversions.Bson
 
@@ -80,9 +81,6 @@ class SingleParticleParticlesEvalJob(
 
 		val project = projectOrThrow()
 
-		// clear caches
-		wwwDir.recreate()
-
 		// get the input model job
 		inModel?.resolveJob<Job>()
 			?: throw IllegalStateException("no model input configured")
@@ -90,6 +88,14 @@ class SingleParticleParticlesEvalJob(
 		// build the args for PYP
 		val pypArgs = launchArgValues()
 		pypArgs.dataMode = "spr"
+
+		// without a model pyp would skip picking and still end green
+		(pypArgs["detect2d_nn", "ref"] as? String)
+			?.takeIf { it.isNotBlank() }
+			?: throw ServiceException("Choose a 'Trained model (*.training)' before running Particle picking (eval)")
+
+		// clear caches
+		wwwDir.recreate()
 
 		Pyp.pyp.launch(project, runId, pypArgs, "Launch", "pyp_launch")
 

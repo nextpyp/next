@@ -6,6 +6,7 @@ import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.SingleParticleParticlesTrainNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.*
 import edu.duke.bartesaghi.micromon.services.*
+import io.kvision.remote.ServiceException
 import org.bson.Document
 import org.bson.conversions.Bson
 
@@ -78,6 +79,8 @@ class SingleParticleParticlesTrainJob(
 
 		val project = projectOrThrow()
 		val newestArgs = args.newestOrThrow().args
+		val particlesName = newestArgs.particlesName
+			?: throw ServiceException("Select a list of particles for training: 'Select list of particles' is '(None)'")
 
 		// clear caches
 		wwwDir.recreate()
@@ -88,9 +91,8 @@ class SingleParticleParticlesTrainJob(
 		// write out the selected particles list from the upstream job, so we can use them for training
 		// resolve the list by name directly (not via manualParticlesList) so auto (pyp-picked) lists are exported too
 		ParticlesJobs.clear(project.osUsername, dir)
-		newestArgs.particlesName
-			?.let { Database.instance.particleLists.getOrThrow(upstreamJob.idOrThrow, it) }
-			?.let { ParticlesJobs.writeSingleParticle(project.osUsername, upstreamJob, dir, it) }
+		val particlesList = Database.instance.particleLists.getOrThrow(upstreamJob.idOrThrow, particlesName)
+		ParticlesJobs.writeSingleParticle(project.osUsername, upstreamJob, dir, particlesList)
 
 		// build the args for PYP
 		val pypArgs = launchArgValues()
