@@ -255,6 +255,16 @@ class TomographyRawDataNode(
 				syncScopeBanner()
 			}
 
+			// Run stays off while the sources would import no tilt-series (the Grouping tab turns red)
+			groupingTab.hasMissingRequired = { groupingInput.groupingProblem() != null }
+			// a Run problem, not an extraValid one, so autosave keeps saving a pattern being fixed
+			argsForm.extraProblems = { listOfNotNull(groupingInput.groupingProblem()) }
+			val groupingWatchers = ArrayList<() -> Unit>()
+			groupingInput.onGroupingStateChange = {
+				argsForm.refreshParameterTabValidationStyles()
+				groupingWatchers.forEach { it() }
+			}
+
 			groupingInput.refreshFromSources()
 			syncScopeBanner()
 
@@ -264,9 +274,12 @@ class TomographyRawDataNode(
 					args,
 					saveAndRun = saveAndRun,
 					extraValid = { dataPathsInput.isValid },
-					validityWatchers = listOf { update ->
-						wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput, update)
-					},
+					validityWatchers = listOf(
+						{ update ->
+							wireSourcesTabValidation(argsForm, sourcesTab, dataPathsInput, update)
+						},
+						{ update -> groupingWatchers.add(update) },
+					),
 				) { formValues, runAfterSave ->
 					if (dataPathsInput.value.isEmpty()) {
 						Toast.error("Add at least one path or wildcard pattern.")

@@ -62,6 +62,12 @@ class ArgsForm(
 
 	var onValuesChange: (() -> Unit)? = null
 
+	/**
+	 * Reasons outside the parameters that keep Run off, such as an import whose sources
+	 * group into no tilt-series. Autosave ignores them; Run and Save and Run don't.
+	 */
+	var extraProblems: () -> List<String> = { emptyList() }
+
 	fun areRequiredArgsSpecified(): Boolean =
 		(input as Input).areRequiredArgsSpecified()
 

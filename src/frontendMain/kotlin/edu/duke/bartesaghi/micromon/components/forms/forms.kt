@@ -260,13 +260,14 @@ fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boole
  */
 fun <T:Any> FormPanel<T>.submitProblems(extraValid: ExtraCanSubmit = { true }): List<String> {
 	val problems = ArrayList<String>()
-	val missing = form.fields.values
-		.filterIsInstance<ArgsForm>()
+	val argsForms = form.fields.values.filterIsInstance<ArgsForm>()
+	val missing = argsForms
 		.flatMap { it.missingRequiredArgNames() }
 		.distinct()
 	if (missing.isNotEmpty()) {
 		problems.add("Missing: ${missing.joinToString(", ")}")
 	}
+	problems.addAll(argsForms.flatMap { it.extraProblems() })
 	if (!extraValid()) {
 		problems.add("Check the inputs on the highlighted tab")
 	}
@@ -353,8 +354,11 @@ fun <T : Any> FormPanel<T>.prepareForSave(extraValid: ExtraCanSubmit = { true })
 		}
 	}
 
+	val otherProblems = form.fields.values.filterIsInstance<ArgsForm>().flatMap { it.extraProblems() }
 	if (missing.isNotEmpty()) {
 		Toast.error("Missing required parameters:\n${missing.distinct().joinToString("\n")}")
+	} else if (otherProblems.isNotEmpty()) {
+		Toast.error(otherProblems.joinToString("\n"))
 	} else {
 		Toast.error("Please fill in all required fields before saving")
 	}

@@ -47,6 +47,8 @@ class MovieGroupingInput(
 	/** Fired whenever mdoc preview state changes (for the Microscope-tab banner). */
 	var onMdocPreviewStateChange: (() -> Unit)? = null
 	var dataPathsProvider: () -> List<DataPathEntry> = { emptyList() }
+	/** Fired after the grouping is recomputed, so Run can follow [groupingProblem]. */
+	var onGroupingStateChange: (() -> Unit)? = null
 
 	var noFrames: Boolean = initialNoFrames
 		private set
@@ -66,6 +68,7 @@ class MovieGroupingInput(
 
 	private var movieNames = emptyList<String>()
 	private var filesTruncated = false
+	private var filesListing = false
 	private var mdocPreview: MdocPreview? = null
 	private var mdocPreviewLoading = false
 	private var mdocPreviewError: String? = null
@@ -255,6 +258,7 @@ class MovieGroupingInput(
 
 	private fun scheduleFileRefresh() {
 		listJob?.cancel()
+		filesListing = true
 		listJob = AppScope.launch {
 			delay(200)
 			val names = ArrayList<String>()
@@ -273,6 +277,7 @@ class MovieGroupingInput(
 			}
 			movieNames = names
 			filesTruncated = truncated
+			filesListing = false
 			if (annotateFile == null || annotateFile !in movieNames) {
 				annotateFile = movieNames.firstOrNull()
 			}
@@ -462,6 +467,55 @@ class MovieGroupingInput(
 	 * whose menu lives in document.body) is never destroyed while the user is interacting with it.
 	 */
 	private fun renderModeBody() {
+		try {
+			renderModeBodyContent()
+		} finally {
+			onGroupingStateChange?.invoke()
+		}
+	}
+
+	/**
+	 * Why these sources would import no tilt-series, or null when they would import some or it
+	 * isn't known yet (no paths, a listing or mdoc preview still loading, or stacks without frames).
+	 * A truncated file listing only shows part of the movies, so it warns in the Totals strip
+	 * but never blocks Run.
+	 */
+	fun groupingProblem(): String? {
+		if (noFrames) {
+			return null
+		}
+		if (dataPathsProvider().none { it.path.isNotBlank() || !it.mdoc.isNullOrBlank() }) {
+			return null
+		}
+		return if (effectiveSource() == "pattern") {
+			if (filesListing || filesTruncated || movieNames.isEmpty()) {
+				return null
+			}
+			val preview = previewMoviePattern(movieNames, pattern, filesTruncated, currentTiltScheme())
+			if (preview.groups.isEmpty()) {
+				"The movie pattern groups the movies into 0 tilt series"
+			} else {
+				null
+			}
+		} else {
+			if (mdocPreviewLoading || mdocPreviewError != null) {
+				return null
+			}
+			val preview = mdocPreview
+				?: return null
+			val seriesCount = when (preview.layout) {
+				"one-per-series" -> preview.mdocCount
+				else -> preview.series.size
+			}
+			if (seriesCount == 0) {
+				"The mdoc files describe 0 tilt series"
+			} else {
+				null
+			}
+		}
+	}
+
+	private fun renderModeBodyContent() {
 		if (noFrames != shellNoFrames || hasMdocPaths() != shellHasMdocPaths) {
 			renderBody()
 			return
