@@ -1246,11 +1246,13 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 
 	private var panelOpen = true
 	private var jobsLoading = false
-	private val statusFilters = mutableSetOf(RunStatus.Waiting, RunStatus.Running)
+	// failed daemons are listed by default, so a session whose jobs all failed does not look idle
+	private val statusFilters = mutableSetOf(RunStatus.Waiting, RunStatus.Running, RunStatus.Failed)
 	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
 	private val filterPills = LinkedHashMap<RunStatus?, Span>()
 	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
-	private val filterStorageKey = "sessionJobsMonitor.statusFilter:${session?.sessionId ?: "new"}"
+	// v2: resets the filters saved with the old default (Waiting + Running) once
+	private val filterStorageKey = "sessionJobsMonitor.statusFilter.v2:${session?.sessionId ?: "new"}"
 
 	private lateinit var headerElem: Div
 

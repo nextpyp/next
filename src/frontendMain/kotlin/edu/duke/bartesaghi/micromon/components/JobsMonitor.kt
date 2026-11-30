@@ -1169,15 +1169,16 @@ class JobsMonitor(
 	/** an older-runs fetch is in progress */
 	private var olderRunsLoading = false
 
-	/** active status filters; empty = show all. null jobFilter = no block focus */
-	private val statusFilters = mutableSetOf(RunStatus.Running)
+	/** active status filters; empty = show all, the default, so finished and failed runs stay listed. null jobFilter = no block focus */
+	private val statusFilters = mutableSetOf<RunStatus>()
 	/** Selected block jobIds; null/empty means show every block. HashSet for O(1) membership. */
 	private var jobFilter: Set<String>? = null
 	/** the filter options offered by the header badges */
 	private val filterStatuses = listOf<RunStatus?>(null, RunStatus.Waiting, RunStatus.Running, RunStatus.Succeeded, RunStatus.Failed, RunStatus.Canceled)
 	private val filterPills = LinkedHashMap<RunStatus?, Span>()
 	private val filterPillCounts = LinkedHashMap<RunStatus?, Span>()
-	private val filterStorageKey = "jobsMonitor.statusFilter:${project.owner.id}/${project.projectId}"
+	// v2: the old default (Running only) was saved per project, so a new key resets every saved filter once
+	private val filterStorageKey = "jobsMonitor.statusFilter.v2:${project.owner.id}/${project.projectId}"
 	private val panelOpenStorageKey = "jobsMonitor.panelOpen:${project.owner.id}/${project.projectId}"
 
 	private lateinit var headerElem: Div
