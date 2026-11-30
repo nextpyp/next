@@ -606,8 +606,19 @@ interface Cluster {
 				}
 
 				// send events to listeners
+				// an array job ends as the worst of its elements, not as the element that happened to end last
+				val endType =
+					if (progress != null) {
+						when {
+							progress.numFailed > 0 -> ClusterJobResultType.Failure
+							progress.numCanceled > 0 || log.wasCanceled() -> ClusterJobResultType.Canceled
+							else -> ClusterJobResultType.Success
+						}
+					} else {
+						result.type
+					}
 				ClusterJob.notifyListeners { listener ->
-					listener.onEnd(clusterJob.ownerId, clusterJobId, result.type)
+					listener.onEnd(clusterJob.ownerId, clusterJobId, endType)
 				}
 
 				// cleanup remote files, eventually
@@ -640,45 +651,36 @@ interface Cluster {
 					|| log?.result?.type == ClusterJobResultType.Canceled
 			}
 
-		private fun ownerResultType(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): ClusterJobResultType {
-			val endedJobsAndLogs = jobs
-				.mapNotNull { job -> logs[job]?.let { job to it } }
-				.filter { (_, log) -> isTerminalClusterJob(log) }
-
-			val lastJobAndLog = endedJobsAndLogs
-				.maxByOrNull { (_, log) ->
-					log.history
-						.filter { isTerminalClusterJob(log) }
-						.maxOfOrNull { it.timestamp }
-						?: Instant.EPOCH.toEpochMilli()
-				}
-
-			return lastJobAndLog
-				?.let { (job, log) ->
-					val arraySize = job.commands.arraySize
-					if (arraySize != null) {
-						(1 .. arraySize)
-							.map { i ->
-								job.getLog(i)
-									?.result
-									?.type
-									?: ClusterJobResultType.Failure
-							}
-							.reduceOrNull { acc, t ->
-								when (acc) {
-									ClusterJobResultType.Success -> when (t) {
-										ClusterJobResultType.Success -> acc
-										else -> t
-									}
-									else -> acc
-								}
-							}
+		/**
+		 * The ending of one cluster job: for an array job, the worst ending of its elements.
+		 * An element with no result failed, unless the job was stopped before it could run.
+		 */
+		private fun clusterJobResultType(job: ClusterJob, log: ClusterJob.Log): ClusterJobResultType {
+			val arraySize = job.commands.arraySize
+				?: return log.result?.type ?: log.resultTypeFromHistory()
+			return worstResultType((1 .. arraySize).map { i ->
+				val elementLog = job.getLog(i)
+				elementLog?.result?.type
+					?: if (log.wasCanceled() || elementLog?.wasCanceled() == true) {
+						ClusterJobResultType.Canceled
 					} else {
-						log.result?.type
+						ClusterJobResultType.Failure
 					}
-				}
-				?: ClusterJobResultType.Failure
+			}) ?: log.resultTypeFromHistory()
 		}
+
+		/**
+		 * The ending of an owner (a block run, say) from all its ended cluster jobs, not the last one only:
+		 * a split whose tasks all failed fails the run, even when the merge after it ended cleanly or was stopped.
+		 */
+		private fun ownerResultType(jobs: List<ClusterJob>, logs: Map<ClusterJob, ClusterJob.Log?>): ClusterJobResultType =
+			worstResultType(
+				jobs.mapNotNull { job ->
+					logs[job]
+						?.takeIf { isTerminalClusterJob(it) }
+						?.let { clusterJobResultType(job, it) }
+				}
+			) ?: ClusterJobResultType.Failure
 
 		/**
 		 * Notifies [ownerListener] when every cluster job for [ownerId] has reached a terminal state.

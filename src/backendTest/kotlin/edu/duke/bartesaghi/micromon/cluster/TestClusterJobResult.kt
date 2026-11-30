@@ -92,6 +92,23 @@ class TestClusterJobResult : DescribeSpec({
 		}
 	}
 
+	describe("worstResultType") {
+
+		it("fails a run whose split failed although its merge ended last and cleanly") {
+			worstResultType(listOf(ClusterJobResultType.Success, ClusterJobResultType.Failure, ClusterJobResultType.Success)) shouldBe ClusterJobResultType.Failure
+			worstResultType(listOf(ClusterJobResultType.Failure, ClusterJobResultType.Canceled)) shouldBe ClusterJobResultType.Failure
+		}
+
+		it("cancels a run with a canceled job and no failed one") {
+			worstResultType(listOf(ClusterJobResultType.Success, ClusterJobResultType.Canceled)) shouldBe ClusterJobResultType.Canceled
+		}
+
+		it("succeeds only when every job succeeded") {
+			worstResultType(listOf(ClusterJobResultType.Success, ClusterJobResultType.Success)) shouldBe ClusterJobResultType.Success
+			worstResultType(emptyList()) shouldBe null
+		}
+	}
+
 	describe("Log.runStatus") {
 
 		fun endedArray(started: Int, ended: Int, canceled: Int, failed: Int, vararg history: ClusterJob.Status) =

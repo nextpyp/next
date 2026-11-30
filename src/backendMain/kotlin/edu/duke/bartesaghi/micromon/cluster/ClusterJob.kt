@@ -947,3 +947,13 @@ class ClusterJob(
 		val logDir get() = Config.instance.web.sharedDir.resolve("log")
 	}
 }
+
+
+/** Failure before Canceled before Success; null for no endings at all. */
+fun worstResultType(types: Collection<ClusterJobResultType>): ClusterJobResultType? =
+	when {
+		types.isEmpty() -> null
+		ClusterJobResultType.Failure in types -> ClusterJobResultType.Failure
+		ClusterJobResultType.Canceled in types -> ClusterJobResultType.Canceled
+		else -> ClusterJobResultType.Success
+	}
