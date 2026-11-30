@@ -30,7 +30,7 @@ object ImportDataOptions {
 		),
 		"sp-merge" to ImportDataOptionInfo(
 			title = "From nextPYP",
-			description = "Import from existing nextPYP sessions or projects.",
+			description = "Import micrographs (without particles) from existing nextPYP sessions or projects. Use From nextPYP (particles) to bring particles.",
 			icon = "fas fa-object-group"
 		),
 		"sp-merge-particles" to ImportDataOptionInfo(
@@ -60,7 +60,7 @@ object ImportDataOptions {
 		),
 		"tomo-merge" to ImportDataOptionInfo(
 			title = "From nextPYP",
-			description = "Import from existing nextPYP sessions or projects.",
+			description = "Import tilt-series (without particles) from existing nextPYP sessions or projects. Use From nextPYP (particles) to bring particles.",
 			icon = "fas fa-object-group"
 		),
 		"tomo-merge-particles" to ImportDataOptionInfo(

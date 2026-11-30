@@ -169,12 +169,11 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 									TomographyMergeSourceType.Preprocessing,
 									job.idOrThrow
 								).encode()
-								val (numTiltSeries, numParticles) = sourceCounts(job.idOrThrow)
+								val numTiltSeries = sourceTiltSeries(job.idOrThrow)
 								MergeSourceOption(
 									value = value,
 									text = "${job.baseConfig.name}: $fullLabel",
-									numTiltSeries = numTiltSeries,
-									numParticles = numParticles
+									numTiltSeries = numTiltSeries
 								)
 							}
 					}
@@ -189,12 +188,11 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 					.filter { it.newestNumberedName?.lowercase()?.contains(normalizedSearch) == true }
 					.map { session ->
 						val value = TomographyMergeDataSource(TomographyMergeSourceType.Session, session.sessionId).encode()
-						val (numTiltSeries, numParticles) = sourceCounts(session.sessionId)
+						val numTiltSeries = sourceTiltSeries(session.sessionId)
 						MergeSourceOption(
 							value = value,
 							text = "Session: ${session.newestNumberedName ?: "(unnamed session)"}",
-							numTiltSeries = numTiltSeries,
-							numParticles = numParticles
+							numTiltSeries = numTiltSeries
 						)
 					}
 					.toList()
@@ -209,9 +207,10 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 			.take(MERGE_SOURCE_SEARCH_LIMIT)
 	}
 
-	private fun sourceCounts(ownerId: String): Pair<Long, Long> =
-		Database.instance.tiltSeries.count(ownerId) to
-			Database.instance.particles.countAllParticles(ownerId, ParticlesList.AutoParticles)
+	// pyp drops the particles of a "From nextPYP" import (see PARTICLE_FREE_IMPORT_BLOCKS),
+	// so a source shows only its tilt-series; "From nextPYP (particles)" is the import that carries them
+	private fun sourceTiltSeries(ownerId: String): Long =
+		Database.instance.tiltSeries.count(ownerId)
 
 	private fun validateSources(user: User, userId: String, projectId: String, sources: List<TomographyMergeDataSource>) {
 		if (sources.isEmpty()) {
@@ -242,12 +241,11 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 						MergeSourceOption(value, "Session: (unknown)")
 					} else {
 						val name = Session.fromDoc(sessionDoc).data(user).numberedName
-						val (numTiltSeries, numParticles) = sourceCounts(source.id)
+						val numTiltSeries = sourceTiltSeries(source.id)
 						MergeSourceOption(
 							value = value,
 							text = "Session: $name",
-							numTiltSeries = numTiltSeries,
-							numParticles = numParticles
+							numTiltSeries = numTiltSeries
 						)
 					}
 				}
@@ -265,12 +263,11 @@ actual class TomographyMergeDataService : ITomographyMergeDataService, Service {
 							} else {
 								label
 							}
-							val (numTiltSeries, numParticles) = sourceCounts(job.idOrThrow)
+							val numTiltSeries = sourceTiltSeries(job.idOrThrow)
 							MergeSourceOption(
 								value = value,
 								text = "${job.baseConfig.name}: $fullLabel",
-								numTiltSeries = numTiltSeries,
-								numParticles = numParticles
+								numTiltSeries = numTiltSeries
 							)
 						} catch (_: Throwable) {
 							MergeSourceOption(value, "Block: (unknown)")

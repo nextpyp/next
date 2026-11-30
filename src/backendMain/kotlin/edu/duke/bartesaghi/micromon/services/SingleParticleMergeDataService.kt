@@ -159,12 +159,11 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 									SingleParticleMergeSourceType.Preprocessing,
 									job.idOrThrow
 								).encode()
-								val (numMicrographs, numParticles) = sourceCounts(job.idOrThrow)
+								val numMicrographs = sourceMicrographs(job.idOrThrow)
 								MergeSourceOption(
 									value = value,
 									text = "Pre-processing: $fullLabel",
-									numMicrographs = numMicrographs,
-									numParticles = numParticles
+									numMicrographs = numMicrographs
 								)
 							}
 					}
@@ -179,12 +178,11 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 					.filter { it.newestNumberedName?.lowercase()?.contains(normalizedSearch) == true }
 					.map { session ->
 						val value = SingleParticleMergeDataSource(SingleParticleMergeSourceType.Session, session.sessionId).encode()
-						val (numMicrographs, numParticles) = sourceCounts(session.sessionId)
+						val numMicrographs = sourceMicrographs(session.sessionId)
 						MergeSourceOption(
 							value = value,
 							text = "Session: ${session.newestNumberedName ?: "(unnamed session)"}",
-							numMicrographs = numMicrographs,
-							numParticles = numParticles
+							numMicrographs = numMicrographs
 						)
 					}
 					.toList()
@@ -199,9 +197,10 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 			.take(MERGE_SOURCE_SEARCH_LIMIT)
 	}
 
-	private fun sourceCounts(ownerId: String): Pair<Long, Long> =
-		Database.instance.micrographs.count(ownerId) to
-			Database.instance.particles.countAllParticles(ownerId, ParticlesList.AutoParticles)
+	// pyp drops the particles of a "From nextPYP" import (see PARTICLE_FREE_IMPORT_BLOCKS),
+	// so a source shows only its micrographs; "From nextPYP (particles)" is the import that carries them
+	private fun sourceMicrographs(ownerId: String): Long =
+		Database.instance.micrographs.count(ownerId)
 
 	private fun validateSources(user: User, userId: String, projectId: String, sources: List<SingleParticleMergeDataSource>) {
 		if (sources.isEmpty()) {
@@ -232,12 +231,11 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 						MergeSourceOption(value, "Session: (unknown)")
 					} else {
 						val name = Session.fromDoc(sessionDoc).data(user).numberedName
-						val (numMicrographs, numParticles) = sourceCounts(source.id)
+						val numMicrographs = sourceMicrographs(source.id)
 						MergeSourceOption(
 							value = value,
 							text = "Session: $name",
-							numMicrographs = numMicrographs,
-							numParticles = numParticles
+							numMicrographs = numMicrographs
 						)
 					}
 				}
@@ -255,12 +253,11 @@ actual class SingleParticleMergeDataService : ISingleParticleMergeDataService, S
 							} else {
 								label
 							}
-							val (numMicrographs, numParticles) = sourceCounts(job.idOrThrow)
+							val numMicrographs = sourceMicrographs(job.idOrThrow)
 							MergeSourceOption(
 								value = value,
 								text = "Pre-processing: $fullLabel",
-								numMicrographs = numMicrographs,
-								numParticles = numParticles
+								numMicrographs = numMicrographs
 							)
 						} catch (_: Throwable) {
 							MergeSourceOption(value, "Pre-processing: (unknown)")

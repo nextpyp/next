@@ -170,7 +170,12 @@ class SingleParticleMergeDataNode(
 					text("${job.numMicrographs.formatWithDigitGroupsSeparator()} micrograph(s)")
 				}
 				div {
-					text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s)")
+					// "From nextPYP" imports are particle-free by design, so a zero here is not a failure
+					if (job.numParticles > 0) {
+						text("${job.numParticles.formatWithDigitGroupsSeparator()} particle(s)")
+					} else {
+						text("particles not imported")
+					}
 				}
 			}
 		}
