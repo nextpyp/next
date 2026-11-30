@@ -88,6 +88,8 @@ class MovieGroupingInput(
 	private var mdocJob: Job? = null
 	private var mdocScopeJob: Job? = null
 	private var didAutoFillScope = false
+	/** mdoc paths seen at the last [refreshFromSources], null before the first call */
+	private var lastMdocPaths: List<String>? = null
 
 	private var currentScopePixel = initialScopePixel
 	private var currentScopeVoltage = initialScopeVoltage
@@ -143,9 +145,29 @@ class MovieGroupingInput(
 	}
 
 	fun refreshFromSources() {
+		switchToMdocIfNewlyGiven()
 		scheduleFileRefresh()
 		scheduleMdocScope()
 		scheduleMdocPreview()
+	}
+
+	/**
+	 * A newly given (or changed, non-empty) mdoc location means the tilt metadata should come
+	 * from those mdocs, so select "read from *.mdoc files"; otherwise the form keeps matching
+	 * filenames and reports every movie as unmatched. The user can switch back afterwards.
+	 * The first call only records the paths the form was opened with.
+	 */
+	private fun switchToMdocIfNewlyGiven() {
+		val paths = mdocPaths()
+		val previous = lastMdocPaths
+		lastMdocPaths = paths
+		if (previous == null || paths == previous || paths.isEmpty() || noFrames || source == "mdoc") {
+			return
+		}
+		source = "mdoc"
+		notifyChange()
+		// rebuild the whole body so the Movie metadata select shows the new choice
+		renderBody()
 	}
 
 	fun refreshMdocPreview() {
