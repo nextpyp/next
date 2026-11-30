@@ -386,7 +386,11 @@ class SBatch(val config: Config.Slurm) : Cluster {
 		val cancelReason = findSlurmCancel(out)
 
 		return if (cancelReason != null) {
-			ClusterJob.Result(ClusterJobResultType.Canceled, out, cancelReason.takeIf { it.isNotBlank() })
+			ClusterJob.Result(
+				slurmCancelResultType(cancelReason, clusterJob.stopRequested(arrayIndex)),
+				out,
+				cancelReason.takeIf { it.isNotBlank() }
+			)
 		} else {
 			ClusterJob.Result(ClusterJobResultType.Success, out)
 		}
@@ -413,6 +417,18 @@ fun findSlurmCancel(out: String?): String? =
 		?.groupValues
 		?.getOrNull(1)
 		?.trim()
+
+/**
+ * SLURM writes the same cancel line when it kills a job itself, e.g. "DUE TO TIME LIMIT", "DUE TO PREEMPTION"
+ * or "DUE TO NODE FAILURE": those are failures. Only a stop someone asked for (here, or with scancel,
+ * which gives no reason or a signal) is a cancel.
+ */
+fun slurmCancelResultType(reason: String, stopRequested: Boolean): ClusterJobResultType =
+	if (stopRequested || reason.isBlank() || reason.startsWith("DUE TO SIGNAL", ignoreCase = true)) {
+		ClusterJobResultType.Canceled
+	} else {
+		ClusterJobResultType.Failure
+	}
 
 private val slurmCancelPattern = Regex("""\*\*\* JOB \d+ ON \S+ CANCELLED AT \S+ ?(.*?) ?\*\*\*""")
 

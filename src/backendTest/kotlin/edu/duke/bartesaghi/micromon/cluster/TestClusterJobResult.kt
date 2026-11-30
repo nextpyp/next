@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.cluster
 
 import edu.duke.bartesaghi.micromon.RuntimeEnvironment
 import edu.duke.bartesaghi.micromon.cluster.slurm.findSlurmCancel
+import edu.duke.bartesaghi.micromon.cluster.slurm.slurmCancelResultType
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import io.kotest.core.annotation.EnabledIf
@@ -75,6 +76,28 @@ class TestClusterJobResult : DescribeSpec({
 		}
 	}
 
+	describe("slurmCancelResultType") {
+
+		fun typeOf(line: String, stopRequested: Boolean = false) =
+			slurmCancelResultType(findSlurmCancel(line)!!, stopRequested)
+
+		it("fails a job SLURM killed at its time limit, on preemption or on a node failure") {
+			typeOf("[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE TO TIME LIMIT ***") shouldBe ClusterJobResultType.Failure
+			typeOf("slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 DUE TO TIME LIMIT ***") shouldBe ClusterJobResultType.Failure
+			typeOf("[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE TO PREEMPTION ***") shouldBe ClusterJobResultType.Failure
+			typeOf("[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE TO NODE FAILURE ***") shouldBe ClusterJobResultType.Failure
+		}
+
+		it("cancels a job stopped with scancel, which gives a signal or no reason") {
+			typeOf("[2026-05-27T14:23:03.300] error: *** JOB 7935478 ON hpc-bartesaghi-ferc-u-x29-27 CANCELLED AT 2026-05-27T14:23:03 DUE to SIGNAL Terminated ***") shouldBe ClusterJobResultType.Canceled
+			typeOf("slurmstepd: error: *** JOB 937 ON localhost CANCELLED AT 2022-11-17T14:56:35 ***") shouldBe ClusterJobResultType.Canceled
+		}
+
+		it("cancels a job someone pressed Stop on, whatever the reason") {
+			typeOf("slurmstepd-mathpad: error: *** JOB 13 ON mathpad CANCELLED AT 2020-07-16T11:37:37 DUE TO TIME LIMIT ***", stopRequested = true) shouldBe ClusterJobResultType.Canceled
+		}
+	}
+
 	describe("applyCancelRequest") {
 
 		it("turns a clean end after a stop request into a cancel") {
@@ -85,6 +108,13 @@ class TestClusterJobResult : DescribeSpec({
 			ClusterJob.Result(type = ClusterJobResultType.Failure, out = "")
 				.applyCancelRequest(true)
 				.type shouldBe ClusterJobResultType.Failure
+		}
+
+		it("cancels a stopped job that exited nonzero without a cancel line") {
+			success("")
+				.applyCancelRequest(true)
+				.applyExitCode(143)
+				.type shouldBe ClusterJobResultType.Canceled
 		}
 
 		it("leaves a job nobody stopped alone") {

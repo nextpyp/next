@@ -401,6 +401,11 @@ class ClusterJob(
 	fun getLog(arrayId: Int? = null): Log? =
 		getLog(idOrThrow, arrayId)
 
+	/** Whether someone pressed Stop on this job: Stop pushes Canceling onto the base job, also for array jobs. */
+	fun stopRequested(arrayId: Int? = null): Boolean =
+		getLog()?.wasCanceled() == true
+			|| (arrayId != null && getLog(arrayId)?.wasCanceled() == true)
+
 	fun getLogOrThrow(arrayId: Int? = null): Log =
 		getLog(arrayId) ?: throw NoSuchElementException("no log for SLURM job $id")
 
@@ -552,10 +557,10 @@ class ClusterJob(
 
 		/**
 		 * A job that ended after someone asked to stop it was canceled, even when nothing in its output says so
-		 * and it exited cleanly. A failure recorded before stays a failure.
+		 * or it exited nonzero. Apply before [applyExitCode]. A failure its output or a failure report showed stays a failure.
 		 */
 		fun applyCancelRequest(cancelRequested: Boolean): Result =
-			if (cancelRequested && type == ClusterJobResultType.Success) {
+			if (cancelRequested && type != ClusterJobResultType.Failure) {
 				copy(type = ClusterJobResultType.Canceled)
 			} else {
 				this
@@ -957,3 +962,4 @@ fun worstResultType(types: Collection<ClusterJobResultType>): ClusterJobResultTy
 		ClusterJobResultType.Canceled in types -> ClusterJobResultType.Canceled
 		else -> ClusterJobResultType.Success
 	}
+

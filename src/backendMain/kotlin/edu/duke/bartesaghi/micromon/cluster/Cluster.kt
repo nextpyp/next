@@ -526,14 +526,12 @@ interface Cluster {
 			//       so do it before updating the database state
 			val result = instance.jobResult(clusterJob, arrayId)
 				// then apply any failure signals to the cluster job result
-				.applyExitCode(exitCode)
 				.applyOutputSignals()
 				.applyFailures(clusterJob, arrayId)
-				// Stop pushes Canceling onto the base job, also for array jobs
-				.applyCancelRequest(
-					clusterJob.getLog()?.wasCanceled() == true
-						|| (arrayId != null && clusterJob.getLog(arrayId)?.wasCanceled() == true)
-				)
+				// a job that ends after Stop was canceled, whatever its exit code (a SIGTERM exits nonzero),
+				// unless its output or a failure report already said it failed
+				.applyCancelRequest(clusterJob.stopRequested(arrayId))
+				.applyExitCode(exitCode)
 
 			// save the result to the database
 			Database.instance.cluster.log.update(clusterJobId, arrayId,
