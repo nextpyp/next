@@ -500,8 +500,10 @@ def rewrites_of(plan):
         if old:
             pairs.append((old, new))
             # pyp writes resolved paths: /fastrs/... where the website says
-            # /nfs/bartesaghilab/... (a symlink tree). Rewrite both forms.
-            real = os.path.realpath(old) if os.path.exists(old) else old
+            # /nfs/bartesaghilab/... (a symlink tree). Rewrite both forms. realpath
+            # is not strict: it still resolves the symlinked prefix of a source
+            # folder that was deleted after the export.
+            real = os.path.realpath(old)
             if real != old and all(real != pair[0] for pair in pairs):
                 pairs.append((real, new))
     pairs.sort(key=lambda pair: len(pair[0]), reverse=True)
@@ -785,16 +787,20 @@ def copy_tree(src, dst, rules, sources, path_rewrites, renames, progress):
 
 
 def rewrite_text(path, path_rewrites, renames):
+    # newline="" keeps every byte but the renamed text (CRLF, a lone CR).
     try:
-        with open(path, "r", encoding="utf-8", errors="surrogateescape") as handle:
+        with open(path, "r", encoding="utf-8", errors="surrogateescape", newline="") as handle:
             text = handle.read()
     except OSError:
         return
     rewritten = apply_pairs(apply_pairs(text, path_rewrites), renames)
     if rewritten == text:
         return
-    with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
+    partial = path + ".partial"
+    with open(partial, "w", encoding="utf-8", errors="surrogateescape", newline="") as handle:
         handle.write(rewritten)
+    shutil.copystat(path, partial, follow_symlinks=False)
+    os.replace(partial, path)
 
 
 def pbzip_threads():

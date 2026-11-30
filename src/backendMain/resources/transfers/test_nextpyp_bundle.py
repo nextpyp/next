@@ -172,6 +172,27 @@ class BundleTests(unittest.TestCase):
         self.assertIn((os.path.join(alias, "project"), "/new/project"), pairs)
         self.assertIn((os.path.realpath(real), "/new/project"), pairs)
 
+    def test_realpath_of_a_deleted_folder_is_rewritten_too(self):
+        # The source project was deleted after the export; its prefix is still a link.
+        os.makedirs(os.path.join(self.tmp, "real"))
+        alias = os.path.join(self.tmp, "alias")
+        os.symlink(os.path.join(self.tmp, "real"), alias)
+        gone = os.path.join(alias, "project", "block-old")
+        pairs = bundle.rewrites_of({"pathRewrites": [{"old": gone, "new": "/new/block"}]})
+        resolved = os.path.join(os.path.realpath(os.path.join(self.tmp, "real")), "project", "block-old")
+        self.assertIn((resolved, "/new/block"), pairs)
+
+    def test_rewrite_keeps_line_endings_and_mode(self):
+        path = os.path.join(self.tmp, "a.star")
+        with open(path, "wb") as handle:
+            handle.write(b"data_\r\n_rlnTomoTomogramsFile old_tomograms.star\r\nx\ry\n")
+        os.chmod(path, 0o640)
+        bundle.rewrite_text(path, [], [("old", "new")])
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), b"data_\r\n_rlnTomoTomogramsFile new_tomograms.star\r\nx\ry\n")
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o640)
+        self.assertFalse(os.path.exists(path + ".partial"))
+
     def test_light_mode_skips_volumes_and_keeps_previews(self):
         src = os.path.join(self.tmp, "job-old")
         os.makedirs(os.path.join(src, "mrc"))
