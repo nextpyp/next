@@ -1,6 +1,8 @@
 package edu.duke.bartesaghi.micromon.jobs
 
 import com.mongodb.client.model.Updates
+import edu.duke.bartesaghi.micromon.exists
+import edu.duke.bartesaghi.micromon.listFiles
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.mongo.getDocument
 import edu.duke.bartesaghi.micromon.nodes.TomographyFineRefinementNodeConfig
@@ -120,10 +122,35 @@ class TomographyFineRefinementJob(
 	}
 
 	fun diagramImageURL(): String =
-		latestReconstruction()?.let { rec ->
-			"kv/reconstructions/$idOrThrow/${rec.classNum}/${rec.iteration}/images/perParticleScores"
-		} ?: representativeImage()?.let { representativeImageUrl(it) }
+		reconstructionScoreImageURL()
+			?: tiltSeriesScoreImageURL()
+			?: representativeImage()?.let { representativeImageUrl(it) }
 			?: "img/placeholder/${ImageSize.Small.id}"
+
+	/** The reconstruction score plot, when this block wrote one. */
+	private fun reconstructionScoreImageURL(): String? {
+		val rec = latestReconstruction() ?: return null
+		val fragment = Reconstruction.filenameFragment(this, rec.classNum, rec.iteration)
+		val scores = dir.resolve("frealign").resolve("maps").resolve("${fragment}_scores.svgz")
+		if (!scores.exists()) {
+			return null
+		}
+		return "kv/reconstructions/$idOrThrow/${rec.classNum}/${rec.iteration}/images/perParticleScores"
+	}
+
+	/**
+	 * Particle filtering writes a score histogram per tilt series under csp/ and no
+	 * reconstruction score plot. Show one of those histograms on the project card.
+	 */
+	private fun tiltSeriesScoreImageURL(): String? {
+		val name = dir.resolve("csp").listFiles()
+			.map { it.fileName.toString() }
+			.filter { it.endsWith("_scores.svgz") }
+			.minOrNull()
+			?: return null
+		val dataId = name.removeSuffix("_scores.svgz")
+		return "kv/refinements/$idOrThrow/refinement/$dataId/scores"
+	}
 
 	override fun newestArgValues(): ArgValuesToml? =
 		args.newest()?.args?.values
