@@ -23,6 +23,7 @@ import io.kvision.form.text.TextInput
 import io.kvision.html.Button
 import io.kvision.html.Icon
 import io.kvision.html.Link
+import io.kvision.html.Span
 import io.kvision.html.div
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
@@ -249,17 +250,44 @@ typealias ExtraCanSubmit = () -> Boolean
 
 typealias ValidityWatcher = ((() -> Unit) -> Unit)
 
-fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boolean {
+fun <T:Any> FormPanel<T>.canSubmit(extraValid: ExtraCanSubmit = { true }): Boolean =
+	submitProblems(extraValid).isEmpty()
+
+/**
+ * Why the form can't be submitted yet, in words for the user, or empty when it can.
+ * Missing required fields are named; [extraValid] has no words of its own, so it points
+ * at the highlighted tab.
+ */
+fun <T:Any> FormPanel<T>.submitProblems(extraValid: ExtraCanSubmit = { true }): List<String> {
+	val problems = ArrayList<String>()
+	val missing = form.fields.values
+		.filterIsInstance<ArgsForm>()
+		.flatMap { it.missingRequiredArgNames() }
+		.distinct()
+	if (missing.isNotEmpty()) {
+		problems.add("Missing: ${missing.joinToString(", ")}")
+	}
 	if (!extraValid()) {
-		return false
+		problems.add("Check the inputs on the highlighted tab")
 	}
-	for (control in form.fields.values) {
-		if (control is ArgsForm && !control.areRequiredArgsSpecified()) {
-			return false
-		}
-	}
-	return true
+	return problems
 }
+
+/** The first [submitProblems] entry, with a count of the others, for a button title or label. */
+fun List<String>.firstProblemText(): String? =
+	when (size) {
+		0 -> null
+		1 -> first()
+		else -> "${first()} (+${size - 1} more)"
+	}
+
+private const val BLOCK_PAGE_RUN_REASON_CLASS = "block-page-run-reason"
+
+/** The line next to the block-page Run button that says why Run is off. */
+private fun runReasonLabel(button: Button): Span? =
+	(button.parent as? Container)
+		?.getChildren()
+		?.firstOrNull { it is Span && it.hasCssClass(BLOCK_PAGE_RUN_REASON_CLASS) } as? Span
 
 fun refreshArgIcon(icon: ArgIcon, isSpecified: Boolean, required: Boolean = true) {
 	icon.state = when {
@@ -460,6 +488,7 @@ internal fun updateBlockPageRunButton(
 		button.icon = "fas fa-stop"
 		button.addCssClass(BLOCK_PAGE_RUN_BTN_STOP_CLASS)
 		button.enabled = node.project.canWrite()
+		runReasonLabel(button)?.visible = false
 		button.title = if (stopping) {
 			"Click to send the stop signal again"
 		} else {
@@ -474,14 +503,20 @@ internal fun updateBlockPageRunButton(
 
 	if (form != null) {
 		val blocked = isInlineRunBlocked(node, form)
-		val valid = form.canSubmit(extraValid)
-		button.enabled = valid && !blocked
-		button.title = if (blocked) {
-			"Block is already up to date"
-		} else {
-			"Run this block with the current parameters"
+		val problem = form.submitProblems(extraValid).firstProblemText()
+		button.enabled = problem == null && !blocked
+		button.title = when {
+			blocked -> "Block is already up to date"
+			problem != null -> problem
+			else -> "Run this block with the current parameters"
+		}
+		runReasonLabel(button)?.let { label ->
+			label.content = problem.takeIf { !blocked }
+			label.title = label.content
+			label.visible = label.content != null
 		}
 	} else {
+		runReasonLabel(button)?.visible = false
 		val blocked = isInlineRunBlocked(node, form = null)
 		val loading = BlockArgsForm.refreshRunButtonHost != null
 		val canWrite = node?.project?.canWrite() == true
@@ -1186,13 +1221,22 @@ private fun <T:Any> registerFormActionButtonEnabled(
 ): () -> Unit {
 	fun update() {
 		val isBlocked = blocked()
+		val problem = if (requireValidForm) {
+			form.submitProblems(extraValid).firstProblemText()
+		} else {
+			null
+		}
 		val valid = if (requireValidForm) {
-			form.canSubmit(extraValid)
+			problem == null
 		} else {
 			extraValid()
 		}
 		button.enabled = valid && !isBlocked
-		button.title = if (isBlocked) blockedTitle else enabledTitle
+		button.title = when {
+			isBlocked -> blockedTitle
+			problem != null -> problem
+			else -> enabledTitle
+		}
 	}
 	update()
 	if (registerRefresher) {
@@ -1331,8 +1375,12 @@ fun <T:Any> registerInlineParametersRun(
 	val host = BlockArgsForm.runButtonHost ?: return
 	BlockArgsForm.refreshRunButtonHost = null
 	host.removeAll()
+	// the button stays the host's first child, which other code looks up
 	host.add(inlineRunActionButton(form, mapper, onDone, extraValid, validityWatchers))
+	host.add(Span(classes = setOf(BLOCK_PAGE_RUN_REASON_CLASS)).apply { visible = false })
 	host.visible = true
+	// the button's first refresh ran before it had a parent, so fill in the reason now
+	refreshFormActions(form)
 }
 
 /**

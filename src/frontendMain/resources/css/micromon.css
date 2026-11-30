@@ -25361,3 +25361,15 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 .missalign-training-table { margin-top: 16px; }
 .missalign-training-table table.missalign-loss td { padding: 2px 10px; }
 .missalign-training-table table.missalign-loss tr.header td { font-weight: bold; }
+
+/* why Run is off, left of the block-page Run button */
+.block-page-run-button-host .block-page-run-reason {
+	order: -1;
+	margin-right: 0.5rem;
+	max-width: 32ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.85rem;
+	color: #a94442;
+}
