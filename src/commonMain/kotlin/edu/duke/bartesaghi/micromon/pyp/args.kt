@@ -241,6 +241,9 @@ class Arg(
 
 		fun fullId(groupId: String, argId: String) =
 			"${groupId}_$argId"
+
+		/** The config ids of the sessions, which a `required` block list can name. */
+		val SESSION_CONFIG_IDS = setOf("stream_tomo", "stream_spr")
 	}
 
 	@Transient
@@ -293,10 +296,16 @@ class Arg(
 
 	/**
 	 * True when the argument is required in this block.
-	 * A form with no block (such as a session form) only counts arguments required in every block.
+	 * A form with no block is a session form: it counts arguments required in every block,
+	 * and those whose list names a session (stream_tomo, stream_spr). A session's arguments
+	 * only hold the tabs of its own kind, so naming either session is enough.
 	 */
 	fun isRequiredIn(blockId: String?): Boolean =
-		required && (requiredBlockIds == null || (blockId != null && blockId in requiredBlockIds))
+		required && when {
+			requiredBlockIds == null -> true
+			blockId == null -> requiredBlockIds.any { it in SESSION_CONFIG_IDS }
+			else -> blockId in requiredBlockIds
+		}
 
 	/**
 	 * A required argument counts only when this block shows it.
@@ -310,7 +319,14 @@ class Arg(
 		return isConditionMet(values, blockId, mutableSetOf())
 	}
 
-	private fun isConditionMet(values: ArgValues, blockId: String, seen: MutableSet<String>): Boolean {
+	/**
+	 * Like [isActivelyRequired], for a session: a form with no block, so only arguments
+	 * required in every block count, and only while their condition is met.
+	 */
+	fun isActivelyRequiredInSession(values: ArgValues): Boolean =
+		isRequiredIn(null) && isConditionMet(values, null, mutableSetOf())
+
+	private fun isConditionMet(values: ArgValues, blockId: String?, seen: MutableSet<String>): Boolean {
 		val condition = condition ?: return true
 		if (!seen.add(fullId)) {
 			return true

@@ -175,4 +175,51 @@ class TestArgConditions : FunSpec({
 		model.isActivelyRequired(values, "fine") shouldBe false
 		model.isRequiredIn(null) shouldBe false
 	}
+
+	test("a field required in a session counts there only while its condition is met") {
+		val args = Args.fromToml("""
+			|
+			|[blocks.stream_tomo]
+			|name = "Session"
+			|description = "session"
+			|tabs = [ "tomo_mem" ]
+			|
+			|[tabs.tomo_mem]
+			|_name = "Segmentation"
+			|_description = "segmentation"
+			|
+			|[tabs.tomo_mem.enable]
+			|name = "Segment"
+			|description = "segment"
+			|type = "bool"
+			|default = false
+			|
+			|[tabs.tomo_mem.method]
+			|name = "Method"
+			|description = "method"
+			|type = "enum"
+			|enum = { membrain="membrain", tardis_mem="tardis" }
+			|default = "membrain"
+			|condition = { arg="enable", value="true", skip_if_hidden=true }
+			|
+			|[tabs.tomo_mem.model]
+			|name = "Model"
+			|description = "model"
+			|type = "str"
+			|condition = { arg="method", value="membrain" }
+			|required = [ "stream_tomo", "tomo_segment_open" ]
+			|
+		""".trimMargin())
+		val values = ArgValues(args)
+		val model = args.argOrThrow("tomo_mem_model")
+
+		model.isRequiredIn(null) shouldBe true
+		model.isActivelyRequiredInSession(values) shouldBe false
+
+		values[args.argOrThrow("tomo_mem_enable")] = true
+		model.isActivelyRequiredInSession(values) shouldBe true
+
+		values[args.argOrThrow("tomo_mem_method")] = "tardis_mem"
+		model.isActivelyRequiredInSession(values) shouldBe false
+	}
 })
