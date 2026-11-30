@@ -91,6 +91,14 @@ object DiagramLayout {
 		return Node.Pos(pos.x, pos.y)
 	}
 
+	fun placeCopy(node: Node, others: Iterable<Node>, source: Node): Node.Pos {
+		val pos = DiagramPlacement.placeCopy(
+			occupied = others.filter { it !== node }.map { it.toBlock() },
+			source = source.toBlock(),
+		)
+		return Node.Pos(pos.x, pos.y)
+	}
+
 	/**
 	 * Translation that places [sources] as a rigid set against [occupied].
 	 * Apply the same (dx, dy) to every copy so relative positions stay put.

@@ -364,7 +364,11 @@ class ProjectBlockContext(
 							diagram.addLink(outPort.link(inPort))
 						}
 						diagram.update()
-						PendingBlockPlacement.enqueue(inNode.jobId, listOfNotNull(upstream?.node?.jobId))
+						PendingBlockPlacement.enqueue(
+							inNode.jobId,
+							upstreamJobIds = listOfNotNull(upstream?.node?.jobId),
+							copySourceJobId = node.jobId,
+						)
 						BlockPaths.go(project, inNode.jobId, BlockPageTab.Parameters)
 					} catch (_: TransferCancelled) {
 						// the copy dialog was closed

@@ -34,12 +34,13 @@ object PendingBlockPlacement {
 	data class Request(
 		val jobId: String,
 		val upstreamJobIds: List<String>,
+		val copySourceJobId: String?,
 	)
 
 	private val requests = ArrayList<Request>()
 
-	fun enqueue(jobId: String, upstreamJobIds: List<String> = emptyList()) {
-		requests.add(Request(jobId, upstreamJobIds))
+	fun enqueue(jobId: String, upstreamJobIds: List<String> = emptyList(), copySourceJobId: String? = null) {
+		requests.add(Request(jobId, upstreamJobIds, copySourceJobId))
 	}
 
 	fun consume(): List<Request> {
@@ -377,6 +378,10 @@ class Diagram(
 			DiagramLayout.placeNear(node, settledNodes(node), preferred),
 			onPlaced,
 		)
+	}
+
+	fun placeCopy(node: Node, source: Node) {
+		applyPlacement(node, DiagramLayout.placeCopy(node, settledNodes(node), source), onPlaced = null)
 	}
 
 	/**

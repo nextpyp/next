@@ -62,6 +62,36 @@ class TestDiagramPlacement : FunSpec({
 		pos.y shouldBe 50.0
 	}
 
+	test("copy starts just below the original even with open space near the top") {
+		val top = block(50.0, 80.0)
+		val original = block(65.0, 2_000.0, height = 420.0)
+		val pos = DiagramPlacement.placeCopy(occupied = listOf(top, original), source = original)
+
+		pos shouldBe DiagramPlacement.Pos(original.x, original.y + original.height + DiagramPlacement.V_GAP)
+	}
+
+	test("repeated copies fill nearby open space") {
+		val original = block(65.0, 2_000.0)
+		val firstY = original.y + h + DiagramPlacement.V_GAP
+		val firstCopy = block(original.x, firstY)
+		val second = DiagramPlacement.placeCopy(occupied = listOf(original, firstCopy), source = original)
+
+		second shouldBe DiagramPlacement.Pos(original.x, firstY + h + DiagramPlacement.V_GAP)
+		val secondCopy = block(second.x, second.y)
+		val third = DiagramPlacement.placeCopy(occupied = listOf(original, firstCopy, secondCopy), source = original)
+
+		third shouldBe DiagramPlacement.Pos(original.x + w + gap, firstY)
+	}
+
+	test("copy reserves room for an original larger than the default card") {
+		val original = block(65.0, 2_000.0, width = w + 80.0, height = h + 80.0)
+		val preferredY = original.y + original.height + DiagramPlacement.V_GAP
+		val blocker = block(original.x + w + 40.0, preferredY + h + 40.0)
+		val pos = DiagramPlacement.placeCopy(occupied = listOf(original, blocker), source = original)
+
+		pos shouldBe DiagramPlacement.Pos(blocker.x - gap - original.width, preferredY)
+	}
+
 	test("placeSet keeps relative offsets and sits to the right when free") {
 		val a = block(50.0, 80.0)
 		val b = block(50.0 + w + gap, 200.0)

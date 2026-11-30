@@ -641,9 +641,14 @@ class ProjectView(val project: ProjectData) : View {
 				fun placePending() {
 					for (request in pendingPlace) {
 						val node = diagram.findNode(request.jobId) ?: continue
-						val upstream = request.upstreamJobIds.mapNotNull { diagram.findNode(it) }
-							.ifEmpty { diagram.resolveUpstream(node) }
-						diagram.place(node, upstream)
+						val source = request.copySourceJobId?.let { diagram.findNode(it) }
+						if (source != null) {
+							diagram.placeCopy(node, source)
+						} else {
+							val upstream = request.upstreamJobIds.mapNotNull { diagram.findNode(it) }
+								.ifEmpty { diagram.resolveUpstream(node) }
+							diagram.place(node, upstream)
+						}
 					}
 				}
 
@@ -2239,6 +2244,7 @@ class ProjectView(val project: ProjectData) : View {
 			outNode: Node? = null,
 			outData: NodeConfig.Data? = null,
 			inData: NodeConfig.Data? = null,
+			copySource: Node? = null,
 		) {
 			wireEvents(inNode)
 			inNode.status = when (inNode.baseJob.isChanged()) {
@@ -2254,7 +2260,11 @@ class ProjectView(val project: ProjectData) : View {
 			}
 
 			diagram.update()
-			diagram.place(inNode, listOfNotNull(outNode))
+			if (copySource != null) {
+				diagram.placeCopy(inNode, copySource)
+			} else {
+				diagram.place(inNode, listOfNotNull(outNode))
+			}
 			refreshAllViews()
 		}
 
@@ -2310,7 +2320,10 @@ class ProjectView(val project: ProjectData) : View {
 						},
 						onTransfer = { showTransfer(it) },
 					)
-					addCreatedBlockToDiagram(inNode, outNode, outData, inData)
+					addCreatedBlockToDiagram(
+						inNode, outNode, outData, inData,
+						copySource = diagram.findNode(copyFrom.jobId),
+					)
 				} catch (_: TransferCancelled) {
 					// the copy dialog was closed
 				} catch (t: Throwable) {
@@ -2622,7 +2635,18 @@ class ProjectView(val project: ProjectData) : View {
 						}
 					}
 				}
-				diagram.placeSet(copies)
+				val singleCopy = if (selectedNodes.size == 1) copies.singleOrNull() else null
+				if (singleCopy != null) {
+					val (copy, original) = singleCopy
+					val source = diagram.findNode(original.jobId)
+					if (source != null) {
+						diagram.placeCopy(copy, source)
+					} else {
+						diagram.place(copy)
+					}
+				} else {
+					diagram.placeSet(copies)
+				}
 				selectedNodes.forEach { it.selected = false }
 				copies.forEach { (copy, _) -> copy.selected = true }
 				diagram.onSelectionChanged(copies.map { it.first })

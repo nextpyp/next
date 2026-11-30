@@ -112,6 +112,15 @@ object DiagramPlacement {
 		return findOpenPosition(preferred, width, height, occupiedRects, minX = null, minY = null)
 	}
 
+	/** Prefer the slot directly below the original, then search around that slot. */
+	fun placeCopy(occupied: List<Block>, source: Block): Pos {
+		val preferred = Pos(source.x, source.y + source.height + verticalSpacing())
+		val width = maxOf(cardWidth(), source.width)
+		val height = maxOf(cardHeight(), source.height)
+		val occupiedRects = occupied.map { occupiedRect(it) }
+		return findOpenPosition(preferred, width, height, occupiedRects, minX = null, minY = null)
+	}
+
 	/**
 	 * Top-left for an imported set: keep the standalone layout on an empty
 	 * canvas, otherwise sit just below the existing graph, left-aligned
