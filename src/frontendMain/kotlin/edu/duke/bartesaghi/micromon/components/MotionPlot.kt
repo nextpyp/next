@@ -12,7 +12,7 @@ import kotlinext.js.jsObject
 open class MotionPlot(
 	val loader: suspend () -> MotionData?,
 	val titler: () -> String
-) : SizedPanel("Motion Trajectory", Storage.motionSize, defaultToLarge = false) {
+) : SizedPanel("Motion Trajectory", Storage.motionSize) {
 
 
 	private var motion: MotionData? = null

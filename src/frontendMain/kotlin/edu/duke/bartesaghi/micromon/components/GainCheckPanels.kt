@@ -270,9 +270,7 @@ private class GainComparePanel(
 	private val onTransformChange: (GainTransform) -> Unit
 ) : SizedPanel(
 	"Gain Reference Orientation",
-	Storage.gainCheckImageSize,
-	// the side-by-side layout shows two images at this size, so Large would overflow
-	defaultToLarge = false
+	Storage.gainCheckImageSize
 ) {
 
 	private fun ImageSize.frameAverageUrl() =
@@ -894,8 +892,7 @@ private class GainCorrectionPanel(
 	initialTransform: GainTransform
 ) : SizedPanel(
 	"Gain Correction",
-	Storage.gainCheckCorrectionSize,
-	defaultToLarge = false
+	Storage.gainCheckCorrectionSize
 ) {
 
 	var transform: GainTransform = initialTransform

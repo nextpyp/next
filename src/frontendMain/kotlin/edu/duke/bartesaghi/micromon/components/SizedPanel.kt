@@ -15,7 +15,6 @@ import kotlinx.browser.window
 open class SizedPanel(
 	title: String,
 	initialSize: ImageSize?,
-	val defaultToLarge: Boolean = true,
 	val includeLarge: Boolean = true,
 	val includeSmall: Boolean = true,
 	val includeXLarge: Boolean = false,
@@ -89,16 +88,8 @@ open class SizedPanel(
 			}
 		}
 
-	// pick a default size that fits in the browser window
-	val defaultSize = when (window.innerWidth) {
-		in 0 until 600 -> ImageSize.Small
-		in 600 until 1200 -> ImageSize.Medium
-		else -> when {
-			includeXLarge && defaultToLarge -> ImageSize.XLarge
-			includeLarge && defaultToLarge -> ImageSize.Large
-			else -> ImageSize.Medium
-		}
-	}
+	// a panel nobody resized yet opens at medium, whatever the window width
+	val defaultSize = ImageSize.Medium
 
 	var size: ImageSize = initialSize ?: defaultSize
 		set(newSize) {
