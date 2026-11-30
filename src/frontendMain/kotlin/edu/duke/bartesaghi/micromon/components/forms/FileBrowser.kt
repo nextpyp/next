@@ -380,6 +380,8 @@ open class FileBrowser(
 			content.removeAll()
 			currentFolder?.elem?.remove()
 			clearPreview()
+			// a link still resolving in the old folder is no longer the one wanted
+			lastClicked = null
 
 			currentFolder = folder
 
@@ -600,6 +602,10 @@ open class FileBrowser(
 
 		// Relion maps in frealign/maps are links: select one once it is known to be a file (issue 152)
 		override fun onLinkResolved(elem: EntryElement) {
+			// the listing let the link through as a link; as a file it must still match the pattern
+			if (fileEntryFilter?.filter(FileBrowserType.File, elem.name) == false) {
+				return
+			}
 			(win as Component).batch {
 				for (e in elem.folder.entries) {
 					e.selected = e === elem
