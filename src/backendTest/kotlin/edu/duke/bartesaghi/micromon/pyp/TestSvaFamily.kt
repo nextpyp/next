@@ -141,12 +141,13 @@ class TestSvaFamily : FunSpec({
 		compatible(TomographySvaCenterNodeConfig, TomographyNewCoarseRefinementNodeConfig) shouldBe false
 	}
 
-	test("classification feeds refine and the reconstruction family, not Class Selection") {
+	test("classification feeds refine, Class Selection, and the reconstruction family") {
 		compatible(TomographySvaClassifyNodeConfig, TomographySvaRefineNodeConfig) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyReferenceFreeRefinementNodeConfig) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyInitialRefinementNodeConfig) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyReferenceBasedRefinementNodeConfig) shouldBe true
-		compatible(TomographySvaClassifyNodeConfig, TomographyClassSelectionNodeConfig) shouldBe false
+		compatible(TomographySvaClassifyNodeConfig, TomographyClassSelectionNodeConfig) shouldBe true
+		SvaFamily.isClassifyDownstream(TomographyClassSelectionNodeConfig.ID) shouldBe true
 		compatible(TomographySvaClassifyNodeConfig, TomographyCoarseRefinementNodeConfig) shouldBe false
 	}
 

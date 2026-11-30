@@ -334,7 +334,7 @@ class TomographyClassSelectionJob(
 
 		val selected = selectedClassNums()
 		if (allClassNums().isEmpty()) {
-			throw ServiceException("No classes found on the upstream Sub-tomogram averaging block")
+			throw ServiceException("No classes found on the upstream classification block")
 		}
 		if (selected.isEmpty()) {
 			throw ServiceException("Select at least one class before running Class Selection")

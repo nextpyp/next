@@ -265,7 +265,7 @@ class TomographyClassSelectionView(
 
 	private fun localStatus(included: Int, total: Int): String? {
 		if (total <= 0) {
-			return "No classes found on the upstream Sub-tomogram averaging block"
+			return "No classes found on the upstream classification block"
 		}
 		if (!hasFinishedOutput) {
 			return "Select classes, then run the block to write the particle subset"

@@ -28,8 +28,8 @@ object SvaFamily {
 	/** After centering: classification (0 → 1) or the reconstruction family. */
 	val centerDownstreamIds = reconstructionFamilyIds + CLASSIFY_ID
 
-	/** After classification: refine (1 → 2) or the reconstruction family. */
-	val classifyDownstreamIds = reconstructionFamilyIds + REFINE_ID
+	/** After classification: refine (1 → 2), Class Selection, or the reconstruction family. */
+	val classifyDownstreamIds = reconstructionFamilyIds + setOf(REFINE_ID, TomographyClassSelectionNodeConfig.ID)
 
 	/** After Class Selection: the same reconstruction off-ramps as centering and classification. */
 	val classSelectionDownstreamIds = reconstructionFamilyIds

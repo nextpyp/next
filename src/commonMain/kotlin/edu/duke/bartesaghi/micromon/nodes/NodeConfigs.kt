@@ -508,9 +508,11 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Class Selection after legacy combined SVA (new STA classification has its own gallery)
+		// Class Selection after STA classification or the legacy combined SVA.
 		if (inNodeConfig.id == TomographyClassSelectionNodeConfig.ID) {
-			if (outNodeConfig.id != Tomography3DAVGNodeConfig.ID) {
+			if (outNodeConfig.id != Tomography3DAVGNodeConfig.ID
+				&& outNodeConfig.id != TomographySvaClassifyNodeConfig.ID
+			) {
 				return false
 			}
 		}
@@ -530,12 +532,14 @@ object NodeConfigs {
 				return false
 			}
 		}
-		// Refine / MRA stay in the SVA cycle. Classify can also feed the reconstruction family.
+		// Refine / MRA stay in the SVA cycle. Classify can also feed the reconstruction family
+		// and Class Selection.
 		if (SvaFamily.isCycleInternal(outNodeConfig.id)
 			&& !SvaFamily.isNewMode(inNodeConfig.id)
 		) {
 			val classifyOffRamp = outNodeConfig.id == TomographySvaClassifyNodeConfig.ID
-				&& SvaFamily.isReconstructionFamily(inNodeConfig.id)
+				&& (SvaFamily.isReconstructionFamily(inNodeConfig.id)
+					|| inNodeConfig.id == TomographyClassSelectionNodeConfig.ID)
 			if (!classifyOffRamp) {
 				return false
 			}
