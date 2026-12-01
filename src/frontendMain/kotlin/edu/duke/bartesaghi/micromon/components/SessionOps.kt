@@ -755,11 +755,23 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 		title = "Stop all waiting and running processing jobs"
 		onClick { e ->
 			e.stopPropagation()
-			val active = infos.values.filter {
+			val numActive = infos.values.count {
 				it.category == SessionJobsCategory.PreprocessingJobs && it.status.isActive()
 			}
-			for (info in active) {
-				info.stop()
+			if (numActive <= 0) {
+				return@onClick
+			}
+			JobsMonitor.confirmStop(
+				caption = "Stop all jobs?",
+				question = "Stop all $numActive waiting and running processing ${if (numActive == 1) "job" else "jobs"}? This cannot be undone.",
+			) {
+				// re-read the list: some jobs may have ended while the dialog was open
+				val active = infos.values.filter {
+					it.category == SessionJobsCategory.PreprocessingJobs && it.status.isActive()
+				}
+				for (info in active) {
+					info.stop()
+				}
 			}
 		}
 	}
@@ -926,6 +938,27 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 			visible = false
 			onClick { e ->
 				e.stopPropagation()
+				confirmStop()
+			}
+		}
+
+		/** Asks before stopping; a click while already stopping re-sends the signal without asking. */
+		private fun confirmStop() {
+			if (!status.isActive()) {
+				return
+			}
+			if (stopping) {
+				stop()
+				return
+			}
+			val since = startMs
+				?.takeIf { status == RunStatus.Running }
+				?.let { " It has run for ${JobsMonitor.formatElapsedForConfirm(Date.now() - it)}." }
+				?: " It has not started yet."
+			JobsMonitor.confirmStop(
+				caption = "Stop this job?",
+				question = "Stop $name?$since This cannot be undone.",
+			) {
 				stop()
 			}
 		}

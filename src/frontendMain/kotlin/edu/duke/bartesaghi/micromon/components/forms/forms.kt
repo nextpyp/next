@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.components.forms
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.canWrite
+import edu.duke.bartesaghi.micromon.confirmAction
 import edu.duke.bartesaghi.micromon.IconStyled
 import edu.duke.bartesaghi.micromon.components.BlockRunState
 import edu.duke.bartesaghi.micromon.diagram.nodes.Node
@@ -21,6 +22,7 @@ import io.kvision.form.select.SelectInput
 import io.kvision.form.text.Text
 import io.kvision.form.text.TextInput
 import io.kvision.html.Button
+import io.kvision.html.ButtonStyle
 import io.kvision.html.Icon
 import io.kvision.html.Link
 import io.kvision.html.Span
@@ -1022,12 +1024,20 @@ private fun <T:Any> inlineResetButton(
 	val button = Button("Reset", classes = setOf("reset-button")).apply {
 		if (argsForms.isNotEmpty()) {
 			onClick {
-				form.suppressingInlineAutoSave {
-					for (argsForm in argsForms) {
-						argsForm.resetToDefaults()
+				// a click meant to leave a field can land here: ask before wiping every edit (issue 170)
+				confirmAction(
+					caption = "Reset parameters?",
+					question = "Reset all parameters of this block to their defaults? Your changes in this form will be lost.",
+					confirmLabel = "Reset",
+					confirmStyle = ButtonStyle.DANGER,
+				) {
+					form.suppressingInlineAutoSave {
+						for (argsForm in argsForms) {
+							argsForm.resetToDefaults()
+						}
+						form.refreshChangedIndicatorsAgainstFinished()
+						refreshFormActions(form)
 					}
-					form.refreshChangedIndicatorsAgainstFinished()
-					refreshFormActions(form)
 				}
 			}
 		} else {

@@ -95,6 +95,33 @@ fun confirmDeleteWithWarning(
 	win.show()
 }
 
+/**
+ * Asks before an action that cannot be undone, such as stopping a running job.
+ * Escape, the close button and [cancelLabel] all leave things as they are.
+ */
+fun confirmAction(
+	caption: String,
+	question: String,
+	confirmLabel: String,
+	cancelLabel: String = "Cancel",
+	confirmStyle: ButtonStyle = ButtonStyle.PRIMARY,
+	onConfirm: () -> Unit,
+) {
+	val win = Modal(
+		caption = caption,
+		escape = true,
+		closeButton = true,
+		classes = setOf("dashboard-popup", "confirm-action-popup")
+	)
+	win.div(question)
+	win.addButton(Button(cancelLabel, style = ButtonStyle.SECONDARY).onClick { win.hide() })
+	win.addButton(Button(confirmLabel, style = confirmStyle).onClick {
+		win.hide()
+		onConfirm()
+	})
+	win.show()
+}
+
 /** Toast placement that avoids covering the jobs panel on the right side of project views. */
 val jobsPanelToastOptions = ToastOptions(
 	positionClass = ToastPosition.BOTTOMLEFT,

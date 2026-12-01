@@ -83,6 +83,30 @@ class JobsMonitor(
 				else -> "${s}s"
 			}
 		}
+
+		/** "1 h 14 min", "14 min" or "42 s": how long a job has run, for a stop confirmation. */
+		fun formatElapsedForConfirm(ms: Double): String {
+			val totalSec = (ms/1000.0).toLong().coerceAtLeast(0)
+			val h = totalSec/3600
+			val m = (totalSec%3600)/60
+			val s = totalSec%60
+			return when {
+				h > 0 -> "$h h $m min"
+				m > 0 -> "$m min"
+				else -> "$s s"
+			}
+		}
+
+		/** Asks before a running job is stopped; [onConfirm] runs only on "Stop". */
+		fun confirmStop(caption: String, question: String, onConfirm: () -> Unit) =
+			confirmAction(
+				caption = caption,
+				question = question,
+				confirmLabel = "Stop",
+				cancelLabel = "Keep running",
+				confirmStyle = ButtonStyle.DANGER,
+				onConfirm = onConfirm,
+			)
 	}
 
 	/** Per-status unit tally used to drive aggregate progress bars */
@@ -354,7 +378,43 @@ class JobsMonitor(
 			get() = cancelButton.visible
 			set(value) { cancelButton.visible = value }
 
+		/** Earliest start among this run's cluster jobs, or null if none has started. */
+		private fun startedAtMs(): Double? =
+			jobEntries.values.mapNotNull { it.startedAtMs() }.minOrNull()
+
+		/**
+		 * Asks before stopping the run; a second click while it is already stopping
+		 * re-sends the signal without asking again.
+		 */
 		fun cancel() {
+
+			if (!cancelable) {
+				return
+			}
+			if (elem.hasCssClass("stopping")) {
+				sendCancel()
+				return
+			}
+
+			val active = jobEntries.values.filter { it.status == RunStatus.Waiting || it.status == RunStatus.Running }
+			val names = active.mapNotNull { it.job?.numberedName }
+			val what = when {
+				names.size == 1 -> "Stop Run $runId (${names[0]})?"
+				names.isNotEmpty() -> "Stop Run $runId (${names.size} blocks: ${names.joinToString(", ")})?"
+				else -> "Stop Run $runId?"
+			}
+			val since = startedAtMs()
+				?.let { " It has run for ${formatElapsedForConfirm(Date.now() - it)}." }
+				?: " It has not started yet."
+			confirmStop(
+				caption = "Stop this run?",
+				question = "$what$since This cannot be undone.",
+			) {
+				sendCancel()
+			}
+		}
+
+		private fun sendCancel() {
 
 			if (!cancelable) {
 				return
@@ -543,6 +603,34 @@ class JobsMonitor(
 			 * leaving the other blocks in the run going.
 			 */
 			fun cancel() {
+
+				if (status != RunStatus.Waiting && status != RunStatus.Running) {
+					return
+				}
+				// a second click while stopping just re-sends the signal: no need to ask again
+				if (stopping) {
+					sendCancel()
+					return
+				}
+
+				val name = job?.numberedName ?: "this block"
+				val since = startedAtMs()
+					?.takeIf { status == RunStatus.Running }
+					?.let { " It has run for ${formatElapsedForConfirm(Date.now() - it)}." }
+					?: " It has not started yet."
+				confirmStop(
+					caption = "Stop this block?",
+					question = "Stop $name?$since Blocks waiting on it stop too. This cannot be undone.",
+				) {
+					sendCancel()
+				}
+			}
+
+			/** Earliest start among this block's cluster jobs, or null if none has started. */
+			fun startedAtMs(): Double? =
+				clusterJobEntries.values.mapNotNull { it.launchedAtMs?.toDouble() }.minOrNull()
+
+			private fun sendCancel() {
 
 				if (status != RunStatus.Waiting && status != RunStatus.Running) {
 					return

@@ -12749,6 +12749,17 @@ div.project-view div.jobs-monitor div.run div.job.stopping div.disclosure-label 
 	opacity: 1;
 }
 
+/* keep a block's Stop out of the column where its jobs' Logs badges sit just below it,
+   so a click aimed at Logs does not land on Stop */
+div.project-view div.jobs-monitor div.run div.job div.disclosure-label > div.row-actions {
+	margin-right: 64px;
+}
+
+/* in a session's job row Stop comes before Logs: leave a clear gap between them */
+div.session-view div.jobs-monitor div.cluster-job div.label-row > button.jobs-action-btn.stop {
+	margin-right: 16px;
+}
+
 div.project-view div.jobs-monitor div.run.stopping button.jobs-action-btn.stop.stopping,
 div.project-view div.jobs-monitor div.job.stopping button.jobs-action-btn.stop.stopping {
 	background: #fce8e8;
