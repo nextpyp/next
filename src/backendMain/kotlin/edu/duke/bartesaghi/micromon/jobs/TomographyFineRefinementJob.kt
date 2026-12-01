@@ -73,7 +73,8 @@ class TomographyFineRefinementJob(
 			commonData(),
 			args,
 			diagramImageURL(),
-			jobInfoString ?: ""
+			jobInfoString ?: "",
+			storedDisplayedParticleCount()
 		)
 
 	override suspend fun launch(runId: Int) {
@@ -90,6 +91,8 @@ class TomographyFineRefinementJob(
 
 		// job was launched, move the args over
 		args.run()
+		// the count of the previous run no longer applies; pyp sends the new one after filtering
+		displayedParticleCount = null
 		update()
 	}
 
@@ -118,6 +121,7 @@ class TomographyFineRefinementJob(
 		// also reset the finished args
 		args.unrun()
 		latestReconstructionId = null
+		displayedParticleCount = null
 		update()
 	}
 

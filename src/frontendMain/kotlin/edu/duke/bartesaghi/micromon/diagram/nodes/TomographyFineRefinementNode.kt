@@ -4,6 +4,7 @@ import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.components.forms.*
 import edu.duke.bartesaghi.micromon.diagram.Diagram
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
+import edu.duke.bartesaghi.micromon.formatWithDigitGroupsSeparator
 import edu.duke.bartesaghi.micromon.nodes.TomographyFineRefinementNodeConfig
 import edu.duke.bartesaghi.micromon.pyp.ArgValuesToml
 import edu.duke.bartesaghi.micromon.pyp.Args
@@ -106,6 +107,11 @@ class TomographyFineRefinementNode(
 				}
 				div {
 					text(job.jobInfoString.split(":")[0])
+				}
+			}
+			job.numParticles?.let { count ->
+				div {
+					text("${count.formatWithDigitGroupsSeparator()} particle(s) after filtering")
 				}
 			}
 		}

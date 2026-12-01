@@ -5,6 +5,8 @@ import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClass2dRefinementData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClass3dSelectionData
 import edu.duke.bartesaghi.micromon.services.SingleParticleClassSelectionData
+import edu.duke.bartesaghi.micromon.services.SingleParticleFineRefinementData
+import edu.duke.bartesaghi.micromon.services.TomographyFineRefinementData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixInimodel2dData
 import edu.duke.bartesaghi.micromon.services.SingleParticleHelixToolboxData
 import edu.duke.bartesaghi.micromon.services.SingleParticleImageHandlerData
@@ -186,6 +188,9 @@ internal fun JobData.metaInfoLines(): List<String> {
 					"${numParticles.formatWithDigitGroupsSeparator()} extracted particle(s)"
 				is TomographySubvolExtractData ->
 					"${numParticles.formatWithDigitGroupsSeparator()} sub-volume(s)"
+				is SingleParticleFineRefinementData,
+				is TomographyFineRefinementData ->
+					"${numParticles.formatWithDigitGroupsSeparator()} particle(s) after filtering"
 				else ->
 					"${numParticles.formatWithDigitGroupsSeparator()} particle(s)"
 			}

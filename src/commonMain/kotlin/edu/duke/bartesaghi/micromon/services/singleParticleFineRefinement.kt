@@ -34,7 +34,9 @@ data class SingleParticleFineRefinementData(
 	override val common: CommonJobData,
 	val args: JobArgs<SingleParticleFineRefinementArgs>,
 	val imageURL: String,
-	val jobInfoString: String
+	val jobInfoString: String,
+	/** Particles kept by the last filtering run, null before one reports it. */
+	val numParticles: Long? = null
 ) : JobData {
 	override fun isChanged() = args.hasNext()
 	override fun finishedArgValues() = args.finished?.values
