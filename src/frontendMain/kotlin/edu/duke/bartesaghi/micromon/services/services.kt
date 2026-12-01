@@ -139,7 +139,7 @@ object Services {
 
 					onload = {
 						// a sign-in page instead of the reply: the sign-in message shows, the reply is dropped
-						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"))) when (status.toInt()) {
+						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"), responseText)) when (status.toInt()) {
 							200 -> resolve(responseText)
 							400 -> reject(ServiceException(responseText))
 							else -> reject(RuntimeException("HTTP GET failed: $status $statusText\n${responseText.orBlank()}"))
@@ -173,7 +173,7 @@ object Services {
 
 					onload = {
 						// a sign-in page instead of the reply: the sign-in message shows, the reply is dropped
-						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"))) when (status.toInt()) {
+						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"), responseText)) when (status.toInt()) {
 							200 -> resolve(responseText)
 							400 -> reject(ServiceException(responseText))
 							else -> reject(RuntimeException("HTTP POST failed: $status $statusText\n${responseText.orBlank()}"))

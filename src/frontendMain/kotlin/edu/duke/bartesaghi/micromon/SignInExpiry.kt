@@ -40,17 +40,30 @@ object SignInExpiry {
 	private var probing = false
 	private var lastProbeAt = 0.0
 
+	/** a form that posts to the sign-in host, eg shib.oit.duke.edu */
+	private val shibFormAction = Regex("""<form[^>]*action\s*=\s*["']?https?://shib\.""", RegexOption.IGNORE_CASE)
+
+	/** True when the page is the sign-in page of Shibboleth */
+	fun isShibbolethPage(body: String?): Boolean =
+		body != null
+			&& ("Shibboleth Authentication Request" in body || shibFormAction.containsMatchIn(body))
+
 	/**
 	 * True when the reply to a request for JSON is a sign-in page instead.
+	 * A 401 or 403 in HTML is taken as one; any other HTML reply only when it is the Shibboleth page.
 	 * Error pages of the proxy itself (502, 503 while the server restarts) are not sign-in pages.
 	 */
-	fun isSignInReply(status: Int, contentType: String?): Boolean {
+	fun isSignInReply(status: Int, contentType: String?, body: String?): Boolean {
 		val type = contentType?.lowercase()
 			?: return false
 		if ("json" in type || "html" !in type) {
 			return false
 		}
-		return status in 200 .. 399 || status == 401 || status == 403
+		return when (status) {
+			401, 403 -> true
+			in 200 .. 399 -> isShibbolethPage(body)
+			else -> false
+		}
 	}
 
 	/** True for the urls of the server's JSON-RPC and raw data routes */
@@ -69,7 +82,8 @@ object SignInExpiry {
 		})
 	}
 
-	private fun wrapCallbacks(options: dynamic) {
+	/** Wraps the callbacks of one jQuery request; public for the tests */
+	fun wrapCallbacks(options: dynamic) {
 
 		val url = options.url
 		if (jsTypeOf(url) != "string" || !isRpcUrl(url as String)) {
@@ -102,15 +116,17 @@ object SignInExpiry {
 		}
 		val status: Int = xhr.status.unsafeCast<Number>().toInt()
 		val contentType: String? = xhr.getResponseHeader("Content-Type").unsafeCast<String?>()
-		return caught(status, contentType)
+		val text: Any? = xhr.responseText
+		val body: String? = if (jsTypeOf(text) == "string") text.unsafeCast<String>() else null
+		return caught(status, contentType, body)
 	}
 
 	/**
 	 * For requests made without jQuery: true, after showing the message, when the reply is a sign-in page.
 	 * The caller should then drop the reply.
 	 */
-	fun caught(status: Int, contentType: String?): Boolean {
-		if (!isSignInReply(status, contentType)) {
+	fun caught(status: Int, contentType: String?, body: String?): Boolean {
+		if (!isSignInReply(status, contentType, body)) {
 			return false
 		}
 		expire()
@@ -135,8 +151,15 @@ object SignInExpiry {
 				cache = RequestCache.NO_STORE
 				credentials = RequestCredentials.SAME_ORIGIN
 			}).then({ response ->
-				probing = false
-				caught(response.status.toInt(), response.headers.get("Content-Type"))
+				val status = response.status.toInt()
+				val contentType = response.headers.get("Content-Type")
+				response.text().then({ body ->
+					probing = false
+					caught(status, contentType, body)
+					Unit
+				}, {
+					probing = false
+				})
 				Unit
 			}, {
 				probing = false
@@ -144,6 +167,15 @@ object SignInExpiry {
 		} catch (t: Throwable) {
 			probing = false
 		}
+	}
+
+	/** Forgets an expired sign-in and removes the message; for the tests */
+	fun resetForTests() {
+		expired = false
+		probing = false
+		lastProbeAt = 0.0
+		banner?.let { it.parentNode?.removeChild(it) }
+		banner = null
 	}
 
 	private fun expire() {

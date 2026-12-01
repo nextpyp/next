@@ -263,7 +263,8 @@ class WebsocketConnector(
 
 		// if the tab was closed for being idle and nobody is looking at it,
 		// wait until someone is: the visibility listener connects again
-		if (willReconnect && !(closedForIdle && !isTabVisible())) {
+		// once the sign-in has expired, a new connection can't open until the page is reloaded
+		if (willReconnect && !SignInExpiry.expired && !(closedForIdle && !isTabVisible())) {
 			scheduleReconnect()
 		}
 	}
@@ -292,7 +293,7 @@ class WebsocketConnector(
 	}
 
 	private fun reconnectNow() {
-		if (closedByCaller || state != State.Disconnected) {
+		if (closedByCaller || state != State.Disconnected || SignInExpiry.expired) {
 			return
 		}
 		connect()
