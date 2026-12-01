@@ -268,6 +268,11 @@ open class FileBrowser(
 				var shown = false
 				try {
 					for (path in candidates) {
+						// the user went somewhere else meanwhile: stop trying start folders
+						if (currentFolder != null) {
+							shown = true
+							break
+						}
 						val folderInfo = try {
 							Services.forms.fileBrowserFolderFast(path)
 						} catch (ex: Throwable) {
@@ -288,7 +293,7 @@ open class FileBrowser(
 				} finally {
 					content.remove(loading)
 				}
-				if (!shown) {
+				if (!shown && currentFolder == null) {
 					loadRoot(null)
 				}
 			}
