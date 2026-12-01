@@ -121,6 +121,33 @@ object ContainerFetch {
 		)
 	}
 
+	/**
+	 * Why jobs can't start now, or null when they can. Same test as the submit check in
+	 * Cluster: only a missing container blocks jobs, not the download of the next one
+	 * (which [notice] still reports for the banner).
+	 */
+	fun launchBlockMessage(): String? {
+		val config = try {
+			Config.instance
+		} catch (t: Throwable) {
+			return null
+		}
+		if (config.pyp.mock != null) {
+			return null
+		}
+		val status = try {
+			read(config.web.sharedExecDir.resolve("containers"))
+		} catch (t: Throwable) {
+			null
+		}
+		val exists = try {
+			Files.exists(config.pyp.container)
+		} catch (t: Throwable) {
+			false
+		}
+		return blockMessage(status, exists)
+	}
+
 	fun notice(): ContainerNotice? {
 		val config = try {
 			Config.instance

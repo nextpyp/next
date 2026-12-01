@@ -254,8 +254,9 @@ actual class ProjectsService : IProjectsService {
 
 		// Refuse before a run exists. The cluster check still runs later, but that one
 		// only fires after the job is already queued, so the jobs monitor shows a failure.
-		ContainerFetch.notice()?.let { notice ->
-			throw ServiceException(notice.message)
+		// Only a missing container blocks a run, not the download of the next one.
+		ContainerFetch.launchBlockMessage()?.let { message ->
+			throw ServiceException(message)
 		}
 
 		// make the runner and wait for the result, so the jobs monitor populates with the run

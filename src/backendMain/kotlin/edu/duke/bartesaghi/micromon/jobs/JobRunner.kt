@@ -10,6 +10,7 @@ import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
 import edu.duke.bartesaghi.micromon.services.ContainerFetch
 import edu.duke.bartesaghi.micromon.services.JobData
+import edu.duke.bartesaghi.micromon.services.MaintenanceNotice
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.uniqueKey
 import io.kvision.remote.ServiceException
@@ -658,10 +659,15 @@ class JobRunner(val project: Project) {
 		 */
 		fun resumeAfterRestart() {
 
-			// while the container is missing, a launch would only fail the run; leave the runs
-			// waiting instead, so a Run click starts them once the container is there
-			ContainerFetch.notice()?.let { notice ->
-				Backend.log.warn("Not resuming waiting runs at startup: ${notice.message}")
+			// while the container is missing or new jobs are paused for maintenance, a launch
+			// would only fail the run; leave the runs waiting instead, so a Run click starts
+			// them once the container is there or maintenance is off
+			ContainerFetch.launchBlockMessage()?.let { message ->
+				Backend.log.warn("Not resuming waiting runs at startup: $message")
+				return
+			}
+			MaintenanceNotice.read()?.let { message ->
+				Backend.log.warn("Not resuming waiting runs at startup: $message")
 				return
 			}
 
