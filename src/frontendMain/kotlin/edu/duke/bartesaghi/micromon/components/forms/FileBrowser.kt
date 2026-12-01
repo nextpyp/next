@@ -12,6 +12,7 @@ import io.kvision.remote.ServiceException
 import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import kotlinx.browser.document
+import kotlinx.browser.localStorage
 import kotlinx.dom.addClass
 import kotlinx.dom.removeClass
 import kotlinx.html.dom.create
@@ -22,7 +23,18 @@ import org.w3c.dom.HTMLInputElement
 
 
 open class FileBrowser(
-	val task: Task
+	val task: Task,
+	/**
+	 * Names the kind of field being browsed for (eg an arg id). The folder the browser was
+	 * showing when the user chose something is remembered under this key, and a later browser
+	 * with the same key and no value or initial folder starts there.
+	 */
+	val memoryKey: String? = null,
+	/**
+	 * Folders to start in when there is no value and no initial folder, best first.
+	 * The first that loads is shown; the remembered folder comes after these; the root list last.
+	 */
+	val startFolders: List<String> = emptyList()
 ) {
 
 	sealed interface Task
@@ -182,6 +194,12 @@ open class FileBrowser(
 			}
 			okButton.onClick {
 				commitSelection()
+				// remember where this kind of field was browsed, for the next empty one
+				val key = memoryKey
+				val path = currentFolder?.path
+				if (key != null && path != null) {
+					LastFolders.set(key, path)
+				}
 				callback()
 				(win as? Modal)?.hide()
 			}
@@ -225,6 +243,54 @@ open class FileBrowser(
 				folder.addAll(init.dataDirs)
 
 				show(folder)
+			}
+		}
+
+		/**
+		 * Where to start with no value and no initial folder: the first of [startFolders] and the
+		 * remembered folder that loads, else the root list as before.
+		 */
+		fun loadStart() {
+
+			val candidates = (startFolders + listOfNotNull(memoryKey?.let { LastFolders.get(it) }))
+				.filter { it.startsWith("/") }
+				.distinct()
+			if (candidates.isEmpty()) {
+				loadRoot()
+				return
+			}
+
+			content.removeAll()
+			currentFolder?.elem?.remove()
+
+			val loading = content.loading("Loading folder ...")
+			AppScope.launch {
+				var shown = false
+				try {
+					for (path in candidates) {
+						val folderInfo = try {
+							Services.forms.fileBrowserFolderFast(path)
+						} catch (ex: Throwable) {
+							// missing or not readable: try the next one
+							continue
+						}
+						// the user went somewhere else meanwhile
+						if (currentFolder != null) {
+							shown = true
+							break
+						}
+						val folder = Folder(this@UI, path)
+						folder.addAll(folderInfo.entries)
+						show(folder)
+						shown = true
+						break
+					}
+				} finally {
+					content.remove(loading)
+				}
+				if (!shown) {
+					loadRoot(null)
+				}
 			}
 		}
 
@@ -533,7 +599,7 @@ open class FileBrowser(
 				loadInitialFolder(initialFolder)
 				okButton.enabled = false
 			} else {
-				loadRoot()
+				loadStart()
 				okButton.enabled = false
 			}
 		}
@@ -633,7 +699,7 @@ open class FileBrowser(
 				loadInitialFolder(initialFolder)
 				okButton.enabled = false
 			} else {
-				loadRoot()
+				loadStart()
 				okButton.enabled = false
 			}
 		}
@@ -797,7 +863,7 @@ open class FileBrowser(
 			} else if (initialFolder != null) {
 				loadInitialFolder(initialFolder)
 			} else {
-				loadRoot()
+				loadStart()
 			}
 
 			globText.value = task.glob?.let { Paths.filename(it) }
@@ -839,7 +905,7 @@ open class FileBrowser(
 				loadInitialFolder(initialFolder)
 				okButton.enabled = false
 			} else {
-				loadRoot()
+				loadStart()
 				okButton.enabled = false
 			}
 		}
@@ -854,6 +920,33 @@ open class FileBrowser(
 		}
 	}
 
+	/**
+	 * The folder each kind of field was last chosen in, kept in this browser only.
+	 * Storage may be unavailable (private window, blocked site data): then it lasts for the page.
+	 */
+	object LastFolders {
+
+		private const val prefix = "fileBrowser.lastFolder."
+		private val memory = HashMap<String,String>()
+
+		fun get(key: String): String? =
+			memory[key]
+				?: try {
+					localStorage.getItem(prefix + key)
+				} catch (t: Throwable) {
+					null
+				}
+
+		fun set(key: String, folder: String) {
+			memory[key] = folder
+			try {
+				localStorage.setItem(prefix + key, folder)
+			} catch (t: Throwable) {
+				// keep it in memory only
+			}
+		}
+	}
+
 	companion object {
 
 		private const val iconFile = "fas fa-file"
@@ -861,6 +954,30 @@ open class FileBrowser(
 		private const val iconSymlink = "fas fa-external-link-square-alt"
 		private const val iconBrokenSymlink = "fas fa-unlink"
 		private const val iconOther = "fas fa-question-circle"
+
+		/**
+		 * The folder to start browsing in for a path or pattern another field holds:
+		 * a folder as is, else its containing folder, stopping before the first part with a wildcard.
+		 * Only the first of comma-separated patterns counts. Null if nothing absolute is left.
+		 */
+		fun folderOf(path: String?, isFolder: Boolean = false): String? {
+			val first = path
+				?.split(',')
+				?.firstOrNull()
+				?.trim()
+				?.takeIf { it.startsWith("/") }
+				?: return null
+			val parts = first.split('/')
+			val wild = parts.indexOfFirst { part -> part.any { it == '*' || it == '?' || it == '[' } }
+			val kept = when {
+				wild >= 0 -> parts.subList(0, wild)
+				isFolder -> parts
+				else -> parts.dropLast(1)
+			}
+			return kept.joinToString("/")
+				.let { Paths.removeTrailingSeparator(it) }
+				.takeIf { it.isNotEmpty() }
+		}
 	}
 
 

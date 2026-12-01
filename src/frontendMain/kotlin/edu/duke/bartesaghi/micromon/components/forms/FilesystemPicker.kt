@@ -44,6 +44,12 @@ open class FilesystemPicker(
 	/** When set, the search button opens this instead of the plain file browser. */
 	var customChoose: (() -> Unit)? = null
 
+	/** Names the kind of value (eg the arg id): an empty picker starts where the last one of this kind was chosen. */
+	var memoryKey: String? = null
+
+	/** Folders an empty picker with no initial folder starts in, best first, asked for on each click. */
+	var startFolders: () -> List<String> = { emptyList() }
+
 	private val chooseButton =
 		Button(
 			text = "",
@@ -62,7 +68,7 @@ open class FilesystemPicker(
 
 				Target.Files -> {
 					val task = FileBrowser.PickFile(paths.firstOrNull(), filenameGlob, globTypes)
-					FileBrowser(task).launch(initialFolder) {
+					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.file
 							?.let { listOf(it) }
 							?: emptyList()
@@ -71,7 +77,7 @@ open class FilesystemPicker(
 
 				Target.Folders -> {
 					val task = FileBrowser.PickFolder(paths.firstOrNull())
-					FileBrowser(task).launch(initialFolder) {
+					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.folder
 							?.let { listOf(it) }
 							?: emptyList()
@@ -80,7 +86,7 @@ open class FilesystemPicker(
 
 				Target.FilesGlob -> {
 					val task = FileBrowser.PickFileGlob(paths.firstOrNull())
-					FileBrowser(task).launch(initialFolder) {
+					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.glob
 							?.let { listOf(it) }
 							?: emptyList()
@@ -89,7 +95,7 @@ open class FilesystemPicker(
 
 				Target.FoldersGlob -> {
 					val task = FileBrowser.PickFolderGlob(paths.firstOrNull())
-					FileBrowser(task).launch(initialFolder) {
+					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.glob
 							?.let { listOf(it) }
 							?: emptyList()
@@ -275,6 +281,16 @@ open class FilesystemPicker(
 		fun installChooser(block: () -> Unit) {
 			picker.customChoose = block
 		}
+
+		/** See [FilesystemPicker.memoryKey]. */
+		var memoryKey: String?
+			get() = picker.memoryKey
+			set(value) { picker.memoryKey = value }
+
+		/** See [FilesystemPicker.startFolders]. */
+		var startFolders: () -> List<String>
+			get() = picker.startFolders
+			set(value) { picker.startFolders = value }
 
 
 		open class Control(override val input: Single, label: String? = null) : BaseFormControl<Single>(label), StringFormControl {

@@ -62,13 +62,17 @@ open class ArgInputFile(
 	override var onChange: (() -> Unit)? = null
 
 	init {
+		// an empty picker with no parent folder starts where this field was last chosen (F8)
+		input.memoryKey = arg.fullId
 		mapKind?.let { kind ->
 			input.installChooser {
 				MapSourceDialog(
 					kind = kind,
 					filenameGlob = filenameGlob,
 					initialFolder = initialFolder,
-					currentPath = value
+					currentPath = value,
+					memoryKey = input.memoryKey,
+					startFolders = input.startFolders()
 				).open { path ->
 					value = path
 				}

@@ -57,7 +57,11 @@ class MapSourceDialog(
 	private val kind: MapSourceKind,
 	private val filenameGlob: String?,
 	private val initialFolder: String?,
-	private val currentPath: String?
+	private val currentPath: String?,
+	/** See [FileBrowser.memoryKey]. */
+	private val memoryKey: String? = null,
+	/** See [FileBrowser.startFolders]. */
+	private val startFolders: List<String> = emptyList()
 ) {
 
 	fun open(onDismiss: (() -> Unit)? = null, onPath: (String) -> Unit) {
@@ -97,7 +101,7 @@ class MapSourceDialog(
 			filenameGlob = filenameGlob,
 			globTypes = setOf(FileBrowserType.File, FileBrowserType.Symlink)
 		)
-		FileBrowser(task).mount(cluster, initialFolder) {
+		FileBrowser(task, memoryKey, startFolders).mount(cluster, initialFolder) {
 			val file = task.file ?: return@mount
 			deliver(file)
 			win.hide()

@@ -37,6 +37,16 @@ private const val class2dOptimizerFullId = "relion_classify_optimize_optimizer"
 private const val class2dNrSplitFullId = "relion_classify_optimize_nr_split"
 private val class2dMergeResourceSources = setOf(class2dOptimizerFullId, class2dNrSplitFullId)
 
+/**
+ * Fields that say where a block's data is, with whether each holds a folder (else a file or pattern).
+ * An empty file picker of the same form starts there (F8): the gain or mdoc picker next to the data
+ * path, the star-file pickers under the Relion project path.
+ */
+private val pickerAnchorFullIds = listOf(
+	"data_path" to false,
+	"import_relion_path" to true
+)
+
 class ArgsForm(
 	val args: Args,
 	val outNodes: List<Node> = emptyList(),
@@ -1298,6 +1308,13 @@ class ArgsInputs(
 				}
 			}
 
+			// an empty picker with no initial folder starts near its data, not at the root list (F8)
+			when (control) {
+				is ArgInputPath -> control.input.startFolders = { pickerStartFolders(arg) }
+				is ArgInputFile -> control.input.startFolders = { pickerStartFolders(arg) }
+				else -> Unit
+			}
+
 			control.enabled = enabled && (
 				arg.fullId != RELION_CONTINUE_ARG || !currentJobDir.isNullOrBlank()
 			)
@@ -1498,6 +1515,30 @@ class ArgsInputs(
 				&& SearchCost.referenceFullIds.all { it in ids } -> SearchCostKind.Reference
 			arg.fullId == SearchCost.relionSamplingFullId -> SearchCostKind.Relion
 			else -> null
+		}
+	}
+
+	/**
+	 * Where an empty file picker starts, best first (F8). The file browser tries these in order,
+	 * then the folder this field was last chosen in, then the root list.
+	 * First the data this block reads as chosen in this form (the folder of the data path,
+	 * the Relion project folder), then the parent block's folder.
+	 */
+	private fun pickerStartFolders(arg: Arg): List<String> = buildList {
+		for ((fullId, isFolder) in pickerAnchorFullIds) {
+			if (fullId == arg.fullId) {
+				continue
+			}
+			val path = (liveValue(fullId) as? ArgValue.VPath)?.value
+			FileBrowser.folderOf(path, isFolder)?.let { add(it) }
+		}
+		outNodes.firstOrNull()?.jobDir?.takeIf { it.isNotBlank() }?.let { jobDir ->
+			// maps, particle files and masks of refinement blocks live here; other blocks don't have it
+			val files = (arg.type as? ArgType.TPath)?.kind != ArgType.TPath.Kind.Folders
+			if (files) {
+				add(Paths.join(jobDir, "frealign/maps"))
+			}
+			add(jobDir)
 		}
 	}
 

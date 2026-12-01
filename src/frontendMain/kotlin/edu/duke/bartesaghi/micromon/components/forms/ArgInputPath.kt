@@ -54,13 +54,17 @@ class ArgInputPath(
 	override var onChange: (() -> Unit)? = null
 
 	init {
+		// an empty picker starts where this field was last chosen (F8)
+		input.memoryKey = arg.fullId
 		MapSourceFields.of(arg.fullId)?.let { kind ->
 			input.customChoose = {
 				MapSourceDialog(
 					kind = kind,
 					filenameGlob = null,
 					initialFolder = null,
-					currentPath = getValue().firstOrNull()
+					currentPath = getValue().firstOrNull(),
+					memoryKey = input.memoryKey,
+					startFolders = input.startFolders()
 				).open { path ->
 					setValue(listOf(path))
 				}

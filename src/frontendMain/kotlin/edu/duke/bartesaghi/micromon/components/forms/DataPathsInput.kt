@@ -113,7 +113,8 @@ class DataPathsInput(
 			return
 		}
 		val task = FileBrowser.PickFileGlob(value.lastOrNull()?.path)
-		FileBrowser(task).launch {
+		// with no path yet, start where a data path was last chosen (F8)
+		FileBrowser(task, memoryKey = "data_path").launch {
 			addEntry(task.glob?.trim() ?: "")
 		}
 	}
@@ -290,6 +291,9 @@ class DataPathsInput(
 						).apply {
 							value = entry.gain
 							disabled = !enabled
+							// start in this data path's folder, not at the root list (F8)
+							memoryKey = "gain_reference"
+							startFolders = { listOfNotNull(FileBrowser.folderOf(entry.path)) }
 						}
 						add(gainPicker)
 						if (enabled) {
@@ -308,6 +312,8 @@ class DataPathsInput(
 							).apply {
 								value = entry.mdoc
 								disabled = !enabled
+								memoryKey = "data_path_mdoc"
+								startFolders = { listOfNotNull(FileBrowser.folderOf(entry.path)) }
 							}
 							add(mdocPicker)
 							if (enabled) {
