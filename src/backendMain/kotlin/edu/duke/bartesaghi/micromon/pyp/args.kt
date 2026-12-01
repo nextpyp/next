@@ -100,7 +100,9 @@ fun Args.Companion.fromToml(toml: String): Args {
 				max = argTable.getBound("max"),
 				step = argTable.getBound("step"),
 				relionFlag = argTable.getString("relion_flag"),
-				relionOmitIf = argTable.getBound("relion_omit_if")
+				relionOmitIf = argTable.getBound("relion_omit_if"),
+				allowAuto = argTable.get("allow_auto").let { it != null && it != false },
+				allowAutoBlockIds = argTable.getRequiredBlockIds("allow_auto")
 			))
 		}
 
@@ -254,7 +256,7 @@ fun TomlTable.getInput(key: String): ArgInput? {
 	}
 }
 
-/** `required` is either a boolean or a list of the blocks that require the argument. */
+/** `required` (and `allow_auto`) is either a boolean or a list of the blocks it applies to. */
 fun TomlTable.getRequiredBlockIds(key: String): List<String>? =
 	when (val value = get(key)) {
 		null, is Boolean -> null

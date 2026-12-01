@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.components.forms
 
+import edu.duke.bartesaghi.micromon.pyp.Arg
 import edu.duke.bartesaghi.micromon.services.FileBrowserType
 import io.kvision.form.StringFormControl
 import io.kvision.html.Button
@@ -17,6 +18,11 @@ open class FilesystemPicker(
 	globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES,
 	private val showRemoveButton: Boolean = true
 ) : BaseFormInput(name, classes = setOf("filesystem-picker")) {
+
+	companion object {
+		const val AUTO_LABEL = "Parent's output (auto)"
+		const val AUTO_TITLE = "Use the parent's output (auto)"
+	}
 
 	enum class Target {
 		Files,
@@ -50,6 +56,10 @@ open class FilesystemPicker(
 	/** Folders an empty picker with no initial folder starts in, best first, asked for on each click. */
 	var startFolders: () -> List<String> = { emptyList() }
 
+	/** The value the browser starts from: "auto" names no file, so it starts as if empty. */
+	private fun chosenPath(): String? =
+		paths.firstOrNull()?.takeIf { it != Arg.AUTO }
+
 	private val chooseButton =
 		Button(
 			text = "",
@@ -67,7 +77,7 @@ open class FilesystemPicker(
 			when (target) {
 
 				Target.Files -> {
-					val task = FileBrowser.PickFile(paths.firstOrNull(), filenameGlob, globTypes)
+					val task = FileBrowser.PickFile(chosenPath(), filenameGlob, globTypes)
 					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.file
 							?.let { listOf(it) }
@@ -76,7 +86,7 @@ open class FilesystemPicker(
 				}
 
 				Target.Folders -> {
-					val task = FileBrowser.PickFolder(paths.firstOrNull())
+					val task = FileBrowser.PickFolder(chosenPath())
 					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.folder
 							?.let { listOf(it) }
@@ -85,7 +95,7 @@ open class FilesystemPicker(
 				}
 
 				Target.FilesGlob -> {
-					val task = FileBrowser.PickFileGlob(paths.firstOrNull())
+					val task = FileBrowser.PickFileGlob(chosenPath())
 					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.glob
 							?.let { listOf(it) }
@@ -94,7 +104,7 @@ open class FilesystemPicker(
 				}
 
 				Target.FoldersGlob -> {
-					val task = FileBrowser.PickFolderGlob(paths.firstOrNull())
+					val task = FileBrowser.PickFolderGlob(chosenPath())
 					FileBrowser(task, memoryKey, startFolders()).launch(initialFolder) {
 						paths = task.glob
 							?.let { listOf(it) }
@@ -103,6 +113,28 @@ open class FilesystemPicker(
 				}
 			}
 		}
+
+	/**
+	 * Offers "Use the parent's output (auto)": the value "auto", which pyp resolves to the
+	 * parent block's output at run time, shown by name rather than as a file (F9, issue 056).
+	 */
+	var allowAuto: Boolean = false
+		set(value) {
+			if (field == value) {
+				return
+			}
+			field = value
+			update()
+		}
+
+	private val autoButton = Button(
+		text = "auto",
+		icon = "fas fa-level-up-alt"
+	).apply {
+		title = AUTO_TITLE
+	}.onClick {
+		paths = listOf(Arg.AUTO)
+	}
 
 	private val removeButton = Button(
 		text = "",
@@ -126,6 +158,9 @@ open class FilesystemPicker(
 			add(removeButton)
 		}
 		add(chooseButton)
+		if (picker.allowAuto) {
+			add(autoButton)
+		}
 		span(classes = setOf("path")) {
 
 			fun String.filename(): String =
@@ -140,7 +175,13 @@ open class FilesystemPicker(
 					}
 				}
 
-			if (picker.paths.isNotEmpty()) {
+			if (picker.allowAuto && picker.paths == listOf(Arg.AUTO)) {
+				if (showRemove && !picker.disabled) {
+					picker.removeButton.enabled = true
+				}
+				span(AUTO_LABEL, classes = setOf("path-prefix"))
+				title = AUTO_TITLE
+			} else if (picker.paths.isNotEmpty()) {
 				if (showRemove && !picker.disabled) {
 					picker.removeButton.enabled = true
 				}
@@ -196,6 +237,7 @@ open class FilesystemPicker(
 				removeButton.enabled = value
 			}
 			chooseButton.enabled = value
+			autoButton.enabled = value
 		}
 	override fun blur() {
 		if (showRemoveButton) {
@@ -277,6 +319,11 @@ open class FilesystemPicker(
 
 		override fun blur() = picker.blur()
 		override fun focus() = picker.focus()
+
+		/** See [FilesystemPicker.allowAuto]. */
+		var allowAuto: Boolean
+			get() = picker.allowAuto
+			set(value) { picker.allowAuto = value }
 
 		fun installChooser(block: () -> Unit) {
 			picker.customChoose = block

@@ -234,13 +234,20 @@ class Arg(
 	/** Relion CLI flag for this field, e.g. `--particle_diameter`. Not shown in the form. */
 	val relionFlag: String? = null,
 	/** Sentinel that means "do not pass this Relion flag", e.g. -1. */
-	val relionOmitIf: Double? = null
+	val relionOmitIf: Double? = null,
+	/** The file picker offers "Use the parent's output (auto)", which pyp resolves at run time (`allow_auto`). */
+	val allowAuto: Boolean = false,
+	/** When [allowAuto], the blocks that offer it. Null means every block. */
+	val allowAutoBlockIds: List<String>? = null
 ) {
 
 	companion object {
 
 		fun fullId(groupId: String, argId: String) =
 			"${groupId}_$argId"
+
+		/** The value pyp resolves to the parent block's output, see [allowsAutoIn]. */
+		const val AUTO = "auto"
 
 		/** The config ids of the sessions, which a `required` block list can name. */
 		val SESSION_CONFIG_IDS = setOf("stream_tomo", "stream_spr")
@@ -292,7 +299,16 @@ class Arg(
 			step = step,
 			relionFlag = relionFlag,
 			relionOmitIf = relionOmitIf,
+			allowAuto = allowAuto,
+			allowAutoBlockIds = allowAutoBlockIds,
 		)
+
+	/**
+	 * True when the file picker of this block offers "auto" (the parent's output).
+	 * A session (no block) has no parent, so never.
+	 */
+	fun allowsAutoIn(blockId: String?): Boolean =
+		allowAuto && blockId != null && (allowAutoBlockIds == null || blockId in allowAutoBlockIds)
 
 	/**
 	 * True when the argument is required in this block.

@@ -222,4 +222,88 @@ class TestArgConditions : FunSpec({
 		values[args.argOrThrow("tomo_mem_method")] = "tardis_mem"
 		model.isActivelyRequiredInSession(values) shouldBe false
 	}
+
+	test("allow_auto offers the parent's output in all blocks, the listed blocks, or none") {
+		val toml = """
+			|
+			|[blocks.maps]
+			|name = "Map operations"
+			|description = "one map"
+			|tabs = [ "handler" ]
+			|
+			|[blocks.stacks]
+			|name = "Stack operations"
+			|description = "one stack"
+			|tabs = [ "handler" ]
+			|
+			|[tabs.handler]
+			|_name = "Handler"
+			|_description = "handler"
+			|
+			|[tabs.handler.input]
+			|name = "Input"
+			|description = "input"
+			|type = "path"
+			|path = { type="files" }
+			|allow_auto = [ "maps" ]
+			|
+			|[tabs.handler.model]
+			|name = "Model"
+			|description = "model"
+			|type = "path"
+			|path = { type="files" }
+			|allow_auto = true
+			|
+			|[tabs.handler.mask]
+			|name = "Mask"
+			|description = "mask"
+			|type = "path"
+			|path = { type="files" }
+			|
+		""".trimMargin()
+		for (args in listOf(Args.fromToml(toml), Args.fromJson(Args.fromToml(toml).toJson()))) {
+			val input = args.argOrThrow("handler_input")
+			val model = args.argOrThrow("handler_model")
+			val mask = args.argOrThrow("handler_mask")
+
+			input.allowsAutoIn("maps") shouldBe true
+			input.allowsAutoIn("stacks") shouldBe false
+			model.allowsAutoIn("maps") shouldBe true
+			model.allowsAutoIn("stacks") shouldBe true
+			mask.allowsAutoIn("maps") shouldBe false
+			// a session has no parent
+			model.allowsAutoIn(null) shouldBe false
+		}
+	}
+
+	test("a required field set to auto counts as filled") {
+		val args = Args.fromToml("""
+			|
+			|[blocks.eval]
+			|name = "Eval"
+			|description = "eval"
+			|tabs = [ "milo" ]
+			|
+			|[tabs.milo]
+			|_name = "MiLoPYP"
+			|_description = "milo"
+			|
+			|[tabs.milo.model]
+			|name = "Model"
+			|description = "trained model"
+			|type = "path"
+			|path = { type="files" }
+			|required = [ "eval" ]
+			|allow_auto = true
+			|
+		""".trimMargin())
+		val values = ArgValues(args)
+		val model = args.argOrThrow("milo_model")
+		model.isActivelyRequired(values, "eval") shouldBe true
+		values[model] shouldBe null
+
+		values[model] = Arg.AUTO
+		values[model] shouldBe Arg.AUTO
+		values.toToml().toArgValues(args)[model] shouldBe Arg.AUTO
+	}
 })

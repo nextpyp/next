@@ -70,7 +70,7 @@ open class ArgInputFile(
 					kind = kind,
 					filenameGlob = filenameGlob,
 					initialFolder = initialFolder,
-					currentPath = value,
+					currentPath = value?.takeIf { it != Arg.AUTO },
 					memoryKey = input.memoryKey,
 					startFolders = input.startFolders()
 				).open { path ->

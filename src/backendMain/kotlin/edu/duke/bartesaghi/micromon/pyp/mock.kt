@@ -50,7 +50,9 @@ object MockPyp {
 						advanced = it.advanced,
 						condition = it.condition,
 						relionFlag = it.relionFlag,
-						relionOmitIf = it.relionOmitIf
+						relionOmitIf = it.relionOmitIf,
+						allowAuto = it.allowAuto,
+						allowAutoBlockIds = it.allowAutoBlockIds
 					)
 				}
 				// blocks
