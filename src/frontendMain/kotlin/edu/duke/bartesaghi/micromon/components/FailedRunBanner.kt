@@ -248,8 +248,8 @@ class FailedRunBanner(private val jobsMonitor: JobsMonitor) {
 
 		private val ansi =Regex("\u001B\\[[0-9;]*[A-Za-z]")
 		private val exceptionLine = Regex("""^\s*[A-Za-z_][\w.]*(Error|Exception|Exit)\b.*""")
-		private val errorWord = Regex("""(?i)\b(error|failed|failure|fatal)\b""")
-		private val noise = Regex("""(?i)(DeprecationWarning|UserWarning|FutureWarning|\b0 errors?\b)""")
+		private val errorWord = Regex("""\b(error|failed|failure|fatal)\b""", RegexOption.IGNORE_CASE)
+		private val noise = Regex("""(DeprecationWarning|UserWarning|FutureWarning|\b0 errors?\b)""", RegexOption.IGNORE_CASE)
 		private const val maxLength = 300
 
 		/**

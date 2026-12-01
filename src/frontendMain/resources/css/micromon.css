@@ -8252,7 +8252,7 @@ div.session-view div.project-main-left {
 
 /* Failed-run banner: its own row under the block-page bar (issues 041, 173; J1, J7).
    One line, so it never pushes the bar's tabs or actions; the error line ellipsizes. */
-div.project-view div.project-main-left > div.failed-run-banner {
+div.project-main-left div.failed-run-banner {
 	flex-shrink: 0;
 	display: flex;
 	flex-direction: row;
@@ -8269,18 +8269,18 @@ div.project-view div.project-main-left > div.failed-run-banner {
 	border-left: solid 3px var(--color-error-icon);
 }
 
-div.project-view div.project-main-left > div.failed-run-banner > .failed-run-icon {
+div.project-main-left div.failed-run-banner > .failed-run-icon {
 	color: var(--color-error-icon);
 	flex-shrink: 0;
 }
 
-div.project-view div.project-main-left > div.failed-run-banner > .failed-run-step {
+div.project-main-left div.failed-run-banner > .failed-run-step {
 	font-weight: 600;
 	flex-shrink: 0;
 	white-space: nowrap;
 }
 
-div.project-view div.project-main-left > div.failed-run-banner > .failed-run-line {
+div.project-main-left div.failed-run-banner > .failed-run-line {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -8289,13 +8289,13 @@ div.project-view div.project-main-left > div.failed-run-banner > .failed-run-lin
 	font-family: var(--bs-font-monospace, monospace);
 }
 
-div.project-view div.project-main-left > div.failed-run-banner > .failed-run-pending {
+div.project-main-left div.failed-run-banner > .failed-run-pending {
 	font-family: inherit;
 	font-style: italic;
 	opacity: 0.7;
 }
 
-div.project-view div.project-main-left > div.failed-run-banner > .failed-run-link {
+div.project-main-left div.failed-run-banner > .failed-run-link {
 	flex-shrink: 0;
 	padding: 0 4px;
 	font-size: 1em;
