@@ -321,6 +321,8 @@ fun Application.main(config: Config.Web) {
 	JobRunner.init()
 	AlarmDispatcher.init(Backend.instance)
 	Cluster.startReconcileLoop()
+	// start runs left waiting when the website stopped (issue 122); needs the runner listener and the cluster above
+	JobRunner.resumeAfterRestart()
 	AdminService.init()
 	Session.init()
 	Workflows.init()

@@ -8,11 +8,15 @@ import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.projects.Project
 import edu.duke.bartesaghi.micromon.mongo.Database
 import edu.duke.bartesaghi.micromon.services.ClusterJobResultType
+import edu.duke.bartesaghi.micromon.services.ContainerFetch
 import edu.duke.bartesaghi.micromon.services.JobData
 import edu.duke.bartesaghi.micromon.services.RunStatus
 import edu.duke.bartesaghi.micromon.uniqueKey
 import io.kvision.remote.ServiceException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -640,6 +644,76 @@ class JobRunner(val project: Project) {
 			// register as an ClusterJob owner listener
 			ClusterJob.ownerListeners.add(this)
 		}
+
+		/**
+		 * Starts the runs that were left waiting when the website stopped (issue 122): a run saved
+		 * by init() whose website stopped before startFistJobIfIdle() ran, or a run whose next
+		 * block was due while the website was down. Without this, such a run waits until someone
+		 * clicks Run again. Call once at startup, after the cluster and the runners are ready.
+		 *
+		 * This can't start a block twice: the scheduler only launches blocks still marked waiting,
+		 * skips a block whose cluster jobs are already in flight, and coalesces with a Run click
+		 * through the per-project scheduler state. Blocks still marked running are left to the
+		 * cluster's end signal and the reconcile loop.
+		 */
+		fun resumeAfterRestart() {
+
+			// while the container is missing, a launch would only fail the run; leave the runs
+			// waiting instead, so a Run click starts them once the container is there
+			ContainerFetch.notice()?.let { notice ->
+				Backend.log.warn("Not resuming waiting runs at startup: ${notice.message}")
+				return
+			}
+
+			val projects = try {
+				Database.instance.projects.getAllRunningOrWaiting { docs ->
+					docs.mapNotNull { doc ->
+						val userId = doc.getString("userId") ?: return@mapNotNull null
+						val projectId = doc.getString("projectId") ?: return@mapNotNull null
+						userId to projectId
+					}.toList()
+				}
+			} catch (t: Throwable) {
+				Backend.log.error("Could not list projects with active runs at startup", t)
+				return
+			}
+			if (projects.isEmpty()) {
+				return
+			}
+			Backend.log.info("Resuming active runs of ${projects.size} project(s) after startup")
+
+			launchEachIsolated(
+				Backend.instance.scope,
+				projects,
+				onError = { (userId, projectId), t ->
+					Backend.log.error("Could not resume the runs of project $userId/$projectId at startup", t)
+				}
+			) { (userId, projectId) ->
+				JobRunner(userId, projectId).startFistJobIfIdle()
+			}
+		}
+
+		/**
+		 * Launches [block] for each item in its own coroutine of [scope]. A failure for one item
+		 * goes to [onError] and does not stop the others.
+		 */
+		internal fun <T> launchEachIsolated(
+			scope: CoroutineScope,
+			items: Collection<T>,
+			onError: (T, Throwable) -> Unit,
+			block: suspend (T) -> Unit
+		): List<kotlinx.coroutines.Job> =
+			items.map { item ->
+				scope.launch {
+					try {
+						block(item)
+					} catch (t: CancellationException) {
+						throw t
+					} catch (t: Throwable) {
+						onError(item, t)
+					}
+				}
+			}
 
 		// NOTE: listeners get added, removed, and iterated over by different requests at the same time,
 		//       so this needs a map that's safe to change while it's being read
