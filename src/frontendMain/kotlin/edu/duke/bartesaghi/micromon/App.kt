@@ -120,6 +120,9 @@ class App : Application() {
 		// measures how busy the page is, when asked to
 		PerfProbe.start()
 
+		// a sign-in page in place of a reply to the server shows one message to reload, not an error per call
+		SignInExpiry.install()
+
 		// get the root element from the HTML
 		// I AM ROOT!
         val root = Root("mmapp", ContainerType.FIXED)
@@ -160,6 +163,11 @@ class CoroutineScopeWrapper {
 	private val exceptionHandler = CoroutineExceptionHandler { _, t ->
 
 		t.reportError()
+
+		// once the sign-in has expired, the message to reload says what's wrong
+		if (SignInExpiry.expired) {
+			return@CoroutineExceptionHandler
+		}
 
 		// show the user something
 		Toast.error("The operation caused an unhandled error: ${t.message ?: "(unknown)"}")

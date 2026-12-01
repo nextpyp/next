@@ -2,6 +2,7 @@ package edu.duke.bartesaghi.micromon.services
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.PerfProbe
+import edu.duke.bartesaghi.micromon.SignInExpiry
 import edu.duke.bartesaghi.micromon.reportError
 import edu.duke.bartesaghi.micromon.sendMessage
 import io.kvision.remote.*
@@ -252,6 +253,11 @@ class WebsocketConnector(
 		}
 
 		val willReconnect = autoReconnect && !closedByCaller
+
+		// a lost connection can be an expired sign-in, which also keeps any new one from opening
+		if (!closedByCaller) {
+			SignInExpiry.check()
+		}
 		reconnecting = willReconnect
 		changeState(State.Disconnected, error)
 

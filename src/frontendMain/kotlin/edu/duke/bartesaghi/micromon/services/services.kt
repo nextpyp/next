@@ -1,5 +1,6 @@
 package edu.duke.bartesaghi.micromon.services
 
+import edu.duke.bartesaghi.micromon.SignInExpiry
 import io.kvision.remote.ServiceException
 import kotlinx.coroutines.await
 import kotlinx.serialization.decodeFromString
@@ -137,7 +138,8 @@ object Services {
 					open("GET", url, true)
 
 					onload = {
-						when (status.toInt()) {
+						// a sign-in page instead of the reply: the sign-in message shows, the reply is dropped
+						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"))) when (status.toInt()) {
 							200 -> resolve(responseText)
 							400 -> reject(ServiceException(responseText))
 							else -> reject(RuntimeException("HTTP GET failed: $status $statusText\n${responseText.orBlank()}"))
@@ -170,7 +172,8 @@ object Services {
 					open("POST", url, true)
 
 					onload = {
-						when (status.toInt()) {
+						// a sign-in page instead of the reply: the sign-in message shows, the reply is dropped
+						if (!SignInExpiry.caught(status.toInt(), getResponseHeader("Content-Type"))) when (status.toInt()) {
 							200 -> resolve(responseText)
 							400 -> reject(ServiceException(responseText))
 							else -> reject(RuntimeException("HTTP POST failed: $status $statusText\n${responseText.orBlank()}"))
