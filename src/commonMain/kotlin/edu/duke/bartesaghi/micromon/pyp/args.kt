@@ -133,13 +133,30 @@ class Args(
 
 	fun filterArgs(fullIds: List<String>): Args {
 
-		val fullIdLookup = fullIds.toSet()
+		// Keep the arguments an asked field is conditioned on, so workflow import can
+		// show Segmentation directory when Surface constrained is already true.
+		val keepIds = fullIds.toMutableSet()
+		var growing = true
+		while (growing) {
+			growing = false
+			for (arg in args) {
+				if (arg.fullId !in keepIds) {
+					continue
+				}
+				val parentId = arg.condition?.targetFullId(arg.groupId)
+					?: continue
+				if (parentId in keepIds || args.none { it.fullId == parentId }) {
+					continue
+				}
+				keepIds.add(parentId)
+				growing = true
+			}
+		}
 
-		// return just the specified args
 		return Args(
 			blocks = emptyList(),
 			groups = emptyList(),
-			args = args.filter { it.fullId in fullIdLookup }
+			args = args.filter { it.fullId in keepIds }
 		)
 	}
 

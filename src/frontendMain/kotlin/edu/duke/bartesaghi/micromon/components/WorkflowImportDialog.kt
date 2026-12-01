@@ -49,8 +49,28 @@ class WorkflowImportDialog(
 				return@launch
 			}
 
+			val asked = workflow.blocks.flatMap { it.askArgs }.toSet()
+			// Saved switches such as Surface constrained are not questions. The
+			// segmentation paths stay hidden unless those stored values are visible
+			// to the condition check.
+			val savedParents = pypArgs.args
+				.map { it.fullId }
+				.filter { it !in asked }
+				.toSet()
 			val form = win.formPanel<FormContent>(type = FormType.HORIZONTAL) {
-				add(FormContent::values, ArgsForm(pypArgs, emptyList()))
+				add(FormContent::values, ArgsForm(
+					pypArgs,
+					emptyList(),
+					excludeArgFullIds = savedParents,
+					externalConditionArgFullIds = savedParents,
+				))
+			}
+			val savedValues = workflow.blocks
+				.map { it.argValues.trim() }
+				.filter { it.isNotEmpty() }
+				.joinToString("\n")
+			if (savedValues.isNotEmpty()) {
+				form.setData(FormContent(savedValues))
 			}
 
 			win.addSaveButton(form) { formContent ->
