@@ -11,6 +11,7 @@ import edu.duke.bartesaghi.micromon.services.Services
 import js.getHTMLElement
 import js.getHTMLElementOrThrow
 import js.micromondiagrams.MicromonDiagrams
+import js.micromondiagrams.allSized
 import js.react.ReactDOM
 import js.reactdiagrams.*
 import kotlinext.js.jsObject
@@ -632,25 +633,41 @@ class Diagram(
 	 * Framing that centers [node] at a readable zoom, pulled back from a snug fit so the
 	 * blocks around it stay visible and one card never fills the canvas.
 	 */
-	private fun nodeView(node: Node): View {
+	private fun nodeView(node: Node): View =
+		nodesView(listOf(node))
+
+	/** Like [nodeView], for the box around all of [nodes] (at least one). */
+	private fun nodesView(nodes: List<Node>): View {
 		val pad = 80.0
-		val box = try {
-			node.model.getBoundingBox()
-		} catch (_: Throwable) {
-			null
+		var left = Double.POSITIVE_INFINITY
+		var top = Double.POSITIVE_INFINITY
+		var right = Double.NEGATIVE_INFINITY
+		var bottom = Double.NEGATIVE_INFINITY
+		for (node in nodes) {
+			val box = try {
+				node.model.getBoundingBox()
+			} catch (_: Throwable) {
+				null
+			}
+			val width = maxOf(
+				box?.getWidth()?.toDouble() ?: 0.0,
+				node.model.width.toDouble(),
+				40.0
+			)
+			val height = maxOf(
+				box?.getHeight()?.toDouble() ?: 0.0,
+				node.model.height.toDouble(),
+				24.0
+			)
+			val x = box?.getTopLeft()?.x?.toDouble() ?: node.x
+			val y = box?.getTopLeft()?.y?.toDouble() ?: node.y
+			left = minOf(left, x)
+			top = minOf(top, y)
+			right = maxOf(right, x + width)
+			bottom = maxOf(bottom, y + height)
 		}
-		val width = maxOf(
-			box?.getWidth()?.toDouble() ?: 0.0,
-			node.model.width.toDouble(),
-			40.0
-		)
-		val height = maxOf(
-			box?.getHeight()?.toDouble() ?: 0.0,
-			node.model.height.toDouble(),
-			24.0
-		)
-		val left = box?.getTopLeft()?.x?.toDouble() ?: node.x
-		val top = box?.getTopLeft()?.y?.toDouble() ?: node.y
+		val width = right - left
+		val height = bottom - top
 
 		val canvasW = canvasWidth
 		val canvasH = canvasHeight
@@ -706,11 +723,13 @@ class Diagram(
 	 * Pan and zoom to [node] over [durationMs], so it stays readable where the block came
 	 * from and where it sits relative to the rest of the graph.
 	 */
-	fun animateToNode(node: Node, durationMs: Double = 500.0) {
+	fun animateToNode(node: Node, durationMs: Double = 500.0) =
+		animateToView(nodeView(node), durationMs)
+
+	private fun animateToView(to: View, durationMs: Double = 500.0) {
 
 		cancelViewAnimation()
 
-		val to = nodeView(node)
 		val from = currentView()
 		if (from == null || prefersReducedMotion()) {
 			applyView(to)
@@ -797,6 +816,36 @@ class Diagram(
 		flashTimeout = null
 		flashElem?.classList?.remove(NODE_FLASH_CLASS)
 		flashElem = null
+	}
+
+	/**
+	 * Select just-created [nodes] and, once their cards are measured, center them at a
+	 * readable zoom (the same framing as [zoomToNode]), not the whole project.
+	 * [animate] glides there from the current view; otherwise it jumps.
+	 */
+	fun focusNewNodes(nodes: List<Node>, animate: Boolean = true) {
+		if (nodes.isEmpty()) {
+			return
+		}
+		val selected = nodes.toSet()
+		for (n in nodes()) {
+			n.selected = n in selected
+		}
+		update()
+		onSelectionChanged(nodes)
+		nodes.map { it.model }.allSized {
+			if (nodes.any { nodesByJobId[it.jobId] !== it }) {
+				// removed or replaced while waiting for the paint
+				return@allSized
+			}
+			val view = nodesView(nodes)
+			if (animate) {
+				animateToView(view)
+			} else {
+				cancelViewAnimation()
+				applyView(view)
+			}
+		}
 	}
 
 	/** Select [node] alone and notify selection listeners. */

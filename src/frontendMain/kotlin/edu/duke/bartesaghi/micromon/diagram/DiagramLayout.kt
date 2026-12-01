@@ -14,10 +14,10 @@ import edu.duke.bartesaghi.micromon.diagram.nodes.Node
  * New import / source blocks are never placed to the left of or above
  * existing blocks.
  *
- * The block being placed always reserves a full card. Occupied blocks use
- * their painted size when known, so a short placeholder sibling does not
- * swallow the visible gap beneath it. Unsized cards (hidden diagram, first
- * paint) fall back to the canonical size so placement still cannot overlap.
+ * The block being placed always reserves a full card. Occupied blocks reserve
+ * at least a full card too, more when painted larger: a short placeholder
+ * sibling grows once its thumbnail arrives, so the gap beneath it is not
+ * free. Unsized cards (hidden diagram, first paint) use the canonical size.
  */
 object DiagramLayout {
 
@@ -42,9 +42,9 @@ object DiagramLayout {
 	}
 
 	/**
-	 * Painted height when the card has been measured, otherwise a full card.
-	 * Placeholder siblings are much shorter than a thumbnail card; using the
-	 * full height for them covers the empty gap the new block should occupy.
+	 * Never shorter than a full card; taller if the painted node is. A placeholder card
+	 * (block not run yet) grows once its thumbnail arrives, so the gap beneath it is not
+	 * free: a block placed there ends up under the grown card (issue 015).
 	 */
 	private fun occupiedHeight(node: Node): Double {
 		val measured = node.model.height.toDouble()
@@ -53,7 +53,7 @@ object DiagramLayout {
 			measured.isFinite() &&
 			measured >= MIN_OCCUPIED_MEASURE
 		) {
-			measured + DiagramPlacement.SIZE_SAFETY
+			maxOf(measured + DiagramPlacement.SIZE_SAFETY, cardHeight())
 		} else {
 			cardHeight()
 		}

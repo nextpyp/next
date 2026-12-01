@@ -706,11 +706,17 @@ class ProjectView(val project: ProjectData) : View {
 							.map { it.model }
 							.allSized {
 								try {
-									// fit first either way, so a reveal animates in from the whole graph
-									diagram.zoomOutToFitNodes()
-									graphJobId
-										?.let { diagram.findNode(it) }
-										?.let { showBlockInGraph(it) }
+									val graphNode = graphJobId?.let { diagram.findNode(it) }
+									val placed = pendingPlace.mapNotNull { diagram.findNode(it.jobId) }
+									if (graphNode == null && placed.isNotEmpty()) {
+										// back from creating a block elsewhere: select it and show it
+										// at a readable zoom, not the whole project
+										diagram.focusNewNodes(placed, animate = false)
+									} else {
+										// fit first either way, so a reveal animates in from the whole graph
+										diagram.zoomOutToFitNodes()
+										graphNode?.let { showBlockInGraph(it) }
+									}
 								} finally {
 									revealDiagram()
 								}
@@ -1990,10 +1996,8 @@ class ProjectView(val project: ProjectData) : View {
 					root = result.attachedRoot,
 				)
 
-				// select all newly created workflow blocks (same as copy-selected)
-				diagram.nodes().forEach { it.selected = false }
-				result.created.forEach { it.selected = true }
-				diagram.onSelectionChanged(result.created)
+				// select all newly created workflow blocks (same as copy-selected) and show them
+				diagram.focusNewNodes(result.created)
 			} finally {
 				diagram.endUpdate()
 			}
@@ -2265,6 +2269,7 @@ class ProjectView(val project: ProjectData) : View {
 			} else {
 				diagram.place(inNode, listOfNotNull(outNode))
 			}
+			diagram.focusNewNodes(listOf(inNode))
 			refreshAllViews()
 		}
 
@@ -2569,6 +2574,7 @@ class ProjectView(val project: ProjectData) : View {
 					}
 				}
 				diagram.placeNewSet(created)
+				diagram.focusNewNodes(created)
 			} finally {
 				diagram.endUpdate()
 			}
@@ -2647,9 +2653,7 @@ class ProjectView(val project: ProjectData) : View {
 				} else {
 					diagram.placeSet(copies)
 				}
-				selectedNodes.forEach { it.selected = false }
-				copies.forEach { (copy, _) -> copy.selected = true }
-				diagram.onSelectionChanged(copies.map { it.first })
+				diagram.focusNewNodes(copies.map { it.first })
 			} finally {
 				diagram.endUpdate()
 			}
