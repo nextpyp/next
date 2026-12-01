@@ -301,6 +301,7 @@ open class FileBrowser(
 
 		fun loadInitialFolder(path: String) {
 
+			onLoadStarted()
 			content.removeAll()
 			currentFolder?.elem?.remove()
 
@@ -334,6 +335,8 @@ open class FileBrowser(
 
 		fun loadContainingFolder(path: String, andSelect: Boolean = false) {
 
+			onLoadStarted()
+
 			// is this a root path?
 			if (init.dataDirs.names.any { it == path }) {
 
@@ -355,6 +358,7 @@ open class FileBrowser(
 
 		fun loadRoot(andSelect: String? = null) {
 
+			onLoadStarted()
 			content.removeAll()
 			currentFolder?.elem?.remove()
 
@@ -374,6 +378,7 @@ open class FileBrowser(
 
 		fun loadFolder(path: String, andSelect: String? = null) {
 
+			onLoadStarted()
 			content.removeAll()
 			currentFolder?.elem?.remove()
 
@@ -420,6 +425,7 @@ open class FileBrowser(
 
 		fun load(elem: EntryElement) {
 
+			onLoadStarted()
 			content.removeAll()
 			currentFolder?.elem?.remove()
 
@@ -563,6 +569,8 @@ open class FileBrowser(
 		open fun previewOnClick(entry: EntryElement): Boolean = true
 
 		abstract fun launch(initialFolder: String?)
+		/** A folder starts loading: what was on screen goes away, and the load may fail or never finish. */
+		open fun onLoadStarted() {}
 		open fun commitSelection() {}
 		open fun onEmptyClick(folder: Folder?) {}
 		open fun onEntryClick(elem: EntryElement) {}
@@ -699,7 +707,7 @@ open class FileBrowser(
 			// A value whose folder is not the one listed (eg a deleted block's folder, then a
 			// typed path) must not be what Choose Folder returns (issue 180).
 			onFolder = { folder ->
-				task.folder = folderChoiceOnShow(task.folder, folder.path, folder.entries.map { it.path })
+				task.folder = folderChoiceOnShow(launchValue, folder.path, folder.entries.map { it.path })
 				okButton.enabled = task.folder != null
 				// a kept value shows as selected, so it is clear which folder Choose Folder takes
 				folder.entries
@@ -708,10 +716,21 @@ open class FileBrowser(
 			}
 		}
 
-		/** Nothing selected: Choose Folder takes the folder listed, if it is a real one. */
+		/** The field's value when the picker opened, kept while loads clear [PickFolder.folder]. */
+		private var launchValue: String? = null
+
+		/** Nothing selected: Choose Folder takes the folder listed, if it is a real one still on screen. */
 		private fun chooseListedFolder() {
-			task.folder = currentFolder?.path
+			val folder = currentFolder
+			task.folder = folder?.path?.takeIf { folder.elem.isConnected }
 			okButton.enabled = task.folder != null
+		}
+
+		// until the folder shows (see onFolder), there is nothing on screen to choose:
+		// a failed or pending load must not leave the previous folder chosen
+		override fun onLoadStarted() {
+			task.folder = null
+			okButton.enabled = false
 		}
 
 		override fun launch(initialFolder: String?) {
@@ -719,7 +738,8 @@ open class FileBrowser(
 			// Choose Folder turns on once a folder is listed (see onFolder): a value whose
 			// folder can't be listed any more is not offered
 			okButton.enabled = false
-			val folder = task.folder
+			launchValue = task.folder
+			val folder = launchValue
 			if (folder != null) {
 				loadContainingFolder(folder, andSelect = true)
 			} else if (initialFolder != null) {
@@ -984,7 +1004,9 @@ open class FileBrowser(
 		 * listed folder itself. Null for the root list, which is not a folder to choose.
 		 */
 		fun folderChoiceOnShow(chosen: String?, listed: String?, entryPaths: List<String>): String? =
-			chosen?.takeIf { it in entryPaths }
+			chosen
+				?.let(Paths::removeTrailingSeparator)
+				?.takeIf { it in entryPaths }
 				?: listed
 
 		/**

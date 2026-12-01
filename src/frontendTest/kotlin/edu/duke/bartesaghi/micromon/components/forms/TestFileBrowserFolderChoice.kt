@@ -30,6 +30,13 @@ class TestFileBrowserFolderChoice : SimpleSpec {
 	}
 
 	@Test
+	fun aValueWithATrailingSlashIsKept() {
+		run {
+			assertEquals("$listed/mrc", FileBrowser.folderChoiceOnShow("$listed/mrc/", listed, entries))
+		}
+	}
+
+	@Test
 	fun noValueTakesTheListedFolder() {
 		run {
 			assertEquals(listed, FileBrowser.folderChoiceOnShow(null, listed, entries))
