@@ -694,31 +694,50 @@ open class FileBrowser(
 		callback: () -> Unit
 	) : UI(win, init, callback) {
 
+		init {
+			// Choose Folder takes what is on screen: the selected entry, else the folder listed.
+			// A value whose folder is not the one listed (eg a deleted block's folder, then a
+			// typed path) must not be what Choose Folder returns (issue 180).
+			onFolder = { folder ->
+				task.folder = folderChoiceOnShow(task.folder, folder.path, folder.entries.map { it.path })
+				okButton.enabled = task.folder != null
+				// a kept value shows as selected, so it is clear which folder Choose Folder takes
+				folder.entries
+					.find { it.path == task.folder }
+					?.let { it.selected = true }
+			}
+		}
+
+		/** Nothing selected: Choose Folder takes the folder listed, if it is a real one. */
+		private fun chooseListedFolder() {
+			task.folder = currentFolder?.path
+			okButton.enabled = task.folder != null
+		}
+
 		override fun launch(initialFolder: String?) {
 
+			// Choose Folder turns on once a folder is listed (see onFolder): a value whose
+			// folder can't be listed any more is not offered
+			okButton.enabled = false
 			val folder = task.folder
 			if (folder != null) {
 				loadContainingFolder(folder, andSelect = true)
-				okButton.enabled = true
 			} else if (initialFolder != null) {
 				loadInitialFolder(initialFolder)
-				okButton.enabled = false
 			} else {
 				loadStart()
-				okButton.enabled = false
 			}
 		}
 
 		override fun onEmptyClick(folder: Folder?) {
 
-			// select nothing
-			task.folder = null
-
 			// update the state
 			(win as Component).batch {
 				folder?.entries?.forEach { it.selected = false }
 			}
-			okButton.enabled = false
+
+			// select nothing
+			chooseListedFolder()
 		}
 
 		override fun onEntryClick(elem: EntryElement) {
@@ -743,14 +762,13 @@ open class FileBrowser(
 				task.folder = elem.path
 				okButton.enabled = true
 			} else {
-				task.folder = null
-				okButton.enabled = false
+				chooseListedFolder()
 			}
 		}
 
 		override fun onEntryDblClick(elem: EntryElement) {
 
-			// clear the current selection
+			// clear the current selection, until the folder opened is listed
 			task.folder = null
 
 			okButton.enabled = false
@@ -959,6 +977,15 @@ open class FileBrowser(
 		private const val iconSymlink = "fas fa-external-link-square-alt"
 		private const val iconBrokenSymlink = "fas fa-unlink"
 		private const val iconOther = "fas fa-question-circle"
+
+		/**
+		 * What Choose Folder takes when the folder [listed] is shown, holding [entryPaths]:
+		 * the [chosen] folder if it is one of those entries (it shows as selected), else the
+		 * listed folder itself. Null for the root list, which is not a folder to choose.
+		 */
+		fun folderChoiceOnShow(chosen: String?, listed: String?, entryPaths: List<String>): String? =
+			chosen?.takeIf { it in entryPaths }
+				?: listed
 
 		/**
 		 * The folder to start browsing in for a path or pattern another field holds:
