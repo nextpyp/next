@@ -1239,6 +1239,12 @@ private suspend fun createProject(user: User, name: String, path: String? = null
 	if (path != null && Paths.get(path).statAs(user.osUsername) != Stat.NotFound) {
 		throw ServiceException("The selected folder already exists. Please choose a different location or folder name.")
 	}
+	// the same per-user limit as Create Project (ProjectsService.create): an import into a new project is a new project
+	Config.instance.web.maxProjectsPerUser?.let { limit ->
+		if (Database.instance.projects.countOwnedBy(user.id) >= limit) {
+			throw ServiceException("Can't create new project, limit of $limit reached")
+		}
+	}
 	val project = Database.instance.transaction {
 		val projectId = Project.makeId(name)
 		if (Database.instance.projects.exists(user.id, projectId)) {
