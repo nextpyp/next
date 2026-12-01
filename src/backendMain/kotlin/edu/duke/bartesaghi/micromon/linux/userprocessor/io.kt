@@ -156,7 +156,13 @@ suspend fun Path.deleteDirRecursivelyAs(username: String?) {
 fun Path.deleteDirRecursivelyAsyncAs(username: String?) {
 	if (username != null) {
 		Backend.instance.scope.launch(Dispatchers.IO) {
-			deleteDirRecursivelyAs(username)
+			try {
+				deleteDirRecursivelyAs(username)
+			} catch (t: kotlinx.coroutines.CancellationException) {
+				throw t
+			} catch (t: Throwable) {
+				Backend.log.warn("Failed to delete folder in the background as $username: $this", t)
+			}
 		}
 	} else {
 		deleteDirRecursivelyAsync()

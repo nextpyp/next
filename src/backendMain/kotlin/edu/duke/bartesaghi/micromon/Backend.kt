@@ -8,8 +8,10 @@ import edu.duke.bartesaghi.micromon.pyp.MicromonArgs
 import edu.duke.bartesaghi.micromon.pyp.MockPyp
 import edu.duke.bartesaghi.micromon.pyp.fromToml
 import edu.duke.bartesaghi.micromon.pyp.gateMergeResourcesOnVdamSplits
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.slf4j.LoggerFactory
 import java.nio.file.Paths
 
@@ -95,8 +97,16 @@ class Backend(config: Config, val pypArgs: Args) {
 	/**
 	 * coroutine scope tied to this Backend singleton instance
 	 * use `Backend.instance.scope.launch()` instead of eg `GlobalScope.launch()`
+	 *
+	 * A SupervisorJob keeps one failed task from cancelling the whole scope: with a plain Job, a single
+	 * exception (eg a failed background delete) silently stopped every later launch (transfers, run
+	 * starts, deletes) until the website restarted (issue 120). Failures are logged instead.
 	 */
-	val scope = CoroutineScope(Dispatchers.Default)
+	val scope = CoroutineScope(
+		SupervisorJob()
+			+ Dispatchers.Default
+			+ CoroutineExceptionHandler { _, t -> log.error("Background task failed", t) }
+	)
 
 	val hostProcessor = HostProcessor()
 	val userProcessors = UserProcessors(hostProcessor)

@@ -253,7 +253,13 @@ fun Path.deleteDirRecursivelyExcept(except: Path?) {
 
 fun Path.deleteDirRecursivelyAsync() {
 	Backend.instance.scope.launch(Dispatchers.IO) {
-		deleteDirRecursively()
+		try {
+			deleteDirRecursively()
+		} catch (t: kotlinx.coroutines.CancellationException) {
+			throw t
+		} catch (t: Throwable) {
+			Backend.log.warn("Failed to delete folder in the background: $this", t)
+		}
 	}
 }
 
