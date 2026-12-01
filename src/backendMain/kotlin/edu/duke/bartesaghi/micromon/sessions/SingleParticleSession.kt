@@ -94,6 +94,9 @@ class SingleParticleSession(
 
 	val args = JobArgs<SingleParticleSessionArgs>()
 
+	override fun argsApplied() =
+		args.run()
+
 	override fun newestArgs(): SingleParticleSessionArgs =
 		args.newestOrThrow().args
 

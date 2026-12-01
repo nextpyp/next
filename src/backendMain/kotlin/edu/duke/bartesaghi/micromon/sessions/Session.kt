@@ -479,7 +479,14 @@ sealed class Session(
 		}
 
 		writeSignalFile(daemon, "restart", params = true)
+
+		// the daemon now runs with the saved parameters
+		argsApplied()
+		update()
 	}
+
+	/** The daemons were handed the saved parameters: they are now the ones in use (the finished args). */
+	protected abstract fun argsApplied()
 
 	/**
 	 * Clear the session's files on disk, leaving only the raw data folder, without deleting in place.
@@ -576,6 +583,10 @@ sealed class Session(
 		Database.instance.twoDClasses.deleteAll(idOrThrow)
 
 		writeSignalFile(daemon, "clear", params = true)
+
+		// the daemon now runs with the saved parameters
+		argsApplied()
+		update()
 	}
 
 	/** stops one of the daemons */

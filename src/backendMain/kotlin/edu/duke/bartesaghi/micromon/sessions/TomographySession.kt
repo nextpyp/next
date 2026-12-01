@@ -94,6 +94,9 @@ class TomographySession(
 
 	val args = JobArgs<TomographySessionArgs>()
 
+	override fun argsApplied() =
+		args.run()
+
 	override fun newestArgs(): TomographySessionArgs =
 		args.newestOrThrow().args
 

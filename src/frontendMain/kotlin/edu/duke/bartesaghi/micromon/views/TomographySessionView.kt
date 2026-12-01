@@ -170,10 +170,14 @@ class TomographySessionView(
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
+			session?.args?.run()
 			settingsNotice?.applied()
 			AppScope.launch { clearDaemonUi(daemon) }
 		}
-		jobsMonitor?.onRestart = { settingsNotice?.applied() }
+		jobsMonitor?.onRestart = {
+			session?.args?.run()
+			settingsNotice?.applied()
+		}
 
 		settingsTab = SettingsTab()
 		settingsTab?.show(page.parametersContent)
@@ -588,12 +592,14 @@ class TomographySessionView(
 				// tell the real-time service we saved the session
 				this@TomographySessionView.sendSettingsSaved?.invoke()
 
+				// the daemons use the args of the last start, restart or clear (the backend moves them to finished then)
+				val differFromInUse = args != this@TomographySessionView.session!!.args.finished
 				this@TomographySessionView.session!!.args.next = args
 				tiltSeriesesData.updateForSession(session, pypArgs.get())
 				updateStatistics()
 				tiltSeriesTab?.listNav?.reshow()
 
-				this@TomographySessionView.settingsNotice?.saved(this@TomographySessionView.jobsMonitor?.isSessionRunning() == true)
+				this@TomographySessionView.settingsNotice?.saved(this@TomographySessionView.jobsMonitor?.isSessionRunning() == true, differFromInUse)
 			}
 		}
 	}

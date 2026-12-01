@@ -166,10 +166,14 @@ class SingleParticleSessionView(
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
+			session?.args?.run()
 			settingsNotice?.applied()
 			AppScope.launch { clearDaemonUi(daemon) }
 		}
-		jobsMonitor?.onRestart = { settingsNotice?.applied() }
+		jobsMonitor?.onRestart = {
+			session?.args?.run()
+			settingsNotice?.applied()
+		}
 
 		settingsTab = SettingsTab()
 		settingsTab?.show(page.parametersContent)
@@ -582,10 +586,12 @@ class SingleParticleSessionView(
 				// tell the real-time service we saved the session
 				this@SingleParticleSessionView.sendSettingsSaved?.invoke()
 
+				// the daemons use the args of the last start, restart or clear (the backend moves them to finished then)
+				val differFromInUse = args != this@SingleParticleSessionView.session!!.args.finished
 				this@SingleParticleSessionView.session!!.args.next = args
 				updateStatistics()
 
-				this@SingleParticleSessionView.settingsNotice?.saved(this@SingleParticleSessionView.jobsMonitor?.isSessionRunning() == true)
+				this@SingleParticleSessionView.settingsNotice?.saved(this@SingleParticleSessionView.jobsMonitor?.isSessionRunning() == true, differFromInUse)
 			}
 		}
 	}

@@ -33,11 +33,16 @@ class SessionSettingsNotice : Div(classes = setOf("session-settings-notice")) {
 		})
 	}
 
-	/** After the session's parameters were saved. */
-	fun saved(running: Boolean) {
-		visible = running
-		if (running) {
+	/**
+	 * After the session's parameters were saved.
+	 * [differFromInUse]: the saved parameters are not the ones the daemons were last started, restarted or cleared with.
+	 */
+	fun saved(running: Boolean, differFromInUse: Boolean) {
+		visible = running && differFromInUse
+		if (running && differFromInUse) {
 			Toast.info("Session saved. Restart the daemons to apply the new parameters.")
+		} else if (running) {
+			Toast.success("Session saved. The running daemons already use these parameters.")
 		} else {
 			Toast.success("Session saved. The new parameters are used when the session starts.")
 		}
