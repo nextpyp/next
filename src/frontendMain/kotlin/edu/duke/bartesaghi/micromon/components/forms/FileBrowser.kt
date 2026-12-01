@@ -42,7 +42,9 @@ open class FileBrowser(
 	data class PickFile(
 		var file: String? = null,
 		val filenameGlob: String? = null,
-		val globTypes: Set<FileBrowserType> = DEFAULT_GLOB_TYPES
+		val globTypes: Set<FileBrowserType> = DEFAULT_GLOB_TYPES,
+		/** hide entries whose name starts with "." (eg the staging folders an export leaves next to its archive) */
+		val hideDotEntries: Boolean = false
 	) : Task {
 
 		companion object {
@@ -586,14 +588,18 @@ open class FileBrowser(
 		callback: () -> Unit
 	) : UI(win, init, callback) {
 
-		override val fileEntryFilter: FileEntryFilter? = task.filenameGlob
-			?.let { glob ->
+		override val fileEntryFilter: FileEntryFilter? =
+			if (task.filenameGlob == null && !task.hideDotEntries) {
+				null
+			} else {
 				object : FileEntryFilter {
 
-					val matcher = GlobMatcher(glob)
+					val matcher = task.filenameGlob?.let { GlobMatcher(it) }
 
 					override fun filter(type: FileBrowserType, name: String): Boolean =
-						if (type in task.globTypes) {
+						if (task.hideDotEntries && name.startsWith(".")) {
+							false
+						} else if (matcher != null && type in task.globTypes) {
 							matcher.matches(name)
 						} else {
 							// not one of the types we care about, let it through

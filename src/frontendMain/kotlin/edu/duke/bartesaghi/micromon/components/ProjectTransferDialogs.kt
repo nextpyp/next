@@ -271,7 +271,8 @@ class ProjectImportDialog(
 					FileBrowser(task).launch(path.value) { path.value = task.folder; load(path.value, preview) }
 				}
 				button("Archive", className = "btn btn-sm").onClick {
-					val task = FileBrowser.PickFile(path.value, filenameGlob = "*.tbz")
+					// only bundles (.tbz, .tar, .tar.bz2), and not the hidden staging folders an export leaves beside them
+					val task = FileBrowser.PickFile(path.value, filenameGlob = "*.tbz|*.tar|*.tar.bz2", hideDotEntries = true)
 					FileBrowser(task).launch(path.value) { path.value = task.file; load(path.value, preview) }
 				}
 			}
