@@ -53,7 +53,11 @@ open class FileBrowser(
 	}
 
 	data class PickFolder(
-		var folder: String? = null
+		var folder: String? = null,
+		/** list folders (and links, which may point to one) only, no files */
+		val foldersOnly: Boolean = false,
+		/** hide entries whose name starts with "." (eg an export's staging folders) */
+		val hideDotEntries: Boolean = false
 	) : Task
 
 	data class PickFileGlob(
@@ -707,6 +711,17 @@ open class FileBrowser(
 		init: FileBrowserInit,
 		callback: () -> Unit
 	) : UI(win, init, callback) {
+
+		override val fileEntryFilter: FileEntryFilter? =
+			if (!task.foldersOnly && !task.hideDotEntries) {
+				null
+			} else {
+				object : FileEntryFilter {
+					override fun filter(type: FileBrowserType, name: String): Boolean =
+						!(task.hideDotEntries && name.startsWith("."))
+							&& (!task.foldersOnly || type == FileBrowserType.Folder || type == FileBrowserType.Symlink)
+				}
+			}
 
 		init {
 			// Choose Folder takes what is on screen: the selected entry, else the folder listed.

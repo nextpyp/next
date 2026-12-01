@@ -267,7 +267,8 @@ class ProjectImportDialog(
 			div(className = "export-folder-row") {
 				add(path)
 				button("Folder", className = "btn btn-sm").onClick {
-					val task = FileBrowser.PickFolder(path.value)
+					// only folders, and not the hidden staging folders an export leaves beside its bundle
+					val task = FileBrowser.PickFolder(path.value, foldersOnly = true, hideDotEntries = true)
 					FileBrowser(task).launch(path.value) { path.value = task.folder; load(path.value, preview) }
 				}
 				button("Archive", className = "btn btn-sm").onClick {
