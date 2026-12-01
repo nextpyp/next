@@ -607,8 +607,8 @@ class JobsMonitor(
 				if (status != RunStatus.Waiting && status != RunStatus.Running) {
 					return
 				}
-				// a second click while stopping just re-sends the signal: no need to ask again
-				if (stopping) {
+				// a second click while stopping (this block or its whole run) just re-sends the signal: no need to ask again
+				if (stopping || this@RunEntry.elem.hasCssClass("stopping")) {
 					sendCancel()
 					return
 				}
