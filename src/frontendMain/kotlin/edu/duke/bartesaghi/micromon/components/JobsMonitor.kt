@@ -478,7 +478,12 @@ class JobsMonitor(
 			var status: RunStatus = RunStatus.Waiting
 				private set
 
-			val clusterJobEntries = HashMap<String,ClusterJobEntry>()
+			/** In submission order (Launch, Split, Merge), which the failed-run banner reads. */
+			val clusterJobEntries = LinkedHashMap<String,ClusterJobEntry>()
+
+			/** Why the block failed to launch, from the live [RealTimeS2C.JobFinish]; not kept across a reload. */
+			var launchErrorMessage: String? = null
+				private set
 
 			/** False while a long cluster-job list is collapsed and its leaves are not in the DOM. */
 			private var clusterJobsMounted = true
@@ -903,6 +908,7 @@ class JobsMonitor(
 			}
 
 			fun finish(msg: RealTimeS2C.JobFinish) {
+				launchErrorMessage = msg.errorMessage
 				setStatus(msg.status)
 
 				if (msg.errorMessage != null) {
@@ -2134,6 +2140,46 @@ class JobsMonitor(
 		for (runEntry in runEntries.values) {
 			runEntry.jobEntries[jobId]?.updateJob(job)
 		}
+	}
+
+	/**
+	 * The failure of [jobId]'s latest run, or null when that run did not fail (or is newer and still
+	 * waiting or running), or the block has no loaded run.
+	 */
+	fun latestRunFailure(jobId: String): BlockRunFailure? {
+		val run = runEntries.values
+			.filter { jobId in it.jobEntries }
+			.maxByOrNull { it.runId }
+			?: return null
+		val jobEntry = run.jobEntries[jobId] ?: return null
+		if (jobEntry.status != RunStatus.Failed) {
+			return null
+		}
+		fun RunEntry.JobEntry.ClusterJobEntry.ref() =
+			BlockRunFailure.ClusterJobRef(clusterJobId, name, launchedAtMs, arraySize, numFailed, status)
+		val all = jobEntry.clusterJobEntries.values.toList()
+		return BlockRunFailure(
+			runId = run.runId,
+			blockLabel = jobEntry.job?.numberedName,
+			launchError = jobEntry.launchErrorMessage,
+			failedJobs = all
+				.filter { it.status == RunStatus.Failed || it.numFailed > 0 }
+				.map { it.ref() },
+			lastJob = all.lastOrNull()?.ref(),
+		)
+	}
+
+	/** Opens [clusterJobId]'s log the way the Jobs panel's Logs button does. */
+	fun openClusterJobLog(clusterJobId: String, name: String, blockLabel: String?, startedAtMs: Long?) {
+		ClusterJobLogViewer.open(
+			clusterJobId,
+			name,
+			chrome = ClusterJobLogChrome.ProjectOverlay,
+			panelBottom = panelBottom,
+			area = area,
+			blockLabel = blockLabel,
+			startedAtMs = startedAtMs,
+		)
 	}
 
 	/** Latest run status for [jobId] across all runs, or null if the block has no runs yet. */

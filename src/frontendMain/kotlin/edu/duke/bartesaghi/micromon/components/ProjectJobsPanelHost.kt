@@ -58,6 +58,8 @@ class JobsDockLayout(
 	val panelBottom: Div,
 	val blockPage: BlockPage? = null,
 	val sessionPage: SessionPage? = null,
+	/** Slot under the bar for the failed-run banner (block pages only). */
+	val failedRunBanner: Div? = null,
 )
 
 /** Left-side chrome for a project block view once the jobs panel layout is installed. */
@@ -86,6 +88,11 @@ fun Container.installJobsDockLayout(
 	val bar = leftHost.div(classes = setOf("block-view-bar"))
 	val barLeft = bar.div(classes = setOf("block-view-bar-left"))
 	val barRight = bar.div(classes = setOf("block-view-bar-right"))
+
+	// its own row under the bar, so it never takes width from the tabs and actions (issue 100)
+	val failedRunBanner = leftHost.div(classes = setOf("failed-run-banner")).apply {
+		visible = false
+	}
 
 	val dock = leftHost.dockPanel(classes = setOf("panel-project"))
 	val panelLeft = Div(classes = setOf("panel-project-left", "block-view-main")).also {
@@ -127,7 +134,15 @@ fun Container.installJobsDockLayout(
 		barLeft
 	}
 
-	return JobsDockLayout(barMeta, barRight, content, logAreaElem, panelBottom, blockPage = blockPage)
+	return JobsDockLayout(
+		barMeta,
+		barRight,
+		content,
+		logAreaElem,
+		panelBottom,
+		blockPage = blockPage,
+		failedRunBanner = failedRunBanner,
+	)
 }
 
 
@@ -220,6 +235,7 @@ class ProjectJobsPanelHost(
 	private val transfersMonitor = TransfersMonitor(panelBottom) { transfer ->
 		transfer.userId == project.owner.id && transfer.projectId == project.projectId
 	}.also { jobsMonitorElem.add(it) }
+	private val failedRunBanner = FailedRunBanner(jobsMonitor)
 	private var connector: WebsocketConnector? = null
 	private val hiddenDiagramHost = Div(classes = setOf("project-block-context-diagram"))
 	private var blockContext: ProjectBlockContext? = null
@@ -273,6 +289,7 @@ class ProjectJobsPanelHost(
 		hideJobsPanel()
 		blockPageActive = false
 		focusJobIdForStatus = null
+		failedRunBanner.detach()
 		pendingOpenLogs = false
 		blockPage?.close()
 		blockPage = null
@@ -317,6 +334,7 @@ class ProjectJobsPanelHost(
 		blockPage = layout.blockPage!!.also { it.prepareForFocus(focusJobId) }
 		blockPageActive = true
 		currentLayout = layout
+		layout.failedRunBanner?.let { failedRunBanner.attach(it, focusJobId) }
 		prepareLogsDockForLayoutRebuild(panelBottom)
 
 		BlockArgsForm.onBlockActionsVisibilityChange = { visible ->
@@ -557,6 +575,7 @@ class ProjectJobsPanelHost(
 		if (!blockPageActive) {
 			return
 		}
+		failedRunBanner.refresh()
 		val jobId = focusJobIdForStatus ?: return
 		val node = blockContext?.findNode(jobId) ?: return
 		// JobsMonitor is authoritative once a job finishes mid-run; keep node.status in sync.
@@ -806,6 +825,7 @@ class ProjectJobsPanelHost(
 		blockActionsVisible = true
 		blockPageActive = false
 		focusJobIdForStatus = null
+		failedRunBanner.detach()
 		currentContent = null
 		blockContext?.close()
 		blockContext = null
