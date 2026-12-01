@@ -15,7 +15,6 @@ import io.kvision.core.onEvent
 import io.kvision.form.check.radioGroup
 import io.kvision.form.select.select
 import io.kvision.html.*
-import io.kvision.modal.Confirm
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
 import io.kvision.utils.perc
@@ -234,7 +233,7 @@ class SessionDaemonControls(
 		onClick {
 			it.stopPropagation()
 			if (hasRunningDaemons || canceling) {
-				cancel()
+				confirmCancel()
 			} else {
 				startDaemon(SessionDaemon.mainDaemon())
 			}
@@ -247,21 +246,21 @@ class SessionDaemonControls(
 			if (daemon.isMainDaemon) {
 				visible = false
 			}
-			onClick { stopDaemon(daemon) }
+			onClick { confirmStopDaemon(daemon) }
 		}
 	}
 
 	private val restartButtons = SessionDaemon.subDaemons().associateWith { daemon ->
 		daemonButton("Restart", classes = setOf("restart")).apply {
 			enabled = false
-			onClick { restartDaemon(daemon) }
+			onClick { confirmRestartDaemon(daemon) }
 		}
 	}
 
 	private val clearButtons = SessionDaemon.subDaemons().associateWith { daemon ->
 		daemonButton("Clear", classes = setOf("clear")).apply {
 			enabled = false
-			onClick { clearDaemon(daemon) }
+			onClick { confirmClearDaemon(daemon) }
 		}
 	}
 
@@ -438,6 +437,61 @@ class SessionDaemonControls(
 			Toast.error("Save the session before managing daemons")
 		}
 		return sessionId
+	}
+
+	private fun confirmCancel() {
+		val sessionName = session?.numberedName ?: "this session"
+		confirmAction(
+			caption = "Cancel $sessionName?",
+			question = "Cancel every running cluster job for $sessionName, including its daemons and processing jobs? Completed results and raw data are kept.",
+			confirmLabel = "Cancel session",
+			cancelLabel = "Keep running",
+			confirmStyle = ButtonStyle.DANGER,
+		) {
+			cancel()
+		}
+	}
+
+	private fun confirmRestartDaemon(daemon: SessionDaemon) {
+		confirmAction(
+			caption = "Restart ${daemon.label}?",
+			question = "Reload the session's saved parameters and restart the ${daemon.label} daemon's work? Existing session data is kept.",
+			confirmLabel = "Restart daemon",
+			cancelLabel = "Keep running",
+		) {
+			restartDaemon(daemon)
+		}
+	}
+
+	private fun confirmClearDaemon(daemon: SessionDaemon) {
+		val question = when (daemon) {
+			SessionDaemon.Pypd ->
+				"Permanently remove the session's pre-processing results, particle and filter records, and downstream 2D classes? Raw data is kept, and the daemon starts processing it again with the saved parameters."
+			SessionDaemon.Fypd ->
+				"Permanently remove the previous 2D classification results and classes, then start classification again from the session's pre-processed data? Raw and pre-processed data are kept."
+			SessionDaemon.Streampyp -> return
+		}
+		confirmAction(
+			caption = "Clear ${daemon.label}?",
+			question = question,
+			confirmLabel = "Clear results",
+			cancelLabel = "Keep results",
+			confirmStyle = ButtonStyle.DANGER,
+		) {
+			clearDaemon(daemon)
+		}
+	}
+
+	private fun confirmStopDaemon(daemon: SessionDaemon) {
+		confirmAction(
+			caption = "Stop ${daemon.label}?",
+			question = "Stop only the ${daemon.label} daemon gracefully? Other session daemons keep running, and no session data is deleted.",
+			confirmLabel = "Stop daemon",
+			cancelLabel = "Keep running",
+			confirmStyle = ButtonStyle.DANGER,
+		) {
+			stopDaemon(daemon)
+		}
 	}
 
 	private fun cancel() {
@@ -2570,10 +2624,12 @@ class SessionExportsMonitor(val session: SessionData?, val panelBottom: Containe
 
 			val display = export.getRequest().display()
 
-			// confirm the cancelation
-			Confirm.show(
-				"Really cancel this export?",
-				"Are you sure you want to cancel ${display.name}: ${display.detail}"
+			confirmAction(
+				caption = "Cancel ${display.name}: ${display.detail}?",
+				question = "Stop the active export job? No additional data will be exported, and any partial output may be incomplete.",
+				confirmLabel = "Cancel export",
+				cancelLabel = "Keep exporting",
+				confirmStyle = ButtonStyle.DANGER,
 			) {
 
 				// disable the button

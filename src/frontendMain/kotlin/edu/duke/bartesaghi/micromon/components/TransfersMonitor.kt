@@ -2,12 +2,15 @@ package edu.duke.bartesaghi.micromon.components
 
 import edu.duke.bartesaghi.micromon.AppScope
 import edu.duke.bartesaghi.micromon.Storage
+import edu.duke.bartesaghi.micromon.confirmAction
 import edu.duke.bartesaghi.micromon.services.ProjectTransferData
+import edu.duke.bartesaghi.micromon.services.ProjectTransferKind
 import edu.duke.bartesaghi.micromon.services.ProjectTransferStatus
 import edu.duke.bartesaghi.micromon.services.Services
 import edu.duke.bartesaghi.micromon.toBytesString
 import io.kvision.core.Container
 import io.kvision.html.Button
+import io.kvision.html.ButtonStyle
 import io.kvision.html.Div
 import io.kvision.html.Span
 import io.kvision.html.div
@@ -205,7 +208,7 @@ class TransfersMonitor(
 						this.title = "Cancel this copy"
 						onClick { event ->
 							event.stopPropagation()
-							this@TransfersMonitor.cancelTransfer(transfer.transferId)
+							this@TransfersMonitor.confirmCancelTransfer(transfer)
 						}
 					}
 					add(cancel)
@@ -330,6 +333,26 @@ class TransfersMonitor(
 				panelBottom = panelBottom,
 				area = area,
 			)
+		}
+	}
+
+	private fun confirmCancelTransfer(transfer: ProjectTransferData) {
+		val question = when (transfer.kind) {
+			ProjectTransferKind.Export ->
+				"Stop ${transfer.label} and remove its unfinished export archive? If the export already finished, its completed files are kept."
+			ProjectTransferKind.Import ->
+				"Stop ${transfer.label} and remove the project or blocks created by this unfinished import?"
+			ProjectTransferKind.Clone ->
+				"Stop ${transfer.label} and remove the copied blocks created by this unfinished copy?"
+		}
+		confirmAction(
+			caption = "Stop ${transfer.label}?",
+			question = question,
+			confirmLabel = "Stop transfer",
+			cancelLabel = "Keep transferring",
+			confirmStyle = ButtonStyle.DANGER,
+		) {
+			cancelTransfer(transfer.transferId)
 		}
 	}
 
