@@ -204,6 +204,8 @@ class SessionDaemonControls(
 	private val session: SessionData?,
 	private val onClear: (SessionDaemon) -> Unit = {},
 	var onRunningChanged: (Boolean) -> Unit = {},
+	/** Called after a daemon was asked to restart with the saved parameters. */
+	private val onRestart: (SessionDaemon) -> Unit = {},
 	/** Called when the server says a daemon is gone, but the message that it finished never arrived here. */
 	private val onDaemonGone: (SessionDaemon) -> Unit = {},
 ) {
@@ -664,7 +666,9 @@ class SessionDaemonControls(
 			} catch (t: Throwable) {
 				t.reportError()
 				Toast.error("Failed to restart session: " + t.message)
+				return@launch
 			}
+			onRestart(daemon)
 		}
 	}
 
@@ -783,11 +787,13 @@ class SessionJobsMonitor(val session: SessionData?, var panelBottom: Container? 
 
 	var onClear: (SessionDaemon) -> Unit = {}
 	var onRunningChanged: (Boolean) -> Unit = {}
+	var onRestart: (SessionDaemon) -> Unit = {}
 
 	private val daemonControls = SessionDaemonControls(
 		session,
 		onClear = { onClear(it) },
 		onRunningChanged = { onRunningChanged(it) },
+		onRestart = { onRestart(it) },
 		onDaemonGone = { daemonGone(it) },
 	)
 

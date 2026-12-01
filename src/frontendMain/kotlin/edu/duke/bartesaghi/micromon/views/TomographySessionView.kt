@@ -9,6 +9,7 @@ import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.core.Widget
+import io.kvision.form.FormPanel
 import io.kvision.form.formPanel
 import io.kvision.form.select.SelectRemote
 import io.kvision.form.text.Text
@@ -109,6 +110,8 @@ class TomographySessionView(
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
 	private var jobsDock: SessionJobsDock? = null
 	private var jobsMonitor: SessionJobsMonitor? = null
+	/** Under the settings' Save button: saved parameters the running daemons do not use yet. */
+	private var settingsNotice: SessionSettingsNotice? = null
 	private var sessionActionsElem: Div? = null
 
 	override fun init(viewport: Viewport) {
@@ -167,8 +170,10 @@ class TomographySessionView(
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
+			settingsNotice?.applied()
 			AppScope.launch { clearDaemonUi(daemon) }
 		}
+		jobsMonitor?.onRestart = { settingsNotice?.applied() }
 
 		settingsTab = SettingsTab()
 		settingsTab?.show(page.parametersContent)
@@ -531,14 +536,17 @@ class TomographySessionView(
 				}
 
 				if (writeable) {
-					footer.addSaveResetSettingsButtons(form, session?.args) { args ->
+					if (session != null) {
+						footer.add(SessionSettingsNotice().also { this@TomographySessionView.settingsNotice = it })
+					}
+					footer.addSaveResetSettingsButtons(form, session?.args, showUnsaved = session != null) { args ->
 
 						// save the changes
 						val session = this@TomographySessionView.session
 						if (session == null) {
 							createSession(args)
 						} else {
-							saveSession(session, args)
+							saveSession(session, args, form)
 						}
 					}
 				}
@@ -564,7 +572,7 @@ class TomographySessionView(
 			}
 		}
 
-		private fun saveSession(session: TomographySessionData, args: TomographySessionArgs) {
+		private fun saveSession(session: TomographySessionData, args: TomographySessionArgs, form: FormPanel<*>) {
 
 			AppScope.launch {
 
@@ -573,6 +581,7 @@ class TomographySessionView(
 				} catch (t: Throwable) {
 					Toast.error(t.message ?: "(Unknown error)")
 					t.reportError()
+					form.markSaveFailed()
 					return@launch
 				}
 
@@ -584,7 +593,7 @@ class TomographySessionView(
 				updateStatistics()
 				tiltSeriesTab?.listNav?.reshow()
 
-				Toast.success("Session saved")
+				this@TomographySessionView.settingsNotice?.saved(this@TomographySessionView.jobsMonitor?.isSessionRunning() == true)
 			}
 		}
 	}
@@ -1064,7 +1073,10 @@ class TomographySessionView(
 			onFilesDeleted = { jobsMonitor?.clearAllJobs() },
 			onDeleted = { SessionsView.go() },
 		)
-		jobsMonitor?.onRunningChanged = { running -> barActions.setRunning(running) }
+		jobsMonitor?.onRunningChanged = { running ->
+			barActions.setRunning(running)
+			settingsNotice?.runningChanged(running)
+		}
 		barActions.setRunning(jobsMonitor?.isSessionRunning() == true)
 	}
 

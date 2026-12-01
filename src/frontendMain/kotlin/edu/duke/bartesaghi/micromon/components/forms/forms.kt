@@ -27,6 +27,7 @@ import io.kvision.html.Icon
 import io.kvision.html.Link
 import io.kvision.html.Span
 import io.kvision.html.div
+import io.kvision.html.span
 import io.kvision.modal.Modal
 import io.kvision.toast.Toast
 import js.awaitHTMLElement
@@ -952,12 +953,34 @@ fun <T:Any> Container.addSaveResetSettingsButtons(
 	mapper: ArgsMapper<T> = ArgsMapper.nop(),
 	extraValid: ExtraCanSubmit = { true },
 	validityWatchers: List<ValidityWatcher> = emptyList(),
+	showUnsaved: Boolean = false,
 	onDone: FormOnDone<T>,
 ) {
+	// like the table filters: say so while the form holds changes that are not saved yet
+	val unsavedBadge = if (showUnsaved) {
+		Span(classes = setOf("unsaved-badge", "settings-unsaved-badge")).apply {
+			span(classes = setOf("unsaved-dot"))
+			span("Unsaved changes")
+			title = "These parameters are not saved yet: click Save to keep them"
+			visible = false
+		}.also { add(it) }
+	} else {
+		null
+	}
+	val updateUnsaved = {
+		unsavedBadge?.visible = form.hasUnsavedChanges()
+	}
 	div(classes = setOf("buttons")) {
 		add(inlineResetButton(form))
 		add(lastRunButton(form, args, mapper))
-		add(saveActionButton(form, mapper, onDone, runAfterSave = false, extraValid = extraValid, validityWatchers = validityWatchers))
+		add(saveActionButton(
+			form, mapper, onDone, runAfterSave = false, extraValid = extraValid, validityWatchers = validityWatchers,
+			afterSave = updateUnsaved,
+		))
+	}
+	if (unsavedBadge != null) {
+		registerFormActionRefresher(form, updateUnsaved)
+		wireFormFieldEvents(form, updateUnsaved, validityWatchers)
 	}
 	refreshFormActions(form)
 }
@@ -965,9 +988,28 @@ fun <T:Any> Container.addSaveResetSettingsButtons(
 fun <T:Any> Container.addSaveResetSettingsButtons(
 	form: FormPanel<T>,
 	args: JobArgs<T>?,
+	showUnsaved: Boolean = false,
 	onDone: (T) -> Unit,
 ) =
-	addSaveResetSettingsButtons(form, args, ArgsMapper.nop(), onDone = { data, _ -> onDone(data) })
+	addSaveResetSettingsButtons(form, args, ArgsMapper.nop(), showUnsaved = showUnsaved, onDone = { data, _ -> onDone(data) })
+
+/** True when the form's values differ from the ones last saved with its Save button. */
+fun FormPanel<*>.hasUnsavedChanges(): Boolean {
+	val baseline = formSaveBaselines[this] ?: return this in formUnsavedAfterFailure
+	return formControlsFingerprint(this) != baseline
+}
+
+private val formUnsavedAfterFailure = HashSet<FormPanel<*>>()
+
+/**
+ * The save that the Save button started (asynchronously, in its onDone) failed:
+ * show the form's values as unsaved again and let Save retry them.
+ */
+fun FormPanel<*>.markSaveFailed() {
+	formSaveBaselines.remove(this)
+	formUnsavedAfterFailure.add(this)
+	refreshFormActions(this)
+}
 
 /**
  * a button to reset the form to the finished state, if needed
@@ -1456,6 +1498,7 @@ private fun <T:Any> saveActionButton(
 	extraValid: ExtraCanSubmit = { true },
 	validityWatchers: List<ValidityWatcher> = emptyList(),
 	requireChanges: Boolean = true,
+	afterSave: () -> Unit = {},
 	onSuccess: () -> Unit = {}
 ): Button {
 	lateinit var updateEnabled: () -> Unit
@@ -1484,10 +1527,12 @@ private fun <T:Any> saveActionButton(
 						onSuccess()
 						if (requireChanges) {
 							formSaveBaselines[form] = formControlsFingerprint(form)
+							formUnsavedAfterFailure.remove(form)
 						}
 					}
 				} finally {
 					updateEnabled()
+					afterSave()
 				}
 			}
 		}

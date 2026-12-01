@@ -8,6 +8,7 @@ import edu.duke.bartesaghi.micromon.services.*
 import io.kvision.core.Container
 import io.kvision.core.onEvent
 import io.kvision.core.Widget
+import io.kvision.form.FormPanel
 import io.kvision.form.formPanel
 import io.kvision.form.select.SelectRemote
 import io.kvision.form.text.Text
@@ -105,6 +106,8 @@ class SingleParticleSessionView(
 	private var sendSettingsSaved: (suspend () -> Unit)? = null
 	private var jobsDock: SessionJobsDock? = null
 	private var jobsMonitor: SessionJobsMonitor? = null
+	/** Under the settings' Save button: saved parameters the running daemons do not use yet. */
+	private var settingsNotice: SessionSettingsNotice? = null
 	private var sessionActionsElem: Div? = null
 
 	override fun init(viewport: Viewport) {
@@ -163,8 +166,10 @@ class SingleParticleSessionView(
 		// add the extra tabs
 		opsTab = SessionOps(session, layout.panelBottom, layout.logArea)
 		jobsMonitor?.onClear = { daemon ->
+			settingsNotice?.applied()
 			AppScope.launch { clearDaemonUi(daemon) }
 		}
+		jobsMonitor?.onRestart = { settingsNotice?.applied() }
 
 		settingsTab = SettingsTab()
 		settingsTab?.show(page.parametersContent)
@@ -525,14 +530,17 @@ class SingleParticleSessionView(
 				}
 
 				if (writeable) {
-					footer.addSaveResetSettingsButtons(form, session?.args) { args ->
+					if (session != null) {
+						footer.add(SessionSettingsNotice().also { this@SingleParticleSessionView.settingsNotice = it })
+					}
+					footer.addSaveResetSettingsButtons(form, session?.args, showUnsaved = session != null) { args ->
 
 						// save the changes
 						val session = this@SingleParticleSessionView.session
 						if (session == null) {
 							createSession(args)
 						} else {
-							saveSession(session, args)
+							saveSession(session, args, form)
 						}
 					}
 				}
@@ -558,7 +566,7 @@ class SingleParticleSessionView(
 			}
 		}
 
-		private fun saveSession(session: SingleParticleSessionData, args: SingleParticleSessionArgs) {
+		private fun saveSession(session: SingleParticleSessionData, args: SingleParticleSessionArgs, form: FormPanel<*>) {
 
 			AppScope.launch {
 
@@ -567,6 +575,7 @@ class SingleParticleSessionView(
 				} catch (t: Throwable) {
 					Toast.error(t.message ?: "(Unknown error)")
 					t.reportError()
+					form.markSaveFailed()
 					return@launch
 				}
 
@@ -576,7 +585,7 @@ class SingleParticleSessionView(
 				this@SingleParticleSessionView.session!!.args.next = args
 				updateStatistics()
 
-				Toast.success("Session saved")
+				this@SingleParticleSessionView.settingsNotice?.saved(this@SingleParticleSessionView.jobsMonitor?.isSessionRunning() == true)
 			}
 		}
 	}
@@ -1062,7 +1071,10 @@ class SingleParticleSessionView(
 			onFilesDeleted = { jobsMonitor?.clearAllJobs() },
 			onDeleted = { SessionsView.go() },
 		)
-		jobsMonitor?.onRunningChanged = { running -> barActions.setRunning(running) }
+		jobsMonitor?.onRunningChanged = { running ->
+			barActions.setRunning(running)
+			settingsNotice?.runningChanged(running)
+		}
 		barActions.setRunning(jobsMonitor?.isSessionRunning() == true)
 	}
 

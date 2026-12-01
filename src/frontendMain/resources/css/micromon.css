@@ -25560,3 +25560,60 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
 	font-weight: 600;
 }
+
+/* Session settings footer: "Unsaved changes" left of Save (as in the table filters), and the note
+   that saved parameters reach running daemons only when they are restarted */
+.settings-unsaved-badge {
+	display: inline-flex;
+	align-items: center;
+	align-self: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: #fff4e5;
+	color: #9a5b00;
+	font-size: 0.82rem;
+	font-weight: 500;
+	white-space: nowrap;
+	margin-right: auto;
+
+	.unsaved-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: #e8910a;
+		flex-shrink: 0;
+	}
+}
+
+.session-settings-notice {
+	flex: 1 0 100%;
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 8px 10px;
+	border: 1px solid #b6d4fe;
+	border-radius: 6px;
+	background: #eef5ff;
+	color: #084298;
+	font-size: 0.85rem;
+	line-height: 1.35;
+
+	.session-settings-notice-icon {
+		margin-top: 2px;
+	}
+
+	.session-settings-notice-text {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	.btn.session-settings-notice-close {
+		flex-shrink: 0;
+		padding: 0 4px;
+		border: none;
+		background: transparent;
+		color: inherit;
+		line-height: 1;
+	}
+}
