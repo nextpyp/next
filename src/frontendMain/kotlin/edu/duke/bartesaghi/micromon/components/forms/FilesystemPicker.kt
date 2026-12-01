@@ -129,7 +129,8 @@ open class FilesystemPicker(
 
 	private val autoButton = Button(
 		text = "auto",
-		icon = "fas fa-level-up-alt"
+		icon = "fas fa-level-up-alt",
+		classes = setOf("auto-button")
 	).apply {
 		title = AUTO_TITLE
 	}.onClick {

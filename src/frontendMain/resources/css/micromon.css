@@ -16706,6 +16706,14 @@ div.args-form-popup form:has(.args-form) {
 	flex-shrink: 0;
 }
 
+/* the auto button has text as well as an icon: size it to its content */
+.args-form .param-control .filesystem-picker > button.btn.auto-button {
+	width: auto;
+	padding: 0 0.6em;
+	gap: 0.35em;
+	white-space: nowrap;
+}
+
 .args-form .param-control .filesystem-picker > .path {
 	flex: 1 1 auto;
 	min-width: 0;
