@@ -15,7 +15,7 @@ class UserProcessors(val hostProcessor: HostProcessor) : SuspendCloseable {
 
 	private val processorsByUsername = HashMap<String,UserProcessor>()
 	private val mutex = Mutex()
-	private val watchersScope = CoroutineScope(Dispatchers.Default)
+	private val watchersScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 	private suspend fun <R> withProcessors(block: suspend (HashMap<String,UserProcessor>) -> R): R =
 		mutex.withLock {

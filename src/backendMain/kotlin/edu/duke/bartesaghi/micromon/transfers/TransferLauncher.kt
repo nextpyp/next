@@ -111,28 +111,35 @@ object TransferLauncher {
 	private suspend fun poll(transferId: String) {
 		while (true) {
 			delay(2_000)
-			val transfer = ProjectTransfer.get(transferId) ?: return
-			if (!transfer.isActive()) {
-				return
-			}
-			readProgress(transfer)
-			val current = ProjectTransfer.get(transferId) ?: return
-			if (!current.isActive()) {
-				return
-			}
-			// The script can finish, and the files can be in place, before the cluster
-			// job record says the job ended. Waiting on that record is what left the
-			// row on Stop after a successful export.
-			if (current.copyAlreadyFinished()) {
-				ProjectTransfer.ended(current.ownerId, ClusterJobResultType.Success)
-				return
-			}
-			val clusterJobId = current.clusterJobId
-			val log = clusterJobId?.let { ClusterJob.getLog(it) }
-			if (log != null && log.isTerminal()) {
-				val result = log.result?.type ?: log.resultTypeFromHistory()
-				ProjectTransfer.ended(current.ownerId, result)
-				return
+			// one failed read (eg a brief database error) must not stop the poll for good
+			try {
+				val transfer = ProjectTransfer.get(transferId) ?: return
+				if (!transfer.isActive()) {
+					return
+				}
+				readProgress(transfer)
+				val current = ProjectTransfer.get(transferId) ?: return
+				if (!current.isActive()) {
+					return
+				}
+				// The script can finish, and the files can be in place, before the cluster
+				// job record says the job ended. Waiting on that record is what left the
+				// row on Stop after a successful export.
+				if (current.copyAlreadyFinished()) {
+					ProjectTransfer.ended(current.ownerId, ClusterJobResultType.Success)
+					return
+				}
+				val clusterJobId = current.clusterJobId
+				val log = clusterJobId?.let { ClusterJob.getLog(it) }
+				if (log != null && log.isTerminal()) {
+					val result = log.result?.type ?: log.resultTypeFromHistory()
+					ProjectTransfer.ended(current.ownerId, result)
+					return
+				}
+			} catch (t: kotlinx.coroutines.CancellationException) {
+				throw t
+			} catch (t: Throwable) {
+				Backend.log.warn("Transfer $transferId: progress poll failed, retrying", t)
 			}
 		}
 	}

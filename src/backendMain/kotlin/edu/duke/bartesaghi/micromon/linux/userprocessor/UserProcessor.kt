@@ -40,7 +40,7 @@ class UserProcessor(
 
 	companion object {
 
-		private val consoleScope = CoroutineScope(Dispatchers.IO)
+		private val consoleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 		suspend fun find(hostProcessor: HostProcessor, username: String): Path {
 
