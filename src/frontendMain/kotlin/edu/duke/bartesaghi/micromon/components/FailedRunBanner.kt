@@ -102,11 +102,23 @@ class FailedRunBanner(private val jobsMonitor: JobsMonitor) {
 		shownKey = key
 		val t = ++token
 
+		// each failure's logs are read once per page load, not on every visit to the block
+		val cacheKey = "$jobId|$key"
+		summaries[cacheKey]?.let {
+			render(elem, failure, it, reading = false)
+			return
+		}
+
 		// show the step at once; the error line follows when the log has been read
 		render(elem, failure, Summary(firstStep(failure), null, null), reading = true)
 		AppScope.launch {
 			val summary = try {
-				summarize(failure)
+				summarize(failure).also { summary ->
+					// a job still writing its log may give a better line later: keep only final ones
+					if (failure.failedJobs.none { it.status == RunStatus.Running }) {
+						summaries[cacheKey] = summary
+					}
+				}
 			} catch (_: Throwable) {
 				Summary(firstStep(failure), null, defaultTarget(failure))
 			}
@@ -231,7 +243,10 @@ class FailedRunBanner(private val jobsMonitor: JobsMonitor) {
 
 	companion object {
 
-		private val ansi = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+		/** Summaries already read, by block id and failure key; kept for the whole page load. */
+		private val summaries = HashMap<String, Summary>()
+
+		private val ansi =Regex("\u001B\\[[0-9;]*[A-Za-z]")
 		private val exceptionLine = Regex("""^\s*[A-Za-z_][\w.]*(Error|Exception|Exit)\b.*""")
 		private val errorWord = Regex("""(?i)\b(error|failed|failure|fatal)\b""")
 		private val noise = Regex("""(?i)(DeprecationWarning|UserWarning|FutureWarning|\b0 errors?\b)""")
