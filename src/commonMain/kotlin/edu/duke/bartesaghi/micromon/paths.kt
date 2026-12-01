@@ -79,12 +79,14 @@ fun String.popPath(): Pair<String?,String> =
  */
 class GlobMatcher(val glob: String) {
 
-	// `|` separates alternative patterns. Each alternative is escaped on its own.
-	val regex = Regex(glob.split('|').joinToString("|") { part ->
+	// `|` separates alternative patterns. Each alternative is escaped on its own, and the whole
+	// alternation is grouped and anchored: in JS, an ungrouped `a|ab` takes the first alternative that
+	// matches a prefix, so "*.tar|*.tar.bz2" missed "x.tar.bz2" and "*.mrc|*.mrcs" missed "x.mrcs".
+	val regex = Regex("^(?:" + glob.split('|').joinToString("|") { part ->
 		Regex.escape(part)
 			.replace("\\*", ".*")
 			.replace("\\?", ".")
-	})
+	} + ")$")
 
 	fun matches(q: String): Boolean =
 		regex.matches(q)

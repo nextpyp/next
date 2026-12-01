@@ -70,6 +70,9 @@ class TestPaths : SimpleSpec {
 			assertEquals(true, GlobMatcher("*.mrc|*.mrcs|*.star").matches("particles.star"))
 			assertEquals(false, GlobMatcher("*.mrc|*.mrcs|*.star").matches("notes.txt"))
 			assertEquals(false, GlobMatcher("*.mrc").matches("stack.mrcs"))
+			assertEquals(true, GlobMatcher("*.tbz|*.tar|*.tar.bz2").matches("bundle.tar.bz2"))
+			assertEquals(true, GlobMatcher("*.tbz|*.tar|*.tar.bz2").matches("bundle.tar"))
+			assertEquals(false, GlobMatcher("*.tbz|*.tar|*.tar.bz2").matches("bundle.tar.gz"))
 		}
 	}
 }
