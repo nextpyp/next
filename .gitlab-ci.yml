@@ -6,7 +6,7 @@
 #
 #   deploy-dev    research-bartesaghilab-03   fast-forward $DEPLOY_DIR, ./gradlew containerRerun
 #   smoke-dev     research-bartesaghilab-03   the website answers and serves the pushed commit
-#   release-test  research-bartesaghilab-02   scripts/release-version.sh, to the test channel
+#   release-test  research-bartesaghilab-02   scripts/release-version.sh, to the 0.7.4 channel
 #
 # The runners, and what each machine needs once, are described in scripts/ci/README.md.
 
@@ -57,10 +57,10 @@ release-test:
   resource_group: release
   timeout: 8h
   variables:
-    NIGHTLY: /nfs/bartesaghilab/www/files/pyp/test
+    NIGHTLY: /nfs/bartesaghilab/www/files/pyp/0.7.4
     INTEL_ROOT: /fastrs/bartesaghi/ab690/intel-2020
   script:
     # --from next: pull and build next. --pyp auto: build the pyp container (hours) only if
     # what it is built from changed since its last build, otherwise keep it. pyp's own code
     # ships beside it in every release (pyp-code.tar.gz) and does not need it built.
-    - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version test
+    - $DEPLOY_DIR/scripts/release-version.sh --from next --pyp auto --version 0.7.4
