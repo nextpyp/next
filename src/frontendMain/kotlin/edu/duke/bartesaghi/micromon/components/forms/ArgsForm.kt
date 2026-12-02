@@ -1295,6 +1295,9 @@ class ArgsInputs(
 					is ArgInput.TrainedModel3D -> ArgInputFile(arg, "*.pth", outNodes) { Paths.join(it.jobDir, "train") }
 
 					is ArgInput.ClusterTemplate -> ArgInputClusterTemplate(arg)
+					is ArgInput.SegmentationFolder -> ArgInputSegmentation(arg) {
+						outNodes.firstOrNull()?.diagram?.nodes()?.toList() ?: emptyList()
+					}
 				}
 			} else {
 				when (arg.type) {
@@ -1310,7 +1313,13 @@ class ArgsInputs(
 
 			// an empty picker with no initial folder starts near its data, not at the root list (F8)
 			when (control) {
-				is ArgInputPath -> control.input.startFolders = { pickerStartFolders(arg) }
+				is ArgInputPath -> {
+					control.input.startFolders = { pickerStartFolders(arg) }
+					// "auto": the segmentation chosen upstream, where pyp resolves it
+					if (control is ArgInputSegmentation) {
+						control.input.allowAuto = arg.allowsAutoIn(blockId)
+					}
+				}
 				is ArgInputFile -> {
 					control.input.startFolders = { pickerStartFolders(arg) }
 					// "auto" takes the parent's output, where pyp resolves it (F9, issue 056)

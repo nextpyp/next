@@ -1182,6 +1182,19 @@ sealed class ArgInput {
 	}
 
 	/**
+	 * A folder of *_seg.rec segmentations, chosen as a segmentation block of the project
+	 */
+	@Serializable
+	class SegmentationFolder : ArgInput() {
+
+		companion object {
+			const val id = "segmentationFolder"
+		}
+
+		override val argInputId = id
+	}
+
+	/**
 	 * Helps the user pick a cluster template
 	 */
 	@Serializable

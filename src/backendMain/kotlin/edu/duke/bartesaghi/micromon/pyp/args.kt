@@ -246,6 +246,7 @@ fun TomlTable.getInput(key: String): ArgInput? {
 		ArgInput.TrainedModel2D.id -> ArgInput.TrainedModel2D()
 		ArgInput.TrainedModel3D.id -> ArgInput.TrainedModel3D()
 		ArgInput.ClusterTemplate.id -> ArgInput.ClusterTemplate()
+		ArgInput.SegmentationFolder.id -> ArgInput.SegmentationFolder()
 
 		"slurmQueue" -> {
 			Backend.log.warn("ignored `input = { type=\"slurmQueue\" }` near $pos, since it has been replaced by the template system")

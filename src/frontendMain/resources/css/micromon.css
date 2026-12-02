@@ -25625,3 +25625,17 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 		line-height: 1;
 	}
 }
+
+/* segmentation block chooser (ArgInputSegmentation) */
+div.segmentation-source-dialog div.segmentation-source-row {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+	margin: 6px 0;
+}
+div.segmentation-source-dialog span.segmentation-source-path {
+	color: #6c757d;
+	font-size: 0.85em;
+	word-break: break-all;
+}

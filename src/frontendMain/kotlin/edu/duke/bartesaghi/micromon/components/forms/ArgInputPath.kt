@@ -6,7 +6,7 @@ import edu.duke.bartesaghi.micromon.pyp.ArgValue
 import io.kvision.core.onEvent
 
 
-class ArgInputPath(
+open class ArgInputPath(
 	override val arg: Arg
 ) : ArgInputControl, FilesystemPicker.Control(
 	FilesystemPicker(
@@ -25,9 +25,9 @@ class ArgInputPath(
 	)
 ) {
 
-	val default: String? get() = when (arg.default) {
+	val default: String? get() = when (val d = arg.default) {
 		is ArgValue.VRef -> (sourceControlOrThrow as ArgInputPath).getValue().firstOrNull()
-		is ArgValue.VPath -> arg.default.value
+		is ArgValue.VPath -> d.value
 		else -> null
 	}
 

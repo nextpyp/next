@@ -11,11 +11,11 @@ open class FilesystemPicker(
 	val target: Target,
 	defaultPaths: List<String> = emptyList(),
 	name: String? = null,
-	initialFolder: String? = null,
+	private val initialFolder: String? = null,
 	/** applies a filter to filenames, only used for target=Files, ignored otherwise */
-	filenameGlob: String? = null,
+	private val filenameGlob: String? = null,
 	/** controls which file browser types the glob will be applied to */
-	globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES,
+	private val globTypes: Set<FileBrowserType> = FileBrowser.PickFile.DEFAULT_GLOB_TYPES,
 	private val showRemoveButton: Boolean = true
 ) : BaseFormInput(name, classes = setOf("filesystem-picker")) {
 
@@ -53,6 +53,13 @@ open class FilesystemPicker(
 	/** Names the kind of value (eg the arg id): an empty picker starts where the last one of this kind was chosen. */
 	var memoryKey: String? = null
 
+	/** Shown for "auto" in place of [AUTO_LABEL] and [AUTO_TITLE]. */
+	var autoLabel: String = AUTO_LABEL
+	var autoTitle: String = AUTO_TITLE
+
+	/** A friendlier name for a chosen path (eg the block it belongs to), or null to show the path. */
+	var pathLabel: ((String) -> String?)? = null
+
 	/** Folders an empty picker with no initial folder starts in, best first, asked for on each click. */
 	var startFolders: () -> List<String> = { emptyList() }
 
@@ -72,7 +79,11 @@ open class FilesystemPicker(
 				it()
 				return@onClick
 			}
+			browse()
+		}
 
+	/** Opens the plain file browser for this picker's target. */
+	fun browse() {
 			// map the picker target to a file browser task
 			when (target) {
 
@@ -112,7 +123,7 @@ open class FilesystemPicker(
 					}
 				}
 			}
-		}
+	}
 
 	/**
 	 * Offers "Use the parent's output (auto)": the value "auto", which pyp resolves to the
@@ -132,7 +143,7 @@ open class FilesystemPicker(
 		icon = "fas fa-level-up-alt",
 		classes = setOf("auto-button")
 	).apply {
-		title = AUTO_TITLE
+		title = autoTitle
 	}.onClick {
 		paths = listOf(Arg.AUTO)
 	}
@@ -160,6 +171,7 @@ open class FilesystemPicker(
 		}
 		add(chooseButton)
 		if (picker.allowAuto) {
+			autoButton.title = autoTitle
 			add(autoButton)
 		}
 		span(classes = setOf("path")) {
@@ -180,8 +192,8 @@ open class FilesystemPicker(
 				if (showRemove && !picker.disabled) {
 					picker.removeButton.enabled = true
 				}
-				span(AUTO_LABEL, classes = setOf("path-prefix"))
-				title = AUTO_TITLE
+				span(picker.autoLabel, classes = setOf("path-prefix"))
+				title = picker.autoTitle
 			} else if (picker.paths.isNotEmpty()) {
 				if (showRemove && !picker.disabled) {
 					picker.removeButton.enabled = true
@@ -196,7 +208,10 @@ open class FilesystemPicker(
 
 					Target.Folders -> {
 						span(classes = setOf("path-prefix")) {
-							content = picker.paths.joinToString(", ")
+							content = picker.paths.joinToString(", ") { path -> picker.pathLabel?.invoke(path) ?: path }
+						}
+						if (picker.pathLabel != null) {
+							title = picker.paths.joinToString(", ")
 						}
 					}
 
