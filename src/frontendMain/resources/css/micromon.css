@@ -11298,13 +11298,11 @@ div.project-view div.use-data-popup-tabs .use-data-search.search-box-container {
 	margin: 10px 10px 0;
 }
 
+/* TextInput puts search-box on the <input> itself, so style it directly: under a
+   ".search-box .form-control" selector the left padding missed and the icon covered the text */
 div.project-view div.use-data-popup-tabs .use-data-search .search-box {
 	width: 100%;
 	margin: 0;
-}
-
-div.project-view div.use-data-popup-tabs .use-data-search .search-box .form-control {
-	width: 100%;
 	height: 34px;
 	border-radius: 8px;
 	border: 1px solid #d0d5dd;
@@ -11315,7 +11313,7 @@ div.project-view div.use-data-popup-tabs .use-data-search .search-box .form-cont
 	display: block;
 }
 
-div.project-view div.use-data-popup-tabs .use-data-search .search-box .form-control:focus {
+div.project-view div.use-data-popup-tabs .use-data-search .search-box:focus {
 	border-color: var(--primary);
 	box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.12);
 }
