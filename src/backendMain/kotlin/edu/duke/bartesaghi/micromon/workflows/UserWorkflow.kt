@@ -36,19 +36,9 @@ import org.bson.types.ObjectId
 import java.time.Instant
 
 
-/**
- * File args whose paths can be resolved from upstream outputs when the block of type [blockId] runs.
- * An arg whose `allow_auto` names blocks takes "auto" only in those blocks: the others give pyp
- * nothing to resolve it from (sva_parfile = "auto" failed STA centering before pyp resolved it there).
- * Args without such a list keep the rule by input type: pyp resolves several of them without
- * declaring `allow_auto` (csp_tomo_free_parfile_tomo, sharpen_mask).
- */
-fun Arg.supportsWorkflowAuto(blockId: String): Boolean {
-	val blockIds = allowAutoBlockIds
-	if (blockIds != null) {
-		return (NodeConfigs[blockId]?.configId ?: blockId) in blockIds
-	}
-	return fullId in setOf("detect_milo_read_patches", "detect_milo_patch_coordinates", "detect_milo_model") ||
+/** File args whose paths can be resolved from upstream outputs when the block runs. */
+fun Arg.supportsWorkflowAuto(): Boolean =
+	fullId in setOf("detect_milo_read_patches", "detect_milo_patch_coordinates", "detect_milo_model") ||
 	when (input) {
 		is ArgInput.InitialModel,
 		is ArgInput.ParFile,
