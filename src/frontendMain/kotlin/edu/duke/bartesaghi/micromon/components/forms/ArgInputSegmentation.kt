@@ -62,7 +62,7 @@ class ArgInputSegmentation(
 		)
 
 		val current = getValue().firstOrNull()?.let { nodeOf(it) }
-		val blocks = producers().sortedBy { it.baseJob.numberedName }
+		val blocks = producers().sortedBy { it.baseJob.common.jobNumber ?: Int.MAX_VALUE }
 
 		if (blocks.isEmpty()) {
 			win.p("This project has no segmentation blocks yet. Run a Segmentation block, or browse for a folder of *_seg.rec files.")
