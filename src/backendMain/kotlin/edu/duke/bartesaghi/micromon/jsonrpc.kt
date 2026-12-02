@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.JsonNodeFactory
 import com.fasterxml.jackson.databind.node.ObjectNode
+import edu.duke.bartesaghi.micromon.cluster.ClusterJob
 import edu.duke.bartesaghi.micromon.mongo.Database
 import io.ktor.application.*
 import io.ktor.http.*
@@ -135,6 +136,13 @@ object JsonRpc {
 
 				// the client did something wrong, try to let them know
 				call.respond(id, JsonRpcFailure(ex.message ?: "Bad Request"))
+
+			} catch (ex: ClusterJob.ValidationFailedException) {
+
+				// the job asks for something this site does not allow (too many threads per GPU,
+				// a cluster template it does not have): the message is written for the user, so pass it on
+				log.warn("request refused: ${ex.reason}")
+				call.respond(id, JsonRpcFailure(ex.reason))
 
 			} catch (t: Throwable) {
 

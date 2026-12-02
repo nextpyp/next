@@ -96,8 +96,43 @@ class TemplateEngine(val config: Config.Slurm) {
 	fun template(path: String? = null): Template? =
 		Template.Key(config, path).toTemplate()
 
-	fun templateOrThrow(path: String? = null): Template =
-		Template.Key(config, path).toTemplateOrThrow()
+	/**
+	 * The template a job asks for, or a ValidationFailedException the user can act on.
+	 * A block or workflow can name a template this site does not have (eg. one copied from another site),
+	 * and without this check the job would fail with a bare FileNotFoundException.
+	 */
+	fun templateOrThrow(path: String? = null): Template {
+		val key = Template.Key(config, path)
+		val template = key.toTemplate()
+		if (template != null && template.absPath.exists()) {
+			return template
+		}
+		throw ClusterJob.ValidationFailedException(missingTemplateMessage(key.path.toString()))
+	}
+
+	private fun missingTemplateMessage(path: String): String {
+		val available = try {
+			findTemplates(config)
+				.mapNotNull { t ->
+					try {
+						val data = t.readData()
+						"${data.title} (${data.path})"
+					} catch (t2: Throwable) {
+						null
+					}
+				}
+				.sorted()
+		} catch (t: Throwable) {
+			emptyList()
+		}
+		return buildString {
+			append("The cluster template $path does not exist on this site. ")
+			append("Choose another Cluster Template in the Resources tab (shown under Advanced options).")
+			if (available.isNotEmpty()) {
+				append(" Templates on this site: ${available.joinToString(", ")}.")
+			}
+		}
+	}
 
 	fun eval(template: Template): String {
 
