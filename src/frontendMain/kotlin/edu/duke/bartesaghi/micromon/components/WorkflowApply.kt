@@ -89,15 +89,16 @@ object WorkflowApply {
 			// level by level, with the blocks of one level (siblings) created in parallel.
 			var pending = rewritten.blocks
 			while (pending.isNotEmpty() && failure == null) {
-				val (ready, waiting) = pending.partition { block ->
+				// No destructuring (val (a, b) = ...) here: the legacy Kotlin/JS backend
+				// compiles it wrongly inside coroutine lambdas.
+				val ready = pending.filter { block ->
 					block.parentInstanceId == null || block.parentInstanceId in jobs
 				}
+				val waiting = pending.filter { it !in ready }
 				if (ready.isEmpty()) {
 					failure = Error("no block instance found with instanceId=${waiting.first().parentInstanceId}")
 					break
 				}
-				// Plain try/catch rather than runCatching: Result values passed out of
-				// coroutines break on the legacy Kotlin/JS backend.
 				supervisorScope {
 					ready.map { block ->
 						async {
