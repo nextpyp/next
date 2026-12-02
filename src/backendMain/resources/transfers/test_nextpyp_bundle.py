@@ -161,6 +161,51 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(read(new_job, "run_data.star"), big)
         self.assertEqual(read(new_ext, "other", "list.star"), old_x + "\n")
 
+    def test_sub_volume_lists_follow_the_import(self):
+        # Stockholm 2026: the Session 3 checkpoint kept the exporter's paths in
+        # frealign/<block>_original_volumes.txt, so STA centering looked for the
+        # sub-volumes in the exporter's project.
+        proj = os.path.join(self.tmp, "users", "staff", "project")
+        old_s, new_s = "tomo-subvol-extract-OLDs", "tomo-subvol-extract-NEWs"
+        old_c, new_c = "tomo-sva-classify-OLDc", "tomo-sva-classify-NEWc"
+        ext = os.path.join(proj, old_s)
+        cls = os.path.join(proj, old_c)
+        header = "number\tlwedge\tfilename\n"
+        row = "1\t-57.42\t%s/sva/TS_045_spk0000.rec\n"
+        write(os.path.join(ext, "frealign", old_s + "_original_volumes.txt"), header + row % ext)
+        write(os.path.join(ext, "sva", "TS_045_spk0000.rec"), "volume")
+        write(os.path.join(ext, "sva", "TS_045_extract_particles.txt"), "%s\n" % ext)
+        write(os.path.join(cls, "3DAVG", old_c + "_iteration_001_volumes.txt"), header + row % os.path.realpath(ext))
+        write(os.path.join(cls, "3DAVG", old_c + "_iteration_001_classes.txt"), "1\t%s/3DAVG/class_1.rec\n" % cls)
+
+        copy = os.path.join(self.tmp, "users", "participant", "project")
+        new_ext, new_cls = os.path.join(copy, new_s), os.path.join(copy, new_c)
+        run({
+            "mode": "full",
+            "jobs": [
+                {"src": ext, "dst": new_ext, "oldDirName": old_s, "newDirName": new_s},
+                {"src": cls, "dst": new_cls, "oldDirName": old_c, "newDirName": new_c},
+            ],
+            "pathRewrites": [
+                {"old": ext, "new": new_ext},
+                {"old": cls, "new": new_cls},
+                {"old": proj, "new": copy},
+            ],
+        }, os.path.join(self.tmp, "progress.json"))
+
+        def read(*parts):
+            with open(os.path.join(*parts), encoding="utf-8") as handle:
+                return handle.read()
+
+        volumes = read(new_ext, "frealign", new_s + "_original_volumes.txt")
+        self.assertEqual(volumes, header + row % new_ext)
+        self.assertTrue(os.path.isfile(os.path.join(new_ext, "sva", "TS_045_spk0000.rec")))
+        # the resolved (/fastrs) form of the path follows too
+        self.assertEqual(read(new_cls, "3DAVG", new_c + "_iteration_001_volumes.txt"), header + row % new_ext)
+        self.assertEqual(read(new_cls, "3DAVG", new_c + "_iteration_001_classes.txt"), "1\t%s/3DAVG/class_1.rec\n" % new_cls)
+        # text files elsewhere in the block are copied as they are
+        self.assertEqual(read(new_ext, "sva", "TS_045_extract_particles.txt"), "%s\n" % ext)
+
     def test_realpath_of_a_rewrite_is_rewritten_too(self):
         real = os.path.join(self.tmp, "real", "project")
         os.makedirs(real)

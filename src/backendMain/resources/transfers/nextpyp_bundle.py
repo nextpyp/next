@@ -16,8 +16,9 @@ plan.json
     tarRoot: top-level directory name inside the archive
     removeAfterTar: path to delete after a successful archive (usually the bundle dir)
 
-TOML files and small Relion STAR files under relion/ get the same path rewrites
-and renames as the folder and file names, because they name those files. pyp's
+TOML files, small Relion STAR files under relion/ and the sub-volume lists (.txt)
+in frealign/ and 3DAVG/ get the same path rewrites and renames as the folder and
+file names, because they name those files. pyp's
 JSON attempt records are left alone: pyp treats a record written for another
 folder as absent.
 
@@ -51,6 +52,9 @@ TOML_NAMES = {".pyp_config.toml", "pyp_params.toml"}
 # Optimisation sets and optimisers are a few KB. Particle tables can be large and
 # name no block folders, so they are copied as they are.
 STAR_REWRITE_MAX = 4 * 1024 * 1024
+# Sub-volume lists of the STA blocks: about 330 bytes per sub-volume.
+SVA_LIST_DIRS = {"frealign", "3DAVG"}
+SVA_LIST_REWRITE_MAX = 64 * 1024 * 1024
 # Same numeric levels the website's log streamer uses.
 LOG_INFO = 20
 LOG_WARNING = 30
@@ -620,7 +624,11 @@ def should_rewrite(rel, size=0):
     # Relion metadata names our files by block folder name (matching_optimisation_set.star,
     # run_optimisation_set.star: ../../<block>/relion/<block>_tomograms.star).
     parts = rel.replace(os.sep, "/").split("/")
-    return name.endswith(".star") and "relion" in parts[:-1] and size <= STAR_REWRITE_MAX
+    if name.endswith(".star") and "relion" in parts[:-1]:
+        return size <= STAR_REWRITE_MAX
+    # 3DAVG lists name every sub-volume by absolute path (frealign/<block>_original_volumes.txt,
+    # 3DAVG/<block>_iteration_001_volumes.txt, _classes.txt, _alignments_to_reference_0.txt).
+    return name.endswith(".txt") and len(parts) >= 2 and parts[-2] in SVA_LIST_DIRS and size <= SVA_LIST_REWRITE_MAX
 
 
 def copy_regular(src, dst, progress):
