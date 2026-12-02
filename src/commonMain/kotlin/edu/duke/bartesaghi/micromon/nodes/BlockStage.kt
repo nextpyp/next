@@ -84,6 +84,7 @@ enum class BlockStage(val displayName: String) {
 			TomographyParticlesTrainNodeConfig.ID to Particles,
 			TomographyParticlesEvalNodeConfig.ID to Particles,
 			TomographyEasymodeEvalNodeConfig.ID to Particles,
+			TomographyFulltiltEvalNodeConfig.ID to Particles,
 
 			// Classify
 			SingleParticleClass2dRefinementNodeConfig.ID to Classify,
@@ -129,7 +130,6 @@ enum class BlockStage(val displayName: String) {
 			SingleParticleHelixToolboxNodeConfig.ID to Analyze,
 			SingleParticleStackHandlerNodeConfig.ID to Analyze,
 			TomographyFineRefinementNodeConfig.ID to Analyze,
-			TomographyFulltiltEvalNodeConfig.ID to Analyze,
 			TomographyDrgnTrainNodeConfig.ID to Analyze,
 			TomographyDrgnEvalNodeConfig.ID to Analyze,
 			TomographyDrgnEvalVolsNodeConfig.ID to Analyze,
