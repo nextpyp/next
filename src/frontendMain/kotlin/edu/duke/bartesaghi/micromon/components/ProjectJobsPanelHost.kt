@@ -470,6 +470,19 @@ class ProjectJobsPanelHost(
 		)
 	}
 
+	/**
+	 * Asks the server again for the images of the focused block's page that a run writes (loss
+	 * plots, import previews), when that block's job updates or finishes. Their URLs stay the same
+	 * when the files change, so without this a page opened before the run keeps showing the
+	 * placeholder until it is reloaded. Unchanged images cost one 304 each.
+	 */
+	private fun revalidateFocusBlockImages(jobId: String) {
+		if (!blockPageActive || jobId != focusJobIdForStatus) {
+			return
+		}
+		currentLayout?.content?.revalidateDynamicImages()
+	}
+
 	/** Reloads the focused block's View tab after files and data are deleted. */
 	fun refreshFocusBlockView(node: Node) {
 		if (!blockPageActive) {
@@ -680,7 +693,9 @@ class ProjectJobsPanelHost(
 						if (node?.config?.id == TomographySvaClassifyNodeConfig.ID && job.jobId == focusJobIdForStatus) {
 							TomographySvaClassifyView.refreshParticles()
 						}
+						node?.refreshImagesOnNextJobUpdate = true
 						node?.baseJob = job
+						revalidateFocusBlockImages(job.jobId)
 						if (job.jobId == focusJobIdForStatus) {
 							FocusBlockStats.notify(job)
 						}
@@ -688,6 +703,7 @@ class ProjectJobsPanelHost(
 					is RealTimeS2C.JobFinish -> {
 						jobsMonitor.finishJob(realtimeMsg)
 						blockContext?.onJobFinish(realtimeMsg)
+						revalidateFocusBlockImages(realtimeMsg.jobId)
 						refreshFocusBlockStatus(syncFinishedBaseline = true)
 						val focusId = focusJobIdForStatus
 						if (focusId != null) {

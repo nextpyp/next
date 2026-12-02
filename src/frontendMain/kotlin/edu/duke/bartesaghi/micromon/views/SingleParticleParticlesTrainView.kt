@@ -218,11 +218,11 @@ class SingleParticleParticlesTrainView(override val project: ProjectData, val jo
 
 		init {
 			elem.add(SizedPanel("Model Loss", Storage.particlesResults2dSize).apply {
-				val img = image(ISingleParticleParticlesTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
+				val img = liveImage(ISingleParticleParticlesTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
 
 				// set the panel resize handler
 				onResize = { newSize: ImageSize ->
-					img.src = ISingleParticleParticlesTrainService.resultsPath(job.jobId)
+					img.revalidate()
 					Storage.particlesResults2dSize = newSize
 				}
 			})

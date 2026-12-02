@@ -153,6 +153,7 @@ class ProjectBlockContext(
 
 	fun onJobFinish(msg: RealTimeS2C.JobFinish) {
 		val node = findNode(msg.jobId) ?: return
+		node.refreshImagesOnNextJobUpdate = true
 		node.baseJob = msg.job()
 		syncNodeStatusFromJobsMonitor(node, jobsMonitor)
 		requireDiagram().update()

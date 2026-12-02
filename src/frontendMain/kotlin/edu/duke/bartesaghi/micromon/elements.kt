@@ -774,6 +774,27 @@ fun Image.revalidate() {
 const val dynamicImageClassName = "dynamic-image"
 
 /**
+ * An image of a file a job writes, such as a training loss plot, at a URL that does not change
+ * when the file does. Setting src alone would show whatever the browser's in-memory image cache
+ * holds for that URL, often the placeholder served before the job wrote the file, until the page
+ * is reloaded. This one asks the server again each time it is put on the page, and the block page
+ * asks again whenever the job updates or finishes (it is tagged with [dynamicImageClassName]).
+ */
+fun Container.liveImage(url: String, classes: Set<String> = emptySet()): Image =
+	image(url, classes = classes + dynamicImageClassName).apply {
+		makeLive()
+	}
+
+/** Revalidates this image each time it is inserted into the page. See [liveImage]. */
+fun Image.makeLive() {
+	addCssClass(dynamicImageClassName)
+	val img = this
+	addAfterInsertHook {
+		img.revalidate()
+	}
+}
+
+/**
  * Revalidates all subtree images tagged with the dynamic image CSS class
  */
 fun HTMLElement.revalidateDynamicImages() {

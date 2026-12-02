@@ -240,11 +240,10 @@ class TomographyDenoisingTrainingView(override val project: ProjectData, val job
 
 		init {
 			elem.add(SizedPanel("Model loss", Storage.tomographyDenoisingTrainingResultsSize).apply {
-				val img = image(ITomographyDenoisingTrainingService.trainResultsPath(job.jobId), classes = setOf("full-width-image"))
-				img?.refresh()
+				val img = liveImage(ITomographyDenoisingTrainingService.trainResultsPath(job.jobId), classes = setOf("full-width-image"))
 				// set the panel resize handler
 				onResize = { newSize: ImageSize ->
-					img.src = ITomographyDenoisingTrainingService.trainResultsPath(job.jobId)
+					img.revalidate()
 					Storage.tomographyDenoisingTrainingResultsSize = newSize
 				}
 			})

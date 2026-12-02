@@ -177,11 +177,10 @@ class SingleParticleDenoisingTrainingView(override val project: ProjectData, val
 
 		init {
 			elem.add(SizedPanel("Model loss", Storage.singleParticleDenoisingTrainingResultsSize).apply {
-				val img = image(ISingleParticleDenoisingTrainingService.trainResultsPath(job.jobId), classes = setOf("full-width-image"))
-				img?.refresh()
+				val img = liveImage(ISingleParticleDenoisingTrainingService.trainResultsPath(job.jobId), classes = setOf("full-width-image"))
 				// set the panel resize handler
 				onResize = { newSize: ImageSize ->
-					img.src = ISingleParticleDenoisingTrainingService.trainResultsPath(job.jobId)
+					img.revalidate()
 					Storage.singleParticleDenoisingTrainingResultsSize = newSize
 				}
 			})

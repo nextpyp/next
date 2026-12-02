@@ -106,11 +106,10 @@ class TomographyMiloTrainView(override val project: ProjectData, val job: Tomogr
 
 		// show the 2D results
 		content.add(SizedPanel("Model loss", Storage.miloResults2dSize).apply {
-			val img = image(ITomographyMiloTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
-			img?.refresh()
+			val img = liveImage(ITomographyMiloTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
 			// set the panel resize handler
 			onResize = { newSize: ImageSize ->
-				img.src = ITomographyMiloTrainService.resultsPath(job.jobId)
+				img.revalidate()
 				Storage.miloResults2dSize = newSize
 			}
 		})

@@ -207,11 +207,11 @@ class TomographyParticlesTrainView(override val project: ProjectData, val job: T
 
 		init {
 			elem.add(SizedPanel("Model Loss", Storage.particlesResults2dSize).apply {
-				val img = image(ITomographyParticlesTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
+				val img = liveImage(ITomographyParticlesTrainService.resultsPath(job.jobId), classes = setOf("full-width-image"))
 
 				// set the panel resize handler
 				onResize = { newSize: ImageSize ->
-					img.src = ITomographyParticlesTrainService.resultsPath(job.jobId)
+					img.revalidate()
 					Storage.particlesResults2dSize = newSize
 				}
 			})

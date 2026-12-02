@@ -3,6 +3,8 @@ package edu.duke.bartesaghi.micromon.components
 import edu.duke.bartesaghi.micromon.Storage
 import edu.duke.bartesaghi.micromon.dynamicImageClassName
 import edu.duke.bartesaghi.micromon.ifNonExistentUsePlaceholder
+import edu.duke.bartesaghi.micromon.makeLive
+import edu.duke.bartesaghi.micromon.revalidate
 import edu.duke.bartesaghi.micromon.services.ImageSize
 import io.kvision.html.Image
 
@@ -29,11 +31,15 @@ class ImportDataGainCorrectedImage(
 	init {
 		imageElem.src = size.url()
 		imageElem.ifNonExistentUsePlaceholder(size)
+		// the block view is rebuilt when an import run ends, with the same URL: ask the server again
+		// rather than show what the browser cached for it, often the placeholder
+		imageElem.makeLive()
 		add(imageElem)
 
 		onResize = { newSize ->
 			Storage.importDataImageSize = newSize
 			imageElem.src = newSize.url()
+			imageElem.revalidate()
 		}
 	}
 }
