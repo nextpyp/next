@@ -109,7 +109,7 @@ Name: %(project)s
 Version: %(version)s
 Summary: Command-line tools of nextPYP for cryo-EM and cryo-ET data processing
 Home-page: https://nextpyp.app
-Project-URL: Documentation, https://nextpyp.app/docs/cli/installation.html
+Project-URL: Documentation, https://nextpyp.app/files/pyp/%(version)s/docs/cli/installation.html
 License: BSD-3-Clause
 Classifier: Operating System :: POSIX :: Linux
 Classifier: Topic :: Scientific/Engineering
@@ -123,7 +123,7 @@ compute container (%(size)s). It downloads the container of this exact version,
 verifies it, and writes config.toml. Then set PYP_CONFIG as it tells you.
 
 Apptainer must be installed on every machine the commands run on.
-Documentation: https://nextpyp.app/docs/cli/installation.html
+Documentation: https://nextpyp.app/files/pyp/%(version)s/docs/cli/installation.html
 """ % {"project": project, "version": version, "size": size}
 wheel = "Wheel-Version: 1.0\nGenerator: nextpyp build-wheel.sh\nRoot-Is-Purelib: false\nTag: %s\n" % tag
 
