@@ -22,6 +22,10 @@ glab ci trace deploy-dev       # the log of one job
 glab ci trigger release-test   # publish the test release
 ```
 
+To pass more options to `scripts/release-version.sh` (for example `--republish` to replace a
+numbered version already published), start the manual `release-test` job with the variable
+`RELEASE_ARGS` set, in GitLab's "Run job" form or through the API's `job_variables_attributes`.
+
 A commit that does not compile fails `deploy-dev` and leaves the website running as it was.
 A job on research-bartesaghilab-03 also runs by hand: `scripts/ci/deploy-dev.sh`,
 `scripts/ci/smoke-dev.sh`.
