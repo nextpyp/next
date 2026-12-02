@@ -2015,12 +2015,15 @@ class ProjectView(val project: ProjectData) : View {
 			closePopup: () -> Unit,
 			sourceNode: Node,
 			sourceData: NodeConfig.Data,
-			rows: List<Pair<NodeConfig, NodeConfig.Data>>
+			rows: List<Pair<NodeConfig, NodeConfig.Data>>,
+			query: String = "",
+			emptyMessage: String = "No blocks available.",
 		): Div = Div(classes = setOf("use-data-popup", "import-data-options")).apply {
-			if (rows.isEmpty()) {
-				div("No blocks available.", classes = setOf("import-data-empty"))
+			val matching = rows.filter { (cfg, _) -> matchesUseDataSearch(cfg, query) }
+			if (matching.isEmpty()) {
+				div(emptyMessage, classes = setOf("import-data-empty"))
 			} else {
-				val groups = BlockStage.group(rows, { (cfg, _) -> cfg.blockStage() }) { (cfg, _) -> cfg.name }
+				val groups = BlockStage.group(matching, { (cfg, _) -> cfg.blockStage() }) { (cfg, _) -> cfg.name }
 				for ((stage, group) in groups) {
 					div(stage.displayName, classes = setOf("use-data-stage-header"))
 					for ((usingNode, input) in group) {
@@ -2037,16 +2040,44 @@ class ProjectView(val project: ProjectData) : View {
 			}
 		}
 
+		/** Every word of [query] must appear in the block's name, stage or description. */
+		private fun matchesUseDataSearch(config: NodeConfig, query: String): Boolean {
+			val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+			if (words.isEmpty()) return true
+			val haystack = listOfNotNull(
+				config.name,
+				config.blockStage().displayName,
+				blocksByConfigId[config.configId]?.description,
+			).joinToString(" ")
+			return words.all { haystack.contains(it, ignoreCase = true) }
+		}
+
+		private fun matchesAttachableWorkflowSearch(workflow: WorkflowData, query: String): Boolean {
+			val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+			if (words.isEmpty()) return true
+			val haystack = listOfNotNull(
+				workflow.attachableTitle(),
+				workflow.name,
+				workflow.description,
+			).joinToString(" ")
+			return words.all { haystack.contains(it, ignoreCase = true) }
+		}
+
 		private fun useDataWorkflowOptionsElem(
 			closePopup: () -> Unit,
 			sourceNode: Node,
 			sourceData: NodeConfig.Data,
 			workflows: List<WorkflowData>,
+			query: String = "",
 		): Div = Div(classes = setOf("use-data-popup", "import-data-options")).apply {
 			if (workflows.isEmpty()) {
 				div("No workflows available.", classes = setOf("import-data-empty"))
+			} else if (workflows.none { matchesAttachableWorkflowSearch(it, query) }) {
+				div("No workflows match your search.", classes = setOf("import-data-empty"))
 			} else {
 				workflows.forEachIndexed { i, workflow ->
+					// keep each workflow's number, so it does not change while searching
+					if (!matchesAttachableWorkflowSearch(workflow, query)) return@forEachIndexed
 					attachableWorkflowOptionCard(workflow, i + 1) {
 						closePopup()
 						importAttachedWorkflow(workflow, sourceNode, sourceData)
@@ -2218,32 +2249,94 @@ class ProjectView(val project: ProjectData) : View {
 			closeUseDataPopup = closePopup
 
 			win.div(classes = setOf("use-data-popup-tabs")) {
-				tabPanel(classes = setOf("tabs")) {
-					if (regularNodes.isNotEmpty() || attachableWorkflows.isEmpty()) {
-						addTab(
-							"Create new",
-							useDataOptionsElem(closePopup, node, data, regularNodes)
-						)
+				val tabsHost = Div(classes = setOf("use-data-tabs-host"))
+				var searchQuery = ""
+				var activeTabIndex = 0
+
+				fun rebuildTabs() {
+					tabsHost.removeAll()
+					val query = searchQuery.trim()
+					val hasQuery = query.isNotEmpty()
+					val emptyMessage = if (hasQuery) "No blocks match your search." else "No blocks available."
+					val tabCounts = mutableListOf<Int>()
+					fun countNodes(rows: List<Pair<NodeConfig, NodeConfig.Data>>) =
+						rows.count { (cfg, _) -> matchesUseDataSearch(cfg, query) }
+
+					val panel = tabsHost.tabPanel(classes = setOf("tabs")) {
+						if (regularNodes.isNotEmpty() || attachableWorkflows.isEmpty()) {
+							val n = countNodes(regularNodes)
+							tabCounts.add(n)
+							addTab(
+								if (hasQuery) "Create new ($n)" else "Create new",
+								useDataOptionsElem(closePopup, node, data, regularNodes, query, emptyMessage)
+							)
+						}
+						if (attachableWorkflows.isNotEmpty()) {
+							val n = attachableWorkflows.count { matchesAttachableWorkflowSearch(it, query) }
+							tabCounts.add(n)
+							addTab(
+								if (hasQuery) "Workflows ($n)" else "Workflows",
+								useDataWorkflowOptionsElem(closePopup, node, data, attachableWorkflows, query)
+							)
+						}
+						if (legacyNodes.isNotEmpty()) {
+							val n = countNodes(legacyNodes)
+							tabCounts.add(n)
+							addTab(
+								if (hasQuery) "Legacy ($n)" else "Legacy",
+								useDataOptionsElem(closePopup, node, data, legacyNodes, query, emptyMessage)
+							)
+						}
+						if (showPreviewTab) {
+							val n = countNodes(previewNodes)
+							tabCounts.add(n)
+							addTab(
+								if (hasQuery) "Preview ($n)" else "Preview",
+								useDataOptionsElem(closePopup, node, data, previewNodes, query, emptyMessage)
+							)
+						}
 					}
-					if (attachableWorkflows.isNotEmpty()) {
-						addTab(
-							"Workflows",
-							useDataWorkflowOptionsElem(closePopup, node, data, attachableWorkflows)
-						)
+
+					// Keep the current tab when it still has hits; otherwise jump to the first tab with results.
+					val preferredIndex = when {
+						tabCounts.getOrElse(activeTabIndex) { 0 } > 0 -> activeTabIndex
+						else -> tabCounts.indexOfFirst { it > 0 }.takeIf { it >= 0 } ?: activeTabIndex
 					}
-					if (legacyNodes.isNotEmpty()) {
-						addTab(
-							"Legacy",
-							useDataOptionsElem(closePopup, node, data, legacyNodes)
-						)
-					}
-					if (showPreviewTab) {
-						addTab(
-							"Preview",
-							useDataOptionsElem(closePopup, node, data, previewNodes)
-						)
+					panel.activeIndex = preferredIndex
+					activeTabIndex = preferredIndex
+					panel.onEvent {
+						tabChange = {
+							activeTabIndex = panel.activeIndex
+						}
 					}
 				}
+
+				div(classes = setOf("use-data-search", "search-box-container")) {
+					val searchBox = TextInput(classes = setOf("search-box")).apply {
+						placeholder = "Search blocks…"
+					}
+					add(searchBox)
+					iconStyled("fas fa-search", classes = setOf("search-box-icon"))
+					searchBox.onEvent {
+						input = {
+							searchQuery = searchBox.value ?: ""
+							rebuildTabs()
+						}
+						// keep the diagram canvas from taking the click (it would steal the focus)
+						mousedown = { it.stopPropagation() }
+						keydown = { e ->
+							if (e.key == "Escape") {
+								closePopup()
+							}
+						}
+					}
+					searchBox.addAfterInsertHook {
+						searchBox.focus()
+					}
+				}
+
+				add(tabsHost)
+				rebuildTabs()
 			}
 			win.show()
 		}
