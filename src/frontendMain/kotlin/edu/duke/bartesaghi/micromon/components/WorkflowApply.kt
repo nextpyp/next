@@ -96,10 +96,12 @@ object WorkflowApply {
 					failure = Error("no block instance found with instanceId=${waiting.first().parentInstanceId}")
 					break
 				}
-				val results = supervisorScope {
+				// Plain try/catch rather than runCatching: Result values passed out of
+				// coroutines break on the legacy Kotlin/JS backend.
+				supervisorScope {
 					ready.map { block ->
 						async {
-							runCatching {
+							try {
 								val config = configs.getValue(block.instanceId)
 								val argValues = ArgValues(config.clientInfo.pypArgs.get())
 								argValues.setAll(block.argValues)
@@ -114,20 +116,17 @@ object WorkflowApply {
 									attachRootId = attachRootId,
 								)
 								val job = config.clientInfo.makeJob(project, argValues.toToml(), upstream?.jobInput)
-								Triple(block, job, upstream)
+								jobs[block.instanceId] = job
+								if (upstream != null) {
+									upstreams[block.instanceId] = upstream
+								}
+							} catch (t: Throwable) {
+								if (failure == null) {
+									failure = t
+								}
 							}
 						}
 					}.awaitAll()
-				}
-				for (result in results) {
-					result
-						.onSuccess { (block, job, upstream) ->
-							jobs[block.instanceId] = job
-							if (upstream != null) {
-								upstreams[block.instanceId] = upstream
-							}
-						}
-						.onFailure { if (failure == null) failure = it }
 				}
 				pending = waiting
 			}

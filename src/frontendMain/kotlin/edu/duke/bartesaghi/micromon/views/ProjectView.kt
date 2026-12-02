@@ -1977,16 +1977,22 @@ class ProjectView(val project: ProjectData) : View {
 		) = AppScope.launch {
 			diagram.beginUpdate()
 			try {
-				val result = WorkflowApply.apply(
-					workflow = workflow,
-					askArgValues = askArgValues,
-					project = project,
-					viewport = viewport,
-					diagram = diagram,
-					wireEvents = ::wireEvents,
-					attachFrom = attachFrom,
-					attachOutData = attachOutData,
-				)
+				val result = try {
+					WorkflowApply.apply(
+						workflow = workflow,
+						askArgValues = askArgValues,
+						project = project,
+						viewport = viewport,
+						diagram = diagram,
+						wireEvents = ::wireEvents,
+						attachFrom = attachFrom,
+						attachOutData = attachOutData,
+					)
+				} catch (t: Throwable) {
+					console.error("Workflow import failed", t)
+					Toast.error("Could not import the workflow: ${t.message ?: t::class.simpleName ?: "(unknown error)"}")
+					return@launch
+				}
 
 				// Standalone imports sit below the graph; continuation fragments
 				// sit to the right of the block they attach to.
