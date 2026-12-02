@@ -25627,15 +25627,55 @@ button.eer-frames-hint-option.eer-frames-hint-selected {
 }
 
 /* segmentation block chooser (ArgInputSegmentation) */
-div.segmentation-source-dialog div.segmentation-source-row {
+div.segmentation-source-dialog p.segmentation-source-intro {
+	margin-bottom: 8px;
+}
+div.segmentation-source-dialog div.segmentation-source-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 60vh;
+	overflow-y: auto;
+}
+div.segmentation-source-dialog div.segmentation-source-item {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	gap: 10px;
-	margin: 6px 0;
+	gap: 12px;
+	padding: 8px 12px;
+	border: 1px solid #dee2e6;
+	border-radius: 6px;
+	cursor: pointer;
+}
+div.segmentation-source-dialog div.segmentation-source-item:hover {
+	background-color: #f1f5fb;
+	border-color: #9ec5fe;
+}
+div.segmentation-source-dialog div.segmentation-source-item.selected {
+	background-color: #e7f1ff;
+	border-color: #0d6efd;
+}
+div.segmentation-source-dialog span.segmentation-source-icon {
+	flex: 0 0 auto;
+	width: 1.25em;
+	text-align: center;
+	color: #6c757d;
+}
+div.segmentation-source-dialog div.segmentation-source-item.selected span.segmentation-source-icon {
+	color: #0d6efd;
+}
+div.segmentation-source-dialog div.segmentation-source-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+div.segmentation-source-dialog span.segmentation-source-name {
+	font-weight: 600;
 }
 div.segmentation-source-dialog span.segmentation-source-path {
 	color: #6c757d;
-	font-size: 0.85em;
-	word-break: break-all;
+	font-size: 0.8em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
