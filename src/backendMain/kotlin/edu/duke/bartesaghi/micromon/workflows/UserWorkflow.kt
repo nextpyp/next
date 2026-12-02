@@ -36,9 +36,19 @@ import org.bson.types.ObjectId
 import java.time.Instant
 
 
-/** File args whose paths can be resolved from upstream outputs when the block runs. */
-fun Arg.supportsWorkflowAuto(): Boolean =
-	fullId in setOf("detect_milo_read_patches", "detect_milo_patch_coordinates", "detect_milo_model") ||
+/**
+ * File args whose paths can be resolved from upstream outputs when the block of type [blockId] runs.
+ * An arg whose `allow_auto` names blocks takes "auto" only in those blocks: the others give pyp
+ * nothing to resolve it from (sva_parfile = "auto" failed STA centering before pyp resolved it there).
+ * Args without such a list keep the rule by input type: pyp resolves several of them without
+ * declaring `allow_auto` (csp_tomo_free_parfile_tomo, sharpen_mask).
+ */
+fun Arg.supportsWorkflowAuto(blockId: String): Boolean {
+	val blockIds = allowAutoBlockIds
+	if (blockIds != null) {
+		return (NodeConfigs[blockId]?.configId ?: blockId) in blockIds
+	}
+	return fullId in setOf("detect_milo_read_patches", "detect_milo_patch_coordinates", "detect_milo_model") ||
 	when (input) {
 		is ArgInput.InitialModel,
 		is ArgInput.ParFile,
@@ -46,6 +56,7 @@ fun Arg.supportsWorkflowAuto(): Boolean =
 		is ArgInput.HalfMap -> true
 		else -> false
 	}
+}
 
 
 private fun parseKeepValue(arg: Arg, raw: String): Any {
@@ -288,7 +299,7 @@ class UserWorkflow(
 				parentInstanceId(job, selectedIds, jobIdToInstanceId)
 				val values = argValuesFor(job)
 				val argPreviews = values.entries.map { (arg, value) ->
-					val supportsAuto = arg.supportsWorkflowAuto()
+					val supportsAuto = arg.supportsWorkflowAuto(job.baseConfig.id)
 					WorkflowExportArgPreview(
 						instanceId = instanceId,
 						argFullId = arg.fullId,
@@ -354,7 +365,12 @@ class UserWorkflow(
 				for ((arg, value) in values.entries) {
 					when {
 						arg.fullId in askSet -> askList.add(arg.fullId)
-						arg.fullId in autoSet -> kept[arg] = "auto"
+						arg.fullId in autoSet -> {
+							if (!arg.supportsWorkflowAuto(job.baseConfig.id)) {
+								throw ServiceException("Argument `${arg.fullId}` does not support auto in block `$instanceId`")
+							}
+							kept[arg] = "auto"
+						}
 						else -> kept[arg] = value
 					}
 				}
@@ -468,8 +484,8 @@ class UserWorkflow(
 				when (choice.mode.lowercase()) {
 					"ask" -> askList.add(arg.fullId)
 					"auto" -> {
-						if (!arg.supportsWorkflowAuto()) {
-							throw ServiceException("Argument `${arg.fullId}` does not support auto")
+						if (!arg.supportsWorkflowAuto(existing.blockId)) {
+							throw ServiceException("Argument `${arg.fullId}` does not support auto in block `${existing.instanceId}`")
 						}
 						kept[arg] = "auto"
 					}
@@ -538,7 +554,7 @@ class UserWorkflow(
 					is Pair<*, *> -> "[${value.first}, ${value.second}]"
 					else -> value?.toString()
 				}
-				val supportsAuto = arg.supportsWorkflowAuto()
+				val supportsAuto = arg.supportsWorkflowAuto(block.blockId)
 				val mode = when {
 					fullId in askSet -> "ask"
 					supportsAuto && valueStr == "auto" -> "auto"
